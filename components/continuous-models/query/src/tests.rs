@@ -134,12 +134,6 @@ fn each_refusal_lands_at_its_setting() {
             json!({"joins": [{"id": "J", "keys": [{"label": "A", "property": "x"}]}]}),
             "joins",
         ),
-        (
-            json!({"middleware": [
-                {"name": "m", "kind": "map", "config": {}},
-                {"name": "m", "kind": "map", "config": {}}]}),
-            "middleware",
-        ),
         (json!({"result": {"label": ""}}), "result"),
         (
             json!({"inputs": [{"component": PRODUCER, "pipeline": ["missing"]}]}),
@@ -177,35 +171,6 @@ fn the_settings_structs_are_current() -> anyhow::Result<()> {
         &plugin()?,
         concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
     )
-}
-
-fn with_middleware(kind: &str) -> serde_json::Value {
-    json!({"query": "MATCH (n) RETURN n",
-           "middleware": [{"name": "m", "kind": kind, "config": {}}]})
-}
-
-#[test]
-fn the_factory_declares_exactly_the_registered_middleware_kinds() {
-    let factory = ContinuousQueryFactory::default();
-    let schema = factory.metadata().configuration;
-    for kind in default_middleware_registry().kinds() {
-        assert!(schema.validate(&with_middleware(kind)).is_ok(), "{kind}");
-    }
-    assert!(schema.validate(&with_middleware("unregistered")).is_err());
-    assert!(schema
-        .validate(&json!({"query": "MATCH (n) RETURN n",
-                          "middleware": [{"name": "m", "kind": "map"}]}))
-        .is_err());
-
-    let mut registry = MiddlewareTypeRegistry::new();
-    registry.register(Arc::new(
-        drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
-    ));
-    let narrowed = ContinuousQueryFactory::new(Arc::new(registry))
-        .metadata()
-        .configuration;
-    assert!(narrowed.validate(&with_middleware("relabel")).is_ok());
-    assert!(narrowed.validate(&with_middleware("map")).is_err());
 }
 
 #[test]

@@ -16,51 +16,11 @@
 
 use super::*;
 
-pub(super) fn cleanup_blockers(
-    graph: &Graph,
-    unfinished: &BTreeSet<usize>,
-) -> GraphResult<BTreeMap<usize, usize>> {
-    let mut blocked = BTreeMap::new();
-    let mut visited = BTreeSet::new();
-    let mut pending: VecDeque<_> = unfinished.iter().map(|&index| (index, index)).collect();
-    while let Some((index, producer)) = pending.pop_front() {
-        if !visited.insert(index) {
-            continue;
-        }
-        let slot = &graph.components[index];
-        if !slot
-            .uses_replay_progress
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
-            continue;
-        }
-        let contract = slot.recovery_contract()?;
-        for owner in contract.replay_progress.iter() {
-            if owner.graph_id() != graph.snapshot.id.as_ref() {
-                continue;
-            }
-            // A port view keeps every subscriber's saved progress until the
-            // producer's cleanup completes.
-            let owners = if owner.is_port_view() {
-                owner.subscriber_ids()
-            } else {
-                vec![owner.component_id().clone()]
-            };
-            for id in owners {
-                if let Some(&owner_index) = graph.ids.get(&id) {
-                    if owner_index != index && blocked.insert(owner_index, producer).is_none() {
-                        pending.push_back((owner_index, producer));
-                    }
-                }
-            }
-        }
-    }
-    Ok(blocked)
-}
-
 // INVARIANT: component; observed relationship; observed component
 #[allow(clippy::expect_used)]
 pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) -> Vec<GraphError> {
+    // Whatever it had begun, the graph has no step of it to take any more.
+    graph.open_change = None;
     mark_cleanup_required(&graph.observed);
     // Publish the marks on their own: each started component is seen to pass
     // through Stopping, whatever the clean-up publishes for it next.
@@ -68,6 +28,7 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
     graph.tasks.cancel();
     let mut errors = Vec::new();
     let mut joined_stops = BTreeSet::new();
+    let mut joined_discards = BTreeSet::new();
     let mut disposal = Operations::default();
     for command in std::mem::take(&mut graph.pending_exclusive_commands) {
         if let Some(resources) = command.rejected_resources() {
@@ -104,25 +65,6 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             Ok(Err(_)) | Err(_) => {}
         }
     }
-    for result in graph.tasks.pipes.settle(graph.cleanup_timeout).await {
-        match result {
-            Ok(Ok(provided)) => {
-                if let Err(error) = retire_callback(graph, &mut disposal, None, move |_| {
-                    drop(provided);
-                    Ok(())
-                }) {
-                    errors.push(error);
-                }
-            }
-            Ok(Err(error)) | Err(error)
-                if !matches!(error.underlying(), GraphError::Cancelled)
-                    || error.damages_generation() =>
-            {
-                errors.push(error)
-            }
-            Ok(Err(_)) | Err(_) => {}
-        }
-    }
     for result in graph.tasks.retirements.settle(graph.cleanup_timeout).await {
         if let Err(error) = result.and_then(|result| result) {
             errors.push(error);
@@ -130,7 +72,23 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
     }
     for result in graph.tasks.nodes.settle(graph.cleanup_timeout).await {
         match result {
+            // The staged object, which is no part of the state of its component. The one of
+            // a build that was cut is in its place, and is disposed below.
+            Ok(completion) if completion.operation.place() == Place::Staged => {
+                if completion.operation == Operation::Discard {
+                    if let Ok(Err(error)) = completion.result {
+                        joined_discards.insert(completion.index);
+                        errors.push(error);
+                    }
+                }
+            }
             Ok(completion) => {
+                // The stop of the old object has returned, and what was cut after it is the
+                // exchange: the new object is disposed below as every other.
+                let slot = &graph.components[completion.index];
+                if slot.exchanged.lock_recover().take().is_some() {
+                    continue;
+                }
                 if completion.operation == Operation::Dispose
                     || completion.operation == Operation::Stop
                         && !matches!(&completion.result, Ok(Ok(())))
@@ -174,16 +132,6 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             Err(error) => errors.push(error),
         }
     }
-    for result in graph.tasks.controls.settle(graph.cleanup_timeout).await {
-        if let Err(error) = result {
-            errors.push(error);
-        }
-    }
-    for result in graph.tasks.drains.settle(graph.cleanup_timeout).await {
-        if let Err(error) = result {
-            errors.push(error);
-        }
-    }
     let callbacks = graph.tasks.resources.settle(graph.cleanup_timeout).await;
     for (job, result) in callbacks {
         let result = if job.joined() {
@@ -199,9 +147,7 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
     }
 
     let mut operations = Operations::default();
-    let controls = PipeGuard(BTreeMap::new());
     let mut pending = BTreeSet::new();
-    let mut unfinished = BTreeSet::new();
     for index in graph.order.iter().copied() {
         let slot = &graph.components[index];
         if let Some(cause) = slot.damage() {
@@ -231,50 +177,51 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
         let lease = match slot.take() {
             Ok(lease) => lease,
             Err(error) => {
-                unfinished.insert(index);
                 errors.push(error);
                 continue;
             }
         };
-        if lease.attempted || lease.component.is_constructed() && !lease.disposed {
-            unfinished.insert(index);
-            if !joined_stops.contains(&index) {
-                pending.insert(index);
-            }
+        if (lease.attempted || lease.component.is_constructed() && !lease.disposed)
+            && !joined_stops.contains(&index)
+        {
+            pending.insert(index);
         }
     }
-    // Producers can still drain accepted work in stop(). Keep their downstream
-    // progress owners alive until that cleanup succeeds, including across retry.
+    // In the order of the connections (P14).
+    for index in graph.order.iter().copied() {
+        if !pending.contains(&index) {
+            continue;
+        }
+        let operation = if dispose {
+            Operation::Dispose
+        } else {
+            Operation::Stop
+        };
+        // A `dispose` that failed is called again as it was asked for at first.
+        let begun = graph.components[index]
+            .take()
+            .ok()
+            .and_then(|lease| lease.retirement);
+        let retirement = dispose
+            .then(|| begun.unwrap_or(Retirement::preserve(crate::graph::DisposeReason::Shutdown)));
+        if let Err(error) = operations.launch_cleanup(graph, index, operation, retirement) {
+            errors.push(error);
+        }
+    }
+    let mut discards = Vec::new();
+    for index in graph.order.iter().copied().filter(|_| dispose) {
+        let slot = &graph.components[index];
+        if slot.staged.is_taken() && !joined_discards.contains(&index) {
+            let reason = crate::graph::DisposeReason::Shutdown;
+            let answered = operations.discard(graph, index, reason);
+            discards.push((slot.id.clone(), answered));
+        }
+    }
     let join_budget = graph
         .cleanup_timeout
         .saturating_add(std::time::Duration::from_millis(10));
     let deadline = tokio::time::Instant::now() + join_budget;
-    loop {
-        let blocked = match cleanup_blockers(graph, &unfinished) {
-            Ok(blocked) => blocked,
-            Err(error) => {
-                errors.push(error);
-                break;
-            }
-        };
-        for &index in &graph.order {
-            if pending.contains(&index) && !blocked.contains_key(&index) {
-                pending.remove(&index);
-                let operation = if dispose {
-                    Operation::Dispose
-                } else {
-                    Operation::Stop
-                };
-                let retirement =
-                    dispose.then(|| Retirement::preserve(crate::graph::DisposeReason::Shutdown));
-                if let Err(error) = operations.launch_cleanup(graph, index, operation, retirement) {
-                    errors.push(error);
-                }
-            }
-        }
-        if operations.futures.is_empty() {
-            break;
-        }
+    while !operations.futures.is_empty() {
         let completion = match tokio::time::timeout_at(deadline, operations.futures.next()).await {
             Ok(completion) => completion,
             Err(_) => {
@@ -294,12 +241,12 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             break;
         };
         let index = completion.index;
-        let stopped = matches!(&completion.result, Ok(Ok(())));
-        if let Err(error) = operations.complete(graph, completion, &controls) {
+        let place = completion.operation.place();
+        if let Err(error) = operations.complete(graph, completion) {
             errors.push(error);
-        } else if stopped && !operations.active.contains_key(&index) {
-            // A stop that a dispose follows is not the end of the clean-up.
-            unfinished.remove(&index);
+        }
+        if place == Place::Staged {
+            continue;
         }
         if let Some(failure) = graph.observed().components[graph.nodes[index].descriptor.id()]
             .failure
@@ -311,27 +258,19 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             });
         }
     }
+    for (component, mut answered) in discards {
+        match answered.try_recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => errors.push(error),
+            Err(_) => errors.push(GraphError::StopTimeout { component }),
+        }
+    }
     for &index in &graph.order {
         let slot = &graph.components[index];
-        let Ok(mut lease) = slot.take() else {
+        let Ok(lease) = slot.take() else {
             continue;
         };
         if !lease.attempted && (!dispose || !lease.component.is_constructed() || lease.disposed) {
-            let identity = super::super::execution::Identity {
-                slot: slot.clone(),
-                epoch: graph.observed().components[&slot.id].operation,
-                phase: FailurePhase::Stop,
-                action: "release pipe endpoints",
-            };
-            if let Err(error) = identity.call(|| {
-                lease.inputs.clear();
-                lease.reaction_batch = None;
-                lease.outputs.clear();
-                lease.bootstrap.clear();
-                Ok(())
-            }) {
-                errors.push(error);
-            }
             // A start that was cancelled before its hook ran is still
             // published as started.
             super::publish_stopping_if_started(graph, &slot.id);
@@ -376,7 +315,9 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             if node.realization == RealizationState::Disposing && !live.contains(&id) {
                 node.realization = RealizationState::Pending;
                 node.deferred = false;
-            } else if node.realization == RealizationState::Creating {
+            } else if node.realization == RealizationState::Creating
+                && !(live.contains(&id) && node.clean_up_failed())
+            {
                 node.realization = RealizationState::CreationFailed;
                 node.deferred = false;
                 if node.failure.is_none() {
@@ -400,16 +341,11 @@ pub(in crate::graph::engine) fn needs_cleanup(graph: &Graph) -> GraphResult<bool
     }
     for &index in graph.ids.values() {
         let slot = &graph.components[index];
+        if slot.staged.is_taken() {
+            return Ok(true);
+        }
         let lease = slot.take()?;
-        if lease.attempted
-            || lease.component.is_constructed() && !lease.disposed
-            || !lease.inputs.is_empty()
-            || !lease.outputs.is_empty()
-            || lease
-                .reaction_batch
-                .as_ref()
-                .is_some_and(|batch| !batch.is_empty())
-        {
+        if lease.attempted || lease.component.is_constructed() && !lease.disposed {
             return Ok(true);
         }
     }

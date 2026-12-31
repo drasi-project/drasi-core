@@ -11,7 +11,7 @@ sources:
   orders: {kind: test.source/feed}
   stock: {kind: test.source/feed}
 continuousModels:
-  late: {kind: test.continuous-model/model, inputs: [orders]}
+  late: {kind: test.continuous-model/join, inputs: [orders]}
 "#;
 
 #[test]
@@ -32,11 +32,10 @@ sources:
   inventory: {{kind: test.source/feed, id: {stock}}}
   returns: {{kind: test.source/feed}}
 continuousModels:
-  late: {{kind: test.continuous-model/model, inputs: [orders, inventory]}}
+  late: {{kind: test.continuous-model/join, inputs: [orders, inventory]}}
 "#
         ),
         Some(&current),
-        &[],
     )
     .unwrap();
     assert_eq!(id(&next, "orders"), orders, "kept by name");
@@ -53,7 +52,6 @@ continuousModels:
     let replaced = compile_against(
         "version: 1\nsources:\n  orders: {kind: test.source/source}\n",
         Some(&current),
-        &[],
     )
     .unwrap();
     assert_ne!(id(&replaced, "orders"), orders);
@@ -64,7 +62,7 @@ fn ids_the_instance_does_not_have_need_permission() {
     let current = compile_yaml(SEED).unwrap();
     let chosen = ComponentId::generate();
     let text = format!("version: 1\nsources:\n  extra: {{kind: test.source/feed, id: {chosen}}}\n");
-    let error = compile_against(&text, Some(&current), &[]).unwrap_err();
+    let error = compile_against(&text, Some(&current)).unwrap_err();
     assert!(
         refused_at(&error, "sources.extra.id").contains("needs instance.allowExternalComponentIds")
     );
@@ -78,9 +76,9 @@ fn ids_the_instance_does_not_have_need_permission() {
         "version: 1\n{allowed}sources:\n  orders: {{kind: test.source/feed}}\n"
     ))
     .unwrap();
-    let desired = compile_against(&format!("{text}{allowed}"), Some(&current), &[]).unwrap();
+    let desired = compile_against(&format!("{text}{allowed}"), Some(&current)).unwrap();
     assert_eq!(id(&desired, "extra"), chosen);
-    let error = compile_against(&text, Some(&current), &[]).unwrap_err();
+    let error = compile_against(&text, Some(&current)).unwrap_err();
     assert!(refused_at(&error, "instance.allowExternalComponentIds")
         .contains("cannot change after the instance is seeded"));
 }
@@ -99,7 +97,6 @@ sources:
 "#
         ),
         Some(&current),
-        &[],
     )
     .unwrap_err();
     assert_eq!(
@@ -123,7 +120,6 @@ sources:
 "#
         ),
         Some(&current),
-        &[],
     )
     .unwrap_err();
     assert!(refused_at(&error, "sources.orders").contains("resolve to one component"));

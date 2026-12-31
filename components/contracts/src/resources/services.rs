@@ -1,26 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Settings of the delivery, output-snapshot and time-merge storage entries.
-
-use std::num::NonZeroUsize;
+//! Settings of the output-snapshot and time-merge storage entries.
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::{ComponentId, PortId, ResourceId};
 use crate::ImplementationIdentity;
-
-/// Delivery tracking settings. The tracking store is the entry's single
-/// resource dependency, of purpose `StateStore`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct DeliveryReaction {
-    /// The most delivery streams tracked.
-    pub max_streams: NonZeroUsize,
-    /// The most receipts kept per stream.
-    pub receipts_per_stream: NonZeroUsize,
-}
 
 fn snapshot_timeout_ms() -> u64 {
     300_000

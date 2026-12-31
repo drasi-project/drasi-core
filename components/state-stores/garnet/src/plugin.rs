@@ -41,7 +41,7 @@ use crate::session_state::{GarnetSessionControl, GarnetSessionState};
 /// # Configuration
 ///
 /// - `connection_string`: Redis connection URL (e.g., "redis://localhost:6379")
-/// - `cache_size`: Optional local cache size for improved read performance
+/// - `cache_size`: Kept, and read by nothing: every read asks the server
 /// - `enable_archive`: Enable archive index for `past()` function support
 ///
 /// # Key Structure
@@ -49,16 +49,15 @@ use crate::session_state::{GarnetSessionControl, GarnetSessionState};
 /// The provider uses Redis hash tags `{query_id}` so all keys for a query
 /// hash to the same Redis Cluster slot:
 /// ```text
-/// ei:{my-query}:source1:elem1   - Element data
+/// ei:{my-query}:7:source1:elem1 - Element data
 /// ari:{my-query}:42             - Accumulator/result data
 /// fqi:{my-query}                - Future queue
 /// ```
 ///
 /// # Caching
 ///
-/// When `cache_size` is specified, a local LRU cache is added in front of Redis
-/// for frequently accessed elements and results. This improves read performance
-/// but adds memory overhead.
+/// There is no local cache, whatever `cache_size` says: a cache in front of the indexes
+/// cannot learn that a step was rolled back.
 pub struct GarnetStateStore {
     connection_string: String,
     cache_size: Option<usize>,
@@ -71,7 +70,7 @@ impl GarnetStateStore {
     /// # Arguments
     ///
     /// * `connection_string` - Redis connection URL (e.g., "redis://localhost:6379")
-    /// * `cache_size` - Optional local cache size for improved read performance
+    /// * `cache_size` - Kept, and read by nothing
     /// * `enable_archive` - Enable archive index for point-in-time queries
     ///
     /// # Example
@@ -79,11 +78,7 @@ impl GarnetStateStore {
     /// ```
     /// use drasi_state_store_garnet::GarnetStateStore;
     ///
-    /// // Without caching
     /// let provider = GarnetStateStore::new("redis://localhost:6379", None, true);
-    ///
-    /// // With caching (1000 element cache)
-    /// let provider = GarnetStateStore::new("redis://localhost:6379", Some(1000), false);
     /// ```
     pub fn new(
         connection_string: impl Into<String>,

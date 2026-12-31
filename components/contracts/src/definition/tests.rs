@@ -57,7 +57,6 @@ continuousModels:
     stateStore: memory
     inputs:
       - from: late-orders
-        pipe: {capacity: 256}
     config:
       query: MATCH (o:late_orders) RETURN o.customer AS customer, count(o) AS late
 
@@ -66,7 +65,7 @@ reactions:
     kind: drasi.reaction/http
     inputs:
       - late-orders
-      - {from: late-by-customer, as: totals}
+      - {from: late-by-customer, toPort: totals}
     config:
       baseUrl: https://hooks.example.com
       token: ${env:HOOK_TOKEN}
@@ -74,7 +73,6 @@ reactions:
 
   audit:
     kind: drasi.reaction/application
-    completion: handled
     inputs: [late-orders]
 "#;
 
@@ -95,7 +93,6 @@ fn the_complete_example_reads_every_section() {
         orders.bootstrap,
         Some(BootstrapEntry::Provider(BootstrapProvider {
             provider: "orders-snapshot".into(),
-            pipe: None,
         }))
     );
     assert_eq!(
@@ -107,10 +104,6 @@ fn the_complete_example_reads_every_section() {
         late.inputs,
         vec![InputEntry::Map(InputSettings {
             from: "late-orders".into(),
-            pipe: Some(PipeEntry {
-                capacity: Some(256.into()),
-                ..PipeEntry::default()
-            }),
             ..InputSettings::default()
         })]
     );
@@ -119,11 +112,7 @@ fn the_complete_example_reads_every_section() {
     let InputEntry::Map(totals) = &notify.inputs[1] else {
         panic!("map input");
     };
-    assert_eq!(totals.label.as_deref(), Some("totals"));
-    assert_eq!(
-        definition.reactions["audit"].completion,
-        Some(Completion::Handled)
-    );
+    assert_eq!(totals.to_port.as_deref(), Some("totals"));
     let names: Vec<_> = definition
         .components()
         .map(|(section, name, _)| (section.key(), name.as_str()))
@@ -172,7 +161,7 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
     for (text, key) in [
         ("version: 1\nextra: 1\n", "extra"),
         ("version: 1\ninstance: {idd: x}\n", "idd"),
-        ("version: 1\ndefaults: {pipeCapacty: 4}\n", "pipeCapacty"),
+        ("version: 1\ndefaults: {bufer: 4}\n", "bufer"),
         (
             "version: 1\nsources: {s: {kind: k, enabled: true}}\n",
             "enabled",
@@ -182,20 +171,16 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
             "label",
         ),
         (
-            "version: 1\nreactions: {r: {kind: k, inputs: [{from: s, pipe: {capcity: 4}}]}}\n",
-            "capcity",
+            "version: 1\nreactions: {r: {kind: k, bootstrap: {provider: p, retries: 4}}}\n",
+            "retries",
         ),
         (
-            "version: 1\nreactions: {r: {kind: k, inputs: [{from: s, policy: {activate: x}}]}}\n",
-            "activate",
+            "version: 1\nsources: {s: {kind: k, ports: {out: {size: 3}}}}\n",
+            "size",
         ),
         (
             "version: 1\nstateStores: {main: {kind: k, context: {}}}\n",
             "context",
-        ),
-        (
-            "version: 1\nsources: {s: {kind: k, admission: {stateStore: main, size: 3}}}\n",
-            "size",
         ),
     ] {
         let error = parse(text).unwrap_err();
@@ -215,7 +200,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
         "version: 1\n\
          defaults:\n  stateStore: {continuousModels: main}\n\
          instance:\n  telemetry: {sampling: 0.25}\n\
-         continuousModels:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, stateStore: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
+         continuousModels:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, toPort: changes}\n",
     )
     .unwrap();
     assert_eq!(
@@ -243,20 +228,8 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     let InputEntry::Map(input) = &entry.inputs[0] else {
         panic!("map input");
     };
-    let pipe = input.pipe.as_ref().unwrap();
-    assert_eq!(pipe.kind, Some(PipeKind::Qos));
-    assert_eq!(
-        pipe.start,
-        Some(SubscriptionStart::After(StartAfter { after: 7 }).into())
-    );
-    assert_eq!(
-        input.policy.as_ref().unwrap().state_transfer,
-        Some(StateTransfer::TemporaryFile(TemporaryFileTransfer {
-            temporary_file: TemporaryFileLimits {
-                max_file_bytes: Setting::Value(9)
-            },
-        }))
-    );
+    assert_eq!(input.from, "s");
+    assert_eq!(input.to_port.as_deref(), Some("changes"));
     assert_eq!(
         parse(&yaml_serde::to_string(&definition).unwrap()).unwrap(),
         definition
@@ -301,10 +274,6 @@ fn component_positions_carry_their_markers() {
         inputs.schema()["items"]["properties"]["component"][REFERENCE_KEYWORD],
         json!("component")
     );
-    let steps = crate::ConfigurationConstraint::nested_steps();
-    assert_eq!(steps.schema()[NESTED_KEYWORD], json!("steps"));
-    assert!(steps.accepts(&json!([{"name": "clean", "kind": "drasi.continuous-model/arithmetic"}])));
-    assert!(!steps.accepts(&json!([{"name": "clean"}])));
 }
 
 /// The committed schema is the one the types generate. Regenerate it with
@@ -371,17 +340,13 @@ fn settings_take_references_and_the_structure_check_locates_a_bad_value() {
     let document: Value = yaml_serde::from_str(
         r#"
 version: 1
-instance: {activationTimeoutMs: "${env:TIMEOUT}", telemetry: {profile: "${param:PROFILE}"}}
-defaults: {pipeCapacity: "${env:CAP:-32}"}
+instance: {activationTimeoutMs: "${env:TIMEOUT}", telemetry: {profile: "${param:PROFILE}", metrics: "${env:METRICS}", linkLimits: {maxLinks: "${env:RECORDS:-32}", maxBytes: lots}, traceDirectives: "info,${param:TARGET}"}}
 sources:
   s: {kind: k, autoStart: "${env:AUTO}"}
 reactions:
   r:
     kind: k
-    inputs:
-      - from: s
-        pipe: {capacity: "${param:CAPACITY}", subscriber: "reader-${param:SUFFIX}"}
-        policy: {propagateFailure: "${env:PROPAGATE}", bootstrapWindow: {maxBytes: lots}}
+    inputs: [s]
 "#,
     )
     .unwrap();
@@ -392,8 +357,75 @@ reactions:
     assert_eq!(
         pointers,
         [
-            "/reactions/r/inputs/0/policy/bootstrapWindow/maxBytes",
+            "/instance/telemetry/linkLimits/maxBytes",
             "/sources/s/autoStart"
         ]
     );
+}
+
+#[test]
+fn m1_the_choice_for_the_whole_graph_is_read_in_each_of_its_shapes() {
+    let graph = |text: &str| parse(&format!("version: 1\n{text}")).map(|it| it.graph);
+    let logged = |steps_behind| GraphEntry {
+        kind: GraphKind::Logged,
+        state_store: Some("disk".into()),
+        steps_behind,
+    };
+    assert_eq!(graph("").unwrap(), None);
+    for (text, expected) in [
+        ("{kind: memory}", GraphEntry::default()),
+        ("{kind: logged, stateStore: disk}", logged(None)),
+        (
+            "{kind: logged, stateStore: disk, stepsBehind: 0}",
+            logged(Some(0)),
+        ),
+    ] {
+        let read = parse(&format!("version: 1\ngraph: {text}\n")).unwrap();
+        assert_eq!(read.graph, Some(expected), "{text}");
+        let written = yaml_serde::to_string(&read).unwrap();
+        assert_eq!(parse(&written).unwrap(), read, "{text}");
+    }
+    for (text, wrong) in [
+        ("{kind: durable}", "durable"),
+        ("{stateStore: disk}", "kind"),
+        ("{kind: memory, store: disk}", "store"),
+        ("{kind: logged, stateStore: disk, stepsBehind: -1}", "-1"),
+    ] {
+        let error = graph(&format!("graph: {text}\n")).unwrap_err();
+        assert!(error.contains(wrong), "{text}: {error}");
+    }
+    // The same from a value that a program makes.
+    let value = json!({"version": 1, "graph": {"kind": "durable"}});
+    let error = serde_json::from_value::<GraphDefinition>(value).unwrap_err();
+    assert!(error.to_string().contains("durable"), "{error}");
+}
+
+#[test]
+fn m1_the_choice_written_in_code_is_the_entry_of_a_definition() {
+    let entry = |text: &str| yaml_serde::from_str::<GraphEntry>(text).unwrap();
+    assert_eq!(GraphEntry::from(Graph::memory()), entry("{kind: memory}"));
+    assert_eq!(
+        GraphEntry::from(Graph::logged("disk")),
+        entry("{kind: logged, stateStore: disk}")
+    );
+    assert_eq!(
+        GraphEntry::from(Graph::logged("disk").steps_behind(100)),
+        entry("{kind: logged, stateStore: disk, stepsBehind: 100}")
+    );
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn m1_a_wrong_choice_for_the_whole_graph_is_reported_at_its_place() {
+    for (text, place) in [
+        ("{kind: durable}", "/graph/kind"),
+        ("{kind: memory, store: disk}", "/graph/store"),
+        ("{kind: logged, stepsBehind: soon}", "/graph/stepsBehind"),
+        ("{kind: logged, stateStore: [disk]}", "/graph/stateStore"),
+    ] {
+        let document = yaml_serde::from_str(&format!("version: 1\ngraph: {text}\n")).unwrap();
+        let issues = check_structure(&document);
+        let places: Vec<_> = issues.iter().map(|issue| issue.pointer.as_str()).collect();
+        assert_eq!(places, [place], "{issues:#?}");
+    }
 }

@@ -33,7 +33,12 @@
 //   hook it is given and returns success or an error. A failure of a started
 //   component runs `stop` at once (`StopMode::Abort`), so Failed is a state
 //   at rest. A node is deleted only from Disposing, which it enters only from
-//   a state at rest.
+//   a state at rest. A component at rest (Stopped or Blocked) becomes Failed
+//   directly, with no hook, in two cases of a change of a host: its object
+//   refuses a new setting (`drasilib_unit.qnt`, rule U4), or a put-back gives
+//   it its damaged object back (`unit_change.qnt`, rule H3). `TRANSITIONS`
+//   has the two changes of state. No step of this model makes them, because
+//   it has no change of a host.
 // - P4. Dependencies. A component depends on the resources the graph provides
 //   for it, and on the presence in the graph of the components it takes input
 //   from. It never depends on a component that takes input from it. A
@@ -168,7 +173,8 @@
 // appear, and neither does the length of the time without a failure after
 // which the retry count starts again); health; readiness confirmation (a component is ready when its
 // start completes); the content of an update (an update in place leaves the
-// state as it is, so it does not appear; a restart is the update that needs
+// state as it is, so it does not appear, and neither does one that a
+// component at rest refuses; a restart is the update that needs
 // a stop; a replacement is the update that needs a new object); a reset,
 // which erases the component's own state; the order in which a shutdown or
 // a removal of several components stops them; `GraphState`; a process
@@ -344,9 +350,11 @@ module component_state {
     (CreationFailed, Disposing),  // removed
     (Blocked, Stopped),           // dependency met
     (Blocked, Disposing),         // dispose
+    (Blocked, Failed),            // new setting refused, or damaged object put back
     (Stopped, Blocked),           // dependency lost
     (Stopped, Starting),          // start
     (Stopped, Disposing),         // dispose
+    (Stopped, Failed),            // new setting refused, or damaged object put back
     (Starting, Running),          // ready
     (Starting, Quiescing),        // pause
     (Starting, Quiesced),         // held
@@ -1314,6 +1322,16 @@ module component_state {
   val documentedTransitions = COMPONENTS.forall(c =>
     s.before.get(c) == comp(c).state or TRANSITIONS.contains((s.before.get(c), comp(c).state)))
 
+  // [P2, P3] The component was at rest without a failure, and one step made
+  // it Failed.
+  def failedAtRest(c: int): bool =
+    Set(Stopped, Blocked).contains(s.before.get(c)) and comp(c).state == Failed
+
+  // [P2, P3] Only a change of a host makes a component at rest Failed. The
+  // table has that change of state, and no step of this model makes it: here
+  // a component is Failed only from Stopping.
+  val onlyAChangeOfAHostFailsAtRest = COMPONENTS.forall(c => not(failedAtRest(c)))
+
   // [P2] The graph calls a hook only in a state where that hook is valid.
   val hooksOnlyWhereValid = s.calls.forall(k => VALID_CALLS.contains((k.hook, k.from)))
 
@@ -1608,7 +1626,8 @@ module component_state {
     always((comp(c).state == Starting and s.requests == 1 and s.faults == RETRY_LIMIT + 1)
       implies comp(c).retries == 0)))
 
-  // Witnesses: the model makes each documented transition.
+  // Witnesses: the model makes each documented transition, apart from the two
+  // from rest to Failed. `unit_change.qnt` has the witnesses of those.
   // ------------------------------------------------------------------
 
   def moved(a: ComponentState, b: ComponentState): bool =
@@ -1819,6 +1838,7 @@ module component_state {
 // A producer and a component that takes input from it. The producer is to
 // run as soon as it is built; the other waits for a start request.
 // check: component_state_pair invariant documentedTransitions holds
+// check: component_state_pair invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_pair invariant hooksOnlyWhereValid holds
 // check: component_state_pair invariant initializationFailureOnlyFromCreating holds
 // check: component_state_pair invariant stateMatchesObject holds
@@ -1939,6 +1959,7 @@ module component_state_pair {
 // A chain of three. A failure or a stop of one component changes the state
 // of no component after it. A removal blocks the next one only.
 // check: component_state_chain invariant documentedTransitions holds
+// check: component_state_chain invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_chain invariant hooksOnlyWhereValid holds
 // check: component_state_chain invariant initializationFailureOnlyFromCreating holds
 // check: component_state_chain invariant stateMatchesObject holds
@@ -1992,6 +2013,7 @@ module component_state_chain {
 // One component that takes input from two producers: it can start only
 // while both are in the graph, and it stops when either leaves the graph.
 // check: component_state_fan_in invariant documentedTransitions holds
+// check: component_state_fan_in invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_fan_in invariant hooksOnlyWhereValid holds
 // check: component_state_fan_in invariant initializationFailureOnlyFromCreating holds
 // check: component_state_fan_in invariant stateMatchesObject holds
@@ -2042,6 +2064,7 @@ module component_state_fan_in {
 
 // One component with a limit of two retries.
 // check: component_state_retries invariant documentedTransitions holds
+// check: component_state_retries invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_retries invariant hooksOnlyWhereValid holds
 // check: component_state_retries invariant initializationFailureOnlyFromCreating holds
 // check: component_state_retries invariant stateMatchesObject holds
@@ -2102,6 +2125,7 @@ module component_state_retries {
 // A producer that is built with the resource, and a component that takes
 // input from it.
 // check: component_state_resource invariant documentedTransitions holds
+// check: component_state_resource invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_resource invariant hooksOnlyWhereValid holds
 // check: component_state_resource invariant initializationFailureOnlyFromCreating holds
 // check: component_state_resource invariant stateMatchesObject holds
@@ -2160,6 +2184,7 @@ module component_state_resource {
 // the resource. When the resource is removed and the subscriber does not
 // clean up, the subscriber holds the resource and its producer waits.
 // check: component_state_shared invariant documentedTransitions holds
+// check: component_state_shared invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_shared invariant hooksOnlyWhereValid holds
 // check: component_state_shared invariant initializationFailureOnlyFromCreating holds
 // check: component_state_shared invariant stateMatchesObject holds
@@ -2215,6 +2240,7 @@ module component_state_shared {
 // component is Blocked, and the list of what needs fixing names it until the
 // definition of one of them changes.
 // check: component_state_misfit invariant documentedTransitions holds
+// check: component_state_misfit invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_misfit invariant hooksOnlyWhereValid holds
 // check: component_state_misfit invariant initializationFailureOnlyFromCreating holds
 // check: component_state_misfit invariant stateMatchesObject holds
@@ -2269,6 +2295,7 @@ module component_state_misfit {
 // nothing about the other: one needs fixing while the other is Running, and
 // the graph is Settled.
 // check: component_state_apart invariant documentedTransitions holds
+// check: component_state_apart invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_apart invariant hooksOnlyWhereValid holds
 // check: component_state_apart invariant initializationFailureOnlyFromCreating holds
 // check: component_state_apart invariant stateMatchesObject holds

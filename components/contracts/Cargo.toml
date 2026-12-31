@@ -14,6 +14,16 @@ test-support = []
 otel-context = ["dep:opentelemetry", "dep:tracing-opentelemetry", "dep:opentelemetry_sdk"]
 # JSON Schema of the graph definition types.
 schema = ["dep:schemars"]
+# The component contract of the overhaul (lib/spec/overhaul/call-sites.md).
+# drasi-lib, drasi-graph-runner and the scripted components enable it. No
+# plugin uses it yet.
+component-contract = [
+    "dep:drasi-contracts-macros",
+    "dep:futures-util",
+    "dep:ref-cast",
+    "dep:schemars",
+    "dep:serde_path_to_error",
+]
 
 [dependencies]
 drasi-core-types = { workspace = true }
@@ -40,6 +50,10 @@ metrics = { workspace = true }
 tracing = "0.1"
 pin-project-lite = "0.2"
 schemars = { version = "1.2", optional = true }
+drasi-contracts-macros = { workspace = true, optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+ref-cast = { version = "1", optional = true }
+serde_path_to_error = { version = "0.1", optional = true }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"], optional = true }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false, optional = true }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"], optional = true }
@@ -50,7 +64,14 @@ workspace = true
 [dev-dependencies]
 futures = "0.3"
 ordered-float = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "test-util", "fs", "io-util", "net"] }
+tokio-stream = { version = "0.1", features = ["io-util"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 tracing-subscriber = { version = "0.3", features = ["registry"] }
 yaml_serde = "0.10"
+
+[[test]]
+name = "contract"
+path = "tests/contract/main.rs"
+required-features = ["component-contract", "test-support"]

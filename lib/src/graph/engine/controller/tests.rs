@@ -3,3 +3,7 @@
 
 mod command;
 mod execution_regression;
+mod instance_stop;
+mod logged;
+mod open_change;
+mod staged;

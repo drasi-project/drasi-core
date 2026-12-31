@@ -18,21 +18,27 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Operations {
-    #[cfg(test)]
-    pub(super) source_schema_capture_test_gate: Option<(
-        ComponentId,
-        Arc<tokio::sync::Notify>,
-        Arc<tokio::sync::Notify>,
-    )>,
     pub(super) lifecycle_contexts: BTreeMap<usize, crate::observability::ExecutionContext>,
     pub(super) futures: FuturesUnordered<BoxFuture<'static, Completion>>,
     pub(super) active: BTreeMap<usize, Active>,
+    /// What goes on with the staged object of a component, beside the operation in
+    /// `active`.
+    pub(super) staging: BTreeMap<usize, Staging>,
+    /// The components that get a new object ([`super::switch`]).
+    pub(super) switches: BTreeMap<usize, Switch>,
+    /// The objects that another one has replaced and that are not disposed yet.
+    pub(super) old_objects: BTreeMap<usize, OldObject>,
+    /// The readers that are to be at rest for the exchange of a sender, which loses the port
+    /// that they read (P7).
+    pub(super) held_for_a_sender: BTreeSet<usize>,
+    /// The all-or-nothing change that is open.
+    pub(super) open: Option<OpenChange>,
+    /// The changes that are answered when the switches of their components have ended.
+    pub(super) answering: Vec<Answering>,
     pub(super) starting: Vec<Starting>,
     pub(super) suspended_starts: BTreeSet<usize>,
     pub(super) stopping: Vec<Stopping>,
     pub(super) draining: Vec<Draining>,
-    pub(super) next_drain: u64,
-    pub(super) drain_futures: FuturesUnordered<BoxFuture<'static, DrainCompletion>>,
     /// Handle starts and stops waiting for a conflicting operation, in arrival order.
     pub(super) handle_requests: VecDeque<PendingHandleRequest>,
     pub(super) stop_after_abort: BTreeSet<usize>,
@@ -40,33 +46,35 @@ pub(super) struct Operations {
     /// hook runs in its own state: the Stop first, then the Dispose that
     /// this map holds for the component, with its retirement.
     pub(super) dispose_after_stop: BTreeMap<usize, Option<Retirement>>,
-    pub(super) propagated_stop: BTreeSet<usize>,
-    /// The members of `propagated_stop` that failed themselves: a failure
+    /// The components that failed and whose `stop` hook is due: a failure
     /// of a started component goes through Stopping, and the component is
-    /// Failed when its `stop` hook has returned.
+    /// Failed when the hook has returned.
     pub(super) failure_stop: BTreeSet<usize>,
+    /// The components whose `stop` hook failed and is due again, called by the graph
+    /// itself (P8).
+    pub(super) stop_again: BTreeSet<usize>,
+    /// The components that a change removed and that stay until a request, because their
+    /// `stop` or `dispose` failed for good. With whether the removal erases their data.
+    pub(super) kept: BTreeMap<ComponentId, bool>,
+    /// The components whose failure, or whose `stop` that failed, a retry of the present
+    /// reconciliation ends. Their start is due until it begins (`canRetryStart` and
+    /// `canAutoStart` in `spec/component_state.qnt`).
+    pub(super) retrying: BTreeSet<usize>,
+    /// The components whose last `stop` hook failed, and that stay Stopping.
+    pub(super) stop_failed: BTreeSet<usize>,
+    /// The failure for which a component stops, while the `stop` hook that it leads to has
+    /// failed: the component is Failed with it when a later call returns.
+    pub(super) failed_before_stop: BTreeMap<usize, ComponentFailure>,
     pub(super) exhausted: BTreeSet<usize>,
     pub(super) quiescing: BTreeSet<usize>,
     pub(super) paused: BTreeSet<usize>,
     pub(super) resume_after_quiesce: BTreeSet<usize>,
-    pub(super) invalidated_bindings: BTreeSet<usize>,
-    pub(super) control_futures: FuturesUnordered<BoxFuture<'static, ControlCompletion>>,
-    pub(super) control_handlers:
-        BTreeMap<usize, watch::Sender<Option<Arc<dyn crate::graph::ControlHandler>>>>,
-    pub(super) peer_controls: BTreeMap<usize, crate::graph::ComponentControl>,
-    pub(super) control_aborts: BTreeMap<usize, AbortHandle>,
-    pub(super) control_quiescing: BTreeSet<usize>,
-    pub(super) parked_controls: BTreeMap<usize, PeerDriver>,
     pub(super) pending_creation: BTreeMap<usize, Operation>,
     pub(super) creation_revision: Option<GraphRevision>,
     pub(super) creation_dirty: bool,
     pub(super) resource_revision: Option<GraphRevision>,
     pub(super) resources_dirty: bool,
-    pub(super) binding_revision: Option<GraphRevision>,
-    pub(super) bindings_dirty: bool,
     pub(super) pending_auto_start: BTreeMap<usize, PendingActivation>,
-    pub(super) connection_generations:
-        BTreeMap<(ComponentId, ComponentId), BTreeMap<super::super::EdgeDefinition, u64>>,
     pub(super) reconciliation: Option<ReconciliationReservation>,
     pub(super) retirements: FuturesUnordered<BoxFuture<'static, RetirementCompletion>>,
     pub(super) retiring: BTreeSet<usize>,
@@ -76,8 +84,6 @@ pub(super) struct Operations {
 
 pub(super) struct ReconciliationReservation {
     pub(super) components: BTreeSet<ComponentId>,
-    pub(super) resources: BTreeSet<super::super::ResourceId>,
-    pub(super) resource_instances: Vec<super::super::specification::ResourceScopeIdentity>,
     pub(super) committed: bool,
 }
 
@@ -102,107 +108,119 @@ impl ReconciliationReservation {
                         .is_some_and(|node| !node.started)
         };
         match command {
-            Command::RetiredResources(_)
-            | Command::RecoveryReport { .. }
-            | Command::Preview { .. }
-            | Command::Health { .. }
-            | Command::ObserveResources { .. }
+            Command::Preview { .. }
             | Command::ObservePlugin { .. }
-            | Command::ProtectComponents { .. } => true,
+            | Command::RetryNewObject { .. }
+            | Command::InstanceStarts { .. }
+            | Command::IsToRun { .. }
+            | Command::ApplyChange { .. }
+            | Command::PutBackChange { .. }
+            | Command::EndChange { .. }
+            | Command::CaughtUp(_) => true,
             #[cfg(test)]
             Command::AutoStart => true,
-            #[cfg(test)]
-            Command::SourceSchemaCaptureTestGate { .. } => true,
-            Command::ForceCancel { .. } => true,
             Command::Start { selection, .. } | Command::Quiesce { selection, .. } => {
                 disjoint(selection)
             }
-            Command::Stop { selection, .. } => select(graph, selection).map_or(true, |selected| {
-                selected
-                    .iter()
-                    .all(|index| stoppable(graph.nodes[*index].descriptor.id()))
-            }),
-            Command::HandleStart { component, .. } | Command::ControlHandler { component, .. } => {
-                !self.components.contains(component)
-            }
+            Command::HandleStart { component, .. } => !self.components.contains(component),
             Command::HandleStop { component, .. } => stoppable(component),
-            Command::Subscriptions {
-                subscriber: Some((component, generation)),
-                connections,
-                ..
-            } => {
-                observed.components.get(component).is_some_and(|node| {
-                    node.generation == *generation && node.realization == RealizationState::Creating
-                }) && (self.committed
-                    || !self.components.contains(component)
-                        && connections
-                            .iter()
-                            .all(|(from, _)| !self.components.contains(from)))
-            }
             Command::StartMembers { members, .. } => {
                 members.keys().all(|id| !self.components.contains(id))
             }
             Command::StopMembers { members, .. } => members.keys().all(stoppable),
-            Command::Add { addition, .. } => {
-                let reserved = |id: &super::super::ResourceId| {
-                    self.resources.contains(id)
-                        || graph.resource_handles.get(id).is_some_and(|handle| {
-                            self.resource_instances
-                                .iter()
-                                .any(|identity| identity.matches(handle))
-                        })
-                };
-                let dependencies_clear = match &addition.definition.construction {
-                    super::super::ComponentConstruction::Factory(specification) => {
-                        specification
-                            .dependencies
-                            .values()
-                            .flatten()
-                            .all(|id| !reserved(id))
-                            && specification
-                                .configuration
-                                .values()
-                                .all(|value| !value.resources().into_iter().any(reserved))
-                    }
-                    super::super::ComponentConstruction::External { .. } => true,
-                };
-                self.committed
-                    && !self
-                        .components
-                        .contains(addition.definition.descriptor.id())
-                    && addition
-                        .resources
-                        .iter()
-                        .all(|resource| !self.resources.contains(&resource.id))
-                    && addition.bindings.resources.keys().all(|id| !reserved(id))
-                    && dependencies_clear
-                    && (!self
-                        .resources
-                        .iter()
-                        .any(|id| graph.tasks.resources.contains(id))
-                        || addition.bindings.resources.is_empty())
-                    && addition.bindings.resources.values().all(|handle| {
-                        !self
-                            .resource_instances
-                            .iter()
-                            .any(|identity| identity.matches(handle))
-                            && !graph.resource_handles.iter().any(|(id, current)| {
-                                self.resources.contains(id)
-                                    && (current.same_instance(handle)
-                                        || super::super::resources::same_provider(current, handle))
-                            })
-                    })
-            }
             _ => false,
         }
     }
 }
 
 impl Operations {
+    /// Publishes which components the graph is about to start by itself, when that
+    /// changed. A queued start whose producer has to run and does not is not one: it
+    /// waits for a change.
+    ///
+    /// So it does with what it still does for the new and the old objects.
+    pub(super) fn publish_next_steps(&self, graph: &mut Graph) {
+        let observed = graph.observed();
+        let mut due = im::OrdSet::new();
+        // Producers first.
+        for index in &graph.order {
+            let id = graph.nodes[*index].descriptor.id();
+            let is_queued = self.pending_auto_start.contains_key(index)
+                || self.retrying.contains(index)
+                || self
+                    .starting
+                    .iter()
+                    .any(|group| group.pending.contains(index));
+            let queued = is_queued && starts_by_itself(graph, id)
+                || self.is_to_run_after_switch(graph, *index);
+            if !queued {
+                continue;
+            }
+            let failed = observed.components.get(id);
+            if failed.is_some_and(|it| it.failure.is_none()) {
+                due.insert(id.clone());
+            }
+        }
+        let new_objects = self.new_objects(graph);
+        let open_change = self.open_change_status();
+        let change_is_as_told = graph.open_change.as_deref() == open_change;
+        if graph.due_starts != due || graph.new_objects != new_objects || !change_is_as_told {
+            if !change_is_as_told {
+                graph.open_change = open_change.cloned().map(Arc::new);
+            }
+            graph.due_starts = due;
+            graph.new_objects = new_objects;
+            super::super::registry::publish(graph);
+        }
+    }
+
+    /// The start of the component is due from the next publication on, if it is to run.
+    pub(super) fn retries_the_start(&mut self, graph: &mut Graph, index: usize) {
+        let id = graph.nodes[index].descriptor.id().clone();
+        if starts_by_itself(graph, &id) {
+            self.retrying.insert(index);
+            graph.due_starts.insert(id);
+        }
+    }
+
+    /// The reconciliation has ended. It can have ended before it started what it retried.
+    pub(super) fn starts_what_was_retried(&mut self, graph: &Graph) {
+        for index in std::mem::take(&mut self.retrying) {
+            let id = graph.nodes[index].descriptor.id();
+            let observed = graph.observed();
+            let rests = observed.components.get(id).is_some_and(|node| {
+                node.realization == RealizationState::Created
+                    && node.lifecycle == ComponentLifecycle::Stopped
+                    && node.failure.is_none()
+                    && node.waiting_for.is_empty()
+            });
+            if rests && starts_by_itself(graph, id) && !self.switches.contains_key(&index) {
+                self.pending_auto_start.entry(index).or_default();
+            }
+        }
+    }
+
+    /// Whether the component does its work, or gets ready for it.
+    pub(super) fn works(&self, graph: &Graph, id: &ComponentId) -> bool {
+        let active = graph.ids.get(id).and_then(|index| self.active.get(index));
+        active.is_some_and(|active| active.operation == Operation::Process)
+    }
+
+    /// Forgets the component at `index`, which leaves the graph or is built anew.
+    pub(super) fn forget(&mut self, index: usize) {
+        self.pending_creation.remove(&index);
+        self.pending_auto_start.remove(&index);
+        self.stop_again.remove(&index);
+        self.retrying.remove(&index);
+        self.stop_failed.remove(&index);
+        self.failed_before_stop.remove(&index);
+        self.exhausted.remove(&index);
+        self.paused.remove(&index);
+    }
+
     pub(super) fn dependencies_changed(&mut self) {
         self.creation_dirty = true;
         self.resources_dirty = true;
-        self.bindings_dirty = true;
     }
 
     pub(super) fn complete_retirement(
@@ -231,10 +249,7 @@ impl Operations {
                             self.stop_after_abort.insert(*index);
                         }
                     }
-                    if let Some(abort) = self.control_aborts.get(index) {
-                        abort.abort();
-                    }
-                    self.propagated_stop.insert(*index);
+                    self.failure_stop.insert(*index);
                 }
             }
             // The stop of each damaged component follows: one that is
@@ -266,10 +281,9 @@ impl Operations {
                 }
             });
             for index in affected {
-                if graph.components[index].damage().is_some() {
-                    if let Err(error) = self.propagate(graph, index) {
-                        log::error!("Cannot propagate retirement quarantine: {error}");
-                    }
+                let slot = &graph.components[index];
+                if slot.damage().is_some() && super::stop::stops(graph, &slot.id) {
+                    self.failure_stop.insert(index);
                 }
             }
         }
@@ -283,7 +297,8 @@ impl Operations {
     /// running) wait for their own later activation, so an unfinished sibling's
     /// Start, possibly waiting on those members, must not keep them reserved.
     pub(super) fn conflicts(&self, selected: &BTreeSet<usize>, starts: bool) -> bool {
-        !selected.is_disjoint(&self.retiring)
+        self.conflicts_with_groups(selected)
+            || (starts && selected.iter().any(|index| self.holds_starts(*index)))
             || (starts
                 && self.starting.iter().any(|group| {
                     selected.iter().any(|index| {
@@ -295,6 +310,11 @@ impl Operations {
                                     .is_some_and(|active| active.operation == Operation::Start)
                     })
                 }))
+    }
+
+    /// Whether a stop, a pause or a retirement reserves any of `selected`.
+    pub(super) fn conflicts_with_groups(&self, selected: &BTreeSet<usize>) -> bool {
+        !selected.is_disjoint(&self.retiring)
             || self
                 .stopping
                 .iter()
@@ -302,6 +322,6 @@ impl Operations {
             || self
                 .draining
                 .iter()
-                .any(|group| group.feedback.is_some() || !group.selected.is_disjoint(selected))
+                .any(|group| !group.selected.is_disjoint(selected))
     }
 }

@@ -23,6 +23,7 @@ use std::{
 };
 
 use chrono::{NaiveDate, NaiveTime, TimeZone};
+use drasi_contracts::graph::exchange::ResultDiff;
 use drasi_core::{
     evaluation::{
         context::{QueryPartEvaluationContext, QueryVariables},
@@ -33,7 +34,7 @@ use drasi_core::{
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
-use drasi_lib::{channels::ResultDiff, graph::*};
+use drasi_lib::graph::*;
 use drasi_query_ast::ast::{self, BinaryExpression, Literal, UnaryExpression};
 
 fn test_projector(dataset: &str) -> ResultNodeProjector {

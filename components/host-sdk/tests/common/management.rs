@@ -65,9 +65,7 @@ pub async fn converged(core: &DrasiLib) -> drasi_lib::Result<bool> {
                     && match actual.lifecycle {
                         ComponentLifecycle::Running => true,
                         ComponentLifecycle::Stopped => {
-                            actual.lifecycle_requested
-                                || !status.running
-                                || !node.lifecycle.auto_start
+                            !actual.to_run || !status.running
                         }
                         _ => false,
                     }

@@ -2,7 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::super::super::*;
+use crate::graph::GraphSelection;
+use crate::test_fixtures::scripted;
 use crate::{DrasiLib, ShutdownCompletion};
+use drasi_scripted_components::{Hook, Scripts};
 use std::sync::{atomic::AtomicUsize, Mutex as StdMutex, Weak};
 use tokio::sync::{Notify, Semaphore};
 
@@ -27,8 +30,8 @@ struct ProbeStore {
 
 #[async_trait::async_trait]
 impl ConfigurationStore for ProbeStore {
-    fn capabilities(&self) -> crate::graph::InstanceClaims {
-        self.inner.capabilities()
+    fn is_persistent(&self) -> bool {
+        self.inner.is_persistent()
     }
 
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {
@@ -95,6 +98,10 @@ impl ConfigurationSession for ProbeSession {
             .await
     }
 
+    async fn end_change(&self, revision: u64) -> Result<CommittedConfiguration> {
+        self.inner.end_change(revision).await
+    }
+
     async fn receipt(&self, request_id: &str) -> Result<Option<AcceptanceReceipt>> {
         self.inner.receipt(request_id).await
     }
@@ -153,8 +160,9 @@ fn builder(store: &Arc<ProbeStore>) -> crate::DrasiLibBuilder {
     DrasiLib::builder()
         .with_id("shutdown-outcome")
         .with_configuration_store(store.clone())
-        .with_shutdown_timeout_ms(1_000)
-        .with_cleanup_timeout_ms(30_000)
+        .with_definition_yaml(
+            "version: 1\ninstance: {shutdownTimeoutMs: 1000, cleanupTimeoutMs: 30000}",
+        )
 }
 
 fn assert_join_panic(error: &crate::DrasiError) {
@@ -302,23 +310,22 @@ impl ResourceCleanup for HeldResource {
     }
 }
 
-fn resource_batch(resource: Arc<HeldResource>) -> GraphResult<ComponentBatch> {
+/// The declaration of the resource, and the resource itself.
+fn held(resource: Arc<HeldResource>) -> GraphResult<(ResourceSpecification, TopologyBindings)> {
     let id = ResourceId::try_new("held-shutdown-resource")?;
-    ComponentBatch::builder()
-        .declare_resource(ResourceSpecification {
-            id: id.clone(),
-            purpose: ResourcePurpose::State,
-            ownership: ResourceOwnership::Graph,
-            binding: "held-shutdown-resource".into(),
-        })?
-        .provide_resource(
-            id,
-            ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource),
-        )?
-        .build()
+    let specification = ResourceSpecification {
+        id: id.clone(),
+        purpose: ResourcePurpose::State,
+        ownership: ResourceOwnership::Graph,
+        binding: "held-shutdown-resource".into(),
+    };
+    let mut bindings = TopologyBindings::default();
+    let handle = ResourceHandle::new(ResourcePurpose::State, resource.clone());
+    bindings.resources.insert(id, handle.with_cleanup(resource));
+    Ok((specification, bindings))
 }
 
-async fn pending_resource_cleanup(adopted: bool) -> Result<()> {
+async fn pending_resource_cleanup() -> Result<()> {
     let store = Arc::new(ProbeStore::default());
     let calls = Arc::new(AtomicUsize::new(0));
     let release = Arc::new(Semaphore::new(0));
@@ -327,14 +334,22 @@ async fn pending_resource_cleanup(adopted: bool) -> Result<()> {
         release: release.clone(),
     });
     let weak = Arc::downgrade(&resource);
-    let batch = resource_batch(resource)?;
-    let core = if adopted {
-        builder(&store).with_components(batch).build().await?
-    } else {
-        let core = builder(&store).build().await?;
-        core.instance_graph.retain(batch, None);
-        core
-    };
+    let core = builder(&store).build().await?;
+    let control = core.instance_graph.get().await?.control();
+    let previous = control.desired_snapshot().select(GraphSelection::All)?;
+    let mut desired = previous.clone();
+    let (specification, bindings) = held(resource)?;
+    desired.resources.push(specification);
+    let manager = control.management_control();
+    let taken = manager.reconcile_components(
+        previous,
+        desired,
+        bindings,
+        None,
+        BTreeSet::new(),
+        BTreeMap::new(),
+    );
+    taken.await?.ensure_committed()?;
     let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
     outcome
@@ -350,6 +365,77 @@ async fn pending_resource_cleanup(adopted: bool) -> Result<()> {
         outcome.result?;
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
+    assert!(weak.upgrade().is_none());
+    Ok(())
+}
+
+/// A shutdown that cancels the graph while it takes a resource that it was given cleans the
+/// resource up once. The gate holds the reconciliation where it has the resource and the
+/// graph has not: it waits for the stop of a component that it removes.
+async fn shutdown_while_the_graph_takes_a_resource() -> Result<()> {
+    let store = Arc::new(ProbeStore::default());
+    let scripts = Scripts::new();
+    let service = scripts.script("service");
+    let stop = service.hold(Hook::Stop);
+    let core = scripted::builder(&scripts)
+        .with_configuration_store(store.clone())
+        .with_definition_yaml(
+            "version: 1\ninstance: {shutdownTimeoutMs: 1000, cleanupTimeoutMs: 30000}",
+        )
+        .with_source("service", scripted::source(true))
+        .build()
+        .await?;
+    core.start().await?;
+    service.wait_count(Hook::Run, 1).await.unwrap();
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(Semaphore::new(0));
+    let resource = Arc::new(HeldResource {
+        calls: calls.clone(),
+        release: release.clone(),
+    });
+    let weak = Arc::downgrade(&resource);
+    let control = core.instance_graph.get().await?.control();
+    let (specification, bindings) = held(resource)?;
+    let previous = control.desired_snapshot().select(GraphSelection::All)?;
+    let mut desired = previous.clone();
+    desired.components.clear();
+    desired.resources.push(specification);
+    let manager = control.management_control();
+    let mut taking = Box::pin(manager.reconcile_components(
+        previous,
+        desired,
+        bindings,
+        None,
+        BTreeSet::new(),
+        BTreeMap::new(),
+    ));
+    tokio::select! {
+        result = &mut taking => panic!("the reconciliation passed its gate: {result:?}"),
+        entered = stop.entered() => entered.unwrap(),
+    }
+    // What the shutdown does when its own stop of the graph has ended.
+    control.cancel();
+    assert!(matches!(taking.await, Err(GraphError::Cancelled)));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    stop.release();
+
+    let outcome = core.shutdown().await;
+    assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
+    // The graph is the one owner of the resource, so the one limit of the shutdown is met
+    // while its clean-up is held, and the graph says so.
+    let error = format!("{:?}", outcome.result.unwrap_err());
+    assert!(error.contains("releasing rejected resources"), "{error}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // For one call of the cleanup, and not for a second one.
+    release.add_permits(1);
+    for _ in 0..2 {
+        let outcome = core.shutdown().await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
+        outcome.result?;
+    }
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().is_none());
     Ok(())
@@ -453,12 +539,12 @@ shutdown_outcome_flavors!(
 shutdown_outcome_flavors!(
     shutdown_outcome_graph_resource_current_thread,
     shutdown_outcome_graph_resource_multi_thread,
-    pending_resource_cleanup(true)
+    pending_resource_cleanup()
 );
 shutdown_outcome_flavors!(
-    shutdown_outcome_pending_batch_current_thread,
-    shutdown_outcome_pending_batch_multi_thread,
-    pending_resource_cleanup(false)
+    shutdown_outcome_cleans_a_resource_once_current_thread,
+    shutdown_outcome_cleans_a_resource_once_multi_thread,
+    shutdown_while_the_graph_takes_a_resource()
 );
 shutdown_outcome_flavors!(
     shutdown_outcome_pending_worker_current_thread,

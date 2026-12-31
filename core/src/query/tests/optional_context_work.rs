@@ -13,7 +13,6 @@ use serde_json::json;
 use crate::{
     evaluation::{context::QueryPartEvaluationContext, functions::FunctionRegistry},
     in_memory_index::in_memory_element_index::InMemoryElementIndex,
-    index_cache::cached_element_index::CachedElementIndex,
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, QueryBuilderError},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
@@ -83,7 +82,6 @@ async fn join_setup_failure_preserves_the_provider_error() {
     });
     let indexes: Vec<Arc<dyn ElementIndex>> = vec![
         failing.clone(),
-        Arc::new(CachedElementIndex::new(failing.clone(), 32)),
         Arc::new(crate::graph::ScopedIndex::from_arc(
             failing,
             Arc::new(crate::graph::BlockingScope::default()),

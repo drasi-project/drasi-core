@@ -5,25 +5,22 @@
 //!
 //! With [`super::super::HostFacts::predictable_component_ids`], a new
 //! component without an `id` gets an ID derived from what makes it the same
-//! component: the instance ID, its name, its kind, its state fingerprint
-//! with its version (7.3), the IDs of its producers and the name and kind of
-//! each store it is bound to. Feedback and control connections are left
+//! component: the instance ID, its name, its kind, its entry with the settings
+//! resolved, the IDs of its producers and the name and kind of each store it is
+//! bound to. Feedback and control connections are left
 //! out, so the derivation is not recursive.
 //!
 //! The compile runs in passes, in dependency order. Each pass gives every new
 //! component whose ID is not derived yet a placeholder named after it, which
 //! every run gives alike, and the others the IDs derived so far. It derives
 //! the IDs of the new components whose producers have their own IDs in it,
-//! from the fingerprints and graph facts it learns. A component's ID is so
-//! derived from the fingerprint it has with its producers' IDs, the same
-//! whether a producer is new in the same change or was there before (a
-//! query's state fingerprint holds its inputs' IDs). A last pass compiles
-//! with every ID.
+//! so an ID is the same whether a producer is new in the same change or was
+//! there before. A last pass compiles with every ID.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::error::Location;
-use super::super::{DefinitionIssue, GraphDefinition, ResourceRole, RoleSection};
+use super::super::{ComponentEntry, DefinitionIssue, GraphDefinition, ResourceRole, RoleSection};
 use super::CompileContext;
 use crate::graph::{self as g};
 use crate::management::{DesiredInstance, ResourceOrigin};
@@ -43,7 +40,8 @@ pub(crate) struct IdFacts<'a> {
     pub(crate) instance_id: &'a str,
     pub(crate) name: &'a str,
     pub(crate) kind: &'a str,
-    pub(crate) fingerprints: &'a drasi_contracts::Fingerprints,
+    /// The digest of its entry ([`entry_digest`]).
+    pub(crate) entry: &'a drasi_contracts::Fingerprint,
     /// The name and kind of each store the component is bound to.
     pub(crate) stores: &'a BTreeSet<(String, String)>,
     /// The name of each producer and bootstrap provider it waits for, as
@@ -55,7 +53,6 @@ pub(crate) struct IdFacts<'a> {
 /// The predictable ID of a component with `facts`, whose producers (feedback
 /// and control connections left out) have the IDs `producers`.
 pub(crate) fn predictable_id(facts: &IdFacts<'_>, producers: &BTreeSet<String>) -> g::ComponentId {
-    let version = facts.fingerprints.version.to_string();
     let stores: Vec<String> = facts
         .stores
         .iter()
@@ -65,13 +62,25 @@ pub(crate) fn predictable_id(facts: &IdFacts<'_>, producers: &BTreeSet<String>) 
         ("instance", facts.instance_id),
         ("name", facts.name),
         ("kind", facts.kind),
-        ("fingerprintVersion", version.as_str()),
-        ("stateFingerprint", facts.fingerprints.state.as_str()),
+        ("entry", facts.entry.as_str()),
     ];
     fields.extend(producers.iter().map(|id| ("producer", id.as_str())));
     fields.extend(stores.iter().map(|store| ("store", store.as_str())));
     fields.extend(facts.awaits.iter().map(|name| ("awaits", name.as_str())));
     g::ComponentId::predictable(fields)
+}
+
+/// The digest of an entry with its settings resolved: all of it except `description` and
+/// `autoStart`, which do not change the component, and `id`, `inputs` and `bootstrap`, because
+/// the IDs of the producers are a fact of their own.
+fn entry_digest(entry: &ComponentEntry) -> drasi_contracts::Fingerprint {
+    let mut value = serde_json::to_value(entry).unwrap_or_default();
+    if let Some(members) = value.as_object_mut() {
+        for omitted in ["description", "autoStart", "id", "inputs", "bootstrap"] {
+            members.remove(omitted);
+        }
+    }
+    drasi_contracts::Fingerprint::of(1, &value)
 }
 
 /// Derives, from the pass `pass` of `definition` (settings resolved), the
@@ -210,12 +219,6 @@ fn derive_one(
     let entry = RoleSection::ALL
         .iter()
         .find_map(|section| definition.section(*section).get(name))?;
-    // The fingerprints over the values of this pass: the plugin's, else the
-    // fallback over the entry with its settings resolved.
-    let check = super::super::CheckContext::new(context.factories, context.providers, context.host);
-    let fingerprints = super::super::compatibility::stored_declaration(pass, &check, placeholder)
-        .and_then(|declaration| declaration.fingerprints)
-        .unwrap_or_else(|| super::super::fallback_fingerprints(entry));
     let stores = bound_stores(pass, component);
     let awaits: BTreeSet<String> = pass
         .configuration
@@ -227,7 +230,18 @@ fn derive_one(
                 .awaiting
                 .inputs
                 .iter()
-                .map(|input| crate::management::awaited_producer(&input.entry).to_owned())
+                .map(|input| {
+                    // A producer that is present is kept by an ID, which may still be a
+                    // placeholder.
+                    let mut components = pass.topology.components.iter();
+                    let present = input.producer.as_ref().and_then(|id| {
+                        components.find(|component| component.descriptor.id() == id)
+                    });
+                    present.map_or_else(
+                        || input.entry.from().to_owned(),
+                        |producer| producer.name.to_string(),
+                    )
+                })
                 .chain(
                     record
                         .awaiting
@@ -242,7 +256,7 @@ fn derive_one(
             instance_id: context.instance_id,
             name,
             kind: &entry.kind,
-            fingerprints: &fingerprints,
+            entry: &entry_digest(entry),
             stores: &stores,
             awaits: &awaits,
         },

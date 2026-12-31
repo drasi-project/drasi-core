@@ -1,0 +1,1090 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Carries out the lines of a script through the public API of DrasiLib, as a host does, and
+//! remembers what the host asked for. `checks.rs` compares that with what the graph says.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Display,
+    future::Future,
+    time::{Duration, Instant},
+};
+
+use drasi_continuous_model_query::continuous_query::ContinuousQuery;
+use drasi_lib::{
+    definition::{GraphDefinition, GraphDefinitionExt},
+    graph::LifecycleState,
+    management::{ApplyOutcome, Request},
+    status::{Cause, ComponentFilter, ComponentInfo, ComponentMetrics, Fix, Flow, Started},
+    DrasiError,
+};
+use drasi_scripted_components::Scripts;
+use drasi_test_graph::{
+    prelude::{Change, Error, Node, PushError, SourceTime},
+    Call, Gate, Hook, Keep, Outcome, Script, TestGraph, BEGINNING,
+};
+
+use crate::{
+    checks::Reached,
+    graphs::{Graph, Models, Role, Settings},
+    script::{Edit, Fails, Line, Write, ROWS},
+};
+
+/// For an answer that the graph owes at once.
+const LIMIT: Duration = Duration::from_secs(10);
+/// A slower answer is no finding, and the output tells it.
+const SLOW: Duration = Duration::from_secs(2);
+
+/// A rule that does not hold, and what was read.
+#[derive(Debug)]
+pub struct Finding {
+    pub rule: &'static str,
+    pub read: String,
+}
+
+pub type Checked<T = ()> = Result<T, Finding>;
+
+pub fn finding<T>(rule: &'static str, read: impl Into<String>) -> Checked<T> {
+    let read = read.into();
+    Err(Finding { rule, read })
+}
+
+/// A read that every host can make at any time.
+fn read<T>(answer: Result<T, impl Display>) -> Checked<T> {
+    answer.or_else(|error| finding("a read is always answered", error.to_string()))
+}
+
+/// A failure that a line asked for: the call `number` of the hook.
+pub struct Arm {
+    pub component: usize,
+    pub hook: Hook,
+    pub number: usize,
+    pub how: Fails,
+}
+
+impl Arm {
+    /// The place of the call that failed, among all calls.
+    pub fn fired(&self, graph: &Graph, calls: &[Call]) -> Option<usize> {
+        let name = graph.name_of(self.component);
+        let mine = |(_, call): &(usize, &Call)| call.component == name && call.hook == self.hook;
+        let mut calls = calls.iter().enumerate().filter(mine);
+        calls.nth(self.number - 1).map(|(at, _)| at)
+    }
+}
+
+/// The rows of the system behind a source. They outlive every object of the source, so a new
+/// object can give them again.
+#[derive(Default)]
+struct Outside {
+    /// The end of its log.
+    position: u64,
+    /// The value and the time of each row.
+    rows: BTreeMap<String, (u64, SourceTime)>,
+    /// What the log has and the source has not told: it stopped in the same moment.
+    not_told: Vec<(u64, Change)>,
+}
+
+/// What the lines since the last rest did.
+#[derive(Default)]
+pub struct Since {
+    /// The number of calls at the last rest.
+    pub mark: usize,
+    /// The components that the user named in a request or in a change.
+    pub asked: BTreeSet<usize>,
+    /// Those of a request.
+    pub requested: BTreeSet<usize>,
+    /// Those that can be on their way to another state without another request.
+    pub moving: BTreeSet<usize>,
+    /// The readers of a component that was added or removed.
+    pub near: BTreeSet<usize>,
+    /// The edits of the accepted changes.
+    pub edits: Vec<(usize, Edit)>,
+    /// Those of a change that found the graph at rest.
+    pub planned: Vec<(usize, Edit)>,
+}
+
+pub struct Run<'a> {
+    pub graph: &'a Graph,
+    pub test: TestGraph,
+    scripts: Scripts,
+    outside: BTreeMap<usize, Outside>,
+    /// Each change has a value of its own.
+    next_value: u64,
+    /// The values of the pushes that the graph refused.
+    pub refused: BTreeSet<u64>,
+    /// The components that are in the graph, with the settings of each.
+    pub there: Vec<bool>,
+    pub settings: Vec<Settings>,
+    /// Whether the user wants the component to run. None when an answer left it open.
+    pub to_run: Vec<Option<bool>>,
+    pub flow: Vec<Flow>,
+    gate: Option<Gate>,
+    /// The state at the last request, when the graph was at rest.
+    state_before: Option<LifecycleState>,
+    pub arms: Vec<Arm>,
+    /// The calls that panicked before the last rest.
+    pub panics: BTreeSet<usize>,
+    /// The number of calls at each command that can cut a step, and its component.
+    pub commands: Vec<(usize, usize)>,
+    pub since: Since,
+    /// The graph as the last rest left it.
+    pub before: Option<Seen>,
+    /// The components that were too slow and that nobody has started since.
+    pub slow: BTreeSet<usize>,
+    /// What the last accepted change said would wait, and the number of calls then.
+    pub will_wait: Option<(Vec<Cause>, usize)>,
+    /// Nothing happened since the last rest.
+    pub is_at_rest: bool,
+    pub reached: Reached,
+    /// The longest wait for a rest.
+    pub longest: Duration,
+    /// Answers that took more than [`SLOW`].
+    pub notes: Vec<String>,
+}
+
+/// What a host sees of the graph at one moment.
+#[derive(Clone)]
+pub struct Seen {
+    pub calls: Vec<Call>,
+    /// By the place in the table. None when the graph does not have the component.
+    pub infos: Vec<Option<ComponentInfo>>,
+    pub metrics: Vec<Option<ComponentMetrics>>,
+    pub causes: Vec<Cause>,
+}
+
+impl Seen {
+    pub fn state(&self, component: usize) -> Option<LifecycleState> {
+        self.infos[component].as_ref().map(|info| info.state)
+    }
+
+    /// Data flows through it (G1).
+    pub fn processes(&self, component: usize) -> bool {
+        let info = self.infos[component].as_ref();
+        info.is_some_and(is_on)
+    }
+
+    pub fn sent(&self, component: usize) -> Option<u64> {
+        let metrics = self.metrics[component].as_ref()?;
+        metrics.outputs.first().map(|port| port.sent)
+    }
+}
+
+fn is_on(info: &ComponentInfo) -> bool {
+    info.state == LifecycleState::Running && info.flow == Flow::On
+}
+
+impl<'a> Run<'a> {
+    /// Builds the graph and starts it, each source with its marker row.
+    pub async fn begin(graph: &'a Graph) -> Checked<Run<'a>> {
+        let settings = vec![Settings::default(); graph.components.len()];
+        let entries = graph.all().map(|it| (it, graph.entry(it, settings[it])));
+        let mut setup = TestGraph::from_yaml(graph.yaml(entries)).not_started();
+        if graph.models == Models::Queries {
+            setup = setup.with_component::<ContinuousQuery>();
+        }
+        let test = read(setup.await)?;
+        let scripts = Scripts::of(test.core().id());
+        let mut run = Self {
+            graph,
+            test,
+            scripts,
+            outside: BTreeMap::new(),
+            next_value: 1,
+            refused: BTreeSet::new(),
+            there: vec![true; settings.len()],
+            to_run: vec![Some(true); settings.len()],
+            flow: vec![Flow::On; settings.len()],
+            settings,
+            gate: None,
+            state_before: None,
+            arms: Vec::new(),
+            panics: BTreeSet::new(),
+            commands: Vec::new(),
+            since: Since::default(),
+            before: None,
+            slow: BTreeSet::new(),
+            will_wait: None,
+            is_at_rest: false,
+            reached: Reached::default(),
+            longest: Duration::ZERO,
+            notes: Vec::new(),
+        };
+        for source in graph.of_role(Role::Source) {
+            let marker = run.new_row(&run.id_of(source, 0));
+            let mut outside = Outside::default();
+            outside.rows.insert(marker.0, (marker.1, marker.2));
+            run.outside.insert(source, outside);
+            run.shows(source);
+        }
+        for model in graph.of_role(Role::Model) {
+            run.script(model).keep(Keep::Last);
+        }
+        let started = run.test.start().await;
+        started.or_else(|error| finding("P13", format!("the first start: {error}")))?;
+        run.rest().await?;
+        Ok(run)
+    }
+
+    pub fn script(&self, component: usize) -> Script {
+        self.test.script(self.graph.name_of(component))
+    }
+
+    /// The rows that the system behind the source has now.
+    pub fn rows(&self, source: usize) -> impl Iterator<Item = (String, u64)> + '_ {
+        let rows = self.outside[&source].rows.iter();
+        rows.map(|(id, (value, _))| (id.clone(), *value))
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.scripts.calls()
+    }
+
+    pub async fn info(&self, component: usize) -> Checked<Option<ComponentInfo>> {
+        let name = self.graph.name_of(component);
+        match self.test.core().component(name).await {
+            Err(DrasiError::NotFound { .. }) => Ok(None),
+            answer => read(answer).map(Some),
+        }
+    }
+
+    pub async fn look(&self) -> Checked<Seen> {
+        let core = self.test.core();
+        let mut infos = read(core.components(ComponentFilter::all()).await)?;
+        let mut metrics = read(core.progress_metrics())?;
+        let names = || self.graph.components.iter().map(|it| it.name);
+        let infos = names().map(|name| {
+            let place = infos.iter().position(|it| it.name == name);
+            place.map(|place| infos.swap_remove(place))
+        });
+        let metrics = names().map(|name| {
+            let place = metrics.iter().position(|it| it.name == name);
+            place.map(|place| metrics.swap_remove(place))
+        });
+        Ok(Seen {
+            calls: self.calls(),
+            infos: infos.collect(),
+            metrics: metrics.collect(),
+            causes: read(core.needs_fixing().await)?,
+        })
+    }
+
+    /// Waits for an answer that the graph owes at once.
+    async fn at_once<T>(
+        notes: &mut Vec<String>,
+        rule: &'static str,
+        what: String,
+        answer: impl Future<Output = T>,
+    ) -> Checked<T> {
+        let began = Instant::now();
+        let Ok(answer) = tokio::time::timeout(LIMIT, answer).await else {
+            return finding(rule, format!("no answer within {LIMIT:?}: {what}"));
+        };
+        let took = began.elapsed();
+        if took > SLOW {
+            notes.push(format!("{what} took {took:?}"));
+        }
+        Ok(answer)
+    }
+
+    /// Carries out one line, and checks what holds after each line.
+    pub async fn line(&mut self, line: &Line) -> Checked {
+        match line {
+            Line::Push {
+                source,
+                writes,
+                apart,
+            } => {
+                for write in writes {
+                    self.push(*source, *write).await?;
+                    if *apart {
+                        for _ in 0..50 {
+                            tokio::task::yield_now().await;
+                        }
+                    }
+                }
+            }
+            Line::Fail(component, hook, how) => self.fail(*component, *hook, *how).await?,
+            Line::Hold(component) => {
+                self.gate = Some(self.script(*component).hold_step());
+            }
+            Line::Release => self.release(),
+            Line::Start(component) => self.start(*component).await?,
+            Line::Stop(component) => self.stop(*component).await?,
+            Line::Retry(component) => self.retry(*component).await?,
+            Line::Switch(component, flow) => self.switch(*component, *flow).await?,
+            Line::Change(edits) => self.change(edits).await?,
+            Line::WrongSetting(component) => {
+                let mut entry = self.graph.entry(*component, self.settings[*component]);
+                entry["config"]["nobodyKnowsThis"] = 1.into();
+                self.wrong_change(*component, entry).await?;
+            }
+            Line::WrongPort(component) => {
+                let mut entry = self.graph.entry(*component, self.settings[*component]);
+                entry["inputs"][0]["toPort"] = "nobody-has-this".into();
+                self.wrong_change(*component, entry).await?;
+            }
+            Line::Advance(ms) => read(self.test.advance(Duration::from_millis(*ms)).await)?,
+            Line::Rest => self.rest().await?,
+            Line::Fix => {
+                self.rest().await?;
+                self.fix().await?;
+            }
+        }
+        self.is_at_rest = *line == Line::Rest;
+        self.after_each_line()
+    }
+
+    pub fn release(&mut self) {
+        if let Some(gate) = self.gate.take() {
+            gate.release();
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // The data.
+    // -----------------------------------------------------------------
+
+    /// `slo-3`: a row belongs to one source.
+    fn id_of(&self, source: usize, row: usize) -> String {
+        format!("{}-{row}", self.graph.name_of(source))
+    }
+
+    fn new_row(&mut self, id: &str) -> (String, u64, SourceTime) {
+        let value = self.next_value;
+        self.next_value += 1;
+        let time = SourceTime::from_millis(BEGINNING.as_millis() - 1_000_000 + value);
+        (id.to_owned(), value, time)
+    }
+
+    /// The present state of the source is the rows, as they are at the end of the log.
+    fn shows(&self, source: usize) {
+        let outside = &self.outside[&source];
+        let row = |(id, (value, time)): (&String, &(u64, SourceTime))| {
+            Change::insert(node(id, *value)).at(*time)
+        };
+        let rows: Vec<_> = outside.rows.iter().map(row).collect();
+        self.script(source)
+            .present_state_as_of(outside.position, rows);
+    }
+
+    /// Writes one row outside, and the source tells it. A push that the graph refuses for a
+    /// source that is off or does not run (F3) is taken back outside.
+    async fn push(&mut self, source: usize, write: Write) -> Checked {
+        let Some(before) = self.info(source).await? else {
+            return Ok(());
+        };
+        let accepted = is_on(&before) && self.begins_to_run(source).await?;
+        if !self.has_outputs(source) {
+            // No object to push through: it was not started yet, or it is disposed.
+            return Ok(());
+        }
+        while let Some((position, change)) = self.outside[&source].not_told.first().cloned() {
+            if self.told(source, position, change).await?.is_err() {
+                return Ok(());
+            }
+            self.outside(source).not_told.remove(0);
+        }
+
+        let row = match write {
+            Write::Put(row) | Write::Delete(row) => self.id_of(source, row),
+        };
+        let was = self.outside[&source].rows.get(&row).copied();
+        let (id, value, time) = self.new_row(&row);
+        let change = match (write, was) {
+            (Write::Delete(_), Some(_)) => Change::delete(&id),
+            (_, Some(_)) => Change::update(node(&id, value)),
+            (_, None) => Change::insert(node(&id, value)),
+        }
+        .at(time);
+        let outside = self.outside(source);
+        outside.position += 1;
+        let position = outside.position;
+        match change.item() {
+            Some(_) => drop(outside.rows.insert(id.clone(), (value, time))),
+            None => drop(outside.rows.remove(&id)),
+        }
+        // The rows come first: what the source gives to a new reader is never older than
+        // what it has sent.
+        self.shows(source);
+
+        let answer = self.told(source, position, change.clone()).await?;
+        let after = self.info(source).await?;
+        let accepts = after.as_ref().is_some_and(is_on);
+        // Nothing but the lines moves this source.
+        let is_quiet = !self.since.moving.contains(&source)
+            && !self.arms.iter().any(|it| it.component == source);
+        let source_is = || {
+            let after = after.as_ref().map(|it| (it.state, it.flow));
+            format!(
+                "`{}` was {:?} and {:?}, and is {after:?}",
+                self.graph.name_of(source),
+                before.state,
+                before.flow
+            )
+        };
+        match answer {
+            Ok(()) if is_quiet && !is_on(&before) && !accepts => {
+                finding("F3", format!("the graph took a push: {}", source_is()))
+            }
+            Err(error) if is_quiet && accepted && accepts => finding(
+                "S3",
+                format!("the graph refused a push ({error}): {}", source_is()),
+            ),
+            Ok(()) => Ok(()),
+            Err(_) if is_quiet && !is_on(&before) && !accepts => {
+                self.reached.saw("a refused push");
+                self.refused.insert(value);
+                let outside = self.outside(source);
+                outside.position -= 1;
+                match was {
+                    Some(was) => drop(outside.rows.insert(id, was)),
+                    None => drop(outside.rows.remove(&id)),
+                }
+                self.shows(source);
+                Ok(())
+            }
+            Err(_) => {
+                self.outside(source).not_told.push((position, change));
+                Ok(())
+            }
+        }
+    }
+
+    fn outside(&mut self, source: usize) -> &mut Outside {
+        self.outside.get_mut(&source).expect("a source")
+    }
+
+    async fn told(
+        &mut self,
+        source: usize,
+        position: u64,
+        change: Change,
+    ) -> Checked<Result<(), PushError>> {
+        let script = self.script(source);
+        let what = format!("a push at `{}`", self.graph.name_of(source));
+        let push = script.push_as_of("out", position, change);
+        Self::at_once(&mut self.notes, "S3", what, push).await
+    }
+
+    /// A component is Running a moment before its `run` is called. False when it does not
+    /// run any more.
+    async fn begins_to_run(&mut self, source: usize) -> Checked<bool> {
+        let script = self.script(source);
+        let core = self.test.core();
+        let name = self.graph.name_of(source);
+        let begins = async {
+            while !script.has_begun_to_run() {
+                match core.component(name).await {
+                    Ok(info) if info.state == LifecycleState::Running => {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    _ => return false,
+                }
+            }
+            true
+        };
+        let what = format!("`run` of `{name}`");
+        Self::at_once(&mut self.notes, "P2", what, begins).await
+    }
+
+    /// Whether the present object of the source has got its outputs and is not disposed.
+    fn has_outputs(&self, source: usize) -> bool {
+        let calls = self.script(source).calls();
+        // An old object can be disposed after the new one was built.
+        let built = calls.iter().rfind(|call| call.hook == Hook::Build);
+        let object = built.map(|call| call.object);
+        let has = |hook: Hook| {
+            let mut calls = calls.iter();
+            calls.any(|call| call.hook == hook && Some(call.object) == object)
+        };
+        has(Hook::Run) && !has(Hook::Dispose)
+    }
+
+    // -----------------------------------------------------------------
+    // The failures.
+    // -----------------------------------------------------------------
+
+    async fn fail(&mut self, component: usize, hook: Hook, how: Fails) -> Checked {
+        let script = self.script(component);
+        if hook == Hook::Run && !self.is_at_rest {
+            // Something else could end the `run` that this line is for.
+            self.release();
+            self.settles().await?;
+        }
+        // The script says which call it is: another call can come at any moment.
+        let outcome = match how {
+            Fails::ForGood => Outcome::Fail(Error::permanent("the script says so")),
+            Fails::CanPass => Outcome::Fail(Error::retryable("the script says not yet")),
+            Fails::Panics => Outcome::Panic,
+        };
+        let number = script.next_numbered(hook, outcome);
+        self.arms.push(Arm {
+            component,
+            hook,
+            number,
+            how,
+        });
+        if hook == Hook::Run && script.count(hook) >= number {
+            // This `run` has begun, and ends now. The graph cannot know it before it does.
+            self.release();
+            self.since.moving.insert(component);
+            let name = self.graph.name_of(component);
+            let ends = async {
+                while script.has_begun_to_run() && script.count(hook) == number {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            let what = format!("the end of `{name}` after its `run`");
+            Self::at_once(&mut self.notes, "P3", what, ends).await?;
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------
+    // The requests of the user.
+    // -----------------------------------------------------------------
+
+    fn asks(&mut self, component: usize) {
+        self.since.asked.insert(component);
+        self.since.requested.insert(component);
+        self.slow.remove(&component);
+    }
+
+    /// Whether the graph must refuse this request (P9), and the state that says so. None when
+    /// the graph is not at rest, or when the rules leave it open.
+    async fn must_refuse(&mut self, component: usize, request: &str) -> Checked<Option<bool>> {
+        self.state_before = None;
+        if !self.is_at_rest {
+            return Ok(None);
+        }
+        let Some(info) = self.info(component).await? else {
+            return Ok(None);
+        };
+        self.state_before = Some(info.state);
+        let mut own = info.needs_fixing.iter();
+        let name = self.graph.name_of(component);
+        // A `stop` or a `dispose` that failed, or a new object that was not built.
+        let has_other_problem = own.any(|cause| {
+            use drasi_lib::status::Problem::{CleanUpFailed, UpdateNotBuilt};
+            let problem = &cause.problem;
+            cause.component == name
+                && matches!(problem, CleanUpFailed { .. } | UpdateNotBuilt { .. })
+        });
+        let wants = self.to_run[component];
+        Ok(match (request, info.state) {
+            _ if has_other_problem => (request == "retry").then_some(false),
+            ("start" | "stop", LifecycleState::CreationFailed) => Some(true),
+            ("start", LifecycleState::Running) => Some(true),
+            ("start", LifecycleState::Stopped) => Some(false),
+            // A start of a component that waits for its sender and is to run already changes
+            // nothing.
+            ("start", LifecycleState::Blocked) => (wants == Some(false)).then_some(false),
+            ("start", LifecycleState::Failed) => self.has_every_sender(component).then_some(false),
+            ("stop", LifecycleState::Running | LifecycleState::Failed) => Some(false),
+            ("stop", LifecycleState::Stopped) => Some(true),
+            ("stop", LifecycleState::Blocked) => wants.map(|to_run| !to_run),
+            ("retry", LifecycleState::CreationFailed) => Some(false),
+            ("retry", LifecycleState::Failed) => self.has_every_sender(component).then_some(false),
+            ("retry", _) => Some(true),
+            _ => None,
+        })
+    }
+
+    pub fn has_every_sender(&self, component: usize) -> bool {
+        self.graph.reads(component).iter().all(|it| self.there[*it])
+    }
+
+    /// Whether the graph must have this component now, or must not have it. A change is
+    /// carried out after its answer, so None after a change that adds or removes it.
+    fn is_there(&self, component: usize) -> Option<bool> {
+        let mut edits = self.since.edits.iter();
+        let is_changed = edits.any(|(it, _)| *it == component);
+        (!is_changed).then_some(self.there[component])
+    }
+
+    /// Compares the answer with the state. True when the request was refused.
+    async fn answered(
+        &mut self,
+        component: usize,
+        request: &str,
+        must_refuse: Option<bool>,
+        error: Option<&DrasiError>,
+    ) -> Checked<bool> {
+        let name = self.graph.name_of(component);
+        let refused = match error {
+            Some(DrasiError::NotFound { .. }) if self.is_there(component) == Some(true) => {
+                return finding("P9", format!("{request} of `{name}`: it is not found"));
+            }
+            Some(DrasiError::NotFound { .. }) => true,
+            Some(DrasiError::RequestRefused { state, fix, .. }) => {
+                // A refusal after a failed creation names the way on.
+                let is_right = *state != LifecycleState::CreationFailed || *fix == Fix::Retry;
+                if !is_right {
+                    let read = format!("{request} of `{name}` in {state}: the fix is {fix:?}");
+                    return finding("P9", read);
+                }
+                // An answer that names another state tells what the request came to.
+                self.state_before.is_none_or(|before| before == *state)
+            }
+            _ if self.is_there(component) == Some(false) => {
+                let read = format!("{request} of `{name}`, which is not in the graph: {error:?}");
+                return finding("P9", read);
+            }
+            _ => false,
+        };
+        if refused {
+            self.reached.saw("a refused request");
+        }
+        if must_refuse.is_some_and(|must| must != refused) {
+            let state = self.info(component).await?.map(|info| info.state);
+            let read = format!(
+                "{request} of `{name}` after a rest: refused is {refused}, the answer is \
+                 {error:?}, and it is {state:?} now"
+            );
+            return finding("P9", read);
+        }
+        Ok(refused)
+    }
+
+    async fn start(&mut self, component: usize) -> Checked {
+        let must_refuse = self.must_refuse(component, "start").await?;
+        let waits = self.waits_for_its_name(component).await?;
+        let name = self.graph.name_of(component);
+        let what = format!("the start of `{name}`");
+        let start = self.test.core().start_component(name);
+        let answer = Self::at_once(&mut self.notes, "P12", what, start).await?;
+        let error = answer.as_ref().err();
+        if self
+            .answered(component, "start", must_refuse, error)
+            .await?
+        {
+            return Ok(());
+        }
+        self.asks(component);
+        // The request can be for the component before it, whose name it has still.
+        self.to_run[component] = (!waits).then_some(true);
+        if !matches!(answer, Ok(Started::Running)) {
+            self.since.moving.insert(component);
+        }
+        if must_refuse == Some(false) && matches!(answer, Ok(Started::Waiting(_))) {
+            let info = self.info(component).await?;
+            let waits = info.is_some_and(|info| info.state == LifecycleState::Blocked);
+            if !waits {
+                return finding("P13", format!("the start of `{name}`: {answer:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    async fn stop(&mut self, component: usize) -> Checked {
+        let must_refuse = self.must_refuse(component, "stop").await?;
+        let waits = self.waits_for_its_name(component).await?;
+        let name = self.graph.name_of(component);
+        let what = format!("the stop of `{name}`");
+        let stop = self.test.core().stop_component(name);
+        let answer = Self::at_once(&mut self.notes, "P12", what, stop).await?;
+        let error = answer.as_ref().err();
+        if !self.answered(component, "stop", must_refuse, error).await? {
+            self.asks(component);
+            self.to_run[component] = (!waits).then_some(false);
+            if answer.is_err() {
+                self.since.moving.insert(component);
+            } else if must_refuse == Some(false) {
+                let state = self.info(component).await?.map(|info| info.state);
+                let is_carried_out = matches!(
+                    state,
+                    Some(LifecycleState::Stopped | LifecycleState::Blocked)
+                );
+                if !is_carried_out {
+                    let read = format!("`{name}` is {state:?} after an accepted stop");
+                    return finding("P9", read);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A retry leaves the wish of the user as it is.
+    async fn retry(&mut self, component: usize) -> Checked {
+        let must_refuse = self.must_refuse(component, "retry").await?;
+        let name = self.graph.name_of(component);
+        let what = format!("the retry of `{name}`");
+        let retry = self.test.core().retry_component(name);
+        let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
+        let error = answer.as_ref().err();
+        if !self
+            .answered(component, "retry", must_refuse, error)
+            .await?
+        {
+            self.asks(component);
+            self.since.moving.insert(component);
+        }
+        Ok(())
+    }
+
+    async fn switch(&mut self, component: usize, flow: Flow) -> Checked {
+        let name = self.graph.name_of(component);
+        let what = format!("the switch of `{name}`");
+        let mark = self.scripts.mark();
+        let waits = self.waits_for_its_name(component).await?;
+        let switch = self.test.core().set_flow(name, flow);
+        let answer = Self::at_once(&mut self.notes, "F2", what, switch).await?;
+        match answer {
+            // It leaves the graph, or it has left.
+            Err(_) if self.is_there(component) != Some(true) => Ok(()),
+            // G3: a command is valid in any state.
+            Err(error) => finding("G3", format!("{flow:?} for `{name}`: {error}")),
+            Ok(()) => {
+                self.commands.push((mark, component));
+                if !waits {
+                    self.flow[component] = flow;
+                } else if !self.waits_for_its_name(component).await? {
+                    // It came meanwhile, so the graph says whose switch it was.
+                    let info = self.info(component).await?;
+                    self.flow[component] = info.map_or(Flow::On, |info| info.flow);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // The changes of the graph.
+    // -----------------------------------------------------------------
+
+    /// Sends a change, and compares the configuration before and after it (U2).
+    async fn applied(&mut self, request: Request) -> Checked<Result<ApplyOutcome, DrasiError>> {
+        let before = read(self.test.core().configuration())?;
+        let apply = async { self.test.core().apply(request).await };
+        let what = "a change".to_owned();
+        let answer = Self::at_once(&mut self.notes, "P12", what, apply).await?;
+        let after = read(self.test.core().configuration())?;
+        let (was, is) = (before.revision, after.revision);
+        match &answer {
+            Ok(outcome) => {
+                let right = match outcome.unchanged() {
+                    true => is == was && after.desired == before.desired,
+                    false => is > was,
+                };
+                if !right || outcome.revision != is {
+                    let read = format!(
+                        "an accepted change says revision {} (unchanged: {}); the revision was \
+                         {was} and is {is}",
+                        outcome.revision,
+                        outcome.unchanged()
+                    );
+                    return finding("U2", read);
+                }
+                self.will_wait = Some((outcome.findings.will_wait.clone(), self.scripts.mark()));
+            }
+            Err(error) => {
+                if was != is || before.desired != after.desired {
+                    let read = format!("a refused change ({error}): revision {was}, now {is}");
+                    return finding("U2", read);
+                }
+            }
+        }
+        Ok(answer)
+    }
+
+    async fn wrong_change(&mut self, component: usize, entry: serde_json::Value) -> Checked {
+        let request = self.merge([(component, entry)])?;
+        match self.applied(request).await? {
+            Err(DrasiError::Refused(_)) => {
+                self.reached.saw("a refused change");
+                Ok(())
+            }
+            answer => finding("T1", format!("a change with a fault: {answer:?}")),
+        }
+    }
+
+    fn merge(
+        &self,
+        entries: impl IntoIterator<Item = (usize, serde_json::Value)>,
+    ) -> Checked<Request> {
+        let definition = GraphDefinition::from_yaml(&self.graph.yaml(entries));
+        Ok(Request::merge(read(definition)?))
+    }
+
+    pub async fn change(&mut self, edits: &[(usize, Edit)]) -> Checked {
+        let mut settings = self.settings.clone();
+        for (component, edit) in edits {
+            let of = &mut settings[*component];
+            match edit {
+                Edit::Remove | Edit::Add => {}
+                Edit::Setting => of.setting += 1,
+                Edit::Kept => of.kept += 1,
+                Edit::Live => of.live += 1,
+            }
+        }
+        let puts = edits.iter().filter(|(_, edit)| *edit != Edit::Remove);
+        let entries = puts.map(|(it, _)| (*it, self.graph.entry(*it, settings[*it])));
+        let mut request = self.merge(entries.collect::<Vec<_>>())?;
+        let gone = edits.iter().filter(|(_, edit)| *edit == Edit::Remove);
+        let mut is_wrong = false;
+        for (component, _) in gone {
+            request = request.remove(self.graph.name_of(*component));
+            is_wrong |= !self.there[*component];
+        }
+        let answer = self.applied(request).await?;
+        match (&answer, is_wrong) {
+            (Err(DrasiError::NotFound { .. }), true) => {
+                self.reached.saw("a refused change");
+                return Ok(());
+            }
+            (Ok(_), false) => {}
+            // T1, T3: nothing in these entries is a fault.
+            _ => return finding("T1", format!("a change: {answer:?}")),
+        }
+        self.settings = settings;
+        for (component, edit) in edits {
+            let comes = *edit != Edit::Remove && !self.there[*component];
+            if comes || *edit == Edit::Remove {
+                self.since.near.extend(self.graph.readers(*component));
+                self.there[*component] = comes;
+                self.to_run[*component] = Some(true);
+                // The switch belongs to the component that left.
+                self.flow[*component] = Flow::On;
+                self.slow.remove(component);
+            }
+            // A query gets a new object for every setting.
+            if *edit != Edit::Live || !self.graph.is_scripted(*component) {
+                self.slow.remove(component);
+            }
+            self.since.asked.insert(*component);
+            self.since.moving.insert(*component);
+            self.since.edits.push((*component, *edit));
+            if self.is_at_rest {
+                self.since.planned.push((*component, *edit));
+            }
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------
+    // A rest, and what the user does then.
+    // -----------------------------------------------------------------
+
+    pub async fn rest(&mut self) -> Checked {
+        self.release();
+        self.settles().await?;
+        self.frees_the_names().await?;
+        if let Some((_, window)) = self.graph.window {
+            for _ in 0..2 {
+                let over = Duration::from_millis(window + 1);
+                read(self.test.advance(over).await)?;
+                self.settles().await?;
+            }
+        }
+        let seen = self.look().await?;
+        self.after_each_rest(&seen)?;
+        self.arms
+            .retain(|arm| arm.fired(self.graph, &seen.calls).is_none());
+        self.since = Since {
+            mark: seen.calls.len(),
+            ..Since::default()
+        };
+        self.before = Some(seen);
+        self.is_at_rest = true;
+        Ok(())
+    }
+
+    /// A component that is added again waits while the removal of the one before is kept,
+    /// because its clean-up failed for good, and the whole change waits with it (T3). The user
+    /// does what `fix` of that cause says until each name is free.
+    async fn frees_the_names(&mut self) -> Checked {
+        for component in self.graph.all() {
+            self.frees_the_name(component).await?;
+        }
+        Ok(())
+    }
+
+    async fn frees_the_name(&mut self, component: usize) -> Checked {
+        let name = self.graph.name_of(component);
+        while self.waits_for_its_name(component).await? {
+            self.reached.saw("a component that waits for its name");
+            let calls = self.calls().len();
+            let what = format!("the retry of the kept `{name}`");
+            let retry = self.test.core().retry_component(name);
+            let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
+            // The clean-up can fail again, and then it was called.
+            if self.calls().len() == calls {
+                let read = format!("a retry of the kept `{name}` calls nothing: {answer:?}");
+                return finding("P8", read);
+            }
+            self.settles().await?;
+        }
+        Ok(())
+    }
+
+    /// Whether another component still has the name of this one of the configuration.
+    async fn waits_for_its_name(&self, component: usize) -> Checked<bool> {
+        let info = self.info(component).await?;
+        let (Some(info), true) = (info, self.there[component]) else {
+            return Ok(false);
+        };
+        let name = self.graph.name_of(component);
+        let (_, entry) = read(self.test.core().component_entry(name))?;
+        Ok(entry.id != Some(info.id))
+    }
+
+    pub async fn settles(&mut self) -> Checked {
+        let began = Instant::now();
+        let mut settled = self.test.settled().await;
+        if settled.is_ok() && self.arms.iter().any(|arm| arm.hook == Hook::Run) {
+            self.the_runs_have_ended().await?;
+            settled = self.test.settled().await;
+        }
+        self.longest = self.longest.max(began.elapsed());
+        settled.or_else(|error| finding("P12", error.to_string()))
+    }
+
+    /// Does once what `fix` of each cause says. Each of these requests is valid (P13).
+    pub async fn fix(&mut self) -> Checked<usize> {
+        let causes = read(self.test.core().needs_fixing().await)?;
+        let mut done = BTreeSet::new();
+        for cause in &causes {
+            let Some(component) = self.graph.place(&cause.component) else {
+                return finding("P13", format!("a cause of nobody: {cause:?}"));
+            };
+            if done.contains(&component) {
+                continue;
+            }
+            // The state is read first: when the graph names the cause after it and refuses the
+            // request in that state, the graph contradicts itself.
+            let before = self.info(component).await?.map(|info| info.state);
+            let named = read(self.test.core().needs_fixing().await)?;
+            let mut named = named.iter();
+            if !named.any(|it| it.component == cause.component && it.fix == cause.fix) {
+                // The fix of an earlier cause was the fix of this one too.
+                continue;
+            }
+            done.insert(component);
+            let name = self.graph.name_of(component);
+            self.is_at_rest = false;
+            let answer = match cause.fix {
+                Fix::Start => {
+                    let what = format!("the start of `{name}`");
+                    let start = self.test.core().start_component(name);
+                    let answer = Self::at_once(&mut self.notes, "P12", what, start).await?;
+                    self.to_run[component] = Some(true);
+                    answer.map(drop)
+                }
+                Fix::Retry => {
+                    let what = format!("the retry of `{name}`");
+                    let retry = self.test.core().retry_component(name);
+                    let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
+                    answer
+                }
+                Fix::AddComponent if !self.there[component] => {
+                    self.change(&[(component, Edit::Add)]).await?;
+                    continue;
+                }
+                _ => return finding("P13", format!("nothing here needs this fix: {cause:?}")),
+            };
+            self.asks(component);
+            self.since.moving.insert(component);
+            use DrasiError::{NotFound, RequestRefused};
+            // An answer that names another state tells what the request came to.
+            let is_refused = match &answer {
+                Err(RequestRefused { state, .. }) => Some(*state) == before,
+                Err(NotFound { .. }) => true,
+                _ => false,
+            };
+            if let (true, Err(error)) = (is_refused, answer) {
+                let read = format!("the graph asks for {cause:?} and refuses it: {error}");
+                return finding("P13", read);
+            }
+        }
+        Ok(causes.len())
+    }
+
+    async fn start_what_is_stopped(&mut self) -> Checked<usize> {
+        let mut started = 0;
+        for component in self.graph.all() {
+            let info = self.info(component).await?;
+            if info.is_some_and(|info| info.state == LifecycleState::Stopped) {
+                // Another component can still lose its place, but this one stays Stopped.
+                self.is_at_rest = true;
+                self.start(component).await?;
+                started += 1;
+            }
+        }
+        Ok(started)
+    }
+
+    /// The end of a script: everything is repaired, one more row goes through the whole
+    /// graph, and the graph is shut down.
+    pub async fn end(&mut self) -> Checked {
+        // A change that goes on has its failures too.
+        self.rest().await?;
+        for component in self.graph.all() {
+            for hook in [
+                Hook::Step,
+                Hook::Build,
+                Hook::Initialize,
+                Hook::Start,
+                Hook::Stop,
+                Hook::Run,
+            ] {
+                self.script(component).clear(hook);
+            }
+        }
+        // What has not failed yet never will.
+        self.arms.clear();
+        let missing = self.graph.all().filter(|it| !self.there[*it]);
+        let missing: Vec<_> = missing.map(|it| (it, Edit::Add)).collect();
+        if !missing.is_empty() {
+            self.change(&missing).await?;
+        }
+        self.rest().await?;
+        for component in self.graph.all() {
+            self.switch(component, Flow::On).await?;
+        }
+        self.rest().await?;
+        self.start_what_is_stopped().await?;
+        // A place that was lost while a component was stopped needs a second start (G9), and
+        // each round can show what the one before it hid.
+        let mut rounds = 0;
+        loop {
+            self.rest().await?;
+            if self.start_what_is_stopped().await? + self.fix().await? == 0 {
+                break;
+            }
+            rounds += 1;
+            if rounds > 2 * self.graph.components.len() {
+                let causes = read(self.test.core().needs_fixing().await)?;
+                return finding("P13", format!("after {rounds} repairs: {causes:?}"));
+            }
+        }
+        // One row at a time: a sender never waits for a reader (S3).
+        let mut closing = BTreeMap::new();
+        for source in self.graph.of_role(Role::Source) {
+            self.push(source, Write::Put(ROWS + 1)).await?;
+            let rows: BTreeMap<_, _> = self.rows(source).collect();
+            let row = rows.get(&self.id_of(source, ROWS + 1)).copied();
+            let Some(row) = row else {
+                let name = self.graph.name_of(source);
+                return finding("S3", format!("`{name}` cannot push at the end"));
+            };
+            closing.insert(source, row);
+            self.rest().await?;
+        }
+        let seen = self.before.clone().expect("a rest");
+        self.at_the_end(&seen, &closing)?;
+        self.after_each_line()?;
+
+        let what = "the shutdown".to_owned();
+        let shutdown = self.test.core().shutdown();
+        let ended = Self::at_once(&mut self.notes, "P14", what, shutdown).await?;
+        let ended = ended.result;
+        ended.or_else(|error| finding("P14", error.to_string()))?;
+        self.after_the_shutdown()
+    }
+}
+
+fn node(id: &str, value: u64) -> Node {
+    let value = i64::try_from(value).expect("a small number");
+    Node::new("Item", id).set("id", id).set("value", value)
+}

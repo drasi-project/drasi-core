@@ -24,6 +24,7 @@ repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
+autobenches = false
 exclude = [
     "docs/runtime-architecture.html",
     "docs/runtime-architecture.json",
@@ -37,6 +38,7 @@ exclude = [
     "spec/mutants/**",
     "spec/mutants.py",
     "spec/background/**",
+    "spec/overhaul/**",
 ]
 
 [lints]
@@ -49,32 +51,27 @@ default = []
 # scheduled continuous models.
 test-support = []
 otel-context = ["drasi-contracts/otel-context"]
+# The transform `jq` of a port. It needs the system library libjq.
+jq = ["drasi-graph-runner/jq"]
 
 [lib]
 name = "drasi_lib"
 path = "src/lib.rs"
 
 # Measurements with their own `main` (release builds): `cargo bench -p drasi-lib --bench <name> -- <args>`.
-[[bench]]
-name = "fast_path"
-harness = false
-
-[[bench]]
-name = "core_workload"
-harness = false
-
+# `benches/fast_path.rs` and `benches/core_workload.rs` run real queries through
+# the Host SDK, so they are not targets until the query component is back
+# (spec/overhaul/plan.md, step 5.8).
 [[bench]]
 name = "core_resource_soak"
 harness = false
 
 [dependencies]
 drasi-core-types = { workspace = true }
-drasi-contracts = { workspace = true, features = ["schema"] }
-drasi-query-common = { workspace = true }
+drasi-contracts = { workspace = true, features = ["schema", "component-contract"] }
 drasi-core = { workspace = true }
-drasi-query-ast.workspace = true
-drasi-query-cypher.workspace = true
-drasi-query-gql.workspace = true
+drasi-graph-runner = { workspace = true }
+ordered-float = "3.7.0"
 
 # Note: Index providers (RocksDB, Garnet) are plugins and NOT direct dependencies.
 # Users who need persistent storage should:
@@ -82,9 +79,7 @@ drasi-query-gql.workspace = true
 #   2. Create its StateStore (directly or from its provider plugin)
 #   3. Pass it to DrasiLib::builder().with_state_store(...)
 
-bytes = { version = "1", features = ["serde"] }
-tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros", "fs", "io-util"] }
-tokio-stream = "0.1"
+tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
 anyhow = "1.0"
@@ -100,36 +95,28 @@ async-trait = "0.1"
 futures = "0.3"
 im = { workspace = true }
 equivalent = "1"
-rmp-serde = "1"
 sha2 = "0.10"
-tempfile = "3.8"
 yaml_serde = "0.10"
-
-
 
 [dev-dependencies]
 # Tests share the `test-support` helpers, as workspace test builds already do.
 drasi-lib = { path = ".", features = ["test-support"] }
+drasi-query-ast.workspace = true
+drasi-query-cypher.workspace = true
 drasi-functions-cypher.workspace = true
 drasi-contracts = { workspace = true, features = ["test-support"] }
+drasi-scripted-components = { workspace = true }
+# The real Continuous Query (it does not depend on this crate, and has no version here,
+# so that no publish cycle comes from it).
+drasi-continuous-model-query = { path = "../components/continuous-models/query" }
 # Testing utilities
 tokio = { version = "1.0", features = ["rt-multi-thread", "test-util"] }
 drasi-state-store-rocksdb = { path = "../components/state-stores/rocksdb", features = ["test-support"] }
-drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
-# Integration tests run queries through the query plugin, loaded statically.
-# Path-only (no version): the Host SDK depends on drasi-lib, and a versioned
-# dev-dependency on it would be a publish cycle
-# (`make check-publish-cycles`).
-drasi-host-sdk = { path = "../components/host-sdk" }
-drasi-continuous-model-query = { path = "../components/continuous-models/query" }
-# An identity provider for tests of a component that waits for one;
-# path-only, like the two above.
-drasi-identity-provider-test-fixture = { path = "../components/identity-providers/test-fixture" }
+bytes = "1"
+tempfile = "3.8"
 
-ordered-float = "3.7"
 # Definitions are validated against the composed definition schema.
 jsonschema = { version = "0.18", default-features = false }
-rstest = "0.18"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }

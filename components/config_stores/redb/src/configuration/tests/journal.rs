@@ -7,8 +7,8 @@
 use super::super::*;
 use drasi_contracts::configuration_change::ChangeDirective;
 use drasi_lib::graph::{
-    ComponentAddition, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
-    ComponentSpecification, ImplementationIdentity, PipeCapability, PipeRequirements,
+    ComponentDescriptor, ComponentId, ComponentName, ComponentRole, ComponentSpecification,
+    DesiredComponent, ImplementationIdentity, PipeCapability, PipeRequirements,
 };
 
 fn instance(components: &[(&ComponentId, &str)], backpressure: bool) -> DesiredInstance {
@@ -24,10 +24,13 @@ fn instance(components: &[(&ComponentId, &str)], backpressure: bool) -> DesiredI
             configuration: BTreeMap::new(),
             dependencies: BTreeMap::new(),
         };
-        desired.topology.components.push(
-            ComponentAddition::declaration(ComponentName::try_new(*name).unwrap(), specification)
-                .definition,
-        );
+        desired
+            .topology
+            .components
+            .push(DesiredComponent::declaration(
+                ComponentName::try_new(*name).unwrap(),
+                specification,
+            ));
     }
     if backpressure {
         desired.topology.requirements = PipeRequirements::new([PipeCapability::Backpressure]);

@@ -1,11 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A member of an isolation group whose kind requires `secrets` or
-//! `identity` of its scope (`graph_topology.qnt`, T2, `ScopeNotProvided`):
-//! it runs when the group's scope has a secret store or an identity
-//! provider, named by it or not, and otherwise waits in Pending for one,
-//! with one cause. It never fails its build in the child instance.
+//! A member of an isolation group that reads a secret of its scope, or needs
+//! an identity (`graph_topology.qnt`, T2, `ScopeNotProvided`): it runs when the group's
+//! scope has a secret store, named by it or not, or the identity provider that its entry
+//! or the default names, and otherwise waits in Pending for it, with one cause. It never
+//! fails its build in the child instance.
 //!
 //! The parent runs the group's child instance in this process
 //! ([`Children`]): the child is a DrasiLib with the same scripted kinds that
@@ -14,39 +14,37 @@
 //! reaction `email` reading it, both in the group, so no bridge crosses the
 //! boundary.
 
+use crate::support::query::Plugins;
+use crate::support::ExternalIds as _;
+use crate::support::HostAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use drasi_contracts::configuration_change::ConfigurationOperation;
+use drasi_contracts::contract::{prelude::*, ComponentType, Loss};
 use drasi_lib::definition::{
     GraphDefinition, GraphDefinitionExt, ProviderDescriptor, ProviderRegistry, ResourceRole,
 };
 use drasi_lib::graph::{
-    ComponentCreationError, ComponentFactory, ComponentId, ComponentRole, ComponentSpecification,
-    ConfigurationSchema, ConfigurationValue, ConstructedComponent, ConstructionContext,
-    DeclareContext, FactoryDescriptor, FactoryRegistry, ImplementationIdentity,
-    InstanceDeclaration, KindCapabilities, LifecycleState, ResourceEntry, ResourceHandle,
-    ResourceId, ResourcePurpose, ResourceSpecification,
+    ComponentTypeRegistry, ConfigurationSchema, ImplementationIdentity, KindCapabilities,
+    LifecycleState, ResourcePurpose,
 };
-use drasi_lib::management::isolation::{
-    applicable_directives, share_operations, IsolatedShare, IsolationHost,
-};
-use drasi_lib::management::{ManagementResourceResolver, Request};
+use drasi_lib::management::isolation::{applicable_directives, IsolatedShare, IsolationHost};
+use drasi_lib::management::{diff, Request};
 use drasi_lib::status::{Cause, Fix, Problem};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
+use drasi_scripted_components::WAIT;
 use tokio::sync::Mutex;
 
-use crate::support::scripted::{wait_status, Script, SECRETS_REACTION, SIGNED_REACTION, SOURCE};
+use crate::support::{definition::host_resources, query, wait_status, REACTION, SOURCE};
 
-/// A secret store kind the hosts of these tests offer.
-const SECRET_STORE: &str = "drasi.secret-store/scripted";
 /// An identity provider kind the hosts of these tests offer.
 const IDENTITY_PROVIDER: &str = "drasi.identity-provider/scripted";
 
-/// The provider factories of the hosts: [`SECRET_STORE`] and
-/// [`IDENTITY_PROVIDER`], with no settings.
+/// The provider factory of the hosts: [`IDENTITY_PROVIDER`], with no settings.
 fn provider_registry() -> anyhow::Result<ProviderRegistry> {
     let descriptor = |role: ResourceRole, kind: &str| -> anyhow::Result<ProviderDescriptor> {
         Ok(ProviderDescriptor {
@@ -63,144 +61,67 @@ fn provider_registry() -> anyhow::Result<ProviderRegistry> {
             validate: None,
         })
     };
-    ProviderRegistry::with([
-        descriptor(ResourceRole::SecretStore, SECRET_STORE)?,
-        descriptor(ResourceRole::IdentityProvider, IDENTITY_PROVIDER)?,
-    ])
+    ProviderRegistry::with([descriptor(ResourceRole::IdentityProvider, IDENTITY_PROVIDER)?])
 }
 
-/// The hosts' resources: a store or provider of the scripted kinds is an
-/// object nothing reads; every other entry is the Host SDK's.
-struct Resources(drasi_host_sdk::management::HostManagementResources);
-
-impl Resources {
-    fn new() -> anyhow::Result<Self> {
-        Ok(Self(
-            drasi_host_sdk::management::HostManagementResources::new(
-                &drasi_host_sdk::PluginRegistry::new(),
-                Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            )?,
-        ))
-    }
-}
-
-#[async_trait]
-impl ManagementResourceResolver for Resources {
-    async fn resolve(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        specification: &ResourceSpecification,
-        entry: &ResourceEntry,
-    ) -> anyhow::Result<ResourceHandle> {
-        self.resolve_with_dependencies(
-            instance_id,
-            graph_id,
-            specification,
-            entry,
-            &BTreeMap::new(),
-        )
-        .await
-    }
-
-    async fn resolve_with_dependencies(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        specification: &ResourceSpecification,
-        entry: &ResourceEntry,
-        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-    ) -> anyhow::Result<ResourceHandle> {
-        match entry {
-            ResourceEntry::SecretStore { .. } | ResourceEntry::IdentityProvider { .. } => {
-                Ok(ResourceHandle::new(specification.purpose, Arc::new(())))
-            }
-            _ => {
-                self.0
-                    .resolve_with_dependencies(
-                        instance_id,
-                        graph_id,
-                        specification,
-                        entry,
-                        dependencies,
-                    )
-                    .await
-            }
-        }
-    }
-}
+/// No settings.
+#[derive(Settings)]
+struct NoSettings {}
 
 /// A bridge kind a host registers to run isolation groups. In these tests no
 /// connection crosses a boundary, so no bridge is ever built.
-struct UnusedBridge(FactoryDescriptor);
+struct BridgeSource;
 
-impl UnusedBridge {
-    fn new(kind: &str, role: ComponentRole) -> anyhow::Result<Self> {
-        Ok(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new(kind, "1")?,
-            role,
-            configuration_version: 1,
-            configuration: ConfigurationSchema {
-                fields: BTreeMap::new(),
-                allow_additional: true,
-            },
-            dependencies: BTreeMap::new(),
-        }))
-    }
-}
+#[component("drasi/bridge")]
+impl Source for BridgeSource {
+    type Settings = NoSettings;
 
-#[async_trait]
-impl ComponentFactory for UnusedBridge {
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
+    fn build(_: NoSettings, _: &Build) -> Result<Self> {
+        Err(Error::permanent("no bridge is built in these tests"))
     }
 
-    fn declare(&self, _: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
-    }
-
-    fn specification_from_config(
-        &self,
-        _: ComponentId,
-        _: ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        anyhow::bail!("no bridge is built in these tests")
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+    async fn run(&self, _: &Outputs) -> Result<()> {
         Ok(())
     }
+}
 
-    async fn create(
-        &self,
-        _: ConstructionContext,
-    ) -> Result<ConstructedComponent, ComponentCreationError> {
-        Err(ComponentCreationError::terminal(anyhow::anyhow!(
-            "no bridge is built in these tests"
-        )))
+/// The other end of [`BridgeSource`], as unused.
+struct BridgeReaction;
+
+#[component("drasi/bridge")]
+impl Reaction for BridgeReaction {
+    type Settings = NoSettings;
+
+    fn build(_: NoSettings, _: &Build) -> Result<Self> {
+        Err(Error::permanent("no bridge is built in these tests"))
+    }
+
+    async fn step(&self, _: Record, _: &mut Step<'_>) -> Result<()> {
+        Ok(())
     }
 }
 
-/// The scripted kinds and the two bridge kinds.
-fn factories(script: &Script) -> anyhow::Result<FactoryRegistry> {
-    let mut factories = script.factories();
-    factories.register(Arc::new(UnusedBridge::new(
-        "drasi.source/bridge",
-        ComponentRole::Source,
-    )?))?;
-    factories.register(Arc::new(UnusedBridge::new(
-        "drasi.reaction/bridge",
-        ComponentRole::Reaction,
-    )?))?;
-    Ok(factories)
+/// The two bridge kinds.
+fn component_types() -> anyhow::Result<ComponentTypeRegistry> {
+    let mut component_types = ComponentTypeRegistry::default();
+    let bridges = [ComponentType::of::<BridgeSource>(), ComponentType::of::<BridgeReaction>()];
+    for bridge in bridges {
+        component_types.register(bridge.map_err(|error| anyhow::anyhow!("{error}"))?)?;
+    }
+    Ok(component_types)
 }
 
 /// A builder with the scripted kinds and the hosts' providers.
-fn builder(script: &Script) -> anyhow::Result<DrasiLibBuilder> {
-    Ok(DrasiLib::builder()
-        .with_component_factories(factories(script)?)
-        .with_provider_registry(provider_registry()?)
-        .with_management_resources(Arc::new(Resources::new()?)))
+fn builder() -> anyhow::Result<DrasiLibBuilder> {
+    Ok(query::builder().with_plugins(
+        &Plugins::new(Arc::new(host_resources().with_secret(
+            "vault",
+            "mail-password",
+            "a-password",
+        )))
+        .kinds(component_types()?)
+        .providers(provider_registry()?),
+    ))
 }
 
 /// Runs each isolation group's child instance in this process, as the
@@ -208,15 +129,13 @@ fn builder(script: &Script) -> anyhow::Result<DrasiLibBuilder> {
 /// parent's instance ID, with the parent's IDs and values, that applies the
 /// operations which make its configuration its share.
 struct Children {
-    script: Script,
     children: Arc<Mutex<BTreeMap<String, Arc<DrasiLib>>>>,
     requests: AtomicU64,
 }
 
 impl Children {
-    fn new(script: &Script) -> Self {
+    fn new() -> Self {
         Self {
-            script: script.clone(),
             children: Arc::new(Mutex::new(BTreeMap::new())),
             requests: AtomicU64::new(0),
         }
@@ -245,7 +164,6 @@ impl Children {
 /// not run, then applies the operations that make its configuration the
 /// share.
 async fn apply_share(
-    script: Script,
     children: Arc<Mutex<BTreeMap<String, Arc<DrasiLib>>>>,
     share: IsolatedShare,
     request: u64,
@@ -255,9 +173,9 @@ async fn apply_share(
         Some(child) => child.clone(),
         None => {
             let child = Arc::new(
-                builder(&script)?
+                builder()?
                     .with_id(&share.instance_id)
-                    .with_allow_external_component_ids(true)
+                    .with_external_component_ids()
                     .with_parameters(share.parameters.clone())
                     .with_temporary_directory(share.temporary_directory.clone())
                     .build()
@@ -270,7 +188,7 @@ async fn apply_share(
     };
     drop(running);
     let configuration = child.configuration()?;
-    let operations = share_operations(&configuration.desired, &share)?;
+    let operations = diff(&configuration.desired, &share.desired)?;
     let directives = applicable_directives(&share.desired, &share.directives);
     if operations.is_empty() && directives.is_empty() {
         return Ok(());
@@ -283,7 +201,7 @@ async fn apply_share(
             directives,
         )
         .await?;
-    let status = child.reconcile_desired_state().await?;
+    let status = child.reconcile().await?;
     if let Some(error) = status.error {
         anyhow::bail!("the share was accepted and did not apply: {error}");
     }
@@ -296,13 +214,7 @@ impl IsolationHost for Children {
     /// own: its work is not polled inside the parent's driver.
     async fn apply(&self, share: IsolatedShare) -> anyhow::Result<()> {
         let request = self.requests.fetch_add(1, Ordering::Relaxed);
-        tokio::spawn(apply_share(
-            self.script.clone(),
-            self.children.clone(),
-            share,
-            request,
-        ))
-        .await?
+        tokio::spawn(apply_share(self.children.clone(), share, request)).await?
     }
 
     async fn retain(&self, groups: &BTreeSet<String>) -> anyhow::Result<()> {
@@ -327,10 +239,10 @@ impl IsolationHost for Children {
 
 /// A started parent instance with no configuration, its children and its
 /// temporary directory.
-async fn parent(script: &Script) -> anyhow::Result<(DrasiLib, Arc<Children>, tempfile::TempDir)> {
+async fn parent() -> anyhow::Result<(DrasiLib, Arc<Children>, tempfile::TempDir)> {
     let directory = tempfile::tempdir()?;
-    let children = Arc::new(Children::new(script));
-    let lib = builder(script)?
+    let children = Arc::new(Children::new());
+    let lib = builder()?
         .with_temporary_directory(directory.path())
         .with_isolation_host(children.clone())
         .build()
@@ -339,10 +251,11 @@ async fn parent(script: &Script) -> anyhow::Result<(DrasiLib, Arc<Children>, tem
     Ok((lib, children, directory))
 }
 
-/// The running example, with `email` of kind `kind`, and `more` after it.
-fn edge(kind: &str, more: &str) -> anyhow::Result<GraphDefinition> {
+/// The running example, with the settings `config` of `email`, and `more` after it.
+fn edge(config: &str, more: &str) -> anyhow::Result<GraphDefinition> {
+    // `config` can have other keys of the entry after it.
     Ok(GraphDefinition::from_yaml(&format!(
-        "version: 1\nisolation:\n  edge: {{}}\nsources:\n  orders: {{kind: {SOURCE}, isolation: edge}}\nreactions:\n  email: {{kind: {kind}, isolation: edge, inputs: [orders]}}\n{more}"
+        "version: 1\nisolation:\n  edge: {{}}\nsources:\n  orders: {{kind: {SOURCE}, isolation: edge}}\nreactions:\n  email: {{kind: {REACTION}, isolation: edge, inputs: [orders], config: {config}}}\n{more}"
     ))?)
 }
 
@@ -358,10 +271,13 @@ fn cause<'a>(causes: &'a [Cause], component: &str, problem: &Problem) -> Option<
         .find(|cause| cause.component == component && &cause.problem == problem)
 }
 
+/// The password is a secret of the scope, and names no store.
+const A_SECRET: &str = "{password: '${secret:mail-password}'}";
+
 /// A store or provider of a role for the group's scope.
 struct Part {
-    /// The kind of the member that requires it of its scope.
-    kind: &'static str,
+    /// The settings of the member that requires it of its scope.
+    config: &'static str,
     /// The definition's section that declares one, with one entry.
     declared: String,
     /// The cause of a member that waits for one.
@@ -370,26 +286,32 @@ struct Part {
 
 fn secret_store() -> Part {
     Part {
-        kind: SECRETS_REACTION,
-        declared: format!("secretStores:\n  vault: {{kind: {SECRET_STORE}}}\n"),
+        config: A_SECRET,
+        declared: "secretStores:\n  vault: {kind: drasi.secret-store/application}\n".to_owned(),
         cause: "a secret store",
     }
 }
 
 fn identity_provider() -> Part {
     Part {
-        kind: SIGNED_REACTION,
+        config: "{needs: [identity]}, identity: corp",
         declared: format!("identityProviders:\n  corp: {{kind: {IDENTITY_PROVIDER}}}\n"),
-        cause: "an identity provider",
+        cause: "identity provider `corp`",
     }
 }
 
-/// The definition declares the part and `email` does not name it: `email`
+/// Waits until `child` has nothing more to do: `email` says what it waits for then.
+async fn settled(child: &DrasiLib) -> anyhow::Result<()> {
+    let settled = child.settled(child.configuration()?.revision);
+    tokio::time::timeout(WAIT, settled).await??;
+    Ok(())
+}
+
+/// The definition declares the part and the entry of `email` does not name it: `email`
 /// is built in the child and runs; nothing waits.
 async fn declared_and_not_named(part: Part) -> anyhow::Result<()> {
-    let script = Script::default();
-    let (lib, children, _directory) = parent(&script).await?;
-    let definition = edge(part.kind, &part.declared)?;
+    let (lib, children, _directory) = parent().await?;
+    let definition = edge(part.config, &part.declared)?;
     let validation = lib.validate(&definition).await?;
     assert!(validation.faults.is_empty(), "{:?}", validation.faults);
     assert!(
@@ -416,9 +338,8 @@ async fn declared_and_not_named(part: Part) -> anyhow::Result<()> {
 /// `email` as waiting; `email` is Pending in the child with the one cause;
 /// a merge that declares one builds and starts it.
 async fn absent_then_declared(part: Part) -> anyhow::Result<()> {
-    let script = Script::default();
-    let (lib, children, _directory) = parent(&script).await?;
-    let definition = edge(part.kind, "")?;
+    let (lib, children, _directory) = parent().await?;
+    let definition = edge(part.config, "")?;
     let waits = missing(part.cause);
     let validation = lib.validate(&definition).await?;
     assert!(validation.faults.is_empty(), "{:?}", validation.faults);
@@ -432,6 +353,7 @@ async fn absent_then_declared(part: Part) -> anyhow::Result<()> {
     let child = children.child("edge").await?;
     wait_status(&child, "orders", LifecycleState::Running).await;
     wait_status(&child, "email", LifecycleState::Pending).await;
+    settled(&child).await?;
     let causes = child.needs_fixing().await?;
     assert_eq!(causes.len(), 1, "{causes:?}");
     assert_eq!(causes[0].component, "email");
@@ -468,8 +390,8 @@ async fn absent_then_declared(part: Part) -> anyhow::Result<()> {
     children.shutdown().await
 }
 
-/// Test 1. A secret store is declared and `email`, whose kind requires
-/// `secrets` of its scope, does not refer to it: `email` runs.
+/// Test 1. A secret store is declared and `email`, which reads a secret
+/// of its scope, does not refer to it: `email` runs.
 #[tokio::test]
 async fn a_member_that_requires_secrets_runs_with_a_secret_store_it_does_not_name(
 ) -> anyhow::Result<()> {
@@ -483,16 +405,22 @@ async fn a_member_that_requires_secrets_waits_for_a_secret_store() -> anyhow::Re
     absent_then_declared(secret_store()).await
 }
 
-/// Test 3a. An identity provider is declared and `email`, whose kind
-/// requires `identity` of its scope, does not name it: `email` runs.
+/// Test 3a. `email` needs an identity, and its entry names no provider: it runs with the
+/// one that the default of the definition names.
 #[tokio::test]
-async fn a_member_that_requires_identity_runs_with_an_identity_provider_it_does_not_name(
+async fn a_member_that_requires_identity_runs_with_the_identity_provider_that_the_default_names(
 ) -> anyhow::Result<()> {
-    declared_and_not_named(identity_provider()).await
+    let provider = identity_provider();
+    declared_and_not_named(Part {
+        config: "{needs: [identity]}",
+        declared: format!("defaults: {{identity: corp}}\n{}", provider.declared),
+        ..provider
+    })
+    .await
 }
 
-/// Test 3b. No identity provider is declared: `email` waits for "an
-/// identity provider" until a merge declares one.
+/// Test 3b. `email` names the identity provider `corp`, which is not declared: it waits
+/// for `corp` by name until a merge declares it.
 #[tokio::test]
 async fn a_member_that_requires_identity_waits_for_an_identity_provider() -> anyhow::Result<()> {
     absent_then_declared(identity_provider()).await
@@ -503,11 +431,10 @@ async fn a_member_that_requires_identity_waits_for_an_identity_provider() -> any
 /// is no secret store, so `email` waits for one.
 #[tokio::test]
 async fn an_env_value_is_no_secret_store() -> anyhow::Result<()> {
-    let script = Script::default();
-    let (lib, children, _directory) = parent(&script).await?;
+    let (lib, children, _directory) = parent().await?;
     // `feed` reads `PATH` and runs in the instance itself.
     let definition = GraphDefinition::from_yaml(&format!(
-        "version: 1\nisolation:\n  edge: {{}}\nsources:\n  orders: {{kind: {SOURCE}, isolation: edge}}\n  feed: {{kind: {SOURCE}, config: {{setting: \"${{env:PATH}}\"}}}}\nreactions:\n  email: {{kind: {SECRETS_REACTION}, isolation: edge, inputs: [orders]}}\n"
+        "version: 1\nisolation:\n  edge: {{}}\nsources:\n  orders: {{kind: {SOURCE}, isolation: edge}}\n  feed: {{kind: {SOURCE}, config: {{setting: \"${{env:PATH}}\"}}}}\nreactions:\n  email: {{kind: {REACTION}, isolation: edge, inputs: [orders], config: {A_SECRET}}}\n"
     ))?;
     let waits = missing("a secret store");
     let validation = lib.validate(&definition).await?;
@@ -530,8 +457,51 @@ async fn an_env_value_is_no_secret_store() -> anyhow::Result<()> {
     );
     let child = children.child("edge").await?;
     wait_status(&child, "email", LifecycleState::Pending).await;
+    settled(&child).await?;
     let causes = child.needs_fixing().await?;
     assert!(cause(&causes, "email", &waits).is_some(), "{causes:?}");
+    lib.shutdown().await.result?;
+    children.shutdown().await
+}
+
+/// The words `replace` and `begin_again` of a request reach the child that runs `email`, and
+/// the child plans its new object. The preview of the parent says what it would lose.
+#[tokio::test]
+async fn a_word_for_an_isolated_member_reaches_its_child() -> anyhow::Result<()> {
+    let (lib, children, _directory) = parent().await?;
+    lib.apply(edge("{}", "")?).await?;
+    let child = children.child("edge").await?;
+    wait_status(&child, "email", LifecycleState::Running).await;
+    for (begins_again, loss) in [(false, Loss::Object), (true, Loss::Data)] {
+        let nothing = || Request::merge(GraphDefinition::new());
+        let preview = lib.preview(nothing());
+        let request = lib.apply(nothing());
+        let (preview, request) = match begins_again {
+            true => (preview.begin_again("email"), request.begin_again("email")),
+            false => (preview.replace("email"), request.replace("email")),
+        };
+        let loses = preview.await?.loses;
+        let loses: Vec<_> = loses
+            .iter()
+            .map(|it| (it.component.as_str(), it.loss))
+            .collect();
+        assert_eq!(loses, [("email", loss)]);
+        let before = child.configuration()?.revision;
+        let accepted = request.await?;
+        tokio::time::timeout(WAIT, lib.settled(accepted.revision)).await??;
+        settled(&child).await?;
+        let changes = child.configuration_changes(before).await?;
+        let plans = changes.iter().flat_map(|change| &change.operations);
+        let plans: Vec<_> = plans
+            .filter_map(|operation| match operation {
+                ConfigurationOperation::Updated { plan, .. } => plan.as_ref(),
+                _ => None,
+            })
+            .map(|plan| plan.loses)
+            .collect();
+        assert_eq!(plans, [loss]);
+        wait_status(&child, "email", LifecycleState::Running).await;
+    }
     lib.shutdown().await.result?;
     children.shutdown().await
 }

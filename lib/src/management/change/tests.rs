@@ -18,7 +18,7 @@ use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation
 use serde_json::Value;
 
 use super::{apply_change, diff};
-use crate::definition::fixtures::{factories, providers, INSTANCE};
+use crate::definition::fixtures::{component_types, providers, INSTANCE};
 use crate::definition::{compile, CompileContext, GraphDefinition, GraphDefinitionExt};
 use crate::graph::{ComponentId, PortId, ResourceId};
 use crate::management::DesiredInstance;
@@ -27,22 +27,15 @@ mod properties;
 mod records;
 mod scenarios;
 
-/// What a definition compiles with: parameter values and the application
-/// components the program supplies.
+/// What a definition compiles with: parameter values.
 #[derive(Default, Clone)]
 pub(super) struct Run {
     pub(super) parameters: BTreeMap<String, Value>,
-    pub(super) applications: BTreeSet<String>,
 }
 
 impl Run {
     pub(super) fn parameter(mut self, name: &str, value: Value) -> Self {
         self.parameters.insert(name.to_owned(), value);
-        self
-    }
-
-    pub(super) fn application(mut self, name: &str) -> Self {
-        self.applications.insert(name.to_owned());
         self
     }
 }
@@ -56,14 +49,11 @@ pub(super) fn compile_in(
     run: &Run,
 ) -> DesiredInstance {
     let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
-    let factories = factories();
+    let component_types = component_types();
     let providers = providers();
-    let host = crate::definition::HostFacts::new()
-        .with_application_components(run.applications.iter().cloned());
-    let mut context = CompileContext::new(&factories, INSTANCE)
+    let mut context = CompileContext::new(&component_types, INSTANCE)
         .with_provider_registry(&providers)
-        .with_parameters(&run.parameters)
-        .with_host_facts(&host);
+        .with_parameters(&run.parameters);
     if let Some(current) = current {
         context = context.with_current(current);
     }
@@ -120,12 +110,6 @@ pub(super) fn connection(
 
 pub(super) fn resource(name: &str) -> RecordKey {
     RecordKey::Resource(ResourceId::try_new(name).unwrap())
-}
-
-/// The key of the entry generated for a component: `<kind>/<its ID>`.
-#[track_caller]
-pub(super) fn generated(desired: &DesiredInstance, kind: &str, name: &str) -> RecordKey {
-    resource(&format!("{kind}/{}", id(desired, name)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,12 +306,7 @@ pub(super) fn assert_change(
                 plan,
             } => {
                 assert_eq!(plan, &None, "a diff attaches no plan");
-                // The fingerprints follow the rest of the record (7.3);
-                // `fingerprints_follow_the_component_entry` covers them.
-                let mut actual: Vec<_> = leaves(&json(old), &json(new))
-                    .into_iter()
-                    .filter(|(path, _, _)| !path.starts_with("/fingerprints/"))
-                    .collect();
+                let mut actual = leaves(&json(old), &json(new));
                 actual.sort_by(|left, right| left.0.cmp(&right.0));
                 let mut wanted = expected.fields.clone();
                 wanted.sort_by(|left, right| left.0.cmp(&right.0));

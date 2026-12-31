@@ -187,7 +187,8 @@ pub(crate) fn list(
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name == LONG_IDENTIFIERS {
+        // The log of a graph has no component as its owner.
+        if name == LONG_IDENTIFIERS || name == crate::graph_log::GRAPH_LOGS {
             continue;
         }
         match drasi_state_store_common::storage_keys::owner_of(&name) {

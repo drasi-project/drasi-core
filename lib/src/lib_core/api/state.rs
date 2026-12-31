@@ -9,12 +9,14 @@
 //! The graph does not publish everything the model reads. Where it does
 //! not, this module reads the nearest published fact:
 //!
-//! - "to run" (`toRun`) is not published. A component that is `Stopped` or
-//!   `Blocked` is not counted as one the graph will start by itself, and its
-//!   problem "not to run" is not reported (it is not in `TO_FIX`).
-//! - "stalled" is a failure on record of a component in `Stopping` or
-//!   `Disposing`: the graph does not call the hook again by itself.
-//! - A pending build that waits for a factory has the problem "plugin
+//! - A component that is `Stopped` and is to run (`ObservedComponent::to_run`) is
+//!   one the graph will start by itself when its start is queued
+//!   (`GraphRegistrySnapshot::due_starts`): not while the instance does not run.
+//!   The problem "not to run" is not reported (it is not in `TO_FIX`).
+//! - "stalled" is a failed clean-up hook on record of a component in
+//!   `Stopping`, `Disposing` or `Creating` that the graph does not call
+//!   again by itself (`ObservedGraph::own_retry_due`).
+//! - A pending build that waits for a component type has the problem "plugin
 //!   missing", and one that waits for a resource "resource missing" (the
 //!   model's `NoResource`).
 //! - A resource the graph could not make, or one that waits for an absent
@@ -30,12 +32,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use drasi_graph_runner::LostInput;
+
+use crate::definition::{error::Location, RoleSection};
 use crate::graph::{
-    BindingState, ComponentId, DependencyWait, EdgeDefinition, Endpoint, FailurePhase,
+    BindingState, ComponentId, DependencyWait, EdgeDefinition, FailurePhase, GraphRegistrySnapshot,
     GraphSnapshot, LifecycleState, ObservedComponent, ObservedGraph, RealizationState, ResourceId,
     ResourceRealization,
 };
-use crate::status::{Cause, ChangeStatus, Problem};
+use crate::status::{Cause, ChangeStatus, Fix, Problem, SlowInput};
 
 /// A component of the graph, or a name another component waits for that
 /// no component of the graph has (the model's "not in the graph").
@@ -56,38 +61,60 @@ pub(crate) fn public_names(desired: &GraphSnapshot) -> BTreeMap<ComponentId, Str
     desired
         .nodes
         .iter()
-        .filter(|node| crate::graph::runtime::Runtime::public_role(desired, node).is_some())
+        .filter(|node| crate::graph::runtime::Runtime::public_role(node).is_some())
         .map(|node| (node.descriptor.id().clone(), node.name.to_string()))
         .collect()
 }
 
+/// Whether a step of the component `id` is under way, or the graph takes one by itself.
+pub(crate) fn is_changing(publication: &GraphRegistrySnapshot, id: &ComponentId) -> bool {
+    let (desired, observed) = (&*publication.desired, &*publication.observed);
+    observed.components.get(id).is_some_and(|component| {
+        in_progress(desired, observed, component, id)
+            || component.state() == LifecycleState::Stopped && publication.due_starts.contains(id)
+            || publication
+                .new_objects
+                .get(id)
+                .is_some_and(|object| object.under_way)
+            || graph_will_act(publication, component)
+    })
+}
+
+/// Whether the component waits for the open change that adds it (P11).
+fn waits_for_its_change(publication: &GraphRegistrySnapshot, id: &ComponentId) -> bool {
+    let open = publication.open_change.as_ref();
+    open.is_some_and(|open| open.waits.contains(id))
+}
+
 /// The change status and what needs fixing, for one publication.
-pub(crate) fn graph_state(desired: &GraphSnapshot, observed: &ObservedGraph) -> GraphState {
+pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
+    let (desired, observed) = (&*publication.desired, &*publication.observed);
     let names = public_names(desired);
-    let by_name: BTreeMap<&str, &ComponentId> =
-        names.iter().map(|(id, name)| (name.as_str(), id)).collect();
+    // One that waits for its change is not in the graph yet for its readers (P11).
+    let by_name: BTreeMap<&str, &ComponentId> = names
+        .iter()
+        .filter(|(id, _)| !waits_for_its_change(publication, id))
+        .map(|(id, name)| (name.as_str(), id))
+        .collect();
     let state_of = |id: &ComponentId| observed.components.get(id).map(ObservedComponent::state);
     let active = |id: &ComponentId| state_of(id).is_some_and(LifecycleState::is_active);
 
-    let changing = names.keys().any(|id| {
-        observed.components.get(id).is_some_and(|component| {
-            in_progress(component) || graph_will_act(desired, observed, component)
-        })
-    });
+    // The data flow follows the states in a step of the graph's own (G1).
+    let flow_follows = !publication.flow_behind.is_empty();
+    // An open change never rests.
+    let changing = flow_follows
+        || publication.open_change.is_some()
+        || names.keys().any(|id| is_changing(publication, id));
 
-    // `waitsFor`: a component that is not active waits for each producer
-    // that is not active, and for each producer name no component has.
+    // `waitsFor`: a component that is not active waits for each producer name that no
+    // component has. A producer that is in the graph blocks nothing (W3), except on the older
+    // data path, where the graph publishes that the component waits for it.
     let mut waits: BTreeMap<ComponentId, BTreeSet<Part>> = BTreeMap::new();
     for id in names.keys() {
         if active(id) {
             continue;
         }
-        let mut producers: BTreeSet<Part> = desired
-            .data_dependencies(id)
-            .into_iter()
-            .filter(|producer| names.contains_key(producer) && !active(producer))
-            .map(Part::Component)
-            .collect();
+        let mut producers: BTreeSet<Part> = BTreeSet::new();
         if let Some(component) = observed.components.get(id) {
             for wait in &component.waiting_for {
                 match wait {
@@ -143,18 +170,49 @@ pub(crate) fn graph_state(desired: &GraphSnapshot, observed: &ObservedGraph) -> 
             }
         }
     }
-    let needs_fixing = causes
+    let causes = causes
         .into_iter()
-        .map(|((root, _), (problem, holds_back))| Cause {
-            component: match root {
+        .map(|((root, _), (problem, holds_back))| {
+            // The graph cannot build another object for one that the program supplied.
+            let is_final = matches!(&root, Part::Component(id) if desired.has_a_supplied_object(id))
+                && matches!(
+                    problem,
+                    Problem::CreationFailed { .. } | Problem::Damaged { .. }
+                );
+            let component = match root {
                 Part::Component(id) => names.get(&id).cloned().unwrap_or_else(|| id.to_string()),
                 Part::Missing(name) => name,
-            },
-            fix: problem.fix(),
-            problem,
-            holds_back: holds_back.into_iter().collect(),
-        })
-        .collect();
+            };
+            let mut cause = Cause::new(component, problem, holds_back.into_iter().collect());
+            if is_final {
+                cause.fix = Fix::AddAgain;
+            }
+            cause
+        });
+    // These change no state, so they hold nothing back.
+    let of_objects = names.iter().flat_map(|(id, name)| {
+        let object = publication.new_objects.get(id);
+        let failed = object.into_iter().flat_map(|object| {
+            let not_built = object.not_built.as_ref();
+            let not_built = not_built.map(|failure| Problem::UpdateNotBuilt {
+                failure: failure.cause.to_string(),
+            });
+            let not_disposed = object.not_disposed.as_ref().filter(|_| !object.under_way);
+            let not_disposed = not_disposed.map(|failure| Problem::CleanUpFailed {
+                cause: failure.cause.to_string(),
+            });
+            let waits = match &object.waits_for[..] {
+                [] => Vec::new(),
+                waits => absent_for_build(desired, observed, id, waits),
+            };
+            let waits = waits
+                .into_iter()
+                .map(|on| Problem::UpdateWaits { on: Box::new(on) });
+            waits.chain(not_built).chain(not_disposed)
+        });
+        failed.map(|problem| Cause::new(name.clone(), problem, Vec::new()))
+    });
+    let needs_fixing = Cause::in_order(causes.chain(of_objects));
 
     GraphState {
         change: if changing {
@@ -168,19 +226,40 @@ pub(crate) fn graph_state(desired: &GraphSnapshot, observed: &ObservedGraph) -> 
 
 /// Whether the component is stalled: its `stop` or `dispose` failed and
 /// the graph does not call it again by itself.
-fn stalled(component: &ObservedComponent) -> bool {
-    matches!(
-        component.state(),
-        LifecycleState::Stopping | LifecycleState::Disposing
-    ) && component.failure.is_some()
+fn stalled(observed: &ObservedGraph, component: &ObservedComponent) -> bool {
+    component.clean_up_failed() && !observed.own_retry_due(component)
+}
+
+/// The resources whose clean-up failed and that hold the component in
+/// `Disposing`: it leaves the graph when they are released.
+fn held_by_clean_up(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    component: &ObservedComponent,
+    id: &ComponentId,
+) -> Vec<Problem> {
+    if component.state() != LifecycleState::Disposing || component.failure.is_some() {
+        return Vec::new();
+    }
+    needed_resources(desired, id)
+        .iter()
+        .filter_map(|resource| resource_problem(desired, observed, resource))
+        .filter(|problem| matches!(problem, Problem::CleanUpFailed { .. }))
+        .collect()
 }
 
 /// `inProgress`, and a component that is `Quiesced`.
-fn in_progress(component: &ObservedComponent) -> bool {
+fn in_progress(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    component: &ObservedComponent,
+    id: &ComponentId,
+) -> bool {
     match component.state() {
         LifecycleState::Starting | LifecycleState::Quiescing | LifecycleState::Quiesced => true,
         LifecycleState::Creating | LifecycleState::Stopping | LifecycleState::Disposing => {
-            !stalled(component)
+            !stalled(observed, component)
+                && held_by_clean_up(desired, observed, component, id).is_empty()
         }
         _ => false,
     }
@@ -189,14 +268,24 @@ fn in_progress(component: &ObservedComponent) -> bool {
 /// `graphWillAct`: a build the graph carries out by itself, a failure
 /// the graph tries again by itself within its retry limit, or a Blocked
 /// component that the graph connects and starts by itself.
-fn graph_will_act(
-    desired: &GraphSnapshot,
-    observed: &ObservedGraph,
-    component: &ObservedComponent,
-) -> bool {
+fn graph_will_act(publication: &GraphRegistrySnapshot, component: &ObservedComponent) -> bool {
+    let (desired, observed) = (&*publication.desired, &*publication.observed);
     match component.state() {
         LifecycleState::Pending => component.build_queued(),
-        LifecycleState::Blocked => blocked_will_start(desired, observed, component),
+        LifecycleState::Blocked => {
+            // A port that comes with the new object of a producer is there after its switch.
+            let comes = |id: &ComponentId| {
+                let object = publication.new_objects.get(id);
+                object.is_none_or(|object| object.switches_to.is_none() || object.under_way)
+            };
+            // One whose clean-up waits for a request can be on its way out of the graph.
+            let is_there = |id: &ComponentId| {
+                let node = observed.components.get(id);
+                !waits_for_its_change(publication, id)
+                    && !node.is_some_and(|node| stalled(observed, node))
+            };
+            blocked_will_start(desired, observed, component, comes, is_there)
+        }
         LifecycleState::CreationFailed | LifecycleState::Failed => {
             observed.own_retry_due(component)
         }
@@ -210,9 +299,7 @@ fn graph_will_act(
 /// Stopped, and `canAutoStart` starts it, as soon as every producer it takes
 /// input from has started; the code also connects each input first. So the
 /// graph still acts while a connection the component waits for is one the
-/// graph makes by itself (both ends built and without a failure; a pipe
-/// whose store is absent is a wait of its own), or is a connection to a
-/// subscriber that does not hold the component's start; while a producer
+/// graph makes by itself (both ends built and without a failure); while a producer
 /// it waits for is active; and while a name it waits for is the name of a
 /// component of the graph. Any other wait (a part that is absent, a
 /// producer that does not run) leaves it at rest: that is a cause in what
@@ -221,6 +308,8 @@ fn blocked_will_start(
     desired: &GraphSnapshot,
     observed: &ObservedGraph,
     component: &ObservedComponent,
+    comes: impl Fn(&ComponentId) -> bool,
+    is_there: impl Fn(&ComponentId) -> bool,
 ) -> bool {
     let built = |id: &ComponentId| {
         observed.components.get(id).is_some_and(|node| {
@@ -230,26 +319,25 @@ fn blocked_will_start(
             ) && node.failure.is_none()
         })
     };
-    let connects = |definition: &EdgeDefinition, endpoint: &Endpoint| {
+    let connects = |definition: &EdgeDefinition| {
         if !desired
             .edges
             .iter()
             .any(|edge| &edge.definition == definition)
         {
-            // A connection to a part that is not in the graph: only the
-            // subscriber waits for it, and it waits for a change.
-            return &definition.from == endpoint;
+            // A connection to a part that is not in the graph waits for a change.
+            return false;
         };
         let Some(relationship) = observed.relationships.get(definition) else {
             return false;
         };
         relationship.binding == BindingState::Bound
-            || (&definition.from == endpoint && !observed.subscriber_holds_producer(definition))
             || (matches!(
                 relationship.binding,
                 BindingState::Declared | BindingState::Binding
             ) && relationship.failure.is_none()
                 && built(&definition.from.component)
+                && comes(&definition.from.component)
                 && built(&definition.to.component))
     };
     component.failure.is_none()
@@ -258,17 +346,15 @@ fn blocked_will_start(
             DependencyWait::Connection { endpoint } => desired
                 .edges
                 .iter()
-                .map(|edge| (&edge.definition, edge.policy.required_for_binding))
+                .map(|edge| (&edge.definition, !edge.policy.orphan_permitted))
                 .chain(
                     desired
                         .unbound_relationships
                         .iter()
-                        .map(|edge| (&edge.definition, edge.policy.required_for_binding)),
+                        .map(|edge| (&edge.definition, !edge.policy.orphan_permitted)),
                 )
-                .filter(|(definition, required)| {
-                    *required && (&definition.from == endpoint || &definition.to == endpoint)
-                })
-                .all(|(definition, _)| connects(definition, endpoint)),
+                .filter(|(definition, required)| *required && &definition.to == endpoint)
+                .all(|(definition, _)| connects(definition)),
             DependencyWait::Component { id } => observed
                 .components
                 .get(id)
@@ -276,7 +362,8 @@ fn blocked_will_start(
             // A name that a component of the graph now has: the change that
             // added it connects the component to it.
             DependencyWait::ComponentName { name } => {
-                desired.nodes.iter().any(|node| &node.name == name)
+                let mut nodes = desired.nodes.iter();
+                nodes.any(|node| &node.name == name && is_there(node.descriptor.id()))
             }
             _ => false,
         })
@@ -287,6 +374,39 @@ fn damaged(component: &ObservedComponent) -> bool {
         .failure
         .as_ref()
         .is_some_and(|failure| failure.cause.damages_generation())
+}
+
+/// The inputs that the component lost its place at, when that is its failure (S3, G9).
+fn slow_inputs(
+    desired: &GraphSnapshot,
+    component: &ObservedComponent,
+    id: &ComponentId,
+) -> Option<Vec<SlowInput>> {
+    let lost = crate::graph::lost_inputs(&component.failure.as_ref()?.cause)?;
+    let of = |input: &LostInput| {
+        let mut edges = desired.edges.iter().map(|edge| &edge.definition);
+        let edge = edges
+            .find(|edge| &edge.to.component == id && edge.to.port.as_str() == input.port.as_str());
+        let place = edge.and_then(|edge| {
+            let mut nodes = desired.nodes.iter();
+            let sender = nodes.find(|node| node.descriptor.id() == &edge.from.component)?;
+            let place = Location::root()
+                .key(RoleSection::of(sender.role).key())
+                .key(sender.name.as_str());
+            Some(
+                place
+                    .key("ports")
+                    .key(edge.from.port.as_str())
+                    .key("buffer"),
+            )
+        });
+        SlowInput {
+            port: input.port.clone(),
+            from: input.sender.clone(),
+            buffer: place.map(|place| place.to_string()).unwrap_or_default(),
+        }
+    };
+    Some(lost.iter().map(of).collect())
 }
 
 fn cause_text(component: &ObservedComponent) -> String {
@@ -403,6 +523,29 @@ pub(crate) fn resource_name(resource: &ResourceId) -> String {
     resource.to_string()
 }
 
+fn component_name(desired: &GraphSnapshot, id: &ComponentId) -> String {
+    let node = desired.nodes.iter().find(|node| node.descriptor.id() == id);
+    node.map_or_else(|| id.to_string(), |node| node.name.to_string())
+}
+
+/// The connections into `id` that the graph could not make, each with `cause`.
+fn connections_that_failed(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    id: &ComponentId,
+    cause: &str,
+) -> Vec<Problem> {
+    let into = observed.relationships.iter();
+    let into = into
+        .filter(|(edge, relationship)| &edge.to.component == id && relationship.failure.is_some());
+    into.map(|(edge, _)| Problem::DoesNotFit {
+        producer: component_name(desired, &edge.from.component),
+        port: Some(edge.from.port.to_string()),
+        cause: cause.to_owned(),
+    })
+    .collect()
+}
+
 /// `problemsAt`, for the problems that need fixing (`TO_FIX`).
 fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -> Vec<Problem> {
     let id = match part {
@@ -420,9 +563,17 @@ fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -
             problems.push(Problem::UpdateRefused { cause })
         }
         LifecycleState::Failed if damaged(component) => problems.push(Problem::Damaged { cause }),
-        LifecycleState::Failed => problems.push(Problem::Failed { cause }),
-        LifecycleState::Stopping | LifecycleState::Disposing if stalled(component) => {
+        LifecycleState::Failed => problems.push(match slow_inputs(desired, component, id) {
+            Some(inputs) => Problem::TooSlow { inputs },
+            None => Problem::Failed { cause },
+        }),
+        LifecycleState::Creating | LifecycleState::Stopping | LifecycleState::Disposing
+            if stalled(observed, component) =>
+        {
             problems.push(Problem::CleanUpFailed { cause })
+        }
+        LifecycleState::Disposing => {
+            problems.extend(held_by_clean_up(desired, observed, component, id))
         }
         LifecycleState::Blocked
             if component
@@ -430,7 +581,7 @@ fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -
                 .as_ref()
                 .is_some_and(|failure| failure.phase == FailurePhase::Binding) =>
         {
-            problems.push(Problem::DoesNotFit { cause })
+            problems.extend(connections_that_failed(desired, observed, id, &cause))
         }
         _ => {}
     }
@@ -439,31 +590,30 @@ fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -
         LifecycleState::Pending | LifecycleState::CreationFailed
     ) && component.build_deferred()
     {
-        for wait in &component.waiting_for {
-            match wait {
-                DependencyWait::Factory { implementation } => {
-                    problems.push(Problem::PluginMissing {
-                        kind: implementation.name.to_string(),
-                    })
-                }
-                DependencyWait::Resource { id } => problems.push(Problem::ResourceMissing {
-                    resource: resource_name(id),
-                }),
-                _ => {}
-            }
-        }
+        problems.extend(component.waiting_for.iter().filter_map(absent_part));
     }
-    // A built component that cannot start because the store of an input's
-    // pipe is absent (`graph_topology.qnt`, T2).
+    // A built component that cannot start because a resource that it uses is
+    // absent (`graph_topology.qnt`, T2), or because a producer does not have the port that an
+    // input names (P7).
     if component.state() == LifecycleState::Blocked {
         for wait in &component.waiting_for {
-            if let DependencyWait::Resource { id } = wait {
-                let problem = Problem::ResourceMissing {
+            let problem = match wait {
+                DependencyWait::Resource { id } => Problem::ResourceMissing {
                     resource: resource_name(id),
-                };
-                if !problems.contains(&problem) {
-                    problems.push(problem);
-                }
+                },
+                DependencyWait::Port {
+                    producer,
+                    port,
+                    reason,
+                } => Problem::DoesNotFit {
+                    producer: component_name(desired, producer),
+                    port: port.clone(),
+                    cause: reason.clone(),
+                },
+                _ => continue,
+            };
+            if !problems.contains(&problem) {
+                problems.push(problem);
             }
         }
     }
@@ -471,13 +621,47 @@ fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -
         component.state(),
         LifecycleState::Pending | LifecycleState::CreationFailed
     ) {
-        for resource in needed_resources(desired, id) {
-            if let Some(problem) = resource_problem(desired, observed, &resource) {
-                if !problems.contains(&problem) {
-                    problems.push(problem);
-                }
+        add_resource_problems(&mut problems, desired, observed, id);
+    }
+    problems
+}
+
+/// What a build waits for, as a problem.
+fn absent_part(wait: &DependencyWait) -> Option<Problem> {
+    match wait {
+        DependencyWait::ComponentType { implementation } => Some(Problem::PluginMissing {
+            kind: implementation.name.to_string(),
+        }),
+        DependencyWait::Resource { id } => Some(Problem::ResourceMissing {
+            resource: resource_name(id),
+        }),
+        wait => Problem::of_need(wait),
+    }
+}
+
+/// What the build of an object for the component `id` waits for.
+fn absent_for_build(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    id: &ComponentId,
+    waits: &[DependencyWait],
+) -> Vec<Problem> {
+    let mut problems = waits.iter().filter_map(absent_part).collect();
+    add_resource_problems(&mut problems, desired, observed, id);
+    problems
+}
+
+fn add_resource_problems(
+    problems: &mut Vec<Problem>,
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    id: &ComponentId,
+) {
+    for resource in needed_resources(desired, id) {
+        if let Some(problem) = resource_problem(desired, observed, &resource) {
+            if !problems.contains(&problem) {
+                problems.push(problem);
             }
         }
     }
-    problems
 }

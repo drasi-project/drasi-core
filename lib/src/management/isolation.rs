@@ -22,11 +22,9 @@ use std::{
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_contracts::configuration_change::{
-    AcceptedPlan, ChangeDirective, ConfigurationOperation, RecordKey,
-};
+use drasi_contracts::configuration_change::ChangeDirective;
 
-use super::{AcceptedComponentUpdate, DesiredInstance};
+use super::DesiredInstance;
 use crate::graph::{ComponentConstruction, ComponentId, ConfigurationValue, ResourceId};
 
 /// The longest Unix socket path a bridge accepts.
@@ -46,16 +44,11 @@ pub struct IsolatedShare {
     /// connections, under the IDs and names the parent assigned, with the
     /// bridge paths of this run.
     pub desired: DesiredInstance,
-    /// The `replace` and `restart` directives of the parent's accepted
-    /// change for components the child runs, by ID. Each applies to the
-    /// child only while it runs the component ([`applicable_directives`]).
+    /// The directives of the parent's accepted change for components the
+    /// child runs, by ID: the words of the request, which the child plans.
+    /// Each applies to the child only while it runs the component
+    /// ([`applicable_directives`]).
     pub directives: Vec<ChangeDirective>,
-    /// The updates the parent planned for components the child runs that a
-    /// rebuild in another instance causes (7.3), by ID: a rebuilt
-    /// producer's bridge source and what reads it, down the child's graph.
-    /// The child applies them as planned ([`share_operations`]); it plans
-    /// the rebuilds its own components cause itself.
-    pub rebuilds: BTreeMap<ComponentId, AcceptedPlan>,
     /// The parameter values of this run.
     pub parameters: BTreeMap<String, serde_json::Value>,
     /// The child's temporary directory, beneath the parent's.
@@ -112,13 +105,6 @@ fn used_resources(desired: &DesiredInstance) -> BTreeSet<ResourceId> {
         }
     }
     used.extend(topology.component_resources.values().flatten().cloned());
-    for edge in topology
-        .relationships
-        .iter()
-        .chain(&topology.boundary_relationships)
-    {
-        used.extend(edge.pipe.resource_dependencies().into_keys());
-    }
     topology.include_resource_dependencies(&mut used);
     used
 }
@@ -159,20 +145,11 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         .boundary_relationships
         .retain(|relationship| members.contains(&relationship.definition.to.component));
     topology
-        .subscriptions
-        .retain(|(_, subscriber)| members.contains(subscriber));
-    topology
-        .readiness_required
-        .retain(|id| members.contains(id));
-    topology
         .component_resources
         .retain(|id, _| members.contains(id));
     topology
         .component_plugins
         .retain(|id, _| members.contains(id));
-    topology
-        .recovery_requirements
-        .retain(|requirement| members.contains(&requirement.subscriber));
     let mut used = used_resources(&share);
     if group.is_none() {
         let elsewhere = used_resources(desired);
@@ -375,7 +352,7 @@ pub(crate) fn transitional(
 }
 
 /// The directives of `directives` that apply to an instance that runs
-/// `proposed`: `replace` and `restart` of the components it runs.
+/// `proposed`: those of the components it runs.
 pub fn applicable_directives(
     proposed: &DesiredInstance,
     directives: &[ChangeDirective],
@@ -387,154 +364,14 @@ pub fn applicable_directives(
             .iter()
             .any(|component| component.descriptor.id() == id)
     };
+    let kept = |ids: &[ComponentId]| ids.iter().filter(|id| has(id)).cloned().collect();
     directives
         .iter()
-        .filter_map(|directive| {
-            let directive = match directive {
-                ChangeDirective::Replace(ids) => {
-                    ChangeDirective::Replace(ids.iter().filter(|id| has(id)).cloned().collect())
-                }
-                ChangeDirective::Restart(ids) => {
-                    ChangeDirective::Restart(ids.iter().filter(|id| has(id)).cloned().collect())
-                }
-                _ => return None,
-            };
-            match &directive {
-                ChangeDirective::Replace(ids) | ChangeDirective::Restart(ids) if ids.is_empty() => {
-                    None
-                }
-                _ => Some(directive),
-            }
+        .map(|directive| match directive {
+            ChangeDirective::Replace(ids) => ChangeDirective::Replace(kept(ids)),
+            ChangeDirective::BeginAgain(ids) => ChangeDirective::BeginAgain(kept(ids)),
+            ChangeDirective::Restart(ids) => ChangeDirective::Restart(kept(ids)),
         })
+        .filter(|directive| !directive.components().is_empty())
         .collect()
-}
-
-/// The bridge source at the other end of the bridge reaction `id` of
-/// `desired`, when DrasiLib generated both for an input that crosses an
-/// isolation boundary (4.6); none for any other component. A rebuild of
-/// the reaction's producer reaches the source's subscriber through the pair.
-pub(crate) fn bridge_partner(desired: &DesiredInstance, id: &ComponentId) -> Option<ComponentId> {
-    desired
-        .configuration
-        .origin(id)
-        .filter(|origin| origin.field == crate::definition::BRIDGE_FIELD)?;
-    let component = desired
-        .topology
-        .components
-        .iter()
-        .find(|component| component.descriptor.id() == id)?;
-    let ComponentConstruction::Factory(specification) = &component.construction else {
-        return None;
-    };
-    if specification.implementation.name.as_ref() != crate::definition::BRIDGE_REACTION_KIND {
-        return None;
-    }
-    let receiver = specification
-        .configuration
-        .get("receiverEndpoint")
-        .and_then(ConfigurationValue::literal)?
-        .as_str()
-        .and_then(|receiver| ComponentId::try_new(receiver).ok())?;
-    desired
-        .topology
-        .components
-        .iter()
-        .any(|component| {
-            component.descriptor.id() == &receiver && generated_bridge_source(desired, component)
-        })
-        .then_some(receiver)
-}
-
-/// The updates of `pending` that a rebuild in another instance causes in
-/// the child of `group` (7.3): each one of a generated bridge source the
-/// group runs, and each one of a component of the group that reads such a
-/// source, directly or through other components of the group.
-pub(crate) fn crossing_rebuilds(
-    desired: &DesiredInstance,
-    pending: &[AcceptedComponentUpdate],
-    group: &str,
-) -> BTreeMap<ComponentId, AcceptedPlan> {
-    let planned: BTreeMap<&ComponentId, &AcceptedComponentUpdate> = pending
-        .iter()
-        .filter(|update| group_of(desired, &update.component_id) == Some(group))
-        .map(|update| (&update.component_id, update))
-        .collect();
-    let mut reached: Vec<&ComponentId> = desired
-        .topology
-        .components
-        .iter()
-        .filter(|component| {
-            planned.contains_key(component.descriptor.id())
-                && generated_bridge_source(desired, component)
-        })
-        .map(|component| component.descriptor.id())
-        .collect();
-    let mut rebuilds = BTreeMap::new();
-    while let Some(id) = reached.pop() {
-        let Some(update) = planned.get(id) else {
-            continue;
-        };
-        if rebuilds
-            .insert(
-                id.clone(),
-                AcceptedPlan::new(update.operation_id.clone(), update.plan),
-            )
-            .is_some()
-        {
-            continue;
-        }
-        reached.extend(
-            desired
-                .topology
-                .relationships
-                .iter()
-                .filter(|edge| &edge.definition.from.component == id)
-                .map(|edge| &edge.definition.to.component),
-        );
-    }
-    rebuilds
-}
-
-/// The operations that make `current`, the configuration of the child of
-/// `share`'s group, its share: their difference ([`super::diff`]), with
-/// each update the parent planned for a component the child keeps attached
-/// to its component's `updated` operation, one with equal images when
-/// nothing else of it changes. A component the share adds is built from
-/// it, and takes no plan.
-///
-/// # Errors
-///
-/// As for [`super::diff`].
-pub fn share_operations(
-    current: &DesiredInstance,
-    share: &IsolatedShare,
-) -> crate::error::Result<Vec<ConfigurationOperation>> {
-    let mut operations = super::diff(current, &share.desired)?;
-    if share.rebuilds.is_empty() {
-        return Ok(operations);
-    }
-    let before = super::configuration_records(current)?;
-    let after = super::configuration_records(&share.desired)?;
-    for (id, plan) in &share.rebuilds {
-        let key = RecordKey::Component(id.clone());
-        if let Some(operation) = operations
-            .iter_mut()
-            .find(|operation| operation.key() == key)
-        {
-            operation.set_plan(plan.clone());
-            continue;
-        }
-        if let (Some(before), Some(after)) = (before.get(&key), after.get(&key)) {
-            let position = operations.partition_point(|operation| operation.key() < key);
-            operations.insert(
-                position,
-                ConfigurationOperation::Updated {
-                    before: before.clone(),
-                    after: after.clone(),
-                    plan: Some(plan.clone()),
-                },
-            );
-        }
-    }
-    Ok(operations)
 }

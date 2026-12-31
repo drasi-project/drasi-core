@@ -5,22 +5,25 @@
 //! author's definition, which the author's applies, merges and previews
 //! never touch.
 
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
 use drasi_lib::management::Request;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
-use async_trait::async_trait;
 use drasi_contracts::configuration_change::{
-    ChangeDirective, ChangeRecord, ConfigurationChange, ConfigurationOperation, Directive,
+    ChangeDirective, ChangeMode, ChangeRecord, ConfigurationChange, ConfigurationOperation,
 };
+use drasi_lib::contract::prelude::*;
 use drasi_lib::definition::{
     ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt, InputEntry,
 };
-use drasi_lib::graph::*;
+use drasi_lib::graph::{ComponentGeneration, ComponentName, LifecycleState};
 use drasi_lib::management::{ApplyMode, ApplyOptions, HostChange};
-use drasi_lib::DrasiLib;
+use drasi_lib::status::{ChangeEnd, ChangeStatus, PutBackReason};
+use drasi_lib::{DrasiError, DrasiLib};
 
-use crate::support::definition::{self, id, Application};
+use crate::support::definition::{self, id};
 
 const OWNER: &str = "drasi-server";
 const VIEW: &str = "drasi-server.view";
@@ -28,7 +31,7 @@ const VIEW: &str = "drasi-server.view";
 const FIRST: &str = r#"
 version: 1
 sources:
-  orders: {kind: drasi.source/application}
+  orders: {kind: test.source/scripted}
 continuousModels:
   late:
     kind: drasi.continuous-model/query
@@ -43,135 +46,41 @@ continuousModels:
 "#;
 
 async fn instance() -> anyhow::Result<DrasiLib> {
-    let application = Application::default();
-    let core = application
-        .source(definition::builder(FIRST), "orders")
+    Ok(definition::builder(FIRST)
+        .with_component::<Viewer>()
         .with_host_owner(OWNER)
         .build()
-        .await?;
-    core.register_component_factory(Arc::new(Viewer::new()))
-        .await?;
-    Ok(core)
+        .await?)
 }
 
 const VIEWER_KIND: &str = "test.reaction/viewer";
 
-/// A reaction like Drasi Server's live view: it reads query results and
-/// binds its own inputs, so a change of its inputs recreates it (CW-94).
-struct Viewer {
-    descriptor: FactoryDescriptor,
+/// A reaction like Drasi Server's live view: it reads each input that its entry
+/// names, so a change of its inputs gives it a new object.
+struct Viewer;
+
+#[derive(Settings)]
+struct ViewerSettings {
+    /// What a caller of the view shows.
+    #[setting(secret)]
+    token: Option<Secret>,
 }
 
-impl Viewer {
-    fn new() -> Self {
-        Self {
-            descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(VIEWER_KIND, "1").expect("viewer"),
-                role: ComponentRole::Reaction,
-                configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([(
-                        Arc::from("token"),
-                        ConfigurationField {
-                            value_type: ConfigurationType::String,
-                            required: false,
-                            secret: true,
-                            constraint: None,
-                        },
-                    )]),
-                    allow_additional: false,
-                },
-                // Like the Server's SSE reaction, it reads current output
-                // through an `outputSnapshots` entry over its inputs.
-                dependencies: BTreeMap::from([(
-                    Arc::from("output_snapshots"),
-                    ResourceRequirement {
-                        purpose: ResourcePurpose::OutputCatalogue,
-                        minimum: 0,
-                        maximum: Some(1),
-                        concrete_type: None,
-                    },
-                )]),
-            },
-        }
-    }
-}
+#[component("test/viewer")]
+impl Reaction for Viewer {
+    type Settings = ViewerSettings;
 
-#[async_trait]
-impl ComponentFactory for Viewer {
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<InstanceDeclaration> {
-        Ok(InstanceDeclaration::undeclared())
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+    fn ports(_: &ViewerSettings, ports: &mut Ports) -> Result<()> {
+        ports.inputs();
         Ok(())
     }
-    fn binds_inputs(&self) -> bool {
-        true
-    }
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        configuration: ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        let configuration = match configuration {
-            ConfigurationValue::Object(members) => members,
-            _ => BTreeMap::new(),
-        };
-        Ok(ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(
-                id,
-                vec![PortDescriptor::new(
-                    PortId::try_new("in")?,
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )?,
-            role: ComponentRole::Reaction,
-            completion: Some(ReactionCompletion::Accepted),
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: 1,
-            configuration,
-            dependencies: BTreeMap::new(),
-        })
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::reaction(Box::new(View {
-            descriptor: context.specification.descriptor.clone(),
-        })))
-    }
-}
 
-struct View {
-    descriptor: ComponentDescriptor,
-}
+    fn build(settings: ViewerSettings, _: &Build) -> Result<Self> {
+        let _ = settings.token;
+        Ok(Self)
+    }
 
-#[async_trait]
-impl Component for View {
-    fn description(&self) -> ComponentDescription {
-        ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Reaction for View {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Accepted
-    }
-    async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
+    async fn step(&self, _: Record, _: &mut Step<'_>) -> Result<()> {
         Ok(())
     }
 }
@@ -179,7 +88,7 @@ impl Reaction for View {
 async fn converged(core: &DrasiLib) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            if core.reconcile_desired_state().await?.converged() {
+            if core.reconcile().await?.converged() {
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -198,6 +107,13 @@ async fn settled(core: &DrasiLib) -> anyhow::Result<()> {
         .await
         .context("the revision did not settle")??;
     Ok(())
+}
+
+/// The generation of `name`: another one is another object.
+fn generation(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentGeneration> {
+    let name = ComponentName::try_new(name)?;
+    let control = core.graph_control()?;
+    Ok(control.component_handle_by_name(&name)?.generation())
 }
 
 fn definition(yaml: &str) -> GraphDefinition {
@@ -365,19 +281,19 @@ async fn a_host_changes_its_own_components_recorded_with_their_owner() -> anyhow
         core.export_definition(ExportOptions::default()).await?
     );
 
-    // A new input of the built view recreates it (CW-94).
+    // A new input of the built view gives it a new object (K2). The graph does that
+    // by itself: the change needs no directive.
+    let object = generation(&core, VIEW)?;
     let rebound = core
         .apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
     assert_eq!(rebound.change.owner.as_deref(), Some(OWNER));
     assert_eq!(components(&rebound.change), [("updated", VIEW.to_owned())]);
-    assert_eq!(
-        rebound.change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
-    );
+    assert!(rebound.change.directives.is_empty());
     assert_eq!(id(&core, VIEW), view_id, "the view keeps its ID");
     assert_eq!(inputs(&core, VIEW)?, ["late", "totals"]);
     converged(&core).await?;
+    assert_ne!(generation(&core, VIEW)?, object);
 
     let removed = core
         .apply(Request::host(HostChange {
@@ -465,6 +381,44 @@ continuousModels:
     Ok(())
 }
 
+/// A producer with another name and the same `id` is only renamed: its running reader keeps
+/// its object and its connection, and what the export then says is no change.
+#[tokio::test]
+async fn a_rename_of_a_producer_leaves_its_running_reader_as_it_is() -> anyhow::Result<()> {
+    let core = instance().await?;
+    let readers = format!(
+        "{FIRST}reactions:\n  watch:\n    kind: {VIEWER_KIND}\n    bootstrap: none\n    inputs: [totals]\n"
+    );
+    core.apply(definition(&readers)).await?;
+    core.start().await?;
+    settled(&core).await?;
+    let object = generation(&core, "watch")?;
+
+    let totals = id(&core, "totals");
+    let renamed = readers
+        .replace("  totals:\n", &format!("  sums:\n    id: {totals}\n"))
+        .replace("inputs: [totals]", "inputs: [sums]");
+    let applied = core.apply(definition(&renamed)).await?;
+    assert_eq!(
+        components(&applied.change),
+        [("updated", "sums".to_owned())]
+    );
+    assert!(applied.change.directives.is_empty());
+    settled(&core).await?;
+    assert_eq!(inputs(&core, "watch")?, ["sums"]);
+    assert_eq!(generation(&core, "watch")?, object);
+    assert_eq!(
+        core.component("watch").await?.state,
+        LifecycleState::Running
+    );
+
+    let exported = core.export_definition(ExportOptions::default()).await?;
+    let applied = core.apply(exported).await?;
+    assert_eq!(components(&applied.change), []);
+    core.shutdown().await.result?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component_reads(
 ) -> anyhow::Result<()> {
@@ -477,8 +431,9 @@ async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component
     let view_id = id(&core, VIEW);
 
     // `late` is removed: the view keeps its input as written and waits for
-    // it; its connection goes in the same change, and it is recreated with
-    // its new inputs (CW-94).
+    // it; its connection goes in the same change. It is stopped and waits as
+    // the same object (P5).
+    let object = generation(&core, VIEW)?;
     let without_late = FIRST.replace(
         "  late:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) WHERE o.late RETURN o.id AS id\"}\n",
         "",
@@ -495,13 +450,14 @@ async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component
     assert_eq!(components(&applied.change), components(&preview));
     assert_eq!(
         applied.change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
+        [ChangeDirective::Restart(vec![view_id.clone()])]
     );
     assert_eq!(applied.change.owner, None, "the author's change");
     assert_eq!(inputs(&core, VIEW)?, ["totals"]);
     assert_eq!(awaited(&core, VIEW)?, ["late"]);
     settled(&core).await?;
     assert!(waits_for(&core, VIEW, "late").await?);
+    assert_eq!(generation(&core, VIEW)?, object);
 
     // A rename with `id` is the same component: the view keeps reading it,
     // under its new name, and its connection is untouched.
@@ -523,6 +479,7 @@ async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component
     assert_eq!(awaited(&core, VIEW)?, ["late"]);
     assert_eq!(id(&core, VIEW), view_id);
     settled(&core).await?;
+    assert_eq!(generation(&core, VIEW)?, object);
 
     // A rename without `id` is a removal and an addition: the input keeps
     // the old name and waits for it.
@@ -537,7 +494,7 @@ async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component
         ]
     );
     // The view already waits for `late`, so it is not running: its new
-    // inputs are its planned update, applied when it next starts, and no
+    // inputs are its planned update, which its object takes at once, and no
     // directive rebuilds it now.
     assert!(applied.change.directives.is_empty());
     assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
@@ -592,16 +549,14 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
     assert_eq!(locations(&merge), ["continuousModels.extra.inputs[0]"]);
     let directed = core
         .apply(definition(FIRST))
-        .options(ApplyOptions {
-            directives: vec![Directive::Replace(vec![VIEW.into()])],
-            ..ApplyOptions::default()
-        })
+        .replace(VIEW)
         .await
         .err()
         .context("refused")?;
-    assert_eq!(locations(&directed), ["directives[0].replace[0]"]);
+    assert_eq!(locations(&directed), ["replace[0]"]);
     assert!(core
-        .normalize_definition(definition(&FIRST.replace("  totals:", "  drasi-server.x:")))
+        .preview(definition(&FIRST.replace("  totals:", "  drasi-server.x:")))
+        .await
         .is_err());
 
     // A host's own change.
@@ -653,15 +608,6 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
 async fn a_seed_refuses_a_name_with_a_reserved_prefix() -> anyhow::Result<()> {
     let error = definition::builder(&FIRST.replace("  totals:", "  drasi-server.totals:"))
         .with_host_owner(OWNER)
-        .with_application_component("orders", |context| {
-            let (source, _) = drasi_lib::application::ApplicationSource::channel_for(
-                &context,
-                std::num::NonZeroUsize::new(8).expect("capacity"),
-            )?;
-            Ok(drasi_lib::graph::ConstructedComponent::source(Box::new(
-                source,
-            )))
-        })
         .build()
         .await
         .err()
@@ -701,7 +647,7 @@ async fn removing_a_component_a_host_component_reads_leaves_that_input_waiting(
     assert!(components(&change).contains(&("deleted", "late".to_owned())));
     assert_eq!(
         change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
+        [ChangeDirective::Restart(vec![view_id.clone()])]
     );
     assert_eq!(inputs(&core, VIEW)?, ["totals"]);
     assert_eq!(awaited(&core, VIEW)?, ["late"]);
@@ -788,24 +734,141 @@ continuousModels:
     Ok(())
 }
 
+/// The time limit of a change that no test waits for.
+const HOUR: Duration = Duration::from_secs(3600);
+
+const SECOND: &str = "drasi-server.second";
+
+/// [`instance`], started, where the host has its view over `late`.
+async fn with_a_view() -> anyhow::Result<DrasiLib> {
+    let core = instance().await?;
+    core.start().await?;
+    settled(&core).await?;
+    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
+        .await?;
+    settled(&core).await?;
+    Ok(core)
+}
+
+async fn end_of(core: &DrasiLib, revision: u64) -> anyhow::Result<ChangeEnd> {
+    let settled = tokio::time::timeout(Duration::from_secs(30), core.settled(revision));
+    Ok(settled.await.context("the change did not end")??.ended)
+}
+
+/// Rule 18, `anAppliedChangeIsWhole`: the change gives the view another input and adds a
+/// second one.
+#[tokio::test]
+async fn u6_a_host_change_is_applied_whole() -> anyhow::Result<()> {
+    let core = with_a_view().await?;
+    let revision = core.configuration()?.revision;
+    let object = generation(&core, VIEW)?;
+    let change = || {
+        Request::host(put(vec![
+            view(VIEW, &["late", "totals"]),
+            view(SECOND, &["totals"]),
+        ]))
+    };
+    let expected = [("added", SECOND.to_owned()), ("updated", VIEW.to_owned())];
+
+    let preview = core.preview(change()).all_or_nothing(HOUR).await?.change;
+    assert_eq!(components(&preview), expected);
+    assert_eq!(preview.owner.as_deref(), Some(OWNER));
+    assert_eq!(preview.mode, ChangeMode::AllOrNothing);
+    assert_eq!(core.configuration()?.revision, revision);
+    assert_eq!(core.status().await?.change, ChangeStatus::Settled);
+
+    let applied = core.apply(change()).all_or_nothing(HOUR).await?;
+    assert_eq!(components(&applied.change), expected);
+    assert_eq!(applied.change.owner.as_deref(), Some(OWNER));
+    assert_eq!(applied.change.mode, ChangeMode::AllOrNothing);
+    assert_eq!(
+        core.configuration_changes(revision).await?,
+        [applied.change]
+    );
+    assert_eq!(end_of(&core, applied.revision).await?, ChangeEnd::Applied);
+    assert_eq!(inputs(&core, VIEW)?, ["late", "totals"]);
+    assert_ne!(generation(&core, VIEW)?, object);
+    for name in [VIEW, SECOND, "late", "totals"] {
+        let state = core.component(name).await?.state;
+        assert_eq!(state, LifecycleState::Running, "{name}");
+    }
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// Rules 18 and 53, `putBackRestoresTheConfiguration`: the second view waits for a secret that
+/// nothing gives, so the change stays open until it is withdrawn.
+#[tokio::test]
+async fn u6_a_host_change_is_put_back() -> anyhow::Result<()> {
+    let core = with_a_view().await?;
+    let before = core.configuration()?;
+    let names = [VIEW, "late", "totals", "orders"];
+    let generations =
+        || -> anyhow::Result<Vec<_>> { names.iter().map(|name| generation(&core, name)).collect() };
+    let objects = generations()?;
+
+    let mut second = view(SECOND, &["totals"]);
+    let token = serde_json::json!({"token": "${secret:vault/token}"});
+    second.1.config = Some(serde_json::from_value(token)?);
+    let change = put(vec![view(VIEW, &["late", "totals"]), second]);
+    let opened = core
+        .apply(Request::host(change))
+        .all_or_nothing(HOUR)
+        .await?;
+    assert_eq!(opened.change.owner.as_deref(), Some(OWNER));
+    assert_eq!(opened.change.mode, ChangeMode::AllOrNothing);
+    assert_eq!(core.status().await?.change, ChangeStatus::Changing);
+
+    // A second change, of the host and of the user.
+    let of_the_host = || Request::host(put(vec![view("drasi-server.third", &["late"])]));
+    let of_the_user = || Request::removal("totals");
+    for request in [
+        core.apply(of_the_host()),
+        core.apply(of_the_host()).all_or_nothing(HOUR),
+        core.apply(of_the_user()),
+        core.apply(of_the_user()).all_or_nothing(HOUR),
+    ] {
+        let refused = request.await;
+        assert!(
+            matches!(refused, Err(DrasiError::ChangeInProgress { open }) if open == opened.revision),
+            "{refused:?}"
+        );
+    }
+
+    let back = core.withdraw(opened.revision).await?;
+    let expected = ChangeEnd::PutBack {
+        revision: back,
+        reason: PutBackReason::Withdrawn,
+    };
+    assert_eq!(end_of(&core, opened.revision).await?, expected);
+    assert_eq!(core.configuration()?.desired, before.desired);
+    assert_eq!(inputs(&core, VIEW)?, ["late"]);
+    assert!(matches!(
+        core.component(SECOND).await,
+        Err(DrasiError::NotFound { .. })
+    ));
+    assert_eq!(generations()?, objects);
+    for name in names {
+        let state = core.component(name).await?.state;
+        assert_eq!(state, LifecycleState::Running, "{name}");
+    }
+    core.apply(of_the_host()).await?;
+    settled(&core).await?;
+    core.shutdown().await.result?;
+    Ok(())
+}
+
 const SECRETS: &str = "drasi-server.secrets";
 
 #[tokio::test]
 async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyhow::Result<()> {
-    let application = Application::default();
-    let secrets = drasi_host_sdk::management::HostConfigurationResolver::new()
-        .with_secret("token", "a-token-of-the-host");
-    let resources = definition::host_resources().with_application_provider(
-        SECRETS,
-        drasi_host_sdk::management::ApplicationProvider::SecretStore(Arc::new(secrets)),
-    )?;
-    let core = application
-        .source(definition::builder(FIRST), "orders")
-        .with_management_resources(Arc::new(resources))
+    let resources =
+        definition::host_resources().with_secret(SECRETS, "token", "a-token-of-the-host");
+    let core = definition::builder(FIRST)
+        .with_component::<Viewer>()
+        .with_plugins(&Plugins::new(Arc::new(resources)))
         .with_host_owner(OWNER)
         .build()
-        .await?;
-    core.register_component_factory(Arc::new(Viewer::new()))
         .await?;
     core.start().await?;
     converged(&core).await?;
@@ -917,97 +980,6 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         .providers
         .iter()
         .all(|provider| provider.name != SECRETS));
-    core.shutdown().await.result?;
-    Ok(())
-}
-
-/// `FIRST` with its queries on a durable store `main`, fed through the
-/// source's journal. Their data on `main` is found again after a restart
-/// only under the same IDs: with a memory configuration store, each writes
-/// its `id` (5.5, M1.i).
-const DURABLE: &str = r#"
-version: 1
-instance:
-  allowExternalComponentIds: true
-stateStores:
-  main: {kind: drasi.state-store/application}
-sources:
-  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: drasi.source/application, admission: {stateStore: main}}
-continuousModels:
-  late:
-    id: 00000000-0000-4000-8000-0000000000a2
-    kind: drasi.continuous-model/query
-    stateStore: main
-    inputs: [orders]
-    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
-  totals:
-    id: 00000000-0000-4000-8000-0000000000a3
-    kind: drasi.continuous-model/query
-    stateStore: main
-    inputs: [orders]
-    config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
-"#;
-
-/// A live view holds nothing durable, so a change of its inputs on a
-/// durable instance recreates it like on a volatile one (4.7, 7.3).
-#[tokio::test]
-async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()> {
-    let store = tempfile::tempdir()?;
-    let core = Application::default()
-        .source(definition::builder(DURABLE), "orders")
-        .with_state_store(
-            "main",
-            Arc::new(drasi_state_store_rocksdb::testing::provider(store.path())),
-        )
-        .with_host_owner(OWNER)
-        .build()
-        .await?;
-    core.register_component_factory(Arc::new(Viewer::new()))
-        .await?;
-    core.start().await?;
-    converged(&core).await?;
-
-    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
-        .await?;
-    converged(&core).await?;
-    let view_id = id(&core, VIEW);
-
-    let rebound = core
-        .apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
-        .await?;
-    assert_eq!(
-        rebound.change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
-    );
-    assert_eq!(inputs(&core, VIEW)?, ["late", "totals"]);
-    converged(&core).await?;
-
-    let narrowed = core
-        .apply(Request::host(put(vec![view(VIEW, &["totals"])])))
-        .await?;
-    assert_eq!(
-        narrowed.change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
-    );
-    assert_eq!(inputs(&core, VIEW)?, ["totals"]);
-    converged(&core).await?;
-
-    // With no input the view reads no current output.
-    core.apply(Request::host(put(vec![view(VIEW, &[])])))
-        .await?;
-    assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
-    converged(&core).await?;
-    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
-        .await?;
-    converged(&core).await?;
-
-    core.apply(Request::host(HostChange {
-        owner: OWNER.into(),
-        put: GraphDefinition::new(),
-        remove: vec![VIEW.into()],
-    }))
-    .await?;
-    converged(&core).await?;
     core.shutdown().await.result?;
     Ok(())
 }

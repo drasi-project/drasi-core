@@ -400,5 +400,31 @@
   "property": "theRulesOfTheStatesHold",
   "note": "the same in the join graph_flow_logged: a failure of a producer also stops its started readers (known defect 10)",
   "file": "graph_flow_logged.qnt"
+ },
+ {
+  "rule": "P2",
+  "find": "    (Stopped, Failed),            // new setting refused, or damaged object put back\n",
+  "replace": "",
+  "instance": "unit_change_all_or_nothing",
+  "file": "unit_change.qnt",
+  "property": "lifecycleStillHolds",
+  "note": "the table does not have Stopped to Failed, and a put-back gives a stopped component its damaged object back"
+ },
+ {
+  "rule": "P2",
+  "find": "    (Blocked, Failed),            // new setting refused, or damaged object put back\n",
+  "replace": "",
+  "instance": "unit_change_damaged_blocked",
+  "file": "unit_change.qnt",
+  "property": "theRulesOfAChangeHold",
+  "note": "the table does not have Blocked to Failed, and a put-back gives a blocked component its damaged object back"
+ },
+ {
+  "rule": "P3",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage }))",
+  "replace": "COMPONENTS.mapBy(d => if (d == c) stopping({ ...comp(c), failure: disposition, damaged: damage })\n          else if (producersOf(d).contains(c) and comp(d).state == Stopped) { ...comp(d), state: Failed, failure: Terminal } else comp(d))",
+  "instance": "component_state_pair",
+  "property": "onlyAChangeOfAHostFailsAtRest",
+  "note": "a failure of a producer makes its reader that is not started Failed (known defect 10)"
  }
 ]

@@ -29,13 +29,12 @@ use redis::{aio::MultiplexedConnection, AsyncCommands};
 use crate::{
     session_state::{BufferReadResult, GarnetSessionState},
     storage_models::StoredValueAccumulator,
-    ClearByPattern,
 };
 
 /// Redis key structure (hash-tagged for cluster compatibility):
-/// ari:{<storage_key>}:{set_id} -> {value}
-/// ari:{<storage_key>}:{set_id} -> [sorted value]
-/// ari:{<storage_key>}:{set_id}:{value} -> count
+/// ari:{<storage_key>}:{hash(owner, key)} -> {value}
+/// ari:{<storage_key>}:$set:{set_id} -> [sorted value]
+/// ari:{<storage_key>}:$set:{set_id}:{value} -> count
 pub struct GarnetResultIndex {
     storage_key: Arc<str>,
     connection: MultiplexedConnection,
@@ -57,6 +56,16 @@ impl GarnetResultIndex {
             session_state,
         }
     }
+
+    /// The key of a set of numbers. An accumulator can have the same number.
+    fn set_key(&self, set_id: u64) -> String {
+        format!("ari:{{{}}}:$set:{}", self.storage_key, set_id)
+    }
+}
+
+/// The text of a number in its set. Zero is one number, whatever its sign.
+fn member_of(value: OrderedFloat<f64>) -> String {
+    (value.0 + 0.0).to_string()
 }
 
 #[async_trait]
@@ -145,9 +154,8 @@ impl AccumulatorIndex for GarnetResultIndex {
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        self.connection
-            .clear(format!("ari:{{{}}}:*", self.storage_key))
-            .await
+        let prefix = format!("ari:{{{}}}:", self.storage_key);
+        self.session_state.clear(&prefix).await
     }
 }
 
@@ -159,7 +167,7 @@ impl LazySortedSetStore for GarnetResultIndex {
         set_id: u64,
         value: Option<OrderedFloat<f64>>,
     ) -> Result<Option<(OrderedFloat<f64>, isize)>, IndexError> {
-        let set_key = format!("ari:{{{}}}:{}", self.storage_key, set_id);
+        let set_key = self.set_key(set_id);
 
         // Load all members to merge with buffer deltas.
         // We cannot use a targeted ZRANGEBYSCORE + LIMIT 1 because buffer
@@ -250,7 +258,7 @@ impl LazySortedSetStore for GarnetResultIndex {
         set_id: u64,
         value: OrderedFloat<f64>,
     ) -> Result<isize, IndexError> {
-        let key = format!("ari:{{{}}}:{}:{}", self.storage_key, set_id, value.0);
+        let key = format!("{}:{}", self.set_key(set_id), member_of(value));
         self.get_value_count_internal(&key).await
     }
 
@@ -261,8 +269,9 @@ impl LazySortedSetStore for GarnetResultIndex {
         value: OrderedFloat<f64>,
         delta: isize,
     ) -> Result<(), IndexError> {
-        let set_key = format!("ari:{{{}}}:{}", self.storage_key, set_id);
-        let val_key = format!("{}:{}", set_key, value.0);
+        let set_key = self.set_key(set_id);
+        let member = member_of(value);
+        let val_key = format!("{set_key}:{member}");
 
         // Read current count: check buffer first, then Redis.
         // No INCR in buffer — always store absolute values.
@@ -312,10 +321,10 @@ impl LazySortedSetStore for GarnetResultIndex {
 
             if new_count == 0 {
                 buffer.del(val_key);
-                buffer.zset_remove(set_key, value.0.to_string().into_bytes());
+                buffer.zset_remove(set_key, member.into_bytes());
             } else {
                 buffer.string_set(val_key, new_count.to_string().into_bytes());
-                buffer.zset_add(set_key, value.0.to_string().into_bytes(), value.0);
+                buffer.zset_add(set_key, member.into_bytes(), value.0);
             }
         }
 
@@ -448,3 +457,6 @@ impl GarnetResultIndex {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,2405 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The data of the graph: the one place that calls `drasi-graph-runner`.
+//!
+//! [`DataFlow`] keeps the runner beside the graph: a component of the contract
+//! and a connection between two of them are in the runner when they are in the
+//! desired graph ([`follow_graph`]). An operation on one component gets its
+//! [`Link`], which gives the object to the runner and takes it back.
+//!
+//! The runner has the object while the component works. One task for each graph
+//! reads the events of the runner and puts each in the mailbox of its component.
+//! The mailbox belongs to the component and not to the operation that waits, so an
+//! operation that is cancelled loses no object: the next one that needs the object
+//! begins with [`Wired::recover`].
+//!
+//! A component that will get a new object beside the one that it has keeps its place: its
+//! ports, its store and its connections are those of the object that works. What the desired
+//! graph says of it waits ([`Desired`]) until the runner has exchanged the two objects
+//! ([`Wired::built_with`]). The operation that does so has no hold of the graph, so it leaves
+//! the new place at the runner's side ([`Running::exchanged`]), and whoever looks at the
+//! places next finds them changed ([`DataFlow::places`]).
+//!
+//! The runner of a logged graph begins with the whole graph and with the log that the store of
+//! the graph has, so it begins later: when that store is there ([`logged`]). It keeps a component
+//! that has data and no plan, because its plugin is not installed, for example, as a place
+//! holder ([`PlaceHolder`]). A call of it can
+//! have to wait for the store (L2), and [`Running::calls`] and [`Running::has_room`] are the
+//! two forms of the one wait.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, mem,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard, Weak,
+    },
+};
+
+use drasi_contracts::{
+    contract::{
+        graph_side::{GraphSide, ReadOutPort as _, ReadPorts as _},
+        AnyComponent, ComponentId, ComponentObject, Ports, StopMode,
+    },
+    sync::MutexExt as _,
+    FlowSettings, Role, StartsFrom,
+};
+use drasi_graph_runner::{
+    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, EndedBy, Event, Failure,
+    GraphClock, Input, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
+    SettingsAnswer, StartedBy, TaskScope,
+};
+use serde_json::Value;
+use tokio::{
+    sync::{mpsc::UnboundedReceiver, oneshot, watch, Notify},
+    task::JoinHandle,
+};
+
+use super::{later_side::LaterSide, Graph, InstanceSlot};
+use crate::graph::{
+    component_stores::{self, ComponentStore},
+    component_type::hook_error,
+    engine::{
+        node::NodeObject, registry::MetadataChanges, specification::ComponentUpdateExecution,
+        GraphResult,
+    },
+    ComponentLifecycle, ComponentRole, DesiredRelationship, EdgeDefinition, GraphError,
+    LifecycleError, LogOfGraph, ObservedGraph,
+};
+pub(super) use logged::{
+    log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
+};
+
+mod logged;
+
+/// Where a slot holds the object of its component.
+pub(in crate::graph::engine) enum HeldObject {
+    /// The runner does not know it yet: `initialize` has not returned.
+    New(ComponentObject),
+    /// The runner knows it, and the slot has it.
+    Back {
+        object: Returned,
+        /// What ended its work, until the hook that comes after that has returned.
+        ended_by: Option<EndedBy>,
+    },
+    /// The runner has it.
+    WithTheRunner,
+}
+
+impl HeldObject {
+    /// The object, for a hook.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error while the runner has the object.
+    pub(in crate::graph::engine) fn hooks(&mut self) -> anyhow::Result<&mut dyn AnyComponent> {
+        match self {
+            Self::New(object) => Ok(object.any_mut()),
+            Self::Back { object, .. } => Ok(object.hooks()),
+            Self::WithTheRunner => anyhow::bail!("the runner of the graph has the object"),
+        }
+    }
+
+    fn take(&mut self) -> Self {
+        mem::replace(self, Self::WithTheRunner)
+    }
+
+    /// The object from before a change, for the exchange back to it (UF3). A damaged one goes
+    /// back too: only the controller knows of the damage.
+    pub(super) fn goes_back(&mut self) {
+        *self = match self.take() {
+            Self::Back { object, .. } => Self::New(match object {
+                Returned::Whole(object) => object.into_object(),
+                Returned::Damaged { object, .. } => object,
+            }),
+            other => other,
+        };
+    }
+
+    /// The number by which the runner knows the object, when the slot has it.
+    pub(super) fn number(&self) -> Option<ObjectNumber> {
+        match self {
+            Self::Back { object, .. } => Some(object.number()),
+            Self::New(_) | Self::WithTheRunner => None,
+        }
+    }
+}
+
+/// What the runner said about one component and nobody has taken yet.
+#[derive(Default)]
+struct Mail {
+    failure: Option<Failure>,
+    settings: Option<SettingsAnswer>,
+    ended: Option<(Returned, EndedBy)>,
+}
+
+/// The end of the work of a component, with its object.
+struct Ended {
+    object: Returned,
+    by: EndedBy,
+    failure: Option<Failure>,
+}
+
+#[derive(Default)]
+struct Mailbox {
+    mail: Mutex<Mail>,
+    arrived: Notify,
+    /// The runner was told that the component is Running, and its work has not ended.
+    works: AtomicBool,
+    /// The object that the runner knows has run, so its connections cannot change (K2).
+    has_run: AtomicBool,
+    /// The component has run in this flow, with whatever object.
+    ever_ran: AtomicBool,
+    /// The next object of a component of a logged graph begins again: a change has lost the
+    /// data (G6), and the log has it until that object is built.
+    begins_again: AtomicBool,
+    /// The store of a new object that is not in the runner yet: its exchange has begun and
+    /// has not ended.
+    of_the_next: Mutex<Option<Arc<ComponentStore>>>,
+}
+
+/// While it lives, the flow has followed the state Running of the component.
+struct Works<'a>(&'a Mailbox);
+
+impl<'a> Works<'a> {
+    fn begins(mailbox: &'a Mailbox, changes: &MetadataChanges) -> Self {
+        mailbox.works.store(true, Ordering::Release);
+        mailbox.has_run.store(true, Ordering::Release);
+        mailbox.ever_ran.store(true, Ordering::Release);
+        // The status of the graph changes with it (P12).
+        changes.notify();
+        Self(mailbox)
+    }
+}
+
+impl Drop for Works<'_> {
+    fn drop(&mut self) {
+        self.0.works.store(false, Ordering::Release);
+    }
+}
+
+impl Mailbox {
+    fn put(&self, put: impl FnOnce(&mut Mail)) {
+        put(&mut self.mail.lock_recover());
+        self.arrived.notify_waiters();
+    }
+
+    /// Waits until `take` finds something. It takes nothing before that, so it can be
+    /// dropped at its await.
+    async fn arrives<T>(&self, take: impl Fn(&mut Mail) -> Option<T>) -> T {
+        loop {
+            let arrived = self.arrived.notified();
+            tokio::pin!(arrived);
+            arrived.as_mut().enable();
+            if let Some(taken) = take(&mut self.mail.lock_recover()) {
+                return taken;
+            }
+            arrived.await;
+        }
+    }
+
+    /// Waits for the end of the work.
+    async fn work_ended(&self) -> Ended {
+        self.arrives(|mail| {
+            let (object, by) = mail.ended.take()?;
+            // In one moment with the take, for [`FlowView::has_followed`].
+            self.works.store(false, Ordering::Release);
+            Some(Ended {
+                object,
+                by,
+                failure: mail.failure.take(),
+            })
+        })
+        .await
+    }
+
+    /// Waits for what became of new settings.
+    async fn settings_answer(&self) -> SettingsAnswer {
+        self.arrives(|mail| mail.settings.take()).await
+    }
+}
+
+type Told = Arc<Mutex<Vec<Event>>>;
+type Mailboxes = Arc<Mutex<BTreeMap<ComponentId, Arc<Mailbox>>>>;
+
+/// The runner, and the task that reads its events.
+struct Running {
+    runner: Runner,
+    mailboxes: Mailboxes,
+    /// None after its end was seen ([`DataFlow::close`]).
+    postman: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    /// How many events of the runner are in the mailboxes.
+    delivered: watch::Receiver<u64>,
+    /// What the runner told of its readers, for the log.
+    told: Told,
+    /// The components that the runner has with another place since the last look at the
+    /// places.
+    exchanged: Mutex<Vec<Moved>>,
+    changes: MetadataChanges,
+}
+
+/// A component that got another place with its new object.
+struct Moved {
+    id: ComponentId,
+    place: Arc<NewPlace>,
+    had: OldPlace,
+}
+
+/// The place in the flow of a new object that has other ports, another flow or other inputs
+/// than the object that works. The runner has checked it, and reserves nothing for it.
+pub(super) struct NewPlace {
+    prepared: Prepared,
+    flow: FlowSettings,
+    /// None in a logged graph.
+    store: Option<Arc<ComponentStore>>,
+}
+
+impl NewPlace {
+    /// The graph's side of the component, to build the new object with.
+    pub(super) fn graph_side(&self) -> Arc<dyn GraphSide> {
+        self.prepared.graph_side()
+    }
+
+    /// The store of the new object, to open before the exchange.
+    pub(super) fn store(&self) -> Option<Arc<ComponentStore>> {
+        self.store.clone()
+    }
+
+    fn is_the_one_of(&self, desired: &Desired) -> bool {
+        let plan = self.prepared.plan();
+        desired.ports.as_ref() == Ok(&plan.ports)
+            && desired.flow == self.flow
+            && are_the_same(self.prepared.inputs(), &desired.inputs)
+    }
+}
+
+/// The plan and the inputs that a component had with the object before the present one.
+pub(super) struct OldPlace {
+    pub(super) plan: ComponentPlan,
+    pub(super) inputs: Vec<Input>,
+}
+
+/// Whether they are the same inputs, in whatever order.
+fn are_the_same<'a>(some: impl IntoIterator<Item = &'a Input>, others: &[Input]) -> bool {
+    let some: Vec<_> = some.into_iter().collect();
+    some.len() == others.len() && some.iter().all(|input| others.contains(input))
+}
+
+impl Running {
+    fn new(changes: MetadataChanges, clock: Option<GraphClock>) -> anyhow::Result<Self> {
+        let runtime = tokio::runtime::Handle::try_current()?;
+        let made = Runner::new(runtime, Self::options(clock))?;
+        Ok(Self::over(made, Mailboxes::default(), changes))
+    }
+
+    fn options(clock: Option<GraphClock>) -> Options {
+        // The runner asks for the scope where the operation of the component calls it, so
+        // the work has the log and the trace of that component.
+        let task_scope: TaskScope = Arc::new(|_, work| {
+            let scope = crate::observability::WorkerTelemetry::capture();
+            Box::pin(async move { scope.scope(work).await })
+        });
+        Options {
+            task_scope: Some(task_scope),
+            clock,
+            ..Options::default()
+        }
+    }
+
+    /// The runner with the task that reads its events. It needs the runtime.
+    fn over(
+        (runner, events): (Runner, UnboundedReceiver<Event>),
+        mailboxes: Mailboxes,
+        changes: MetadataChanges,
+    ) -> Self {
+        let told = Told::default();
+        let (counts, delivered) = watch::channel(0);
+        let postman = tokio::spawn(deliver(
+            (events, counts),
+            mailboxes.clone(),
+            told.clone(),
+            changes.clone(),
+        ));
+        Self {
+            runner,
+            mailboxes,
+            postman: tokio::sync::Mutex::new(Some(postman)),
+            delivered,
+            told,
+            exchanged: Mutex::default(),
+            changes,
+        }
+    }
+
+    /// Makes this call of the runner, and waits first while the store of a logged graph is as
+    /// far behind as it may be (L2). It can be dropped at its await: the call was made, or
+    /// nothing has happened.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the call, and never that it has to wait.
+    async fn calls<T>(
+        &self,
+        mut call: impl FnMut(&Runner) -> Result<T, RunnerError>,
+    ) -> Result<T, RunnerError> {
+        self.runner.with_room((), |runner, ()| call(runner)).await
+    }
+
+    /// The same for a call that takes the object of a component: the object is in its slot
+    /// while this waits, so nothing is lost when it is dropped. The caller makes its call
+    /// again after it.
+    async fn has_room(&self) {
+        let mut has_waited = false;
+        let waits = |_: &Runner| match mem::replace(&mut has_waited, true) {
+            true => Ok(()),
+            false => Err(RunnerError::WaitsForTheStore),
+        };
+        // The call that comes next says what is wrong with the runner.
+        let _ = self.calls(waits).await;
+    }
+
+    /// Forgets a component without a reader. Returns why the runner does not.
+    fn forgets(&self, id: &ComponentId) -> Result<(), RunnerError> {
+        match self.runner.remove(id) {
+            Ok(()) | Err(RunnerError::UnknownComponent(_)) => {
+                self.mailboxes.lock_recover().remove(id);
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(postman) = self.postman.get_mut() {
+            postman.abort();
+        }
+    }
+}
+
+async fn deliver(
+    (mut events, delivered): (UnboundedReceiver<Event>, watch::Sender<u64>),
+    mailboxes: Mailboxes,
+    told: Told,
+    changes: MetadataChanges,
+) {
+    let mailbox = |component: &ComponentId| mailboxes.lock_recover().get(component).cloned();
+    while let Some(event) = events.recv().await {
+        match event {
+            Event::Failed { component, failure } => {
+                if let Some(mailbox) = mailbox(&component) {
+                    mailbox.put(|mail| mail.failure = Some(failure));
+                }
+            }
+            Event::WorkEnded {
+                component,
+                object,
+                ended_by,
+            } => {
+                if let Some(mailbox) = mailbox(&component) {
+                    mailbox.put(|mail| mail.ended = Some((object, ended_by)));
+                }
+            }
+            // It changes nothing: the component stays Running.
+            Event::RunReturned { component, how } => {
+                log::debug!("`run` of component {component} returned: {how:?}");
+            }
+            // Who waits for the starting data of a component hears it from the status.
+            Event::Ready { .. } => changes.notify(),
+            Event::IsSlow { .. } | Event::LostItsPlace { .. } => {
+                told.lock_recover().push(event);
+                changes.notify();
+            }
+            Event::SettingsChanged { component, answer } => {
+                if let Some(mailbox) = mailbox(&component) {
+                    mailbox.put(|mail| mail.settings = Some(answer));
+                }
+            }
+        }
+        delivered.send_modify(|events| *events += 1);
+    }
+}
+
+/// A component, as the runner has it.
+struct Member {
+    name: String,
+    ports: Ports,
+    /// What the definition says of its flow: its way to start and the sizes.
+    flow: FlowSettings,
+    mailbox: Arc<Mailbox>,
+    /// The runner took the component.
+    is_taken: bool,
+    /// Its store. None in a logged graph, whose log has the data of every component, and while
+    /// the runner did not take the component.
+    store: Option<Arc<ComponentStore>>,
+    /// Why the runner does not have it with the ports of the desired graph.
+    problem: Option<String>,
+    /// It is not in the desired graph, and a reader of it still finishes what it had
+    /// sent (G5).
+    has_left: bool,
+    /// What the desired graph says of it, while it is to get a new object beside the one that
+    /// it has. All above is of the object that works.
+    desired: Option<Desired>,
+    /// What it had before the last exchange, for who keeps the old object.
+    had: Option<OldPlace>,
+    /// The runner of a logged graph has it without its plan. `problem` says why then, and `ports`
+    /// has none, because nobody knows them.
+    place_holder: Option<PlaceHolder>,
+}
+
+/// A component of a logged graph that had no plan when this process began. The runner keeps its
+/// data and its place in the flow (LG2), and it gets no object while the process lives. Only its
+/// removal from the definition erases it (LG3).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaceHolder {
+    /// It has no plan still, so its build says why.
+    HasNoPlan,
+    /// The definition has changed, and it has a plan with that. The next process begins with it.
+    WaitsForTheNextProcess,
+}
+
+/// Why a component that is a place holder is not built, although nothing is wrong with it.
+const GOES_ON_LATER: &str =
+    "the graph began without this component and keeps its data: it goes on at the next start of \
+     the process, with that data when its OUT ports are still the same";
+
+/// The place of a component as the desired graph has it.
+struct Desired {
+    role: Role,
+    ports: Result<Ports, String>,
+    flow: FlowSettings,
+    inputs: Vec<Input>,
+}
+
+impl Member {
+    /// A place holder that the graph has.
+    fn is_held(&self) -> bool {
+        self.place_holder.is_some() && !self.has_left
+    }
+
+    /// The object that the runner knows has run.
+    fn has_run(&self) -> bool {
+        self.mailbox.has_run.load(Ordering::Acquire)
+    }
+
+    fn only_renames_provider(&self, flow: &FlowSettings) -> bool {
+        let of_a_provider =
+            |flow: &FlowSettings| matches!(flow.starts_from, StartsFrom::Provider(_));
+        let same_but_for_it = FlowSettings {
+            starts_from: self.flow.starts_from.clone(),
+            ..flow.clone()
+        } == self.flow;
+        !self.has_left
+            && self.is_taken
+            && (!self.mailbox.ever_ran.load(Ordering::Acquire) || self.has_run())
+            && of_a_provider(flow)
+            && of_a_provider(&self.flow)
+            && same_but_for_it
+    }
+
+    /// The runner takes the new name in every state of the component.
+    fn is_renamed(&mut self, runner: &Runner, id: &ComponentId, name: &str) {
+        name.clone_into(&mut self.name);
+        if let Err(error) = runner.renamed(id, name) {
+            log::error!("The data flow keeps the old name of {id}: {error}");
+        }
+    }
+
+    /// The runner hears of the provider that `flow` names, or of none.
+    fn names_provider(
+        &mut self,
+        runner: &Runner,
+        id: &ComponentId,
+        flow: FlowSettings,
+    ) -> Result<(), String> {
+        let named = runner.names_provider(id, provider_of(&flow).cloned());
+        named.map_err(|error| error.to_string())?;
+        self.flow = flow;
+        Ok(())
+    }
+}
+
+/// The bootstrap provider that these settings name.
+fn provider_of(flow: &FlowSettings) -> Option<&ComponentId> {
+    match &flow.starts_from {
+        StartsFrom::Provider(provider) => provider.as_ref(),
+        _ => None,
+    }
+}
+
+/// A connection of the desired graph that the runner does not have.
+struct Unconnected {
+    input: Input,
+    why: String,
+    /// It is made when this component has its new object: one of its ends, or one that still
+    /// has an input which makes a cycle with it.
+    after_the_switch_of: Option<ComponentId>,
+}
+
+/// Who is in the runner, and the connections there.
+#[derive(Default)]
+struct Places {
+    members: BTreeMap<ComponentId, Member>,
+    inputs: Vec<Input>,
+    unconnected: Vec<Unconnected>,
+    /// The connections that waited for a switch and whose wait is over, for the controller
+    /// to publish.
+    decided: Vec<Input>,
+    /// They are those of a logged graph, so no component has a store of its own (M1, L1).
+    is_logged: bool,
+    /// The components of a logged graph that the runner takes when the store has gone on (L2):
+    /// they or one of their connections are not in it yet. Each is not built before that.
+    without_room: BTreeSet<ComponentId>,
+}
+
+/// The data flow of one graph. It has no runner until the graph has a component.
+#[derive(Default)]
+pub(in crate::graph::engine) struct DataFlow {
+    running: Option<Arc<Running>>,
+    /// Only through [`DataFlow::places`].
+    its_places: Mutex<Places>,
+    /// Asks the controller to publish the status again.
+    changes: MetadataChanges,
+    /// The Graph Time, when the host gives it.
+    clock: Option<GraphClock>,
+    /// The log of a logged graph; none in a memory graph.
+    log: Option<LogOfGraph>,
+    /// How far the opening of that log is.
+    its_log: logged::ItsLog,
+}
+
+/// Puts the runner in step with the desired graph: before the first build of its
+/// components, and after each change of it.
+///
+/// It cannot refuse a change, because the change is made already. What the runner
+/// does not take is kept: a component without its ports is not built
+/// ([`Link::graph_side`]), and a connection that is not there blocks its reader
+/// ([`DataFlow::connected`]). A component that switches keeps the place that it has, and
+/// follows with its new object. One that waits for its change is not in it yet (UF3).
+///
+/// The runner of a logged graph is not made here ([`log_goes_on`]). What it keeps of a component
+/// without a plan stays for as long as the graph has the component. A component without a plan of
+/// which it has nothing is not in it, as in a memory graph, and comes with its plan.
+pub(super) fn follow_graph(graph: &mut Graph) {
+    let desired = desired_flow(graph);
+    let slots = graph.ids.iter();
+    let slots = slots.map(|(id, index)| (id, &graph.components[*index]));
+    let with_objects = slots.filter(|(_, slot)| slot.is_constructed());
+    let with_objects = with_objects.map(|(id, slot)| (id.clone(), slot.is_switching()));
+    let with_objects = with_objects.collect();
+    graph.data_flow.changes = graph.metadata_changes.clone();
+    if graph.data_flow.running.is_none() {
+        graph.data_flow.log.clone_from(&graph.snapshot.log);
+    }
+    graph.data_flow.follow(desired, &with_objects);
+}
+
+/// The desired graph, with all that it says without the plugins.
+#[derive(Clone)]
+struct DesiredFlow {
+    /// The components whose type can say their ports, each after its bootstrap provider.
+    wanted: Vec<Wanted>,
+    /// The other ones.
+    left_out: Vec<LeftOut>,
+    /// Every connection, also one with a component at an end that has no plan.
+    inputs: Vec<Input>,
+}
+
+/// A component whose type cannot say its ports now, so that it has no plan for the runner. The
+/// runner of a logged graph gets it all the same, to keep what the log has of it (LG2).
+#[derive(Clone)]
+struct LeftOut {
+    id: ComponentId,
+    name: String,
+    role: Role,
+    flow: FlowSettings,
+    why: String,
+}
+
+impl DesiredFlow {
+    /// Every component, with its name and what the definition says of its flow.
+    fn each(&self) -> impl Iterator<Item = (&ComponentId, &String, &FlowSettings)> {
+        let wanted = self.wanted.iter();
+        let wanted = wanted.map(|(id, name, .., flow)| (id, name, flow));
+        let left_out = self.left_out.iter();
+        wanted.chain(left_out.map(|it| (&it.id, &it.name, &it.flow)))
+    }
+}
+
+fn desired_flow(graph: &Graph) -> DesiredFlow {
+    let (mut wanted, mut left_out) = (Vec::new(), Vec::new());
+    for index in &graph.order {
+        let node = &graph.nodes[*index];
+        let id = node.descriptor.id();
+        let (name, role) = (node.name.to_string(), node.role.into());
+        let flow = node.descriptor.flow().clone();
+        let mut leaves_out = |why: String| {
+            left_out.push(LeftOut {
+                id: id.clone(),
+                name: name.clone(),
+                role,
+                flow: flow.clone(),
+                why,
+            });
+        };
+        if graph.waits_for_its_change(id).is_some() {
+            leaves_out("it waits for its change".to_owned());
+            continue;
+        }
+        let Some(specification) = graph.snapshot.specifications.get(id) else {
+            leaves_out("the graph has no settings of it".to_owned());
+            continue;
+        };
+        let kind = &specification.implementation;
+        let Some(component_type) = graph.component_types.get(kind) else {
+            leaves_out(format!("its kind `{}` is not registered", kind.name));
+            continue;
+        };
+        let ports = component_type.ports(specification);
+        let ports = ports.map_err(|error| format!("{error:#}"));
+        wanted.push((id.clone(), name, role, ports, flow));
+    }
+    let edges = graph.snapshot.edges.iter();
+    let edges = edges.filter(|edge| {
+        // A provider is no sender (A10): the way to start of its reader names it.
+        let from = graph.ids[&edge.definition.from.component];
+        graph.nodes[from].role != ComponentRole::BootstrapProvider
+    });
+    let inputs = edges.map(|edge| input_of(&edge.definition)).collect();
+    DesiredFlow {
+        wanted,
+        left_out,
+        inputs,
+    }
+}
+
+fn input_of(edge: &EdgeDefinition) -> Input {
+    let (from, to) = (&edge.from, &edge.to);
+    Input {
+        reader: to.component.clone(),
+        in_port: to.port.to_string(),
+        sender: from.component.clone(),
+        out_port: from.port.to_string(),
+    }
+}
+
+pub(super) fn has_out_port(ports: &Ports, name: &str) -> bool {
+    ports.out_ports().iter().any(|port| port.name() == name)
+}
+
+type Wanted = (
+    ComponentId,
+    String,
+    Role,
+    Result<Ports, String>,
+    FlowSettings,
+);
+
+impl DataFlow {
+    /// A data flow whose Graph Time follows this clock, when there is one.
+    pub(in crate::graph::engine) fn with_clock(clock: Option<GraphClock>) -> Self {
+        Self {
+            clock,
+            ..Self::default()
+        }
+    }
+
+    /// `with_objects` are the components that have an object, each with whether it is to get
+    /// another one beside that.
+    fn follow(&mut self, desired: DesiredFlow, with_objects: &BTreeMap<ComponentId, bool>) {
+        if desired.wanted.is_empty() && self.places().members.is_empty() {
+            return;
+        }
+        let running = match &self.running {
+            Some(running) => running.clone(),
+            // It begins with its log and the whole graph ([`log_goes_on`]).
+            None if self.log.is_some() => return,
+            None => match Running::new(self.changes.clone(), self.clock.clone()) {
+                Ok(running) => self.running.insert(Arc::new(running)).clone(),
+                Err(error) => {
+                    // Nothing can be built without a runner, and the build says so.
+                    log::error!("The data flow of the graph did not begin: {error:#}");
+                    return;
+                }
+            },
+        };
+        let mut places = self.places();
+        let without = match places.members.values().any(Member::is_held) {
+            true => match self.tries(&desired) {
+                Ok(tried) => tried.without,
+                Err(error) => {
+                    log::error!("The data flow does not follow the graph: {error:#}");
+                    return;
+                }
+            },
+            false => BTreeMap::new(),
+        };
+        // An exchange that failed is tried again, so its component waits still.
+        let waits = with_objects.iter().filter(|(id, switches)| {
+            let member = places.members.get(*id);
+            member.is_some_and(|member| {
+                !member.has_left && member.is_taken && (**switches || member.desired.is_some())
+            })
+        });
+        let waiting = waits.map(|(id, _)| id.clone()).collect();
+        places.follow(&running, desired, &without, &waiting);
+    }
+
+    /// The places, as the runner has them now.
+    fn places(&self) -> MutexGuard<'_, Places> {
+        let mut places = self.its_places.lock_recover();
+        if let Some(running) = &self.running {
+            let moved = mem::take(&mut *running.exchanged.lock_recover());
+            for moved in moved {
+                places.moves(running, moved);
+            }
+        }
+        places
+    }
+}
+
+impl Places {
+    /// `waiting` are the components that switch: each keeps the place that it has. `without`
+    /// says of the components without a plan why they have none. It is looked at for the place
+    /// holders only.
+    fn follow(
+        &mut self,
+        running: &Running,
+        desired: DesiredFlow,
+        without: &BTreeMap<ComponentId, String>,
+        waiting: &BTreeSet<ComponentId>,
+    ) {
+        let runner = &running.runner;
+        let held = self.holds_places(runner, &desired, without);
+        let DesiredFlow {
+            mut wanted,
+            mut inputs,
+            ..
+        } = desired;
+        wanted.retain(|(id, ..)| !held.contains_key(id));
+        let known: BTreeSet<_> = wanted
+            .iter()
+            .map(|(id, ..)| id)
+            .chain(held.keys())
+            .collect();
+        inputs.retain(|input| known.contains(&input.reader) && known.contains(&input.sender));
+        let names_again = self.unnames_providers_of_place_holders(runner, &wanted, &held);
+        let renamed = self.unnames_providers(runner, &wanted, &held, waiting);
+        self.has_again(runner, &wanted);
+        self.without_room.clear();
+
+        // What has left the graph or gets other ports, another way to start or other
+        // sizes goes, and comes again when the graph wants it. Its readers go on with
+        // what it had sent until they have no object (G5): the plan of the change
+        // disposes the object of a reader that has run and gets other connections (K2).
+        let ports: BTreeMap<_, _> = wanted
+            .iter()
+            .map(|(id, _, _, ports, flow)| (id, (ports, flow)))
+            .collect();
+        for (id, member) in &mut self.members {
+            if !ports.contains_key(id) && !held.contains_key(id) && !member.has_left {
+                member.has_left = true;
+                // A component without an object had no `dispose`. For a place holder this is
+                // its erasure (LG3).
+                if let Err(error) = runner.leaves(id) {
+                    log::debug!("{id} leaves the data flow later: {error}");
+                }
+            }
+        }
+        let stays = |id: &ComponentId, member: &Member| {
+            renamed.contains(id)
+                || waiting.contains(id)
+                || held.contains_key(id)
+                || !member.has_left
+                    && matches!(ports.get(id), Some((Ok(ports), flow)) if *ports == member.ports && **flow == member.flow)
+        };
+        let goes: BTreeSet<_> = self
+            .members
+            .iter()
+            .filter(|(id, member)| !stays(id, member))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let changes = |input: &Input| goes.contains(&input.reader) || goes.contains(&input.sender);
+        let returns = self.returns(&inputs, &goes, (&wanted, waiting));
+        self.inputs.retain(|input| {
+            // An object that works reads what it read until the new one is there.
+            let goes_on = inputs.contains(input) || waiting.contains(&input.reader);
+            goes_on && !changes(input)
+                || returns.iter().any(|(old, _)| old == input)
+                || runner.disconnect(input).is_err()
+        });
+        for id in goes {
+            // It is removed when its readers read the one that came in its place.
+            if returns.iter().any(|(old, _)| old.sender == id) {
+                continue;
+            }
+            match running.forgets(&id) {
+                Ok(()) => drop(self.members.remove(&id)),
+                // It is asked again at the next change.
+                Err(error) => {
+                    if let (Some(member), true) =
+                        (self.members.get_mut(&id), ports.contains_key(&id))
+                    {
+                        member.problem = Some(error.to_string());
+                        if let Some(place_holder) = &mut member.place_holder {
+                            // It was removed, and its reader has what it had sent.
+                            *place_holder = PlaceHolder::WaitsForTheNextProcess;
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut names_a_provider = Vec::new();
+        for (id, name, role, ports, flow) in wanted {
+            if let Some(member) = self.members.get_mut(&id) {
+                if member.is_taken {
+                    member.is_renamed(runner, &id, &name);
+                    member.desired = waiting.contains(&id).then(|| Desired {
+                        role,
+                        ports: ports.clone(),
+                        flow: flow.clone(),
+                        inputs: {
+                            let its = inputs.iter().filter(|input| input.reader == id);
+                            its.cloned().collect()
+                        },
+                    });
+                    if renamed.contains(&id) {
+                        names_a_provider.push((id, flow));
+                        continue;
+                    }
+                    if waiting.contains(&id) {
+                        continue;
+                    }
+                    let is_whole = member.place_holder.is_none();
+                    if is_whole && ports.as_ref() == Ok(&member.ports) && flow == member.flow {
+                        member.problem = None;
+                    }
+                    continue;
+                }
+                // The runner refused it, and is asked again.
+            }
+            let (mut problem, mut store, mut is_taken) = (None, None, false);
+            let ports = ports.unwrap_or_else(|error| {
+                problem = Some(error);
+                Ports::default()
+            });
+            let mailbox = Arc::new(Mailbox::default());
+            if problem.is_none() {
+                let (plan, planned) = component_stores::plan(
+                    id.clone(),
+                    name.clone(),
+                    role,
+                    ports.clone(),
+                    &flow,
+                    self.is_logged,
+                );
+                match runner.add(plan) {
+                    Ok(()) => (store, is_taken) = (planned, true),
+                    Err(RunnerError::WaitsForTheStore) => {
+                        self.members.remove(&id);
+                        self.without_room.insert(id);
+                        continue;
+                    }
+                    Err(error) => problem = Some(error.to_string()),
+                }
+                let mut mailboxes = running.mailboxes.lock_recover();
+                mailboxes.insert(id.clone(), mailbox.clone());
+            }
+            let member = Member {
+                name,
+                ports,
+                flow,
+                mailbox,
+                is_taken,
+                store,
+                problem,
+                has_left: false,
+                desired: None,
+                had: None,
+                place_holder: None,
+            };
+            self.members.insert(id, member);
+        }
+
+        // The providers are there now.
+        for id in names_again {
+            let Some((flow, member)) = held.get(&id).zip(self.members.get_mut(&id)) else {
+                continue;
+            };
+            let named = FlowSettings {
+                starts_from: flow.starts_from.clone(),
+                ..member.flow.clone()
+            };
+            if let Err(error) = member.names_provider(runner, &id, named) {
+                log::debug!("{id} names no bootstrap provider yet: {error}");
+            }
+        }
+        for (id, flow) in names_a_provider {
+            if let Some(member) = self.members.get_mut(&id) {
+                member.problem = member.names_provider(runner, &id, flow).err();
+            }
+        }
+
+        // So are the senders that came back.
+        for (old, new) in returns {
+            match runner.sender_is_back(&old, &new) {
+                Ok(()) => {
+                    self.inputs.retain(|input| *input != old);
+                    if running.forgets(&old.sender).is_ok() {
+                        self.members.remove(&old.sender);
+                    }
+                    self.inputs.push(new);
+                }
+                // The object that works goes on without it, and the new one has it.
+                Err(error) if waiting.contains(&old.reader) => {
+                    log::debug!("{} goes on without the input: {error}", old.reader);
+                }
+                // It has no connection to the new one, so it is blocked with that.
+                Err(error) => log::error!("{} does not go on: {error}", old.reader),
+            }
+        }
+
+        self.unconnected.clear();
+        self.decided.clear();
+        for input in inputs {
+            // The reader gets it when it has its plan.
+            if self.inputs.contains(&input) || held.contains_key(&input.reader) {
+                continue;
+            }
+            if waiting.contains(&input.reader) {
+                self.waits_for_a_switch(input.reader.clone(), input);
+            } else if self.is_of_a_new_port(&input) {
+                self.waits_for_a_switch(input.sender.clone(), input);
+            } else {
+                self.connects_or_says_why(runner, input);
+            }
+        }
+    }
+
+    /// The components of the desired graph that are place holders, each with what the definition
+    /// says of its flow. They have the name of the definition and the reason of now.
+    fn holds_places(
+        &mut self,
+        runner: &Runner,
+        desired: &DesiredFlow,
+        without: &BTreeMap<ComponentId, String>,
+    ) -> BTreeMap<ComponentId, FlowSettings> {
+        let mut held = BTreeMap::new();
+        for (id, name, flow) in desired.each() {
+            let member = self.members.get_mut(id);
+            let Some(member) = member.filter(|member| member.is_held()) else {
+                continue;
+            };
+            member.is_renamed(runner, id, name);
+            (member.place_holder, member.problem) = match without.get(id) {
+                Some(why) => (Some(PlaceHolder::HasNoPlan), Some(why.clone())),
+                None => (
+                    Some(PlaceHolder::WaitsForTheNextProcess),
+                    Some(GOES_ON_LATER.to_owned()),
+                ),
+            };
+            held.insert(id.clone(), flow.clone());
+        }
+        held
+    }
+
+    fn connects_or_says_why(&mut self, runner: &Runner, input: Input) {
+        let why = match self.connects(runner, &input) {
+            // It is made when the sender has its plan, and that fails nobody (P4).
+            Ok(()) | Err(RunnerError::HasNoPlan(_)) => return,
+            Err(why) => why.to_string(),
+        };
+        // An old input of a component that switches can be in the way.
+        let after_the_switch_of = self
+            .makes_a_cycle(&input.reader, std::slice::from_ref(&input))
+            .then(|| self.still_has_an_old_input())
+            .flatten();
+        self.unconnected.push(Unconnected {
+            input,
+            why,
+            after_the_switch_of,
+        });
+    }
+
+    /// Whether one of these inputs of the component closes a cycle with the connections of
+    /// now.
+    fn makes_a_cycle(&self, id: &ComponentId, inputs: &[Input]) -> bool {
+        let mut reached = BTreeSet::from([id]);
+        let mut next = vec![id];
+        while let Some(sender) = next.pop() {
+            let its = self.inputs.iter().filter(|input| input.sender == *sender);
+            next.extend(its.map(|its| &its.reader).filter(|it| reached.insert(it)));
+        }
+        inputs.iter().any(|input| reached.contains(&input.sender))
+    }
+
+    /// A component that loses an input with its new object.
+    fn still_has_an_old_input(&self) -> Option<ComponentId> {
+        let goes = |input: &&Input| {
+            let reader = self.members.get(&input.reader);
+            let desired = reader.and_then(|reader| reader.desired.as_ref());
+            desired.is_some_and(|desired| !desired.inputs.contains(input))
+        };
+        let input = self.inputs.iter().find(goes)?;
+        Some(input.reader.clone())
+    }
+
+    fn connects(&mut self, runner: &Runner, input: &Input) -> Result<(), RunnerError> {
+        let connected = runner.connect(input);
+        if matches!(connected, Err(RunnerError::WaitsForTheStore)) {
+            let ends = [&input.reader, &input.sender];
+            self.without_room.extend(ends.map(Clone::clone));
+        }
+        connected?;
+        self.inputs.push(input.clone());
+        Ok(())
+    }
+
+    fn waits_for_a_switch(&mut self, id: ComponentId, input: Input) {
+        self.unconnected.push(Unconnected {
+            input,
+            why: format!("it is made when {id} has its new object"),
+            after_the_switch_of: Some(id),
+        });
+    }
+
+    /// Whether the sender gets the OUT port of this input only with its new object.
+    fn is_of_a_new_port(&self, input: &Input) -> bool {
+        let sender = self.members.get(&input.sender);
+        sender.is_some_and(|sender| {
+            let desired = sender.desired.as_ref();
+            let desired = desired.and_then(|desired| desired.ports.as_ref().ok());
+            !has_out_port(&sender.ports, &input.out_port)
+                && desired.is_some_and(|ports| has_out_port(ports, &input.out_port))
+        })
+    }
+
+    /// The runner has the component with the place of its new object. The readers of an OUT
+    /// port that went have lost that connection there (P7), and the connections that waited
+    /// for this can be made.
+    fn moves(&mut self, running: &Running, moved: Moved) {
+        let Moved { id, place, had } = moved;
+        let ports = &place.prepared.plan().ports;
+        let lost = |input: &Input| input.sender == id && !has_out_port(ports, &input.out_port);
+        for input in self.inputs.iter().filter(|input| lost(input)) {
+            if let Some(reader) = self.members.get(&input.reader) {
+                // It gave up what it held, so it can get other connections.
+                reader.mailbox.has_run.store(false, Ordering::Release);
+            }
+        }
+        self.inputs
+            .retain(|input| input.reader != id && !lost(input));
+        self.inputs.extend(place.prepared.inputs().iter().cloned());
+        if let Some(member) = self.members.get_mut(&id) {
+            member.ports.clone_from(ports);
+            member.flow = place.flow.clone();
+            member.store.clone_from(&place.store);
+            member.problem = None;
+            member.had = Some(had);
+            // A definition that came meanwhile waits for the next object.
+            let is_its = |desired: &mut Desired| place.is_the_one_of(desired);
+            member.desired.take_if(is_its);
+        }
+        let left = self.members.iter().filter(|(left, member)| {
+            member.has_left && !self.inputs.iter().any(|input| input.sender == **left)
+        });
+        for left in left.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            // Another reader can have it still.
+            if running.forgets(&left).is_ok() {
+                self.members.remove(&left);
+            }
+        }
+        let is_over = |it: &mut Unconnected| it.after_the_switch_of.as_ref() == Some(&id);
+        let waited: Vec<_> = self.unconnected.extract_if(.., is_over).collect();
+        for Unconnected { input, .. } in waited {
+            if !self.inputs.contains(&input) {
+                let still_waits = self.members.get(&id).is_some_and(|it| it.desired.is_some());
+                if still_waits && (input.reader == id || self.is_of_a_new_port(&input)) {
+                    self.waits_for_a_switch(id.clone(), input);
+                    continue;
+                }
+                self.connects_or_says_why(&running.runner, input.clone());
+            }
+            self.decided.push(input);
+        }
+    }
+
+    /// What the new object of the component needs of the flow. None when it takes the place
+    /// of the one that works as that is. An object that goes on with the data (`loses_data`
+    /// is false) keeps the inputs of a producer that has left and is still named: it is at
+    /// rest until that is back (P5).
+    fn asks_for(&self, id: &ComponentId, loses_data: bool) -> Option<(&Member, &Desired)> {
+        let member = self.members.get(id)?;
+        let desired = member.desired.as_ref()?;
+        let has_left = |input: &&Input| {
+            let sender = self.members.get(&input.sender);
+            sender.is_some_and(|sender| sender.has_left)
+        };
+        let its = self.inputs.iter().filter(|input| input.reader == *id);
+        let its = its.filter(|input| loses_data || !has_left(input));
+        let is_the_same = desired.ports.as_ref() == Ok(&member.ports)
+            && desired.flow == member.flow
+            && are_the_same(its, &desired.inputs);
+        (!is_the_same).then_some((member, desired))
+    }
+
+    /// The inputs whose sender is in the graph again as another component, each with the one
+    /// that it becomes (P5). The plan of the change has disposed the object of every reader
+    /// that gets other inputs of its own (K2), so what differs for one that has run is this.
+    fn returns(
+        &self,
+        inputs: &[Input],
+        goes: &BTreeSet<ComponentId>,
+        (wanted, waiting): (&[Wanted], &BTreeSet<ComponentId>),
+    ) -> Vec<(Input, Input)> {
+        let has_run = |id: &ComponentId| {
+            let member = self.members.get(id);
+            !goes.contains(id) && member.is_some_and(Member::has_run)
+        };
+        let olds = self.inputs.iter();
+        let olds = olds.filter(|old| {
+            goes.contains(&old.sender) && !inputs.contains(old) && has_run(&old.reader)
+        });
+        let becomes = |old: &Input| {
+            let mut news = inputs.iter();
+            let new = news.find(|new| new.reader == old.reader && new.in_port == old.in_port)?;
+            // One that switches can get other inputs with its new object.
+            let is_the_same = || {
+                let sender = self.members.get(&old.sender);
+                let mut wanted = wanted.iter();
+                let back = wanted.find(|(id, ..)| *id == new.sender);
+                sender
+                    .zip(back)
+                    .is_some_and(|(sender, (_, name, _, ports, _))| {
+                        old.out_port == new.out_port
+                            && sender.name == *name
+                            && ports.as_ref() == Ok(&sender.ports)
+                    })
+            };
+            (!waiting.contains(&old.reader) || is_the_same()).then(|| (old.clone(), new.clone()))
+        };
+        olds.filter_map(becomes).collect()
+    }
+
+    /// A component that has left, and that a reader still names, is in the graph again under
+    /// the same id: it gets a new object in its old place (G5, B6).
+    fn has_again(&mut self, runner: &Runner, wanted: &[Wanted]) {
+        for (id, _, _, ports, flow) in wanted {
+            let Some(member) = self.members.get_mut(id) else {
+                continue;
+            };
+            let same = ports.as_ref() == Ok(&member.ports) && *flow == member.flow;
+            // Nothing is left of a place holder that was removed.
+            let is_whole = member.is_taken && member.place_holder.is_none();
+            if !(member.has_left && same && is_whole) {
+                continue;
+            }
+            member.has_left = false;
+            // It comes as any new component does, with its switch on.
+            let flow = runner.flow_of(id);
+            if flow.is_ok_and(|flow| !flow.switched_on) {
+                if let Err(error) = runner.command(id, Command::Start) {
+                    log::debug!("the switch of {id} stays off: {error}");
+                }
+            }
+        }
+    }
+
+    /// The members that only get another bootstrap provider, or lose the one that they
+    /// name, and whose object stays (T2, B3, P5). They stay, and so do their readers. None of them
+    /// names a provider after this, so the providers can go and come.
+    fn unnames_providers(
+        &mut self,
+        runner: &Runner,
+        wanted: &[Wanted],
+        held: &BTreeMap<ComponentId, FlowSettings>,
+        waiting: &BTreeSet<ComponentId>,
+    ) -> BTreeSet<ComponentId> {
+        let mut renamed = BTreeSet::new();
+        for (id, _, _, ports, flow) in wanted {
+            let Some(member) = self.members.get(id) else {
+                continue;
+            };
+            if ports.as_ref() != Ok(&member.ports) || !member.only_renames_provider(flow) {
+                continue;
+            }
+            let named = provider_of(&member.flow);
+            let provider_stays = named.is_none_or(|it| self.stays(it, wanted, held));
+            if (*flow == member.flow || waiting.contains(id)) && provider_stays {
+                continue;
+            }
+            let Some(member) = self.members.get_mut(id) else {
+                continue;
+            };
+            let waits = FlowSettings {
+                starts_from: StartsFrom::Provider(None),
+                ..flow.clone()
+            };
+            match member.names_provider(runner, id, waits) {
+                Ok(()) => drop(renamed.insert(id.clone())),
+                // It goes and comes again, as for any other change.
+                Err(error) => log::debug!("{id} keeps its bootstrap provider: {error}"),
+            }
+        }
+        renamed
+    }
+
+    /// Whether the component stays in the runner as it is.
+    fn stays(
+        &self,
+        id: &ComponentId,
+        wanted: &[Wanted],
+        held: &BTreeMap<ComponentId, FlowSettings>,
+    ) -> bool {
+        let mut wanted = wanted.iter();
+        let wanted = wanted.find(|(wanted, ..)| wanted == id);
+        let is_the_same =
+            wanted
+                .zip(self.members.get(id))
+                .is_some_and(|((.., ports, flow), member)| {
+                    !member.has_left && ports.as_ref() == Ok(&member.ports) && *flow == member.flow
+                });
+        is_the_same || held.contains_key(id)
+    }
+
+    /// The same for the place holders: none of them names a provider that goes or that the
+    /// definition does not name for it any more. Returns those that name the one of the
+    /// definition when it is there.
+    fn unnames_providers_of_place_holders(
+        &mut self,
+        runner: &Runner,
+        wanted: &[Wanted],
+        held: &BTreeMap<ComponentId, FlowSettings>,
+    ) -> Vec<ComponentId> {
+        let mut names_again = Vec::new();
+        for (id, flow) in held {
+            let Some(member) = self.members.get(id) else {
+                continue;
+            };
+            if !matches!(member.flow.starts_from, StartsFrom::Provider(_)) {
+                continue;
+            }
+            let named = provider_of(&member.flow);
+            // The log can lack the provider, and then the runner has only its name.
+            let goes = named
+                .is_some_and(|it| self.members.contains_key(it) && !self.stays(it, wanted, held));
+            if named == provider_of(flow) && !goes {
+                continue;
+            }
+            let none = FlowSettings {
+                starts_from: StartsFrom::Provider(None),
+                ..member.flow.clone()
+            };
+            if let Some(member) = self.members.get_mut(id) {
+                if let Err(error) = member.names_provider(runner, id, none) {
+                    log::debug!("{id} keeps its bootstrap provider: {error}");
+                }
+            }
+            if provider_of(flow).is_some() {
+                names_again.push(id.clone());
+            }
+        }
+        names_again
+    }
+}
+
+impl DataFlow {
+    /// The place of a new object with the desired settings of the component, checked by the
+    /// runner, or None for the place that the component has. `loses_data`: the new object
+    /// begins again.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the component cannot have that place. Nothing changes then.
+    pub(super) fn new_place(
+        &self,
+        id: &ComponentId,
+        loses_data: bool,
+    ) -> GraphResult<Option<Arc<NewPlace>>> {
+        let places = self.places();
+        let asks = places.asks_for(id, loses_data);
+        let Some(((member, desired), running)) = asks.zip(self.running.as_ref()) else {
+            return Ok(None);
+        };
+        let refused = |source: anyhow::Error| GraphError::Component {
+            component: id.clone(),
+            operation: "prepare its place in the data flow",
+            source: LifecycleError::terminal(source).into(),
+        };
+        let ports = desired.ports.clone();
+        let ports = ports.map_err(|error| refused(anyhow::anyhow!(error)))?;
+        let (name, flow) = (member.name.clone(), desired.flow.clone());
+        let is_logged = places.is_logged;
+        let (plan, store) =
+            component_stores::plan(id.clone(), name, desired.role, ports, &flow, is_logged);
+        let prepared = running.runner.prepares(plan, desired.inputs.clone());
+        Ok(Some(Arc::new(NewPlace {
+            prepared: prepared.map_err(|error| refused(error.into()))?,
+            flow,
+            store,
+        })))
+    }
+
+    /// Whether the runner refuses the place that an open change gives the component. It is a
+    /// look and no more: the component gets the place at the apply. A place that names what
+    /// the change brings too, or that turns the connections round, can only be looked at then.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal.
+    pub(super) fn checks_place(
+        &self,
+        id: &ComponentId,
+        (role, ports, flow): (Role, Ports, &FlowSettings),
+        edges: &[DesiredRelationship],
+    ) -> GraphResult<()> {
+        let places = self.places();
+        let (Some(member), Some(running)) = (places.members.get(id), &self.running) else {
+            return Ok(());
+        };
+        let inputs = edges.iter().map(|edge| input_of(&edge.definition));
+        let inputs: Vec<_> = inputs.filter(|input| input.reader == *id).collect();
+        let had: Vec<_> = places.inputs.iter().filter(|it| it.reader == *id).collect();
+        if ports == member.ports && *flow == member.flow && are_the_same(had, &inputs) {
+            return Ok(());
+        }
+        let is_there = |input: &Input| {
+            let sender = places.members.get(&input.sender);
+            sender.is_some_and(|it| !it.has_left && has_out_port(&it.ports, &input.out_port))
+        };
+        let names_one_that_comes = match &flow.starts_from {
+            StartsFrom::Provider(Some(provider)) => !places.members.contains_key(provider),
+            _ => false,
+        };
+        if names_one_that_comes || !inputs.iter().all(is_there) || places.makes_a_cycle(id, &inputs)
+        {
+            return Ok(());
+        }
+        let name = member.name.clone();
+        let is_logged = places.is_logged;
+        let (plan, _) = component_stores::plan(id.clone(), name, role, ports, flow, is_logged);
+        let prepared = running.runner.prepares(plan, inputs);
+        prepared.map(drop).map_err(|error| GraphError::Component {
+            component: id.clone(),
+            operation: "prepare its place in the data flow",
+            source: LifecycleError::terminal(anyhow::Error::from(error)).into(),
+        })
+    }
+
+    /// The graph's side for an object that gets its place later.
+    pub(super) fn later_side(&self) -> Arc<LaterSide> {
+        let running = self.running.as_ref().map(Arc::downgrade);
+        LaterSide::new(Box::new(move || {
+            let running = running.as_ref().and_then(Weak::upgrade);
+            running.map_or_else(Default::default, |running| running.runner.graph_time())
+        }))
+    }
+
+    /// Whether an object that was built for `place` still has the place that the desired
+    /// graph gives the component.
+    pub(super) fn is_desired(
+        &self,
+        id: &ComponentId,
+        loses_data: bool,
+        place: Option<&NewPlace>,
+    ) -> bool {
+        let places = self.places();
+        match (places.asks_for(id, loses_data), place) {
+            (None, None) => true,
+            (Some((_, desired)), Some(place)) => place.is_the_one_of(desired),
+            _ => false,
+        }
+    }
+
+    /// The component has its new object, and that has its place. Returns whether a definition
+    /// came meanwhile that gives it another place still.
+    pub(super) fn has_switched(&self, id: &ComponentId, loses_data: bool) -> bool {
+        let mut places = self.places();
+        let is_to_move = places.asks_for(id, loses_data).is_some();
+        if let Some(member) = places.members.get_mut(id).filter(|_| !is_to_move) {
+            member.desired = None;
+        }
+        is_to_move
+    }
+
+    /// What the component had before its last exchange, for who keeps the old object. It is
+    /// given once, and None when the two objects had the same place.
+    pub(super) fn old_place(&self, id: &ComponentId) -> Option<OldPlace> {
+        self.places().members.get_mut(id)?.had.take()
+    }
+
+    /// The readers of the OUT ports that the component loses with its new object. They have to
+    /// be at rest for the exchange (P7).
+    pub(super) fn readers_that_lose_a_port_of(&self, id: &ComponentId) -> BTreeSet<ComponentId> {
+        let places = self.places();
+        let member = places.members.get(id);
+        let desired = member.and_then(|member| member.desired.as_ref());
+        let Some(ports) = desired.and_then(|desired| desired.ports.as_ref().ok()) else {
+            return BTreeSet::new();
+        };
+        let its = places.inputs.iter().filter(|input| input.sender == *id);
+        let lost = its.filter(|input| !has_out_port(ports, &input.out_port));
+        lost.map(|input| input.reader.clone()).collect()
+    }
+
+    /// The senders whose new objects bring a port that the new object of the component reads.
+    pub(super) fn waits_for_a_port_of(&self, id: &ComponentId) -> BTreeSet<ComponentId> {
+        let places = self.places();
+        let desired = places.members.get(id).and_then(|it| it.desired.as_ref());
+        let inputs = desired.into_iter().flat_map(|desired| &desired.inputs);
+        let waits = inputs.filter(|input| places.is_of_a_new_port(input));
+        waits.map(|input| input.sender.clone()).collect()
+    }
+
+    /// Whether the inputs of its new object make a cycle with the connections of now. An old
+    /// input of another component that switches goes first then.
+    pub(super) fn makes_a_cycle(&self, id: &ComponentId) -> bool {
+        let places = self.places();
+        let desired = places.members.get(id).and_then(|it| it.desired.as_ref());
+        desired.is_some_and(|desired| places.makes_a_cycle(id, &desired.inputs))
+    }
+
+    /// The component whose switch this connection waits for.
+    pub(super) fn waits_for_the_switch_of(&self, edge: &EdgeDefinition) -> Option<ComponentId> {
+        let input = input_of(edge);
+        let places = self.places();
+        let mut unconnected = places.unconnected.iter();
+        let waits = unconnected.find(|it| it.input == input)?;
+        waits.after_the_switch_of.clone()
+    }
+
+    /// Those of `edges` whose wait for a switch is over since the last call: each is made, or
+    /// [`Self::connected`] says why not.
+    pub(super) fn decided<'a>(
+        &self,
+        edges: impl IntoIterator<Item = &'a DesiredRelationship>,
+    ) -> Vec<&'a DesiredRelationship> {
+        let decided = mem::take(&mut self.places().decided);
+        let edges = edges.into_iter();
+        let is_decided =
+            |edge: &&DesiredRelationship| decided.contains(&input_of(&edge.definition));
+        edges.filter(is_decided).collect()
+    }
+
+    /// Whether the flow has this connection now.
+    pub(super) fn has_input(&self, edge: &EdgeDefinition) -> bool {
+        self.places().inputs.contains(&input_of(edge))
+    }
+
+    /// Whether this connection is one that its reader had, whose sender has left the graph
+    /// or `leaves` it now, and is there again with the same name and the same ports.
+    pub(super) fn comes_back(
+        &self,
+        edge: &EdgeDefinition,
+        name: &str,
+        ports: &Ports,
+        leaves: impl Fn(&ComponentId) -> bool,
+    ) -> bool {
+        let is_its = |old: &&Input| {
+            old.reader == edge.to.component
+                && *old.in_port == *edge.to.port.as_str()
+                && *old.out_port == *edge.from.port.as_str()
+        };
+        let places = self.places();
+        let old = places.inputs.iter().find(is_its);
+        let old = old.and_then(|old| places.members.get(&old.sender).zip(Some(&old.sender)));
+        old.is_some_and(|(sender, id)| {
+            (sender.has_left || leaves(id)) && sender.name == name && sender.ports == *ports
+        })
+    }
+
+    /// Whether the new settings of the flow of a component change nothing but which
+    /// bootstrap provider it names, before it has ever run. Its readers do not see that.
+    pub(super) fn only_renames_provider(&self, id: &ComponentId, flow: &FlowSettings) -> bool {
+        let places = self.places();
+        let member = places.members.get(id);
+        member.is_some_and(|member| !member.has_run() && member.only_renames_provider(flow))
+    }
+
+    /// The component has another name, and nothing changes in the flow.
+    pub(in crate::graph::engine) fn renamed(&self, id: &ComponentId, name: &str) {
+        let mut places = self.places();
+        let member = places.members.get_mut(id);
+        let member = member.filter(|it| it.is_taken);
+        if let Some((running, member)) = self.running.as_ref().zip(member) {
+            member.is_renamed(&running.runner, id, name);
+        }
+    }
+
+    /// Checks that the data of a connection flows, or flows when its sender has a plan. A sender
+    /// without one, for whatever reason, says itself why, and that is no failure of its reader
+    /// (P4).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a connection that the runner refuses, and for a reader that is not
+    /// in the data flow while its sender is.
+    pub(super) fn connected(&self, edge: &DesiredRelationship) -> GraphResult<()> {
+        let (from, to) = (
+            &edge.definition.from.component,
+            &edge.definition.to.component,
+        );
+        let refused = |reason: String| {
+            Err(GraphError::ConnectionRefused {
+                component: to.clone(),
+                reason,
+            })
+        };
+        let places = self.places();
+        let sender = places.members.get(from);
+        match (
+            sender.is_some_and(|sender| sender.is_taken),
+            places.members.contains_key(to),
+        ) {
+            (false, _) => Ok(()),
+            (true, false) => refused(format!("{to} is not in the data flow")),
+            (true, true) => {
+                let input = input_of(&edge.definition);
+                let mut unconnected = places.unconnected.iter();
+                match unconnected.find(|other| other.input == input) {
+                    Some(other) => refused(other.why.clone()),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// Whether the component has a place in the data flow.
+    pub(super) fn has(&self, id: &ComponentId) -> bool {
+        self.places().members.contains_key(id)
+    }
+
+    /// Whether other connections of the component need a new object: the one that it has
+    /// has run (K2, choice 27).
+    pub(super) fn has_run(&self, id: &ComponentId) -> bool {
+        let places = self.places();
+        places.members.get(id).is_some_and(Member::has_run)
+    }
+
+    /// The components that are published as Running and that the runner was not told of
+    /// yet. The flow follows the states in a step of the graph's own, so the graph is
+    /// Changing while there is one (P12): a reader that starts empty has no position
+    /// before it, and gets nothing that is pushed before it (B1).
+    pub(in crate::graph::engine) fn behind(
+        &self,
+        observed: &ObservedGraph,
+    ) -> im::OrdSet<ComponentId> {
+        let places = self.places();
+        let behind = places.members.iter().filter(|(id, member)| {
+            let observed = observed.components.get(*id);
+            observed.is_some_and(|it| it.lifecycle == ComponentLifecycle::Running)
+                && !member.mailbox.works.load(Ordering::Acquire)
+        });
+        behind.map(|(id, _)| id.clone()).collect()
+    }
+
+    pub(in crate::graph::engine) fn view(&self) -> FlowView {
+        FlowView(
+            self.running
+                .as_ref()
+                .map(Arc::downgrade)
+                .unwrap_or_default(),
+        )
+    }
+
+    /// What the runner told of its readers since the last call: the slow ones, and those that
+    /// lost their place without work.
+    pub(super) fn told(&self) -> Vec<Event> {
+        let told = self.running.as_ref();
+        told.map_or_else(Vec::new, |running| {
+            std::mem::take(&mut *running.told.lock_recover())
+        })
+    }
+
+    /// The link of a component; `None` for one that has no place in the data flow.
+    pub(super) fn link(&self, id: &ComponentId) -> Option<Link> {
+        let places = self.places();
+        let member = places.members.get(id)?;
+        Some(Link {
+            running: self.running.clone()?,
+            id: id.clone(),
+            mailbox: member.mailbox.clone(),
+            store: member.store.clone(),
+            problem: member.problem.clone(),
+            is_logged: places.is_logged,
+            changes: self.changes.clone(),
+        })
+    }
+
+    /// Ends the runner and keeps the data. When it returns, nothing works any more,
+    /// nothing is written to a store, and the task that reads the events has ended. The log of
+    /// a logged graph is closed then too, so its store can be released (P6). It can be called
+    /// again, also after a call that was cancelled.
+    pub(in crate::graph::engine) async fn close(&mut self) {
+        if let Some(running) = &self.running {
+            running.runner.close().await;
+            let mut postman = running.postman.lock().await;
+            if let Some(task) = postman.as_mut() {
+                task.abort();
+                // The slot keeps the task until its end is seen.
+                if let Err(error) = task.await {
+                    if error.is_panic() {
+                        log::error!("The task that reads the events of the runner failed: {error}");
+                    }
+                }
+                *postman = None;
+            }
+        }
+        self.closes_the_log().await;
+    }
+}
+
+/// S3, G9: a component was too slow for these inputs.
+#[derive(Debug)]
+struct LostPlace(Vec<LostInput>);
+
+impl fmt::Display for LostPlace {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Failure::LostItsPlace(self.0.clone()).fmt(formatter)
+    }
+}
+
+impl std::error::Error for LostPlace {}
+
+/// The inputs that a component was too slow for, when that is its failure.
+pub(crate) fn lost_inputs(failure: &GraphError) -> Option<&[LostInput]> {
+    let mut next: Option<&(dyn std::error::Error + 'static)> = Some(failure);
+    while let Some(error) = next {
+        if let Some(LostPlace(inputs)) = error.downcast_ref() {
+            return Some(inputs);
+        }
+        if let Some(RunnerError::InError { inputs, .. }) = error.downcast_ref() {
+            return Some(inputs);
+        }
+        next = error.source();
+    }
+    None
+}
+
+/// The data flow, for a host that looks at a component or sets its switch. It keeps
+/// nothing alive.
+#[derive(Clone, Default)]
+pub(crate) struct FlowView(Weak<Running>);
+
+impl FlowView {
+    /// F2, G3: the user sets the switch. None for a component that is not in the flow.
+    pub(crate) fn command(
+        &self,
+        id: &ComponentId,
+        command: Command,
+    ) -> Option<Result<(), RunnerError>> {
+        let running = self.0.upgrade()?;
+        let done = running.runner.command(id, command);
+        // What the component does changes with it.
+        running.changes.notify();
+        match done {
+            Err(RunnerError::UnknownComponent(_)) => None,
+            done => Some(done),
+        }
+    }
+
+    /// S7: what the component does; None for one that is not in the flow.
+    pub(crate) fn flow_of(&self, id: &ComponentId) -> Option<ComponentFlow> {
+        self.0.upgrade()?.runner.flow_of(id).ok()
+    }
+
+    /// G7, G10: the senders without an object that the component waits for before it takes its
+    /// place. Empty for one that does not run, has failed or has its switch off.
+    pub(crate) fn waits_for_the_object_of(&self, id: &ComponentId) -> Vec<ComponentId> {
+        let flow = self.flow_of(id);
+        let waits = flow.filter(|flow| matches!(flow.doing, Doing::Starts | Doing::Loads));
+        waits.map_or_else(Vec::new, |flow| flow.senders_without_an_object)
+    }
+
+    /// Waits until the runner has no work ([`Runner::idle`]) and what it said is in the
+    /// mailboxes. It returns the count of its events, which is 0 without a runner.
+    pub(crate) async fn idle(&self) -> Result<u64, RunnerError> {
+        let Some(running) = self.0.upgrade() else {
+            return Ok(0);
+        };
+        let told = running.runner.idle().await?;
+        let mut delivered = running.delivered.clone();
+        let read = delivered.wait_for(|events| *events >= told).await;
+        read.map_err(|_| RunnerError::Closed)?;
+        Ok(told)
+    }
+
+    /// Each component that is published as Running works, so the graph has nothing to
+    /// publish that the runner knows already.
+    pub(crate) fn has_followed(&self, observed: &ObservedGraph) -> bool {
+        let Some(running) = self.0.upgrade() else {
+            return true;
+        };
+        let mailboxes = running.mailboxes.lock_recover();
+        let followed = mailboxes.iter().all(|(id, mailbox)| {
+            let component = observed.components.get(id);
+            let runs = component.is_some_and(|it| it.lifecycle == ComponentLifecycle::Running);
+            let mail = mailbox.mail.lock_recover();
+            !runs || (mail.ended.is_none() && mailbox.works.load(Ordering::Acquire))
+        });
+        followed
+    }
+
+    /// How far the store of a logged graph is behind. None without a runner, and for a memory
+    /// graph.
+    #[cfg(test)]
+    pub(crate) fn line(&self) -> Option<drasi_graph_runner::LineNow> {
+        self.0.upgrade()?.runner.line().ok()?
+    }
+
+    /// S4, S7: the ports of the component now; None for one that is not in the flow.
+    pub(crate) fn ports_of(&self, id: &ComponentId) -> Option<ComponentPorts> {
+        self.0.upgrade()?.runner.ports_of(id).ok()
+    }
+}
+
+/// How the graph asks the work of a component to end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ask {
+    /// At once, and the hook `pause` comes next.
+    Pause,
+    /// After the drain, or at once with `Abort`.
+    Stop(StopMode),
+}
+
+/// New settings for an object that works (UF4), with who waits for the answer.
+pub(super) struct NewSettings {
+    pub(super) update: ComponentUpdateExecution,
+    /// The settings, or why they have no value.
+    pub(super) settings: anyhow::Result<Value>,
+    /// The object goes on with the settings that it has when it refuses these: the change is
+    /// open, and is put back (choice 52).
+    pub(super) goes_on: bool,
+    /// The refusal, for an object that goes on.
+    pub(super) reply: SettingsReply,
+}
+
+type SettingsReply = oneshot::Sender<Option<anyhow::Error>>;
+
+/// What became of the new settings that came while a component worked.
+pub(super) struct SettingsOfWork {
+    pub(super) requests: UnboundedReceiver<NewSettings>,
+    /// The runner has them, and has not answered yet.
+    given: Option<(ComponentUpdateExecution, bool, SettingsReply)>,
+    /// The object did not take them: it is not started again.
+    pub(super) refused: bool,
+}
+
+impl SettingsOfWork {
+    pub(super) fn new(requests: UnboundedReceiver<NewSettings>) -> Self {
+        Self {
+            requests,
+            given: None,
+            refused: false,
+        }
+    }
+}
+
+/// One component in the runner, for an operation on it.
+pub(super) struct Link {
+    running: Arc<Running>,
+    id: ComponentId,
+    mailbox: Arc<Mailbox>,
+    store: Option<Arc<ComponentStore>>,
+    problem: Option<String>,
+    is_logged: bool,
+    changes: MetadataChanges,
+}
+
+impl Link {
+    /// The store of the component, to open before its object is built.
+    pub(super) fn store(&self) -> Option<Arc<ComponentStore>> {
+        self.store.clone()
+    }
+
+    fn error(
+        &self,
+        operation: &'static str,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> GraphError {
+        GraphError::Component {
+            component: self.id.clone(),
+            operation,
+            source: LifecycleError::terminal(source).into(),
+        }
+    }
+
+    /// The graph's side of the component, to build its object with.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the runner does not have the component as the graph wants it.
+    pub(super) fn graph_side(&self) -> GraphResult<Arc<dyn GraphSide>> {
+        if let Some(problem) = &self.problem {
+            return Err(GraphError::Component {
+                component: self.id.clone(),
+                operation: "add to the data flow",
+                source: LifecycleError::terminal(anyhow::anyhow!(problem.clone())).into(),
+            });
+        }
+        let side = self.running.runner.graph_side(&self.id);
+        side.map_err(|error| self.error("add to the data flow", error))
+    }
+
+    /// The store of the component is closed for the object that had it, and is empty when
+    /// the next one begins again. In a logged graph the next object empties it ([`Wired::built`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the store.
+    pub(super) async fn closes_the_store(&self, keeps_data: bool) -> GraphResult<()> {
+        if !keeps_data {
+            self.mailbox.begins_again.store(true, Ordering::Release);
+        }
+        // An exchange that did not end has opened the one of the next object.
+        let of_the_next = self.mailbox.of_the_next.lock_recover().clone();
+        for store in self.store.iter().chain(&of_the_next) {
+            let closed = store.close(!keeps_data).await;
+            closed.map_err(|error| self.error("close the store", error))?;
+        }
+        *self.mailbox.of_the_next.lock_recover() = None;
+        Ok(())
+    }
+
+    /// The store to open for the object that comes: the one of its new place, or the one that
+    /// the component has.
+    pub(super) fn store_for(&self, place: Option<&NewPlace>) -> Option<Arc<ComponentStore>> {
+        let Some(place) = place else {
+            return self.store();
+        };
+        let store = place.store();
+        self.mailbox.of_the_next.lock_recover().clone_from(&store);
+        store
+    }
+
+    /// A change loses the data of a component that has no object (G6). `kept` is the object
+    /// that left the data; that of a logged graph can be from another process.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner.
+    pub(super) async fn loses_its_data(&self, kept: Option<ObjectNumber>) -> GraphResult<()> {
+        self.mailbox.begins_again.store(true, Ordering::Release);
+        match kept {
+            Some(kept) => self.gives_up_the_data(kept).await,
+            None => Ok(()),
+        }
+    }
+
+    /// The data that the runner kept of an object that is gone waits for no other one. That of
+    /// a logged graph is no object's (LG2), and goes with the next one ([`Wired::built`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner.
+    pub(super) async fn gives_up_the_data(&self, of: ObjectNumber) -> GraphResult<()> {
+        if self.is_logged {
+            return Ok(());
+        }
+        let running = &self.running;
+        let gone = running.calls(|runner| runner.object_gone(&self.id, of));
+        gone.await
+            .map_err(|error| self.error("give up the data", error))?;
+        self.mailbox.has_run.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    /// Asks the work to end.
+    async fn ask(&self, ask: Ask) -> GraphResult<()> {
+        let operation = match ask {
+            Ask::Stop(_) => "stop",
+            Ask::Pause => "pause",
+        };
+        let asked = self.running.calls(|runner| match ask {
+            Ask::Stop(mode) => runner.stops(&self.id, mode),
+            Ask::Pause => runner.pauses(&self.id),
+        });
+        match asked.await {
+            // The work ends already, and its end comes to the mailbox. After a fault of
+            // the runner every object comes back.
+            Ok(())
+            | Err(
+                RunnerError::HasFailed(_)
+                | RunnerError::Stops(_)
+                | RunnerError::DoesNotWork(_)
+                | RunnerError::Poisoned(_),
+            ) => Ok(()),
+            Err(error) => Err(self.error(operation, error)),
+        }
+    }
+
+    /// Why the work failed, for the record of the component.
+    fn failed(&self, failure: &Failure) -> GraphError {
+        let cause = match failure {
+            Failure::LostItsPlace(inputs) => LostPlace(inputs.clone()).into(),
+            failure => anyhow::anyhow!("{failure}"),
+        };
+        let cause = if failure.is_retryable() {
+            LifecycleError::retryable(cause)
+        } else {
+            LifecycleError::terminal(cause)
+        };
+        GraphError::Component {
+            component: self.id.clone(),
+            operation: "process",
+            source: cause.into(),
+        }
+    }
+}
+
+/// What an object leaves behind when it is disposed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Leaves {
+    /// The component leaves the graph, and its data is erased (P10).
+    TheGraph,
+    /// The next object begins again, so the data of the component is emptied (G6).
+    Nothing,
+    /// The next object goes on with the data, and the component has no object until then.
+    ItsData,
+    /// The runner forgets the object. What the store has stays there.
+    ItsStore,
+}
+
+/// The object of a component with its place in the runner.
+///
+/// This is the one way from the controller to both, and [`wired`] makes it: an operation
+/// cannot have the one and forget the other.
+pub(super) struct Wired<'a> {
+    link: &'a Link,
+    held: &'a mut HeldObject,
+}
+
+/// The component of an operation and its place in the data flow; `None` for a component
+/// that has no object.
+///
+/// # Errors
+///
+/// Returns an error for an object without a place in the runner.
+pub(super) fn wired<'a>(
+    link: Option<&'a Link>,
+    component: &'a mut NodeObject,
+) -> GraphResult<Option<Wired<'a>>> {
+    match (link, component.held()) {
+        (Some(link), Some(held)) => Ok(Some(Wired { link, held })),
+        (_, None) => Ok(None),
+        (None, Some(_)) => Err(GraphError::internal(
+            "the object of a component is not in the data flow",
+        )),
+    }
+}
+
+impl Wired<'_> {
+    /// `initialize` has returned: the runner knows the object. With `keeps_data` it goes on
+    /// with the data of the object before it, which the runner still names, and it begins
+    /// again otherwise (G6).
+    ///
+    /// In a logged graph the data is that of the graph, and no object has to be there before:
+    /// each object goes on, also the first one of a process (LG2, LG4), except after a change
+    /// that has lost the data.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner. The slot keeps the object.
+    pub(super) async fn built(&mut self, keeps_data: bool) -> GraphResult<()> {
+        let running = &self.link.running;
+        let mailbox = &self.link.mailbox;
+        let keeps_data = match self.link.is_logged {
+            true => !mailbox.begins_again.load(Ordering::Acquire),
+            false => keeps_data,
+        };
+        let mut goes_on = keeps_data;
+        loop {
+            let object = match self.held.take() {
+                HeldObject::New(object) => object,
+                other => {
+                    *self.held = other;
+                    return Ok(());
+                }
+            };
+            let refused = match running.runner.built(&self.link.id, object, goes_on) {
+                Ok(object) => {
+                    let has_run = keeps_data && mailbox.ever_ran.load(Ordering::Acquire);
+                    mailbox.has_run.store(has_run, Ordering::Release);
+                    mailbox.begins_again.store(false, Ordering::Release);
+                    *self.held = HeldObject::Back {
+                        object: Returned::Whole(object),
+                        ended_by: None,
+                    };
+                    return Ok(());
+                }
+                Err(refused) => refused,
+            };
+            *self.held = HeldObject::New(refused.object);
+            match refused.error {
+                RunnerError::WaitsForTheStore => running.has_room().await,
+                // The data is damaged, so there is nothing to go on with.
+                RunnerError::Torn(_) if goes_on => goes_on = false,
+                error => return Err(self.link.error("name the object", error)),
+            }
+        }
+    }
+
+    /// `initialize` has returned for an object with another place in the flow: the runner
+    /// exchanges the two objects, their plans and their inputs in one step, and the new one
+    /// begins again (G6). Its readers go on, and restart completely when it begins (B7).
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner. The slot keeps the object, and the call can be made
+    /// again.
+    pub(super) fn built_with(&mut self, place: &Arc<NewPlace>) -> GraphResult<()> {
+        let object = match self.held.take() {
+            HeldObject::New(object) => object,
+            other => {
+                *self.held = other;
+                return Ok(());
+            }
+        };
+        let running = &self.link.running;
+        match running.runner.built_with(&place.prepared, object) {
+            Ok(exchanged) => {
+                let mailbox = &self.link.mailbox;
+                mailbox.has_run.store(false, Ordering::Release);
+                *mailbox.of_the_next.lock_recover() = None;
+                *self.held = HeldObject::Back {
+                    object: Returned::Whole(exchanged.object),
+                    ended_by: None,
+                };
+                running.exchanged.lock_recover().push(Moved {
+                    id: self.link.id.clone(),
+                    place: place.clone(),
+                    had: OldPlace {
+                        plan: exchanged.old_plan,
+                        inputs: exchanged.old_inputs,
+                    },
+                });
+                Ok(())
+            }
+            Err(refused) => {
+                *self.held = HeldObject::New(refused.object);
+                Err(self.link.error("exchange the objects", refused.error))
+            }
+        }
+    }
+
+    /// The component is Running: the runner has the object until its work has ended, by
+    /// a request in `asked` or by a failure. The object is back then. A later request
+    /// that asks for more, such as `Abort` during a drain, is heard too.
+    ///
+    /// `by` says who asked for the start: only a person ends the error of a component
+    /// that lost its place (G9).
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of the work, the refusal of new settings, and `damaged` of its
+    /// message for an object that a panic damaged.
+    pub(super) async fn work(
+        &mut self,
+        slot: &InstanceSlot,
+        by: StartedBy,
+        asked: &mut watch::Receiver<Option<Ask>>,
+        settings: &mut SettingsOfWork,
+        damaged: impl FnOnce(String) -> GraphError,
+    ) -> GraphResult<()> {
+        // The drain of a stop that was withdrawn had no hook, so nothing said yet that it
+        // is over.
+        if let HeldObject::Back {
+            ended_by: Some(EndedBy::Stop(_)),
+            ..
+        } = self.held
+        {
+            self.rests().await?;
+        }
+        loop {
+            let object = match self.held.take() {
+                HeldObject::Back {
+                    object: Returned::Whole(object),
+                    ..
+                } => object,
+                other => {
+                    *self.held = other;
+                    return Err(GraphError::internal(format!(
+                        "component {} has no object that can work",
+                        self.link.id
+                    )));
+                }
+            };
+            let running = &self.link.running;
+            let Err(refused) = running.runner.runs(object, by) else {
+                break;
+            };
+            *self.held = HeldObject::Back {
+                object: Returned::Whole(refused.object),
+                ended_by: None,
+            };
+            match refused.error {
+                RunnerError::WaitsForTheStore => running.has_room().await,
+                error => return Err(self.link.error("start the work", error)),
+            }
+        }
+        let _works = Works::begins(&self.link.mailbox, &self.link.changes);
+        // An error on the way out leaves the object with the runner, as a cancelled
+        // operation does, and `recover` gets it back.
+        let mut refused = None;
+        let ended = loop {
+            let ask = *asked.borrow_and_update();
+            if let Some(ask) = ask.filter(|_| refused.is_none()) {
+                self.link.ask(ask).await?;
+            }
+            let mailbox = &self.link.mailbox;
+            tokio::select! {
+                biased;
+                answer = mailbox.settings_answer(), if settings.given.is_some() => {
+                    let Some((update, goes_on, reply)) = settings.given.take() else { continue };
+                    let mut told = None;
+                    match answer {
+                        SettingsAnswer::Taken => slot.takes(update.operation_id),
+                        SettingsAnswer::Refused(error) if goes_on => told = Some(hook_error(error)),
+                        SettingsAnswer::Refused(error) => refused = Some(hook_error(error)),
+                        // The controller looks at the state again (`updateDue`, `needsNew`).
+                        SettingsAnswer::WorkEnded => {}
+                    }
+                    if refused.is_some() {
+                        self.link.ask(Ask::Stop(StopMode::Abort)).await?;
+                    }
+                    let _ = reply.send(told);
+                }
+                ended = mailbox.work_ended() => break ended,
+                Some(new) = settings.requests.recv(), if settings.given.is_none() && refused.is_none() => {
+                    match new.settings {
+                        Ok(value) => {
+                            let given = self.link.running.calls(|runner| {
+                                runner.settings_changed(&self.link.id, value.clone())
+                            });
+                            if given.await.is_ok() {
+                                settings.given = Some((new.update, new.goes_on, new.reply));
+                            } else {
+                                // The work ends already.
+                                let _ = new.reply.send(None);
+                            }
+                        }
+                        Err(error) if new.goes_on => {
+                            let _ = new.reply.send(Some(error));
+                        }
+                        Err(error) => {
+                            refused = Some(error);
+                            self.link.ask(Ask::Stop(StopMode::Abort)).await?;
+                            let _ = new.reply.send(None);
+                        }
+                    }
+                }
+                heard = asked.changed() => {
+                    // The controller is gone, and so is this operation.
+                    heard.map_err(|_| GraphError::ControllerClosed)?;
+                }
+            }
+        };
+        let failure = self.put_back(ended, damaged);
+        settings.refused = refused.is_some();
+        match (refused, failure) {
+            (Some(refused), _) => Err(GraphError::Component {
+                component: self.link.id.clone(),
+                operation: "take its new settings",
+                source: refused,
+            }),
+            (None, failure) => failure.map_or(Ok(()), Err),
+        }
+    }
+
+    /// The object is back. Returns why its work failed.
+    fn put_back(
+        &mut self,
+        ended: Ended,
+        damaged: impl FnOnce(String) -> GraphError,
+    ) -> Option<GraphError> {
+        let panicked = match &ended.object {
+            Returned::Whole(_) => None,
+            Returned::Damaged { panic, .. } => Some(damaged(panic.clone())),
+        };
+        *self.held = HeldObject::Back {
+            object: ended.object,
+            ended_by: Some(ended.by),
+        };
+        panicked.or_else(|| ended.failure.map(|failure| self.link.failed(&failure)))
+    }
+
+    /// Takes the object back when an operation that was cancelled left it with the
+    /// runner: the work ends at once, without a drain. The time limit is the one of
+    /// the operation that calls it, and a later call goes on where this one ended.
+    ///
+    /// Returns the failure of the work that came with the object, which nobody has
+    /// recorded yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of the runner.
+    pub(super) async fn recover(
+        &mut self,
+        damaged: impl FnOnce(String) -> GraphError,
+    ) -> GraphResult<Option<GraphError>> {
+        if !matches!(self.held, HeldObject::WithTheRunner) {
+            return Ok(None);
+        }
+        self.link.ask(Ask::Stop(StopMode::Abort)).await?;
+        let ended = self.link.mailbox.work_ended().await;
+        Ok(self.put_back(ended, damaged))
+    }
+
+    /// Whether the hook `stop` that comes next is told `Abort`: the work ended with a
+    /// failure, or at once by force.
+    pub(super) fn was_cut(&self) -> bool {
+        matches!(
+            self.held,
+            HeldObject::Back {
+                ended_by: Some(EndedBy::Failure | EndedBy::Stop(StopMode::Abort)),
+                ..
+            }
+        )
+    }
+
+    /// The component is at rest: its hook `stop` has returned, or a drain without a hook
+    /// is over.
+    pub(super) async fn rests(&mut self) -> GraphResult<()> {
+        let rests = self
+            .link
+            .running
+            .calls(|runner| runner.rests(&self.link.id));
+        rests
+            .await
+            .map_err(|error| self.link.error("stop", error))?;
+        if let HeldObject::Back { ended_by, .. } = self.held {
+            *ended_by = None;
+        }
+        Ok(())
+    }
+
+    /// The hook `dispose` has returned, so its store is closed (P6).
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner, an error for an object that it still has, and
+    /// the error of a store that does not close.
+    pub(super) async fn disposed(&mut self, leaves: Leaves) -> GraphResult<()> {
+        if matches!(self.held, HeldObject::WithTheRunner) {
+            return Err(GraphError::internal(format!(
+                "component {} is disposed while its work goes on",
+                self.link.id
+            )));
+        }
+        // First the store, which can fail or be cut: this is called again then, and the
+        // runner takes the end of an object only once.
+        let erases = matches!(leaves, Leaves::TheGraph | Leaves::Nothing);
+        self.link.closes_the_store(!erases).await?;
+        let mailbox = &self.link.mailbox;
+        let (id, running) = (&self.link.id, &self.link.running);
+        let gone = match (leaves, &self.held) {
+            (Leaves::TheGraph, _) => running.calls(|runner| runner.leaves(id)).await,
+            // The data waits in the runner for the next object, and until that is built the
+            // component has none (G6, G10). What has run is the data, so `has_run` stays.
+            (Leaves::ItsData, HeldObject::Back { object, .. }) => {
+                let object = object.number();
+                let gone = running.calls(|runner| runner.object_gone_data_stays(id, object));
+                return gone
+                    .await
+                    .map_err(|error| self.link.error("dispose", error));
+            }
+            (_, HeldObject::Back { object, .. }) => {
+                let object = object.number();
+                running.calls(|runner| runner.object_gone(id, object)).await
+            }
+            // The runner never knew it, or it has it still, which is refused above. What
+            // it keeps is of an object from before this one.
+            (_, HeldObject::New(_) | HeldObject::WithTheRunner) => return Ok(()),
+        };
+        gone.map_err(|error| self.link.error("dispose", error))?;
+        mailbox.has_run.store(false, Ordering::Release);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::FutureExt as _;
+
+    use super::*;
+
+    /// A component that the runner refused keeps the reason until the runner takes it,
+    /// and the runner is asked again at the next change.
+    #[tokio::test]
+    async fn a_component_that_the_runner_refused_is_added_at_a_later_change() {
+        let id = crate::test_fixtures::component_id(1);
+        let wanted = || DesiredFlow {
+            wanted: vec![(
+                id.clone(),
+                "orders".to_owned(),
+                Role::Source,
+                Ok(Ports::default()),
+                FlowSettings::default(),
+            )],
+            left_out: Vec::new(),
+            inputs: Vec::new(),
+        };
+        let running = Arc::new(Running::new(MetadataChanges::default(), None).expect("a runner"));
+        // The place of the component is taken, so the runner refuses it.
+        let (plan, _) = component_stores::plan(
+            id.clone(),
+            "other".into(),
+            Role::Source,
+            Ports::default(),
+            &FlowSettings::default(),
+            false,
+        );
+        running.runner.add(plan).expect("added");
+        let mut flow = DataFlow {
+            running: Some(running.clone()),
+            ..DataFlow::default()
+        };
+        for _ in 0..2 {
+            flow.follow(wanted(), &BTreeMap::new());
+            let link = flow.link(&id).expect("a member");
+            assert!(link.graph_side().is_err());
+        }
+        running.runner.remove(&id).expect("removed");
+        flow.follow(wanted(), &BTreeMap::new());
+        let link = flow.link(&id).expect("a member");
+        assert!(link.graph_side().is_ok());
+        assert!(link.store().is_some());
+        flow.close().await;
+    }
+
+    /// Both threads are held, so the task cannot end: a close that returns then has left it
+    /// behind, and so has one that is called again after it was cancelled.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_close_returns_only_after_the_task_that_reads_the_events_has_ended() {
+        let running = Arc::new(Running::new(MetadataChanges::default(), None).expect("a runner"));
+        let mailboxes = running.mailboxes.clone();
+        let mut flow = DataFlow {
+            running: Some(running),
+            ..DataFlow::default()
+        };
+        let mut threads = Vec::new();
+        for _ in 0..2 {
+            let (holds, held) = oneshot::channel();
+            let (release, released) = std::sync::mpsc::channel::<()>();
+            tokio::spawn(async move {
+                holds.send(()).expect("the test waits");
+                // The end of the sender releases it.
+                let _ = released.recv();
+            });
+            held.await.expect("the thread is held");
+            threads.push(release);
+        }
+        for _ in 0..2 {
+            let closed = flow.close().now_or_never();
+            assert!(closed.is_none(), "it returned while the task was alive");
+        }
+        drop(threads);
+        flow.close().await;
+        // The runner and this test have them, and the task does not any more.
+        assert_eq!(Arc::strong_count(&mailboxes), 2);
+        flow.close().await;
+    }
+}

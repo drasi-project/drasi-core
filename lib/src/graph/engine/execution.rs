@@ -20,7 +20,7 @@ use futures::{
 };
 use tokio::{sync::RwLock, task::JoinHandle};
 
-use super::controller::InstanceSlot;
+use super::controller::{InstanceSlot, Place};
 use super::{GraphError, GraphResult};
 use crate::graph::{
     ComponentInterrupted, ComponentPanic, ComponentUnwind, FailurePhase, OperationEpoch,
@@ -32,6 +32,8 @@ pub(super) use crate::graph::bounded_panic_message as panic_message;
 #[derive(Clone)]
 pub(super) struct Identity {
     pub slot: Arc<InstanceSlot>,
+    /// Whose operation it is: only the active object can damage its component.
+    pub place: Place,
     pub epoch: OperationEpoch,
     pub phase: FailurePhase,
     pub action: &'static str,
@@ -41,7 +43,7 @@ impl Identity {
     pub(super) fn panic(&self, payload: Box<dyn std::any::Any + Send>) -> GraphError {
         let source = ComponentPanic::new(ComponentUnwind {
             component: self.slot.id.clone(),
-            generation: self.slot.generation,
+            generation: self.slot.generation(),
             operation: self.epoch,
             phase: self.phase,
             message: panic_message(payload),
@@ -62,7 +64,7 @@ impl Identity {
             self.error(
                 ComponentInterrupted {
                     component: self.slot.id.clone(),
-                    generation: self.slot.generation,
+                    generation: self.slot.generation(),
                     operation: self.epoch,
                     phase: self.phase,
                     reason,
@@ -73,7 +75,7 @@ impl Identity {
     }
 
     pub(super) fn retain(&self, error: GraphError) -> GraphError {
-        if error.damages_generation() {
+        if self.place == Place::Active && error.damages_generation() {
             self.slot.preserve_failure(error)
         } else {
             error
@@ -322,7 +324,9 @@ impl<T: Send + 'static> Tasks<T> {
             join: RwLock::new(None),
         });
         self.entries.lock_recover().insert(id, task.clone());
-        if let Err(error) = crate::workers::try_spawn_owned_worker(&task.join, work) {
+        if let Err(error) =
+            drasi_contracts::runtime::workers::try_spawn_owned_worker(&task.join, work)
+        {
             self.entries.lock_recover().remove(&id);
             return Err(task.identity.error(error.into()));
         }
@@ -385,8 +389,12 @@ impl<T: Send + 'static> Tasks<T> {
                 let join = self.wait(id, task.clone());
                 async move {
                     tokio::time::timeout(timeout, join).await.map_err(|_| {
-                        task.identity
-                            .error(crate::workers::WorkerCleanupError::TimedOut { timeout }.into())
+                        task.identity.error(
+                            drasi_contracts::runtime::workers::WorkerCleanupError::TimedOut {
+                                timeout,
+                            }
+                            .into(),
+                        )
                     })?
                 }
             })

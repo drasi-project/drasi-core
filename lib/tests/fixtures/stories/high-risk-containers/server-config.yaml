@@ -1,0 +1,57 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# High Risk Containers: the images of the running Pods, joined with the list of images
+# that are a risk.
+version: 1
+
+sources:
+  k8s:
+    kind: drasi.source/application       # the relay of the tutorial, which sends the Pods
+  devops:
+    kind: test.source/scripted           # the table RiskyImage
+
+continuousModels:
+  # The containers are a list in each Pod. The transform makes a node of each.
+  pod-containers:
+    kind: drasi.continuous-model/query
+    inputs: [k8s]
+    config:
+      query: |
+        MATCH (p:Pod)-[:OWNS]->(c:Container)
+        RETURN p.name AS pod, p.namespace AS namespace, c.name AS container, c.image AS image
+      result: { label: ContainerImage }
+    ports:
+      k8s:
+        transforms:
+          - kind: unwind
+            config:
+              Pod:
+                - selector: $.containers[*]
+                  label: Container
+                  key: $.name
+                  relation: OWNS
+
+  high-risk-containers:
+    kind: drasi.continuous-model/query
+    inputs: [pod-containers, devops]
+    config:
+      query: |
+        MATCH (c:ContainerImage)-[:HAS_IMAGE]->(i:RiskyImage)
+        RETURN c.pod AS pod, c.namespace AS namespace, c.container AS container,
+               c.image AS image, i.Reason AS reason, i.Mitigation AS mitigation
+      joins:
+        - id: HAS_IMAGE
+          keys:
+            - { label: ContainerImage, property: image }
+            - { label: RiskyImage, property: Image }
+      result: { label: HighRiskContainer }
+
+reactions:
+  dashboard:
+    kind: drasi.reaction/results-view
+    inputs: [high-risk-containers]
+  discord-alerts:
+    kind: test.reaction/scripted
+    inputs: [high-risk-containers]
+    bootstrap: none

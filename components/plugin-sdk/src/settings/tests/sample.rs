@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: 71f61d16b67fa4e7
+// Digest: 67a022cef42d628d
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -322,8 +322,8 @@ impl PrinterReaction {
         Entry::kind(Self::KIND).version(Self::VERSION).config(self)
     }
 
-    /// Returns the entry of these settings with the input `producer`: a
-    /// producer's name, or `name.port`. Add further inputs to the entry.
+    /// Returns the entry of these settings with the input `producer`:
+    /// the name of a component. Add further inputs to the entry.
     pub fn input(self, producer: impl Into<String>) -> Entry {
         self.entry().input(producer)
     }

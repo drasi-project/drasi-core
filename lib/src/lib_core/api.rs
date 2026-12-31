@@ -8,6 +8,7 @@
 //! Each method is a thin layer over the configuration owner and the graph:
 //! it changes no behavior that the design models define.
 
+mod graph;
 pub(crate) mod state;
 
 use std::collections::BTreeMap;
@@ -15,27 +16,32 @@ use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use crate::application::{ApplicationConstructor, ResultsView};
-use crate::builder::{Entry, IntoEntry};
+use drasi_contracts::contract::graph_side::{ReadOutPort, ReadPorts};
+use drasi_graph_runner::{Command, Doing, RunnerError, Switch};
+
+use crate::application::{self, supplied::ADD_AGAIN, ProgramInput, ResultsView};
+use crate::builder::{Beside, Entry, IntoEntry, WrittenEntry};
 use crate::definition::{
-    Completion, ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, InputEntry,
-    RoleSection,
+    ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, RoleSection,
 };
 use crate::error::{DrasiError, Result};
-use crate::graph::{ComponentId, GraphError, LifecycleState, ObservedComponent};
+use crate::graph::{
+    ComponentConstruction, ComponentId, GraphError, LifecycleState, ObservedComponent,
+};
 use crate::lib_core::DrasiLib;
 use crate::management::request::{Action, RequestKind, RequestOptions};
 use crate::management::{
     AcceptanceReceipt, ApplyMode, ApplyOutcome, ChangeRequest, CommittedConfiguration,
-    ConfigurationSnapshotSummary, DefinitionRequest, Preview, Request, Validation,
+    ConfigurationSnapshotSummary, DefinitionRequest, ManagementError, Preview, Request,
+    RequestMode, Validation,
 };
 use crate::status::{
-    Cause, ChangeEnd, ChangeStatus, ComponentFilter, ComponentInfo, Fix, InstanceStatus,
-    LogSelector, Persistence, Settled, Started,
+    Cause, ChangeEnd, ChangeStatus, ComponentFilter, ComponentInfo, ComponentMetrics, Fix, Flow,
+    InstanceStatus, LogSelector, Settled, Started,
 };
 use crate::ComponentRole;
 
-pub(crate) use state::graph_state;
+pub(crate) use state::{graph_state, is_changing};
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
@@ -61,14 +67,31 @@ impl<'a> IntoFuture for ChangeRequest<'a, Preview> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let request_id = self.options.request_id.clone();
-            self.lib
-                .preview_action(self.action, self.options)
-                .await
-                .map(|previewed| Preview {
+            let whole = match &self.action {
+                Action::Request(request) if self.options.mode != Some(ApplyMode::Merge) => {
+                    match &request.kind {
+                        RequestKind::Replace(definition) => Some(definition.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            let preview = async {
+                let previewed = self.lib.preview_action(self.action, self.options).await?;
+                let normal_form = whole
+                    .map(|definition| self.lib.normal_form(&definition))
+                    .transpose()?;
+                Ok(Preview {
                     change: previewed.change,
                     findings: previewed.findings,
+                    loses: previewed.loses,
+                    normal_form,
+                    ends_persistence: previewed.ends_persistence,
                 })
-                .map_err(|error| error.answer_for(request_id.as_deref()))
+            };
+            preview
+                .await
+                .map_err(|error: DrasiError| error.answer_for(request_id.as_deref()))
         })
     }
 }
@@ -80,38 +103,15 @@ impl<'a> IntoFuture for ChangeRequest<'a, ResultsView> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let request_id = self.options.request_id.clone();
-            let view = self.view.clone().unwrap_or_default();
-            let Action::Add { entry, .. } = &self.action else {
-                return Err(DrasiError::invalid_state(
-                    "a results view is added by add_results_view",
-                ));
-            };
-            let inputs: Vec<String> = match entry {
-                Ok(entry) => entry
-                    .inputs
-                    .iter()
-                    .filter_map(|input| match input {
-                        InputEntry::Name(name) => Some(name.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-                Err(_) => Vec::new(),
+            let name = match &self.action {
+                Action::Add { name, .. } => name.clone(),
+                _ => String::new(),
             };
             self.lib
                 .carry_out(self.action, self.options)
                 .await
                 .map_err(|error| error.answer_for(request_id.as_deref()))?;
-            let configuration = self.lib.management()?.configuration()?;
-            let producers = inputs
-                .into_iter()
-                .filter_map(|input| {
-                    let producer = input.split('.').next().unwrap_or(&input).to_owned();
-                    crate::management::apply::declared(&configuration.desired, &producer)
-                        .map(|id| (producer, id.to_string()))
-                })
-                .collect();
-            view.reads(producers);
-            Ok(view)
+            self.lib.results_view(&name)
         })
     }
 }
@@ -127,16 +127,33 @@ impl DrasiLib {
     /// # use drasi_lib::{DrasiLib, management::Request, definition::GraphDefinition};
     /// # async fn example(lib: &DrasiLib, definition: GraphDefinition, part: GraphDefinition) -> drasi_lib::Result<()> {
     /// let outcome = lib.apply(definition).expected_revision(7).await?;
-    /// lib.settled(outcome.revision()).await?;
+    /// lib.settled(outcome.revision).await?;
     /// lib.apply(Request::merge(part).remove("audit")).await?;
     /// # Ok(())
     /// # }
     /// ```
     ///
-    /// It returns when the change is checked and stored: the graph then
-    /// carries it out one component at a time, and [`Self::settled`] waits
-    /// for that. Every change is best effort: a component that fails stays
-    /// failed, and nothing is put back.
+    /// It returns when the change is checked and stored, and [`Self::settled`]
+    /// waits for its end. A change is best effort unless the request says
+    /// otherwise: the graph carries it out one component at a time, a
+    /// component that fails stays failed, and nothing is put back.
+    ///
+    /// With [`ChangeRequest::all_or_nothing`] the change is applied whole
+    /// within a time limit, or the configuration from before it is put back:
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use drasi_lib::{status::ChangeEnd, DrasiLib, definition::GraphDefinition};
+    /// # async fn example(core: &DrasiLib, definition: GraphDefinition) -> drasi_lib::Result<()> {
+    /// let change = core.apply(definition).all_or_nothing(Duration::from_secs(60)).await?;
+    /// match core.settled(change.revision).await?.ended {
+    ///     ChangeEnd::Applied => println!("in use"),
+    ///     ChangeEnd::PutBack { revision, reason } => println!("back as before, at {revision}: {reason}"),
+    ///     ChangeEnd::Replaced { by } => println!("a later change took its place: {by}"),
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
@@ -145,22 +162,28 @@ impl DrasiLib {
     /// configuration is not at the expected revision;
     /// [`DrasiError::RequestConflict`] when the request ID was used for
     /// another request; [`DrasiError::NotFound`] when a removal or a
-    /// snapshot names nothing; [`DrasiError::ShutDown`] after shutdown;
+    /// snapshot names nothing; [`DrasiError::ChangeInProgress`] while an
+    /// all-or-nothing change is open, which [`Self::withdraw`] can end;
+    /// [`DrasiError::ShutDown`] after shutdown;
     /// [`DrasiError::Store`] when the configuration store fails.
     pub fn apply(&self, request: impl Into<Request>) -> ChangeRequest<'_, ApplyOutcome> {
         ChangeRequest::new(self, Action::Request(request.into()))
     }
 
     /// What [`Self::apply`] would do with the request, with the same
-    /// options: the change it would make, and what a removal would throw
-    /// away that its subscribers have not read. Nothing is stored.
+    /// options: the change it would make, what a removal would throw away
+    /// that its subscribers have not read, and the normal form of a whole
+    /// definition. Nothing is stored, and an all-or-nothing request opens
+    /// nothing: the preview says what such a request is refused for.
     ///
     /// A mistake that only the plugin finds when it builds the object is not
     /// in the answer: the component fails when it is built.
     ///
     /// # Errors
     ///
-    /// As for [`Self::apply`].
+    /// As for [`Self::apply`], except that a preview is answered while an
+    /// all-or-nothing change is open too, against the configuration with that
+    /// change.
     pub fn preview(&self, request: impl Into<Request>) -> ChangeRequest<'_, Preview> {
         ChangeRequest::new(self, Action::Request(request.into()))
     }
@@ -218,17 +241,16 @@ impl DrasiLib {
     }
 
     /// Adds the source `name`: sends `sources: {name: entry}` as a partial
-    /// definition. An [`crate::application::ApplicationEntry`] also gives
-    /// DrasiLib the code that builds it.
+    /// definition.
     ///
     /// # Errors
     ///
     /// [`DrasiError::NameTaken`] when a component of any role has the name;
     /// otherwise as for [`Self::apply`].
-    pub fn add_source(
+    pub fn add_source<W>(
         &self,
         name: impl Into<String>,
-        source: impl IntoEntry,
+        source: impl IntoEntry<W>,
     ) -> ChangeRequest<'_, ApplyOutcome> {
         self.add(RoleSection::Sources, name.into(), source)
     }
@@ -240,36 +262,55 @@ impl DrasiLib {
     /// # Errors
     ///
     /// As for [`Self::add_source`].
-    pub fn add_continuous_model(
+    pub fn add_continuous_model<W>(
         &self,
         name: impl Into<String>,
-        model: impl IntoEntry,
+        model: impl IntoEntry<W>,
     ) -> ChangeRequest<'_, ApplyOutcome> {
         self.add(RoleSection::ContinuousModels, name.into(), model)
     }
 
     /// Adds the reaction `name`: sends `reactions: {name: entry}` as a
-    /// partial definition. An [`crate::application::ApplicationEntry`] (for
-    /// example from [`crate::application::on_change`]) also gives DrasiLib
-    /// the code that builds it.
+    /// partial definition. An entry from [`crate::application::on_change`] also
+    /// has a function of the program.
+    ///
+    /// Each of the three also takes an object that the program built itself
+    /// ([`Entry::object`]), under the same checks. DrasiLib runs its life, so the program
+    /// does not start it:
+    ///
+    /// ```no_run
+    /// # use drasi_lib::{contract::Component, Bootstrap, DrasiLib, Entry};
+    /// # async fn example<Email: Component>(core: &DrasiLib, email: Email) -> drasi_lib::Result<()> {
+    /// let email = Entry::object(email)
+    ///     .input("big-orders")
+    ///     .bootstrap(Bootstrap::None);
+    /// let added = core.add_reaction("email", email).await?;
+    /// core.settled(added.revision).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The graph cannot build such an object again. When it fails for good, or when the
+    /// program wants another one, the program removes the component and adds it again.
     ///
     /// # Errors
     ///
     /// As for [`Self::add_source`].
-    pub fn add_reaction(
+    pub fn add_reaction<W>(
         &self,
         name: impl Into<String>,
-        reaction: impl IntoEntry,
+        reaction: impl IntoEntry<W>,
     ) -> ChangeRequest<'_, ApplyOutcome> {
         self.add(RoleSection::Reactions, name.into(), reaction)
     }
 
-    /// Adds a results view: the application reaction `name`, reading
-    /// `inputs` with a snapshot input, so that at every start it gets the
-    /// current rows of its inputs, then each change. Sends
-    /// `reactions: {name: {kind: drasi.reaction/application, completion:
-    /// handled, inputs}}` with the view's code, and returns the view. To
-    /// stop reading, remove it with [`Self::remove_component`].
+    /// Adds a results view: a reaction, of the kind `drasi.reaction/results-view`, that
+    /// keeps the rows of `inputs` as they are now, for the program to read. To stop
+    /// reading, remove it with [`Self::remove_component`].
+    ///
+    /// The answer has no revision. When the request is all-or-nothing, the revision of the
+    /// open change is [`InstanceStatus::accepted_revision`]; a host that needs it in the
+    /// answer sends the entry with [`Self::apply`].
     ///
     /// # Errors
     ///
@@ -283,28 +324,41 @@ impl DrasiLib {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let view = ResultsView::new();
-        let mut entry = ComponentEntry {
-            kind: "drasi.reaction/application".to_owned(),
-            completion: Some(Completion::Handled),
-            ..ComponentEntry::default()
-        };
-        entry.inputs = inputs
+        let view = Entry::kind(application::VIEW_KIND);
+        let view = inputs
             .into_iter()
-            .map(|input| InputEntry::Name(input.into()))
-            .collect();
-        let code: Arc<dyn ApplicationConstructor> = Arc::new(view.constructor());
-        let mut request = ChangeRequest::new(
-            self,
-            Action::Add {
-                section: RoleSection::Reactions,
-                name: name.into(),
-                entry: Ok(entry),
-                code: Some(code),
-            },
-        );
-        request.view = Some(view);
-        request
+            .fold(view, |view, input| view.input(input));
+        let action = Action::Add {
+            section: RoleSection::Reactions,
+            name: name.into(),
+            entry: view.into_component_entry(),
+            beside: None,
+        };
+        ChangeRequest::new(self, action)
+    }
+
+    /// The program's hand on the results view `name`, which the program added or which
+    /// the definition has.
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::NotFound`] when no component has the name, and
+    /// [`DrasiError::InvalidState`] when it is of another kind.
+    pub fn results_view(&self, name: &str) -> Result<ResultsView> {
+        let id = self.programs_own(name, application::VIEW_KIND)?;
+        let program = &self.context()?.program;
+        Ok(ResultsView::new(name.to_owned(), id, self.weak(), program))
+    }
+
+    /// The program's hand on its input `name`, a source of the kind
+    /// `drasi.source/application` ([`Entry::program_input`]).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::results_view`].
+    pub fn input(&self, name: &str) -> Result<ProgramInput> {
+        let id = self.programs_own(name, application::INPUT_KIND)?;
+        Ok(ProgramInput::new(id, self.context()?.program.clone()))
     }
 
     /// Updates the component `name`: reads its entry from the accepted
@@ -342,11 +396,14 @@ impl DrasiLib {
     /// do. Like any request it returns when the change is accepted;
     /// [`Self::settled`] waits until the component is gone.
     ///
+    /// A component that others read is removed too. Each of them finishes what it had
+    /// got, is stopped and is Blocked, and it starts again when the graph has a component
+    /// with this name again. [`Self::needs_fixing`] says so meanwhile.
+    ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no component has the name; a refusal
-    /// naming the reader when another component of the definition's author
-    /// reads it; otherwise as for [`Self::apply`].
+    /// [`DrasiError::NotFound`] when no component has the name; otherwise as
+    /// for [`Self::apply`].
     pub fn remove_component(&self, name: impl Into<String>) -> ChangeRequest<'_, ApplyOutcome> {
         self.apply(Request::removal(name))
     }
@@ -372,6 +429,13 @@ impl DrasiLib {
     /// recorded complete is work it still does, unless a failure of its
     /// component holds it back. Dropping the future withdraws nothing.
     ///
+    /// While an all-or-nothing change is open the graph is Changing, so this
+    /// waits for the end of that change, also when the store does not take its
+    /// put-back at once. [`ChangeEnd::PutBack`] comes from the journal: the
+    /// answer is the same in a later process and after later changes, for as
+    /// long as the journal keeps the change. After that such a change is
+    /// [`ChangeEnd::Replaced`], as every earlier one is.
+    ///
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when `revision` is not accepted yet;
@@ -394,7 +458,8 @@ impl DrasiLib {
                     name: format!("revision {revision}"),
                 });
             }
-            if !status.reconciling {
+            // The rest of the status is about the configuration from before an open change.
+            if status.open_change.is_none() && !status.reconciling {
                 if let Some(error) = &status.error {
                     return Err(DrasiError::Store(anyhow::anyhow!(
                         "revision {} could not be applied: {error}",
@@ -402,30 +467,41 @@ impl DrasiLib {
                     )));
                 }
                 let publication = publications.borrow_and_update().clone();
-                let graph = graph_state(&publication.desired, &publication.observed);
+                let graph = graph_state(&publication);
                 // An accepted update the graph still completes by itself:
-                // its component has no failure that holds it back.
-                let completing =
-                    committed
-                        .borrow_and_update()
-                        .pending_updates
-                        .iter()
-                        .any(|update| {
-                            publication
-                                .observed
-                                .components
+                // its component has no failure that holds it back, and its new
+                // object does not wait for what is absent. It completes none of a change that
+                // waits for a clean-up.
+                let pending = committed.borrow_and_update().pending_updates.clone();
+                let completing = !status.waits_for_a_clean_up
+                    && pending.iter().any(|update| {
+                        publication
+                            .observed
+                            .components
+                            .get(&update.component_id)
+                            .is_some_and(|component| component.failure.is_none())
+                            && publication
+                                .new_objects
                                 .get(&update.component_id)
-                                .is_some_and(|component| component.failure.is_none())
-                        });
-                if status.applied && graph.change == ChangeStatus::Settled && !completing {
+                                .is_none_or(|object| {
+                                    object.not_built.is_none() && object.waits_for.is_empty()
+                                })
+                    });
+                // A change that waits for a request, because a clean-up failed for good, is
+                // not applied, and the graph has no step left for it (P12).
+                if graph.change == ChangeStatus::Settled && !completing {
+                    let put_back = match status.revision > revision {
+                        true => self.put_back(revision).await?,
+                        false => None,
+                    };
                     return Ok(Settled {
                         revision,
-                        ended: if status.revision > revision {
-                            ChangeEnd::Replaced {
+                        ended: match put_back {
+                            Some(end) => end,
+                            None if status.revision > revision => ChangeEnd::Replaced {
                                 by: status.revision,
-                            }
-                        } else {
-                            ChangeEnd::Applied
+                            },
+                            None => ChangeEnd::Applied,
                         },
                         needs_fixing: graph.needs_fixing,
                     });
@@ -445,19 +521,145 @@ impl DrasiLib {
         }
     }
 
+    /// How the change `revision` was put back, if it was and the journal still has it.
+    async fn put_back(&self, revision: u64) -> Result<Option<ChangeEnd>> {
+        // The entry that puts a change back is the next one.
+        let later = self.management()?.configuration_changes(revision).await;
+        let later = match later.map_err(DrasiError::from) {
+            Ok(later) => later,
+            Err(error) => {
+                return match error.downcast_ref::<ManagementError>() {
+                    Some(ManagementError::ChangesNotRetained { .. }) => Ok(None),
+                    _ => Err(of_the_store(error)),
+                };
+            }
+        };
+        let next = later.into_iter().next();
+        let next = next.filter(|next| next.reverses == Some(revision));
+        Ok(next.and_then(|next| {
+            Some(ChangeEnd::PutBack {
+                revision: next.revision,
+                reason: next.reason?,
+            })
+        }))
+    }
+
+    /// Withdraws the all-or-nothing change `revision`, which is open: the configuration from
+    /// before it is put back, as a revision of its own, and this returns that revision. Then
+    /// other definitions are accepted again. [`Self::settled`] of `revision` answers
+    /// [`ChangeEnd::PutBack`].
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use drasi_lib::{DrasiLib, definition::GraphDefinition};
+    /// # async fn example(core: &DrasiLib, definition: GraphDefinition) -> drasi_lib::Result<()> {
+    /// let change = core.apply(definition).all_or_nothing(Duration::from_secs(60)).await?;
+    /// core.withdraw(change.revision).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::NoOpenChange`] when `revision` is not the open change: it has ended, it
+    /// was best effort, or there is no such revision; [`DrasiError::ShutDown`] after
+    /// shutdown; [`DrasiError::Store`] when the configuration store does not take the
+    /// put-back. The change is then still withdrawn: DrasiLib writes the put-back again by
+    /// itself, and [`Self::settled`] waits for it.
+    pub async fn withdraw(&self, revision: u64) -> Result<u64> {
+        self.ready()?;
+        let withdrawn = self.management()?.withdraw(revision).await;
+        withdrawn.map_err(|error| of_the_store(error.into()))
+    }
+
+    /// Waits until the work of the graph is done: the data that was pushed is processed as
+    /// far as it can be. It returns at the first moment when all of this holds:
+    ///
+    /// - no component has a record that it can process, or starting data on its way;
+    /// - no step, hook or push goes on, and the graph has nothing to do by itself (it is
+    ///   Settled), so no all-or-nothing change is open;
+    /// - no notice is due.
+    ///
+    /// A component that cannot process does not hold it: one that is Stopped, Failed or
+    /// Blocked, one that waits for an input, and one whose flow is off. Nor does one that is
+    /// Running and waits until each of its senders has an object
+    /// ([`ComponentInfo::waits_for_the_object_of`]): it can be so for as long as a sender
+    /// cannot be built. Neither does what waits for a later Graph Time: a notice that is not
+    /// due, or a record that a join holds back for an input that lags.
+    ///
+    /// For a change of the graph, wait with [`Self::settled`] for its revision first.
+    ///
+    /// Its price: under a source that never pauses it may never return. The caller sets the
+    /// limit of time. Dropping the future ends nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::ShutDown`] when the instance shuts down.
+    pub async fn idle(&self) -> Result<()> {
+        self.ready()?;
+        let mut publications = self.graph_runtime.control()?.subscribe_registry();
+        let mut updates = self.management()?.status_updates();
+        let failed = |error| match error {
+            RunnerError::Closed => DrasiError::ShutDown,
+            error => DrasiError::Internal(error.into()),
+        };
+        loop {
+            let publication = publications.borrow_and_update().clone();
+            let flow = &publication.flow;
+            let told = flow.idle().await.map_err(failed)?;
+            let is_newest = !publications
+                .has_changed()
+                .map_err(|_| DrasiError::ShutDown)?;
+            let is_open = updates.borrow_and_update().open_change.is_some();
+            if is_newest
+                && !is_open
+                && graph_state(&publication).change == ChangeStatus::Settled
+                && flow.has_followed(&publication.observed)
+            {
+                // The states were read after the look at the flow, so it is looked at again.
+                // When nothing was told meanwhile, they are still true.
+                if flow.idle().await.map_err(failed)? == told {
+                    return Ok(());
+                }
+            } else {
+                // `changed` returns at once when this publication is not the newest.
+                let changed = tokio::select! {
+                    changed = publications.changed() => changed,
+                    changed = updates.changed() => changed,
+                };
+                changed.map_err(|_| DrasiError::ShutDown)?;
+            }
+        }
+    }
+
     /// Starts the component `name`. It answers [`Started::Running`] when the
     /// component runs, and [`Started::Waiting`] when it is to run and waits
-    /// for a part, with the causes when something needs fixing. After a
-    /// failed creation the start builds the component again first.
+    /// for a part, with the causes when something needs fixing.
+    ///
+    /// A component that lost its place at an input while it was stopped was too slow: this
+    /// start ends with that failure, and the component is Failed. The next start begins it
+    /// again, from all its inputs.
     ///
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no component has the name;
     /// [`DrasiError::RequestRefused`] when the component is already
-    /// started, with the fix; the failure of the start otherwise.
+    /// started, after a failed creation, after its object refused an update
+    /// ([`Problem::UpdateRefused`]: that object is not started again, and the fix is
+    /// [`Fix::ChangeDefinition`]), and while it stops or leaves the graph, with the fix;
+    /// [`DrasiError::OperationFailed`] with the failure
+    /// when the component has failed after it began, as one that lost its
+    /// place does; the failure of the start otherwise.
     pub async fn start_component(&self, name: &str) -> Result<Started> {
         let (id, role, observed) = self.component_state(name)?;
         let state = observed.state();
+        if refused_its_update(&observed) {
+            return Err(DrasiError::RequestRefused {
+                component: name.to_owned(),
+                state,
+                fix: Fix::ChangeDefinition,
+            });
+        }
         if state.is_active() {
             return Err(DrasiError::RequestRefused {
                 component: name.to_owned(),
@@ -465,11 +667,18 @@ impl DrasiLib {
                 fix: Fix::NotNeeded,
             });
         }
+        self.has_an_object_to_work_with(name, &id, &observed)?;
         let started = self.graph_runtime.start_component(&id, role.as_str()).await;
         if let Err(error) = started {
             let waits = error
                 .downcast_ref::<GraphError>()
                 .is_some_and(|error| matches!(error, GraphError::StartupIncomplete));
+            if matches!(
+                error.downcast_ref::<GraphError>(),
+                Some(GraphError::InstanceNotRunning)
+            ) {
+                return Ok(Started::InstanceNotRunning);
+            }
             if !waits {
                 return Err(self.refusal(name, error));
             }
@@ -477,6 +686,20 @@ impl DrasiLib {
         let (_, _, observed) = self.component_state(name)?;
         if observed.state() == LifecycleState::Running {
             return Ok(Started::Running);
+        }
+        // It ran and has failed already, for example because it lost its place at an input
+        // while it was stopped (G9). It waits for nothing.
+        if let (LifecycleState::Stopping | LifecycleState::Failed, Some(failure)) =
+            (observed.state(), &observed.failure)
+        {
+            return Err(DrasiError::operation_failed(
+                role.as_str(),
+                crate::error::OperationSubject::Name(
+                    crate::ComponentName::try_new(name).map_err(anyhow::Error::from)?,
+                ),
+                "start",
+                failure.cause.to_string(),
+            ));
         }
         let causes = self
             .needs_fixing()
@@ -492,57 +715,119 @@ impl DrasiLib {
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no component has the name;
-    /// [`DrasiError::RequestRefused`] after a failed creation (the fix is a
-    /// retry); the failure of the stop otherwise.
+    /// [`DrasiError::RequestRefused`] when the component is stopped and is not to
+    /// run, and after a failed creation (the fix is a retry); the failure of the stop
+    /// otherwise.
     pub async fn stop_component(&self, name: &str) -> Result<()> {
-        let (id, role, observed) = self.component_state(name)?;
-        let state = observed.state();
-        if state == LifecycleState::CreationFailed {
-            return Err(DrasiError::RequestRefused {
-                component: name.to_owned(),
-                state,
-                fix: Fix::Retry,
-            });
-        }
+        let (id, role, _) = self.component_state(name)?;
         self.graph_runtime
             .stop_component(&id, role.as_str())
             .await
             .map_err(|error| self.refusal(name, error))
     }
 
-    /// Builds or starts the component `name` again: after a failed creation
-    /// it builds it again, after a failure it starts the same object again,
-    /// and after a failed `stop` it calls `stop` again.
+    /// Sets the switch of the component `name`, in any state of it: whether data flows
+    /// through it. Its object stays as it is, and a component whose switch is off keeps
+    /// its state and its place at its inputs. A stop, a failure and a new start leave the
+    /// switch as it is set here. It is a command and no change of the graph, so it makes
+    /// no revision, and a new instance on the same store has every switch on.
+    ///
+    /// [`Flow::Off`] has its effect at once, also while a drain that was asked for here goes
+    /// on: the drain ends, and what the component has not processed waits until the switch is
+    /// on again. A step that is being committed still counts. While a stop of the component
+    /// drains, that drain goes on to its end, and the switch is off when the component runs
+    /// again.
+    ///
+    /// ```no_run
+    /// # async fn example(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
+    /// use drasi_lib::status::Flow;
+    /// core.set_flow("orders", Flow::Drain).await?;
+    /// core.set_flow("orders", Flow::On).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no component has the name;
-    /// [`DrasiError::RequestRefused`] when it has no failure to retry; the
-    /// failure of the retry otherwise.
+    /// [`DrasiError::InvalidState`] for a component of the older form, which has no
+    /// switch.
+    pub async fn set_flow(&self, name: &str, flow: Flow) -> Result<()> {
+        let (id, ..) = self.component_state(name)?;
+        let view = self
+            .graph_runtime
+            .control()?
+            .registry_snapshot()
+            .flow
+            .clone();
+        let command = match flow {
+            Flow::On => Command::Start,
+            Flow::Off => Command::Stop,
+            Flow::Drain => Command::Drain,
+        };
+        match view.command(&id, command) {
+            None => Err(DrasiError::InvalidState {
+                message: format!("the graph has no data flow for `{name}`"),
+            }),
+            // The switch can be there already.
+            Some(Ok(()) | Err(RunnerError::SwitchIsThere { .. })) => Ok(()),
+            Some(Err(error)) => Err(DrasiError::Internal(error.into())),
+        }
+    }
+
+    /// Builds or starts the component `name` again: after a failed creation
+    /// it builds it again, after a failure it starts the same object again,
+    /// and after a failed `stop` or `dispose` it calls that hook again. When the object
+    /// that its new settings need could not be built ([`Problem::UpdateNotBuilt`]), it
+    /// builds that one again; the component can be in any state then. A retry does not say
+    /// that the component is to run: one that was stopped is Stopped after it.
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::NotFound`] when no component has the name;
+    /// [`DrasiError::RequestRefused`] when it has no failure to retry, and after its object
+    /// refused an update ([`Problem::UpdateRefused`], with [`Fix::ChangeDefinition`]) unless
+    /// the object of a later definition could not be built; the failure of the retry
+    /// otherwise.
     pub async fn retry_component(&self, name: &str) -> Result<()> {
         let (id, role, observed) = self.component_state(name)?;
         let state = observed.state();
-        let result = match state {
-            LifecycleState::CreationFailed | LifecycleState::Failed => self
-                .graph_runtime
-                .start_component(&id, role.as_str())
-                .await
-                .or_else(|error| match error.downcast_ref::<GraphError>() {
-                    Some(GraphError::StartupIncomplete) => Ok(()),
-                    _ => Err(error),
-                }),
-            LifecycleState::Stopping if observed.failure.is_some() => {
-                self.graph_runtime.stop_component(&id, role.as_str()).await
+        self.has_an_object_to_work_with(name, &id, &observed)?;
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        let object = publication.new_objects.get(&id);
+        let has_failed_object =
+            object.is_some_and(|it| it.not_built.is_some() || it.not_disposed.is_some());
+        if refused_its_update(&observed) && !has_failed_object {
+            return Err(DrasiError::RequestRefused {
+                component: name.to_owned(),
+                state,
+                fix: Fix::ChangeDefinition,
+            });
+        }
+        if !matches!(
+            state,
+            LifecycleState::CreationFailed | LifecycleState::Failed
+        ) && !observed.clean_up_failed()
+            && !has_failed_object
+        {
+            return Err(DrasiError::RequestRefused {
+                component: name.to_owned(),
+                state,
+                fix: Fix::NotNeeded,
+            });
+        }
+        let retried = self.graph_runtime.retry_component(&id, role.as_str()).await;
+        match retried {
+            Err(error)
+                if !matches!(
+                    error.downcast_ref::<GraphError>(),
+                    Some(GraphError::StartupIncomplete)
+                ) =>
+            {
+                Err(self.refusal(name, error))
             }
-            _ => {
-                return Err(DrasiError::RequestRefused {
-                    component: name.to_owned(),
-                    state,
-                    fix: Fix::NotNeeded,
-                })
-            }
-        };
-        result.map_err(|error| self.refusal(name, error))
+            _ => Ok(()),
+        }
     }
 
     /// The entry of the component `name` in the accepted configuration, as
@@ -555,6 +840,11 @@ impl DrasiLib {
     /// entry (a supplied object, or one a host owns).
     pub fn component_entry(&self, name: &str) -> Result<(RoleSection, ComponentEntry)> {
         let configuration = self.configuration()?;
+        if crate::management::apply::supplied(&configuration.desired).contains(&name.to_owned()) {
+            return Err(DrasiError::invalid_state(format!(
+                "{name} has no entry: the program supplied its object"
+            )));
+        }
         let id = crate::management::apply::declared(&configuration.desired, name)
             .cloned()
             .ok_or_else(|| DrasiError::NotFound {
@@ -581,7 +871,8 @@ impl DrasiLib {
         }
     }
 
-    /// The accepted configuration: its revision and desired state.
+    /// The accepted configuration: its revision and desired state, in the form that this
+    /// program uses. After an open the store can have another form of the same configuration.
     ///
     /// Treat it as privileged: it may hold literal credentials.
     ///
@@ -600,6 +891,8 @@ impl DrasiLib {
     /// # Errors
     ///
     /// [`DrasiError::NameTaken`] when a snapshot has the name;
+    /// [`DrasiError::HoldsSuppliedObject`] while the instance holds an object that the
+    /// program supplied, also while its component leaves, until it is gone;
     /// [`DrasiError::Store`] when the store fails.
     pub async fn save_snapshot(&self, name: &str) -> Result<ConfigurationSnapshotSummary> {
         self.ready()?;
@@ -727,21 +1020,17 @@ impl DrasiLib {
         self.ready()?;
         let owners = self.owners();
         let publication = self.graph_runtime.control()?.registry_snapshot();
+        let causes = graph_state(&publication).needs_fixing;
+        let component_types = self.management()?.definition_context().0;
         Ok(publication
             .desired
             .nodes
             .iter()
             .filter_map(|node| {
-                let role = crate::graph::runtime::Runtime::public_role(&publication.desired, node)?;
-                filter.admits(role).then(|| {
-                    info(
-                        &publication.desired,
-                        &publication.observed,
-                        &owners,
-                        node,
-                        role,
-                    )
-                })
+                let role = crate::graph::runtime::Runtime::public_role(node)?;
+                filter
+                    .admits(role)
+                    .then(|| info(&publication, &component_types, &causes, &owners, node, role))
             })
             .collect())
     }
@@ -755,71 +1044,119 @@ impl DrasiLib {
         self.ready()?;
         let owners = self.owners();
         let publication = self.graph_runtime.control()?.registry_snapshot();
+        let causes = graph_state(&publication).needs_fixing;
+        let component_types = self.management()?.definition_context().0;
         publication
             .desired
             .nodes
             .iter()
             .find_map(|node| {
-                let role = crate::graph::runtime::Runtime::public_role(&publication.desired, node)?;
-                (node.name.as_str() == name).then(|| {
-                    info(
-                        &publication.desired,
-                        &publication.observed,
-                        &owners,
-                        node,
-                        role,
-                    )
-                })
+                let role = crate::graph::runtime::Runtime::public_role(node)?;
+                (node.name.as_str() == name)
+                    .then(|| info(&publication, &component_types, &causes, &owners, node, role))
             })
             .ok_or_else(|| DrasiError::NotFound {
                 name: name.to_owned(),
             })
     }
 
-    /// The data the source `name` offers: its labels and their properties,
-    /// or `None` when it does not say.
+    /// The whole graph as one picture: every component with its ports and slots, every
+    /// connection with the two ports that it joins, and every resource with who uses it. A
+    /// connection that waits is in it, and says so. The instance does not need to be started.
+    ///
+    /// ```no_run
+    /// # async fn example(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
+    /// let graph = core.graph().await?;
+    /// for c in &graph.components {
+    ///     for p in &c.ports {
+    ///         println!("{}.{} {:?} {}", c.name, p.name, p.direction, p.kind);
+    ///     }
+    /// }
+    /// for connection in &graph.connections {
+    ///     println!("{connection}"); // orders.refunded -> email.mail: connected
+    /// }
+    /// for r in &graph.resources {
+    ///     println!("{} ({}) used by {:?}", r.name, r.kind, r.used_by);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When the instance is not initialized or is shut down, or while its configuration
+    /// is not confirmed by its store.
+    pub async fn graph(&self) -> Result<crate::status::Graph> {
+        let desired = self.configuration()?.desired;
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        let component_types = self.management()?.definition_context().0;
+        Ok(graph::picture(&desired, &publication, &component_types))
+    }
+
+    /// What the component `name` gives: the schema of each of its OUT ports that declares
+    /// one, by the name of the port. The picture of [`Self::graph`] has the same schemas. It
+    /// reads no component, so a component that failed has an answer too.
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::NotFound`] when no component has the name, and the errors of
+    /// [`Self::graph`].
+    pub async fn component_schema(
+        &self,
+        name: &str,
+    ) -> Result<BTreeMap<String, crate::definition::PortSchemaEntry>> {
+        let desired = self.configuration()?.desired;
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        let component_types = self.management()?.definition_context().0;
+        graph::schemas(&desired, &publication, &component_types, name).ok_or_else(|| {
+            DrasiError::NotFound {
+                name: name.to_owned(),
+            }
+        })
+    }
+
+    /// What the graph counts at the ports of the component `name`: where it is at each of
+    /// its inputs, and the buffer and each reader of each output port. It shows a slow
+    /// reader before that one loses its place. A component that does not run has an answer
+    /// too.
+    ///
+    /// ```no_run
+    /// # async fn print(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
+    /// let orders = core.component_metrics("orders").await?;
+    /// for port in &orders.outputs {
+    ///     println!("{}: {} sent, {} of {} in the buffer", port.name, port.sent, port.held, port.size);
+    ///     for reader in &port.readers {
+    ///         println!("  {} is {} behind and is {}", reader.name, reader.behind, reader.activity);
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
     ///
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no component has the name.
-    pub async fn component_schema(&self, name: &str) -> Result<Option<crate::SourceSchema>> {
-        let (id, _, _) = self.component_state(name)?;
-        self.get_source_schema_by_id(&id)
-            .await
-            .map_err(DrasiError::answer)
+    pub async fn component_metrics(&self, name: &str) -> Result<ComponentMetrics> {
+        let found = self.metrics(|node| node.name.as_str() == name)?.pop();
+        found.ok_or_else(|| DrasiError::NotFound {
+            name: name.to_owned(),
+        })
     }
 
-    /// The output metrics of the Continuous Query `name`.
+    /// The same as [`Self::component_metrics`] for every component that
+    /// [`Self::components`] gives, read without waiting, for a metrics callback that cannot
+    /// await. The counts of one component are of one
+    /// moment, and those of two components can be of two.
     ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no component has the name; an error
-    /// when the component is not a Continuous Query, the only components
-    /// that publish output metrics in this version.
-    pub async fn component_metrics(
-        &self,
-        name: &str,
-    ) -> Result<crate::metrics::ContinuousModelOutputMetricsSnapshot> {
-        let (id, _, _) = self.component_state(name)?;
-        self.get_continuous_model_output_metrics_by_id(&id)
-            .await
-            .map_err(DrasiError::answer)
-    }
-
-    /// The progress metrics of every continuous model, read without
-    /// waiting, for a metrics callback that cannot await.
-    ///
-    /// # Errors
-    ///
-    /// When the instance is not initialized.
-    pub fn progress_metrics(
-        &self,
-    ) -> Result<Vec<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
-        self.continuous_model_progress_metrics()
+    /// [`DrasiError::ShutDown`], or an error when the graph cannot be read.
+    pub fn progress_metrics(&self) -> Result<Vec<ComponentMetrics>> {
+        self.metrics(|_| true)
     }
 
     /// Follows the instance's status: the current status first, then a new
-    /// one at each change of the graph or of the configuration.
+    /// one at each change of the graph, of the configuration or of the orphan clean-up
+    /// ([`InstanceStatus::orphan_cleanup`]).
     ///
     /// The stream holds the instance weakly: it does not keep the instance,
     /// its runtime or its stores alive, and it ends when the instance shuts
@@ -828,12 +1165,7 @@ impl DrasiLib {
     /// nothing for that change and waits for the next one; read
     /// [`Self::status`] for the error.
     pub fn watch(&self) -> impl futures::Stream<Item = InstanceStatus> + Send + 'static {
-        let weak = WeakInstance {
-            management: Arc::downgrade(&self.management),
-            runtime: Arc::downgrade(&self.graph_runtime),
-            running: Arc::downgrade(&self.running),
-            shut_down: Arc::downgrade(&self.is_shutdown),
-        };
+        let weak = self.weak();
         let receivers = self
             .graph_runtime
             .control()
@@ -841,18 +1173,19 @@ impl DrasiLib {
             .zip(
                 self.management()
                     .ok()
-                    .map(|management| management.status_updates()),
+                    .map(|management| (management.status_updates(), management.pruning())),
             )
-            .map(|(control, status)| (control.subscribe_registry(), status));
+            .map(|(control, (status, pruning))| (control.subscribe_registry(), status, pruning));
         futures::stream::unfold(
             (weak, receivers, true),
             |(weak, receivers, mut first)| async move {
-                let (mut publications, mut updates) = receivers?;
+                let (mut publications, mut updates, mut pruning) = receivers?;
                 loop {
                     if !first {
                         tokio::select! {
                             changed = publications.changed() => changed.ok()?,
                             changed = updates.changed() => changed.ok()?,
+                            changed = pruning.changed() => changed.ok()?,
                         }
                     }
                     first = false;
@@ -865,7 +1198,8 @@ impl DrasiLib {
                         status_of(management.get()?, &runtime, running).await
                     };
                     if let Ok(status) = status {
-                        return Some((status, (weak, Some((publications, updates)), false)));
+                        let receivers = Some((publications, updates, pruning));
+                        return Some((status, (weak, receivers, false)));
                     }
                 }
             },
@@ -896,7 +1230,7 @@ impl DrasiLib {
                     .nodes
                     .iter()
                     .filter_map(|node| {
-                        crate::graph::runtime::Runtime::public_role(&publication.desired, node)
+                        crate::graph::runtime::Runtime::public_role(node)
                             .map(|role| (node.descriptor.id().clone(), role))
                     })
                     .collect()
@@ -954,26 +1288,61 @@ impl DrasiLib {
             .unwrap_or_default()
     }
 
-    fn add(
+    fn add<W>(
         &self,
         section: RoleSection,
         name: String,
-        component: impl IntoEntry,
+        component: impl IntoEntry<W>,
     ) -> ChangeRequest<'_, ApplyOutcome> {
-        let (entry, code) = component.into_entry();
+        let WrittenEntry { entry, beside } = component.into_entry();
         ChangeRequest::new(
             self,
             Action::Add {
                 section,
                 name,
-                entry: entry.into_component_entry(),
-                code,
+                entry,
+                beside,
             },
         )
     }
 
+    /// The accepted component `name`, which is of the program's own `kind`.
+    fn programs_own(&self, name: &str, kind: &str) -> Result<ComponentId> {
+        self.ready()?;
+        let desired = self.management()?.configuration()?.desired;
+        let id = crate::management::apply::declared(&desired, name);
+        let components = desired.topology.components.iter();
+        let component = { components }
+            .find(|component| Some(component.descriptor.id()) == id)
+            .ok_or_else(|| DrasiError::NotFound {
+                name: name.to_owned(),
+            })?;
+        match &component.construction {
+            ComponentConstruction::Factory(written) if &*written.implementation.name == kind => {
+                Ok(component.descriptor.id().clone())
+            }
+            _ => Err(DrasiError::invalid_state(format!(
+                "`{name}` is not of the kind `{kind}`"
+            ))),
+        }
+    }
+
+    fn context(&self) -> Result<&super::ConfigurationContext> {
+        let context = self.configuration.get();
+        context.ok_or_else(|| DrasiError::invalid_state("the instance is not initialized"))
+    }
+
+    fn weak(&self) -> WeakInstance {
+        WeakInstance {
+            management: Arc::downgrade(&self.management),
+            runtime: Arc::downgrade(&self.graph_runtime),
+            running: Arc::downgrade(&self.running),
+            shut_down: Arc::downgrade(&self.is_shutdown),
+        }
+    }
+
     /// Refuses every request after shutdown.
-    fn ready(&self) -> Result<()> {
+    pub(crate) fn ready(&self) -> Result<()> {
         if self.is_shutdown.load(std::sync::atomic::Ordering::Acquire) {
             return Err(DrasiError::ShutDown);
         }
@@ -996,8 +1365,7 @@ impl DrasiLib {
             .iter()
             .find(|node| node.name.as_str() == name)
             .ok_or_else(not_found)?;
-        let role = crate::graph::runtime::Runtime::public_role(&publication.desired, node)
-            .ok_or_else(not_found)?;
+        let role = crate::graph::runtime::Runtime::public_role(node).ok_or_else(not_found)?;
         let id = node.descriptor.id().clone();
         let observed = publication
             .observed
@@ -1008,16 +1376,42 @@ impl DrasiLib {
         Ok((id, role, observed))
     }
 
+    /// Refuses a start and a retry of a component that needs another object when the
+    /// program supplied the one that it had: the graph cannot build one.
+    fn has_an_object_to_work_with(
+        &self,
+        name: &str,
+        id: &ComponentId,
+        observed: &ObservedComponent,
+    ) -> Result<()> {
+        let state = observed.state();
+        let needs_another = state == LifecycleState::CreationFailed
+            || state == LifecycleState::Failed && observed.is_damaged();
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        if needs_another && publication.desired.has_a_supplied_object(id) {
+            return Err(DrasiError::RequestRefused {
+                component: name.to_owned(),
+                state,
+                fix: Fix::AddAgain,
+            });
+        }
+        Ok(())
+    }
+
     /// The answer to a failed operation on the component `name`: a request
     /// the graph refuses in the component's state is
     /// [`DrasiError::RequestRefused`].
     fn refusal(&self, name: &str, error: anyhow::Error) -> DrasiError {
         if let Some(GraphError::RequestRefused { state, .. }) = error.downcast_ref::<GraphError>() {
+            let clean_up_failed = self
+                .component_state(name)
+                .is_ok_and(|(_, _, observed)| observed.clean_up_failed());
             return DrasiError::RequestRefused {
                 component: name.to_owned(),
                 state: *state,
                 fix: match state {
                     LifecycleState::CreationFailed => Fix::Retry,
+                    _ if clean_up_failed => Fix::Retry,
                     _ => Fix::NotNeeded,
                 },
             };
@@ -1038,9 +1432,10 @@ impl DrasiLib {
         configuration: &CommittedConfiguration,
         options: ExportOptions,
     ) -> Result<GraphDefinition> {
-        let (factories, context) = self.management()?.definition_context();
-        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
-            .with_provider_registry(&context.providers);
+        let (component_types, context) = self.management()?.definition_context();
+        let compile =
+            crate::definition::CompileContext::new(&component_types, &context.instance_id)
+                .with_provider_registry(&context.providers);
         crate::definition::export(&configuration.desired, &compile, options)
             .map_err(|refused| DrasiError::invalid_config(refused.to_string()).with_cause(refused))
     }
@@ -1076,7 +1471,7 @@ impl DrasiLib {
                 "remove", problem,
             )));
         }
-        let directives = std::mem::take(&mut options.directives);
+        let words = std::mem::take(&mut options.words);
         let merge = options.mode == Some(ApplyMode::Merge);
         Ok(match request.kind {
             RequestKind::Replace(definition) => DefinitionRequest::Apply {
@@ -1086,14 +1481,16 @@ impl DrasiLib {
                 } else {
                     ApplyMode::Replace
                 },
-                directives,
+                words,
                 removals: Vec::new(),
+                object: None,
             },
             RequestKind::Merge { put, remove } if remove.is_empty() => DefinitionRequest::Apply {
                 definition: put,
                 mode: ApplyMode::Merge,
-                directives,
+                words,
                 removals: Vec::new(),
+                object: None,
             },
             RequestKind::Merge { put, remove } => {
                 if !replay {
@@ -1102,14 +1499,15 @@ impl DrasiLib {
                 DefinitionRequest::Apply {
                     definition: put,
                     mode: ApplyMode::Merge,
-                    directives,
+                    words,
                     removals: remove,
+                    object: None,
                 }
             }
             RequestKind::Host(change) => {
-                if !directives.is_empty() || merge {
+                if !words.is_empty() || merge {
                     return Err(DrasiError::invalid_config(
-                        "a host's change takes no directive and no mode",
+                        "a host's change takes no `replace`, no `begin_again` and no mode",
                     ));
                 }
                 DefinitionRequest::Host(change)
@@ -1120,10 +1518,7 @@ impl DrasiLib {
                         "making values permanent removes parameter declarations nothing uses any more, which a merge never does",
                     ));
                 }
-                DefinitionRequest::Permanent {
-                    selection,
-                    directives,
-                }
+                DefinitionRequest::Permanent { selection, words }
             }
             RequestKind::Snapshot(name) => {
                 let snapshot = self.snapshot(&name).await?;
@@ -1137,11 +1532,33 @@ impl DrasiLib {
                 DefinitionRequest::Apply {
                     definition: Box::new(definition),
                     mode: ApplyMode::Replace,
-                    directives,
+                    words,
                     removals: Vec::new(),
+                    object: None,
                 }
             }
         })
+    }
+
+    /// Refuses the component `name` when the program supplied its object: it has no entry.
+    fn may_have_an_entry(
+        &self,
+        desired: &crate::management::DesiredInstance,
+        name: &str,
+    ) -> Result<()> {
+        let mut components = desired.topology.components.iter();
+        match components.find(|component| component.name.as_str() == name) {
+            Some(component) if component.construction.is_supplied() => {
+                Err(DrasiError::Refused(DefinitionError::single(
+                    format!("{}.{name}", RoleSection::of(component.role).key()),
+                    format!(
+                        "the program supplied the object of `{name}`, so it has no entry to \
+                         change; {ADD_AGAIN}"
+                    ),
+                )))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The one-entry partial definition of an addition or an update, and
@@ -1176,7 +1593,9 @@ impl DrasiLib {
                 Ok((definition, None))
             }
             Action::Update { name, edit } => {
-                let revision = self.configuration()?.revision;
+                let configuration = self.configuration()?;
+                self.may_have_an_entry(&configuration.desired, &name)?;
+                let revision = configuration.revision;
                 let (section, entry) = self.component_entry(&name)?;
                 let id = entry.id.clone();
                 let mut entry =
@@ -1199,31 +1618,11 @@ impl DrasiLib {
         }
     }
 
-    /// Carries out a request: the definition request it makes, or a
-    /// supplied batch, or the removal of one component.
+    /// Carries out a request: the definition request it makes.
     async fn carry_out(&self, action: Action, mut options: RequestOptions) -> Result<ApplyOutcome> {
         self.ready()?;
+        let mode = self.request_mode(&options)?;
         let management = self.management()?;
-        if let Some(batch) = options.provided.take() {
-            let empty = matches!(
-                &action,
-                Action::Request(Request { kind: RequestKind::Merge { put, remove }, problem: None })
-                    if remove.is_empty() && **put == GraphDefinition::new()
-            );
-            if !empty || !options.directives.is_empty() {
-                return Err(DrasiError::invalid_config(
-                    "in this version supplied objects go in a request of their own: `.provide(batch)` takes only an empty partial definition (Request::merge(GraphDefinition::new())) and no directive",
-                ));
-            }
-            let (receipt, findings) = management
-                .accept_found(
-                    options.expected_revision,
-                    options.request_id,
-                    crate::management::AuthoringOperation::Provided(batch),
-                )
-                .await?;
-            return Ok(ApplyOutcome::new(receipt, findings));
-        }
         // The same request sent again with its ID gets the stored answer
         // (design rule 11): checks against the configuration it changed do
         // not decide its answer.
@@ -1239,7 +1638,7 @@ impl DrasiLib {
             Action::Request(Request {
                 kind: RequestKind::Snapshot(name),
                 problem: None,
-            }) if options.directives.is_empty() && options.mode != Some(ApplyMode::Merge) => {
+            }) if options.words.is_empty() && options.mode != Some(ApplyMode::Merge) => {
                 // The snapshot's configuration, restored as it was stored.
                 if self.snapshot(&name).await.is_err() {
                     return Err(DrasiError::NotFound { name });
@@ -1253,7 +1652,7 @@ impl DrasiLib {
                     None => management.new_request_id().await?,
                 };
                 let (receipt, findings) = management
-                    .restore_snapshot(name, expected, request_id)
+                    .restore_snapshot(name, expected, request_id, mode)
                     .await?;
                 return Ok(ApplyOutcome::new(receipt, findings));
             }
@@ -1261,32 +1660,60 @@ impl DrasiLib {
                 self.definition_request(request, &mut options, replay)
                     .await?
             }
-            action @ (Action::Add { .. } | Action::Update { .. }) => {
-                let supplied = match &action {
-                    Action::Add { name, code, .. } if !replay => {
-                        code.clone().map(|code| (name.clone(), code))
+            mut action @ (Action::Add { .. } | Action::Update { .. }) => {
+                let (mut function, mut object) = (None, None);
+                if let Action::Add { name, beside, .. } = &mut action {
+                    match beside.take() {
+                        Some(Beside::Function(it)) if !replay => {
+                            function = Some((name.clone(), it))
+                        }
+                        Some(Beside::Object(it)) => object = Some((name.clone(), it)),
+                        _ => {}
                     }
-                    _ => None,
-                };
+                }
                 let (definition, read) = self.one_entry(action, replay)?;
                 if let Some(revision) = read {
                     options.expected_revision.get_or_insert(revision);
                 }
-                if let Some((name, code)) = supplied {
-                    self.supply_code(&name, code)?;
-                }
-                DefinitionRequest::Apply {
+                let request = DefinitionRequest::Apply {
                     definition: Box::new(definition),
                     mode: ApplyMode::Merge,
-                    directives: std::mem::take(&mut options.directives),
+                    words: std::mem::take(&mut options.words),
                     removals: Vec::new(),
+                    object,
+                };
+                if let Some((name, function)) = function {
+                    // The graph builds the reaction as soon as it is accepted.
+                    let program = self.context()?.program.clone();
+                    let before = program.give(&name, function);
+                    let accepted = management
+                        .apply_definition(
+                            request,
+                            options.expected_revision,
+                            options.request_id,
+                            mode,
+                        )
+                        .await;
+                    if accepted.is_err() {
+                        program.take_back(&name, before);
+                    }
+                    let (receipt, findings) = accepted?;
+                    return Ok(ApplyOutcome::new(receipt, findings));
                 }
+                request
             }
         };
         let (receipt, findings) = management
-            .apply_definition(request, options.expected_revision, options.request_id)
+            .apply_definition(request, options.expected_revision, options.request_id, mode)
             .await?;
         Ok(ApplyOutcome::new(receipt, findings))
+    }
+
+    /// Whether the request is best effort or all-or-nothing, and its time limit then.
+    fn request_mode(&self, options: &RequestOptions) -> Result<RequestMode> {
+        options
+            .request_mode(self.config.change_time_limit())
+            .map_err(DrasiError::Refused)
     }
 
     /// The change a request would make, committing nothing.
@@ -1296,17 +1723,20 @@ impl DrasiLib {
         mut options: RequestOptions,
     ) -> Result<crate::management::Previewed> {
         self.ready()?;
-        if options.provided.is_some() {
-            return Err(DrasiError::invalid_config(
-                "a request that supplies objects cannot be previewed in this version",
-            ));
-        }
+        let mode = self.request_mode(&options)?;
         let request = match action {
             Action::Request(request) => {
                 self.definition_request(request, &mut options, false)
                     .await?
             }
-            action @ (Action::Add { .. } | Action::Update { .. }) => {
+            mut action @ (Action::Add { .. } | Action::Update { .. }) => {
+                let object = match &mut action {
+                    Action::Add { name, beside, .. } => match beside.take() {
+                        Some(Beside::Object(object)) => Some((name.clone(), object)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
                 let (definition, read) = self.one_entry(action, false)?;
                 if let Some(revision) = read {
                     options.expected_revision.get_or_insert(revision);
@@ -1314,38 +1744,52 @@ impl DrasiLib {
                 DefinitionRequest::Apply {
                     definition: Box::new(definition),
                     mode: ApplyMode::Merge,
-                    directives: std::mem::take(&mut options.directives),
+                    words: std::mem::take(&mut options.words),
                     removals: Vec::new(),
+                    object,
                 }
             }
         };
         self.management()?
-            .preview_definition(request, options.expected_revision, options.request_id)
+            .preview_definition(request, options.expected_revision, options.request_id, mode)
             .await
             .map_err(DrasiError::from)
-    }
-
-    fn supply_code(&self, name: &str, code: Arc<dyn ApplicationConstructor>) -> Result<()> {
-        let context = self
-            .configuration
-            .get()
-            .ok_or_else(|| DrasiError::invalid_state("the instance is not initialized"))?;
-        context.applications.insert(name.to_owned(), code);
-        Ok(())
     }
 }
 
 /// One component as data.
 fn info(
-    desired: &crate::graph::GraphSnapshot,
-    observed: &crate::graph::ObservedGraph,
+    publication: &crate::graph::GraphRegistrySnapshot,
+    component_types: &crate::graph::ComponentTypeRegistry,
+    causes: &[Cause],
     owners: &BTreeMap<ComponentId, String>,
     node: &crate::graph::NodeSnapshot,
     role: ComponentRole,
 ) -> ComponentInfo {
+    let (desired, observed) = (&*publication.desired, &*publication.observed);
     let id = node.descriptor.id().clone();
     let component = observed.components.get(&id);
+    let flow = publication.flow.flow_of(&id);
+    let held = |cause: &&Cause| {
+        cause
+            .holds_back
+            .iter()
+            .chain([&cause.component])
+            .any(|held| held == node.name.as_str())
+    };
+    let outputs = publication.flow.ports_of(&id).unwrap_or_default().outputs;
     let public = state::public_names(desired);
+    // A component of the older form is none of those that a reader can start from. It
+    // goes with slice 10 of the wiring (`lib/spec/overhaul/plan.md`).
+    let specification = desired.specifications.get(&id);
+    let ports = specification.and_then(|specification| {
+        let component_type = component_types.get(&specification.implementation)?;
+        component_type.ports(specification).ok()
+    });
+    let runs = component.is_some_and(|it| it.state() == LifecycleState::Running);
+    let senders = runs.then(|| publication.flow.waits_for_the_object_of(&id));
+    let gives_state =
+        ports.is_some_and(|ports| ports.out_ports().iter().any(ReadOutPort::gives_state));
     ComponentInfo {
         kind: crate::graph::runtime::Runtime::kind_of(desired, node).map(|kind| kind.to_string()),
         name: node.name.to_string(),
@@ -1357,6 +1801,11 @@ fn info(
         waiting_for: component
             .map(|component| component.waiting_for.clone())
             .unwrap_or_default(),
+        waits_for_the_object_of: senders
+            .iter()
+            .flatten()
+            .filter_map(|sender| public.get(sender).cloned())
+            .collect(),
         owner: owners.get(&id).cloned(),
         failure: component.and_then(|component| {
             component
@@ -1372,7 +1821,7 @@ fn info(
                         && !component.update_failed(),
                 })
         }),
-        supplied: !desired.specifications.contains_key(&id),
+        supplied: desired.has_a_supplied_object(&id),
         dependencies: desired
             .data_dependencies(&id)
             .into_iter()
@@ -1383,17 +1832,48 @@ fn info(
             .into_iter()
             .filter(|other| public.contains_key(other))
             .collect(),
+        // A component that is not in the flow has no switch, and nothing can hold it.
+        flow: match &flow {
+            Some(flow) if flow.switch == Switch::Draining => Flow::Drain,
+            Some(flow) if !flow.switched_on => Flow::Off,
+            _ => Flow::On,
+        },
+        late: flow.map_or(0, |flow| flow.late),
+        readers: outputs.into_iter().flat_map(|port| port.readers).collect(),
+        gives_state,
+        needs_fixing: causes.iter().filter(held).cloned().collect(),
         id,
     }
 }
 
-/// What [`DrasiLib::watch`] holds of the instance: nothing that keeps it
-/// alive.
-struct WeakInstance {
+/// What [`DrasiLib::watch`] and a [`ResultsView`] hold of the instance: nothing that
+/// keeps it alive.
+pub(crate) struct WeakInstance {
     management: std::sync::Weak<std::sync::OnceLock<crate::management::Management>>,
     runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
     running: std::sync::Weak<tokio::sync::RwLock<bool>>,
     shut_down: std::sync::Weak<std::sync::atomic::AtomicBool>,
+}
+
+/// What [`WeakInstance::changes`] follows.
+pub(crate) struct InstanceChanges {
+    graph: tokio::sync::watch::Receiver<Arc<crate::graph::GraphRegistrySnapshot>>,
+    configuration: tokio::sync::watch::Receiver<crate::management::ManagementStatus>,
+}
+
+impl InstanceChanges {
+    /// Waits for the next change. It can give one that is over already.
+    ///
+    /// # Errors
+    ///
+    /// [`DrasiError::ShutDown`] when there are no more changes.
+    pub(crate) async fn next(&mut self) -> Result<()> {
+        let changed = tokio::select! {
+            changed = self.graph.changed() => changed,
+            changed = self.configuration.changed() => changed,
+        };
+        changed.map_err(|_| DrasiError::ShutDown)
+    }
 }
 
 type Upgraded = (
@@ -1412,6 +1892,51 @@ impl WeakInstance {
             self.shut_down.upgrade()?,
         ))
     }
+
+    /// The changes of the instance from now on: of its graph, of the data flow of a
+    /// component, and of the configuration.
+    pub(crate) fn changes(&self) -> Result<InstanceChanges> {
+        let (management, runtime, ..) = self.upgrade().ok_or(DrasiError::ShutDown)?;
+        let management = management.get().ok_or(DrasiError::ShutDown)?;
+        Ok(InstanceChanges {
+            graph: runtime.control()?.subscribe_registry(),
+            configuration: management.status_updates(),
+        })
+    }
+
+    /// What the component `id`, with the name `name`, does now. None when the graph has
+    /// not taken it into its flow yet.
+    pub(crate) fn doing(&self, name: &str, id: &ComponentId) -> Result<Option<Doing>> {
+        let (management, runtime, _, shut_down) = self.upgrade().ok_or(DrasiError::ShutDown)?;
+        if shut_down.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(DrasiError::ShutDown);
+        }
+        let management = management.get().ok_or(DrasiError::ShutDown)?;
+        let desired = management.configuration()?.desired;
+        let mut components = desired.topology.components.iter();
+        if !components.any(|component| component.descriptor.id() == id) {
+            return Err(DrasiError::NotFound {
+                name: name.to_owned(),
+            });
+        }
+        let flow = runtime.control()?.registry_snapshot().flow.flow_of(id);
+        Ok(flow.map(|flow| flow.doing))
+    }
+}
+
+/// Whether the object of the component refused an update. It is not started again, so a
+/// request that only starts it is refused (`requestStart` and `requestRetry` in
+/// `lib/spec/drasilib_unit.qnt`). A start or a retry replaces an object that a panic damaged.
+fn refused_its_update(observed: &ObservedComponent) -> bool {
+    observed.update_failed() && !observed.is_damaged()
+}
+
+/// The answer to a request that only the store can fail.
+fn of_the_store(error: DrasiError) -> DrasiError {
+    match error.answer() {
+        DrasiError::Internal(error) => DrasiError::Store(error),
+        other => other,
+    }
 }
 
 /// The instance's status from its configuration management and its graph.
@@ -1425,24 +1950,24 @@ async fn status_of(
         .await
         .map_err(|error| DrasiError::from(error).answer())?;
     let publication = runtime.control()?.registry_snapshot();
-    let graph = graph_state(&publication.desired, &publication.observed);
-    let applied = status.applied && !status.reconciling;
+    let graph = graph_state(&publication);
+    // A change is not applied before it has ended, whatever the graph has of it.
+    let applied = status.applied && !status.reconciling && status.open_change.is_none();
+    // A change that waits for a clean-up goes on when a person asks for that one: the graph
+    // has no step of its own then (P12).
+    let waits = status.waits_for_a_clean_up && !status.reconciling && status.open_change.is_none();
     Ok(InstanceStatus {
         running,
         accepted_revision: status.revision,
         applied_revision: applied.then_some(status.revision),
         error: status.error.clone(),
-        change: if applied {
+        change: if applied || waits {
             graph.change
         } else {
             ChangeStatus::Changing
         },
         needs_fixing: graph.needs_fixing,
-        persistence: if status.persistent {
-            Persistence::Kept
-        } else {
-            Persistence::Memory
-        },
+        persistence: status.persistence,
         orphan_cleanup: management.pruning().borrow().clone(),
     })
 }

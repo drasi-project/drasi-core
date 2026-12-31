@@ -25,13 +25,14 @@ use drasi_core::{
     models::{ElementReference, ElementTimestamp},
 };
 use prost::{bytes::Bytes, Message};
-use rocksdb::{
-    AsColumnFamilyRef, Cache, Options, ReadOptions, SliceTransform, Transaction, TransactionDB,
-};
+use rocksdb::{AsColumnFamilyRef, Cache, Options, SliceTransform};
 use tokio::task;
 
 use crate::storage_models::{StoredElementReference, StoredFutureElementRef};
-use crate::{RocksDbSessionState, RocksIndexOptions};
+use crate::{
+    index_session::{ComponentRows, IndexSession},
+    RocksDbSessionState, RocksIndexOptions,
+};
 
 /// RocksDB future queue
 ///
@@ -41,9 +42,12 @@ use crate::{RocksDbSessionState, RocksIndexOptions};
 /// - fqueue [due_time + hash(future_element_ref)] -> future_element_ref {8 byte prefix (due_time)}
 /// - findex [(position_in_query + group_signature) + hash(future_element_ref)] -> due_time {12 byte prefix (position_in_query(4) + group_signature(8))}
 /// ```
+///
+/// In the log of a graph the id of the component (16 bytes) comes before each key
+/// and before each prefix.
 pub struct RocksDbFutureQueue {
     db: Arc<IndexDb>,
-    session_state: Arc<RocksDbSessionState>,
+    session_state: IndexSession,
     // Retain the shared memory-budget/monitor lease for the queue lifetime.
     _options: RocksIndexOptions,
 }
@@ -59,6 +63,15 @@ impl RocksDbFutureQueue {
     pub fn new(
         db: Arc<IndexDb>,
         session_state: Arc<RocksDbSessionState>,
+        options: RocksIndexOptions,
+    ) -> Self {
+        Self::in_session(db, IndexSession::OwnDatabase(session_state), options)
+    }
+
+    /// Creates the queue in the session of its component.
+    pub(crate) fn in_session(
+        db: Arc<IndexDb>,
+        session_state: IndexSession,
         options: RocksIndexOptions,
     ) -> Self {
         Self {
@@ -105,7 +118,7 @@ impl FutureQueue for RocksDbFutureQueue {
 
             let prefix = encode_index_prefix(position_in_query as u32, group_signature);
 
-            session_state.with_txn(|txn| {
+            session_state.change(|txn| {
                 let should_push = match push_type {
                     PushType::Always => true,
                     PushType::IfNotExists => {
@@ -169,7 +182,7 @@ impl FutureQueue for RocksDbFutureQueue {
 
             let prefix = encode_index_prefix(position_in_query as u32, group_signature);
 
-            session_state.with_txn(|txn| remove_internal(txn, &index_cf, &queue_cf, prefix))
+            session_state.change(|txn| remove_internal(txn, &index_cf, &queue_cf, prefix))
         });
 
         match task.await {
@@ -186,13 +199,8 @@ impl FutureQueue for RocksDbFutureQueue {
             let index_cf = crate::column_family(&db, INDEX_CF)?;
             let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
-            let read_opts = ReadOptions::default();
-
-            session_state.with_txn(|txn| {
-                let mut iter =
-                    txn.iterator_cf_opt(&queue_cf, read_opts, rocksdb::IteratorMode::Start);
-
-                let result = match iter.next() {
+            session_state.change(|txn| {
+                let result = match txn.iterator_from_start(&queue_cf).next() {
                     Some(head) => match head {
                         Ok((key, future_ref)) => {
                             let hash = &key[8..];
@@ -239,13 +247,13 @@ impl FutureQueue for RocksDbFutureQueue {
 
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError> {
         let db = self.db.clone();
+        let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
             let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
-            let read_opts = ReadOptions::default();
-            let mut iter = db.iterator_cf_opt(&queue_cf, read_opts, rocksdb::IteratorMode::Start);
-            parse_peek_head(iter.next())
+            session_state
+                .read_at_any_time(|txn| parse_peek_head(txn.iterator_from_start(&queue_cf).next()))
         });
 
         match task.await {
@@ -256,9 +264,9 @@ impl FutureQueue for RocksDbFutureQueue {
 
     async fn clear(&self) -> Result<(), IndexError> {
         let session_state = self.session_state.clone();
-        let require_session = session_state.has_active_session()?;
+        let require_session = session_state.clears_in_a_session()?;
         let task = task::spawn_blocking(move || {
-            session_state.clear_column_families(&[QUEUE_CF, INDEX_CF], require_session)
+            session_state.clear(&[QUEUE_CF, INDEX_CF], require_session)
         });
 
         match task.await {
@@ -288,7 +296,7 @@ fn parse_peek_head(
 }
 
 fn remove_internal(
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     index_cf: &impl AsColumnFamilyRef,
     queue_cf: &impl AsColumnFamilyRef,
     index_prefix: [u8; 12],
@@ -328,25 +336,35 @@ fn encode_index_prefix(position_in_query: u32, group_signature: u64) -> [u8; 12]
     buf
 }
 
-pub(crate) fn get_fqueue_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_fqueue_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut opts = crate::cf_options::base_cf_options(block_cache);
-    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(8));
+    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 8));
     opts
 }
 
-pub(crate) fn get_findex_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_findex_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut opts = crate::cf_options::base_cf_options(block_cache);
-    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(12));
+    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 12));
     opts
 }
 
-/// Collects all column family descriptors needed by the future queue.
+/// Collects all column family descriptors needed by the future queue. `component` is
+/// the length of what comes before each key.
 pub(crate) fn future_queue_cf_descriptors(
     options: &crate::RocksIndexOptions,
+    component: usize,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {
     let block_cache = options.memory_budget().block_cache();
     vec![
-        crate::sizing::descriptor(QUEUE_CF, get_fqueue_cf_options(block_cache), options),
-        crate::sizing::descriptor(INDEX_CF, get_findex_cf_options(block_cache), options),
+        crate::sizing::descriptor(
+            QUEUE_CF,
+            get_fqueue_cf_options(block_cache, component),
+            options,
+        ),
+        crate::sizing::descriptor(
+            INDEX_CF,
+            get_findex_cf_options(block_cache, component),
+            options,
+        ),
     ]
 }

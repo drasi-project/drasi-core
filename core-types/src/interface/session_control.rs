@@ -40,8 +40,9 @@ pub trait SessionControl: Send + Sync {
 
 /// No-op implementation of `SessionControl`.
 ///
-/// All methods are no-ops that return `Ok(())`. Used for in-memory backends
-/// and as the default when no session control is configured.
+/// All methods are no-ops that return `Ok(())`: a rollback undoes nothing. It is
+/// the default when no session control is configured. The in-memory indexes have a
+/// session of their own, which undoes a step.
 pub struct NoOpSessionControl;
 
 #[async_trait]

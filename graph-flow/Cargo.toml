@@ -1,0 +1,16 @@
+[package]
+rust-version.workspace = true
+name = "drasi-graph-flow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The flow of change data between the components of a Drasi Computation Graph, as its design models define it"
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

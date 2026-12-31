@@ -200,9 +200,9 @@ impl WriteBuffer {
     pub(crate) fn set_remove(&mut self, key: String, member: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Set { added, removed }) => {
-                if !added.remove(&member) {
-                    removed.insert(member);
-                }
+                // Redis can have the member too: a session can add what it removed.
+                added.remove(&member);
+                removed.insert(member);
             }
             Some(KeyState::Deleted) => {
                 // Key was deleted — nothing to remove
@@ -283,9 +283,9 @@ impl WriteBuffer {
     pub(crate) fn zset_remove(&mut self, key: String, member: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::SortedSet { added, removed }) => {
-                if added.remove(&member).is_none() {
-                    removed.insert(member);
-                }
+                // Redis can have the member too: a session can add what it removed.
+                added.remove(&member);
+                removed.insert(member);
             }
             Some(KeyState::Deleted) => {
                 // Key was deleted — nothing to remove
@@ -324,6 +324,16 @@ impl WriteBuffer {
     pub(crate) fn del(&mut self, key: String) {
         self.cleared_keys.insert(key.clone());
         self.keys.insert(key, KeyState::Deleted);
+    }
+
+    /// Deletes every key that begins with `prefix`: the `committed` ones, and those
+    /// that this session has written.
+    fn clear(&mut self, prefix: &str, committed: Vec<String>) {
+        let written = self.keys.keys().filter(|key| key.starts_with(prefix));
+        let written: Vec<_> = written.cloned().collect();
+        for key in committed.into_iter().chain(written) {
+            self.del(key);
+        }
     }
 
     /// Drains the buffer into a Redis pipeline for atomic execution.
@@ -551,7 +561,7 @@ impl GarnetSessionState {
     /// pipeline fails, the buffer cannot be retried — the caller must
     /// retry the entire source change.
     pub(crate) async fn commit(&self) -> Result<(), IndexError> {
-        let mut buffer = {
+        let buffer = {
             let mut guard = self
                 .inner
                 .lock_checked("Garnet session state")
@@ -583,7 +593,11 @@ impl GarnetSessionState {
                 }
             }
         }; // guard dropped here
+        self.store(buffer).await
+    }
 
+    /// Writes a buffer in one atomic pipeline.
+    async fn store(&self, mut buffer: WriteBuffer) -> Result<(), IndexError> {
         let mut pipeline = redis::pipe();
         pipeline.atomic();
         buffer.drain_into_pipeline(&mut pipeline);
@@ -593,6 +607,22 @@ impl GarnetSessionState {
             .query_async::<()>(&mut con)
             .await
             .map_err(crate::failure::redis)
+    }
+
+    /// Deletes every key that begins with `prefix`, as a part of the open session, or
+    /// at once when none is open.
+    ///
+    /// `prefix` has no character that a pattern of the server gives a meaning.
+    pub(crate) async fn clear(&self, prefix: &str) -> Result<(), IndexError> {
+        let is_in_session = self.lock()?.is_some();
+        let committed = crate::owners::scan(&self.connection, &format!("{prefix}*")).await?;
+        if is_in_session {
+            self.with_active_buffer_required(|buffer| buffer.clear(prefix, committed))
+        } else {
+            let mut buffer = WriteBuffer::new();
+            buffer.clear(prefix, committed);
+            self.store(buffer).await
+        }
     }
 
     /// Roll back the session-scoped transaction.

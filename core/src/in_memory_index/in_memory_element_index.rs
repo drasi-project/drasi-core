@@ -22,8 +22,9 @@ use std::{
 use crate::hashing::SpookyHasher;
 use async_stream::stream;
 use async_trait::async_trait;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, RwLockWriteGuard};
 
+use super::in_memory_session::UndoNotes;
 use crate::{
     interface::{
         index_joins_by_label, ElementArchiveIndex, ElementIndex, ElementResult, ElementStream,
@@ -35,24 +36,178 @@ use crate::{
     },
 };
 
-#[allow(clippy::type_complexity)]
+type Elements = HashMap<ElementReference, Arc<Element>>;
+type SlotAffinity = HashMap<ElementReference, HashSet<usize>>;
+type ElementBySlot = HashSet<(usize, ElementReference)>;
+type RelationsBySlot = HashMap<(usize, ElementReference), HashSet<ElementReference>>;
+type Archives = HashMap<ElementReference, ElementArchive>;
+// [(join_label, field_value)] => [QueryJoinKey] => ElementReference[]
+type PartialJoins = HashMap<(String, u64), HashMap<QueryJoinKey, HashSet<ElementReference>>>;
+
 pub struct InMemoryElementIndex {
-    elements: Arc<RwLock<HashMap<ElementReference, Arc<Element>>>>,
+    elements: Arc<RwLock<Elements>>,
 
-    slot_affinity: Arc<RwLock<HashMap<ElementReference, HashSet<usize>>>>,
+    slot_affinity: Arc<RwLock<SlotAffinity>>,
 
-    element_by_slot: Arc<RwLock<HashSet<(usize, ElementReference)>>>,
-    element_by_slot_in: Arc<RwLock<HashMap<(usize, ElementReference), HashSet<ElementReference>>>>,
-    element_by_slot_out: Arc<RwLock<HashMap<(usize, ElementReference), HashSet<ElementReference>>>>,
+    element_by_slot: Arc<RwLock<ElementBySlot>>,
+    element_by_slot_in: Arc<RwLock<RelationsBySlot>>,
+    element_by_slot_out: Arc<RwLock<RelationsBySlot>>,
 
-    element_archive: Arc<RwLock<HashMap<ElementReference, ElementArchive>>>,
+    element_archive: Arc<RwLock<Archives>>,
     archive_enabled: bool,
 
-    join_spec_by_label: Arc<RwLock<IndexJoinsByLabel>>,
+    join_spec_by_label: Arc<RwLock<Arc<IndexJoinsByLabel>>>,
 
-    // [(join_label, field_value)] => [QueryJoinKey] => ElementReference[]
-    partial_joins:
-        Arc<RwLock<HashMap<(String, u64), HashMap<QueryJoinKey, HashSet<ElementReference>>>>>,
+    partial_joins: Arc<RwLock<PartialJoins>>,
+
+    undo_notes: UndoNotes<ElementNote>,
+}
+
+/// What a write to the element index changed.
+pub(super) enum ElementNote {
+    Element(ElementReference, Option<Arc<Element>>),
+    Affinity(ElementReference, Option<HashSet<usize>>),
+    SlotAdded(usize, ElementReference),
+    SlotRemoved(usize, ElementReference),
+    InboundAdded((usize, ElementReference), ElementReference),
+    InboundRemoved((usize, ElementReference), ElementReference),
+    OutboundAdded((usize, ElementReference), ElementReference),
+    OutboundRemoved((usize, ElementReference), ElementReference),
+    PartialJoinAdded(Box<PartialJoinEntry>),
+    PartialJoinRemoved(Box<PartialJoinEntry>),
+    Version(ElementReference, ElementTimestamp, Option<Arc<Element>>),
+    Joins(Arc<IndexJoinsByLabel>),
+    Cleared(Box<ClearedMaps>),
+    ArchiveCleared(Archives),
+}
+
+pub(super) struct PartialJoinEntry {
+    outer_key: (String, u64),
+    join_key: QueryJoinKey,
+    element_ref: ElementReference,
+}
+
+pub(super) struct ClearedMaps {
+    slot_affinity: SlotAffinity,
+    element_by_slot: ElementBySlot,
+    element_by_slot_in: RelationsBySlot,
+    element_by_slot_out: RelationsBySlot,
+    partial_joins: PartialJoins,
+    elements: Elements,
+}
+
+/// Every map of the index. Whoever holds two of these locks at once took them
+/// in the order of these fields.
+struct ElementGuards<'a> {
+    join_spec_by_label: RwLockWriteGuard<'a, Arc<IndexJoinsByLabel>>,
+    slot_affinity: RwLockWriteGuard<'a, SlotAffinity>,
+    element_by_slot: RwLockWriteGuard<'a, ElementBySlot>,
+    element_by_slot_in: RwLockWriteGuard<'a, RelationsBySlot>,
+    element_by_slot_out: RwLockWriteGuard<'a, RelationsBySlot>,
+    partial_joins: RwLockWriteGuard<'a, PartialJoins>,
+    element_archive: RwLockWriteGuard<'a, Archives>,
+    elements: RwLockWriteGuard<'a, Elements>,
+}
+
+impl ElementGuards<'_> {
+    fn undo(&mut self, note: ElementNote) {
+        match note {
+            ElementNote::Element(reference, replaced) => {
+                restore(&mut self.elements, reference, replaced);
+            }
+            ElementNote::Affinity(reference, replaced) => {
+                restore(&mut self.slot_affinity, reference, replaced);
+            }
+            ElementNote::SlotAdded(slot, reference) => {
+                self.element_by_slot.remove(&(slot, reference));
+            }
+            ElementNote::SlotRemoved(slot, reference) => {
+                self.element_by_slot.insert((slot, reference));
+            }
+            ElementNote::InboundAdded(key, reference) => {
+                remove_member(&mut self.element_by_slot_in, &key, &reference);
+            }
+            ElementNote::InboundRemoved(key, reference) => {
+                self.element_by_slot_in
+                    .entry(key)
+                    .or_default()
+                    .insert(reference);
+            }
+            ElementNote::OutboundAdded(key, reference) => {
+                remove_member(&mut self.element_by_slot_out, &key, &reference);
+            }
+            ElementNote::OutboundRemoved(key, reference) => {
+                self.element_by_slot_out
+                    .entry(key)
+                    .or_default()
+                    .insert(reference);
+            }
+            ElementNote::PartialJoinAdded(entry) => {
+                if let Some(keys) = self.partial_joins.get_mut(&entry.outer_key) {
+                    remove_member(keys, &entry.join_key, &entry.element_ref);
+                    if keys.is_empty() {
+                        self.partial_joins.remove(&entry.outer_key);
+                    }
+                }
+            }
+            ElementNote::PartialJoinRemoved(entry) => {
+                self.partial_joins
+                    .entry(entry.outer_key)
+                    .or_default()
+                    .entry(entry.join_key)
+                    .or_default()
+                    .insert(entry.element_ref);
+            }
+            ElementNote::Version(reference, time, replaced) => {
+                let archive = self
+                    .element_archive
+                    .entry(reference.clone())
+                    .or_insert_with(ElementArchive::new);
+                match replaced {
+                    Some(element) => archive.data.insert(time, element),
+                    None => archive.data.remove(&time),
+                };
+                if archive.data.is_empty() {
+                    self.element_archive.remove(&reference);
+                }
+            }
+            ElementNote::Joins(joins) => *self.join_spec_by_label = joins,
+            ElementNote::Cleared(maps) => {
+                let maps = *maps;
+                *self.slot_affinity = maps.slot_affinity;
+                *self.element_by_slot = maps.element_by_slot;
+                *self.element_by_slot_in = maps.element_by_slot_in;
+                *self.element_by_slot_out = maps.element_by_slot_out;
+                *self.partial_joins = maps.partial_joins;
+                *self.elements = maps.elements;
+            }
+            ElementNote::ArchiveCleared(archives) => *self.element_archive = archives,
+        }
+    }
+}
+
+fn restore<K: Eq + Hash, V>(map: &mut HashMap<K, V>, key: K, replaced: Option<V>) {
+    match replaced {
+        Some(value) => map.insert(key, value),
+        None => map.remove(&key),
+    };
+}
+
+/// Removes a member of a set, and the set with its last member; returns whether
+/// the member was there.
+fn remove_member<K: Eq + Hash>(
+    map: &mut HashMap<K, HashSet<ElementReference>>,
+    key: &K,
+    member: &ElementReference,
+) -> bool {
+    let Some(set) = map.get_mut(key) else {
+        return false;
+    };
+    let removed = set.remove(member);
+    if set.is_empty() {
+        map.remove(key);
+    }
+    removed
 }
 
 impl Default for InMemoryElementIndex {
@@ -70,14 +225,99 @@ impl InMemoryElementIndex {
             element_by_slot_in: Arc::new(RwLock::new(HashMap::new())),
             element_by_slot_out: Arc::new(RwLock::new(HashMap::new())),
             element_archive: Arc::new(RwLock::new(HashMap::new())),
-            join_spec_by_label: Arc::new(RwLock::new(HashMap::new())),
+            join_spec_by_label: Arc::new(RwLock::new(Arc::new(HashMap::new()))),
             partial_joins: Arc::new(RwLock::new(HashMap::new())),
             archive_enabled: false,
+            undo_notes: UndoNotes::new(),
+        }
+    }
+
+    pub(super) fn undo_notes(&self) -> &UndoNotes<ElementNote> {
+        &self.undo_notes
+    }
+
+    /// Undoes the writes of the open session, now or before the next call.
+    pub(super) fn undo_session(&self) {
+        self.undo_notes.request_undo();
+        if let Some(guards) = self.try_lock_all() {
+            self.apply_undo(guards);
+        }
+    }
+
+    /// Completes an undo that had to wait for a reader.
+    pub(super) async fn finish_undo(&self) {
+        if self.undo_notes.undo_is_pending() {
+            // Boxed, so that the locks take no room in the future of each call.
+            Box::pin(self.wait_and_undo()).await;
+        }
+    }
+
+    async fn wait_and_undo(&self) {
+        self.apply_undo(ElementGuards {
+            join_spec_by_label: self.join_spec_by_label.write().await,
+            slot_affinity: self.slot_affinity.write().await,
+            element_by_slot: self.element_by_slot.write().await,
+            element_by_slot_in: self.element_by_slot_in.write().await,
+            element_by_slot_out: self.element_by_slot_out.write().await,
+            partial_joins: self.partial_joins.write().await,
+            element_archive: self.element_archive.write().await,
+            elements: self.elements.write().await,
+        });
+    }
+
+    fn try_lock_all(&self) -> Option<ElementGuards<'_>> {
+        Some(ElementGuards {
+            join_spec_by_label: self.join_spec_by_label.try_write().ok()?,
+            slot_affinity: self.slot_affinity.try_write().ok()?,
+            element_by_slot: self.element_by_slot.try_write().ok()?,
+            element_by_slot_in: self.element_by_slot_in.try_write().ok()?,
+            element_by_slot_out: self.element_by_slot_out.try_write().ok()?,
+            partial_joins: self.partial_joins.try_write().ok()?,
+            element_archive: self.element_archive.try_write().ok()?,
+            elements: self.elements.try_write().ok()?,
+        })
+    }
+
+    fn apply_undo(&self, mut guards: ElementGuards<'_>) {
+        for note in self.undo_notes.take_pending() {
+            guards.undo(note);
         }
     }
 
     pub fn enable_archive(&mut self) {
         self.archive_enabled = true;
+    }
+
+    /// Every map, in a form that two moments can be compared by.
+    #[cfg(test)]
+    pub(super) async fn dump(&self) -> String {
+        use super::in_memory_session::tests::sorted;
+        let relations =
+            |map: &RelationsBySlot| sorted(map.iter().map(|(key, set)| (key.clone(), sorted(set))));
+        let joins = self.partial_joins.read().await;
+        let joins = sorted(joins.iter().map(|(outer, keys)| {
+            let keys = keys.iter().map(|(key, set)| (key.clone(), sorted(set)));
+            (outer.clone(), sorted(keys))
+        }));
+        let affinity = self.slot_affinity.read().await;
+        let affinity = sorted(affinity.iter().map(|(key, slots)| (key, sorted(slots))));
+        let archive = self.element_archive.read().await;
+        format!(
+            "elements {:#?}\naffinity {affinity:#?}\nslot {:#?}\nin {:#?}\nout {:#?}\n\
+             joins {joins:#?}\nspec {:#?}\narchive {:#?}",
+            sorted(self.elements.read().await.iter()),
+            sorted(self.element_by_slot.read().await.iter()),
+            relations(&*self.element_by_slot_in.read().await),
+            relations(&*self.element_by_slot_out.read().await),
+            sorted(self.join_spec_by_label.read().await.iter()),
+            sorted(archive.iter().map(|(key, archive)| (key, &archive.data))),
+        )
+    }
+
+    /// Holds a lock of the index as a reader of another task would.
+    #[cfg(test)]
+    pub(super) async fn hold(&self) -> impl Sized + '_ {
+        self.elements.read().await
     }
 
     async fn clear_slot_affinity(&self, element: &Element) -> Result<(), IndexError> {
@@ -91,6 +331,8 @@ impl InMemoryElementIndex {
             // No recorded affinity means there is nothing to clear.
             None => return Ok(()),
         };
+        self.undo_notes
+            .record(|| ElementNote::Affinity(element.reference().clone(), Some(affinity.clone())));
 
         match element {
             Element::Node {
@@ -100,7 +342,12 @@ impl InMemoryElementIndex {
                 let mut guard = self.element_by_slot.write().await;
 
                 for old_slot in affinity {
-                    guard.remove(&(old_slot, metadata.reference.clone()));
+                    if let Some((slot, reference)) =
+                        guard.take(&(old_slot, metadata.reference.clone()))
+                    {
+                        self.undo_notes
+                            .record(|| ElementNote::SlotRemoved(slot, reference));
+                    }
                 }
             }
             Element::Relation {
@@ -114,19 +361,17 @@ impl InMemoryElementIndex {
 
                 for old_slot in affinity {
                     let in_key = (old_slot, in_node.clone());
-                    if let Some(set) = in_guard.get_mut(&in_key) {
-                        set.remove(&metadata.reference);
-                        if set.is_empty() {
-                            in_guard.remove(&in_key);
-                        }
+                    if remove_member(&mut in_guard, &in_key, &metadata.reference) {
+                        self.undo_notes.record(|| {
+                            ElementNote::InboundRemoved(in_key, metadata.reference.clone())
+                        });
                     }
 
                     let out_key = (old_slot, out_node.clone());
-                    if let Some(set) = out_guard.get_mut(&out_key) {
-                        set.remove(&metadata.reference);
-                        if set.is_empty() {
-                            out_guard.remove(&out_key);
-                        }
+                    if remove_member(&mut out_guard, &out_key, &metadata.reference) {
+                        self.undo_notes.record(|| {
+                            ElementNote::OutboundRemoved(out_key, metadata.reference.clone())
+                        });
                     }
                 }
             }
@@ -141,6 +386,12 @@ impl InMemoryElementIndex {
         slots: &Vec<usize>,
     ) -> Result<(), IndexError> {
         let mut af_guard = self.slot_affinity.write().await;
+        self.undo_notes.record(|| {
+            ElementNote::Affinity(
+                element.reference().clone(),
+                af_guard.get(element.reference()).cloned(),
+            )
+        });
         let affinity = af_guard.entry(element.reference().clone()).or_default();
 
         match element {
@@ -151,7 +402,10 @@ impl InMemoryElementIndex {
                 let mut guard = self.element_by_slot.write().await;
 
                 for slot in slots {
-                    guard.insert((*slot, metadata.reference.clone()));
+                    if guard.insert((*slot, metadata.reference.clone())) {
+                        self.undo_notes
+                            .record(|| ElementNote::SlotAdded(*slot, metadata.reference.clone()));
+                    }
                     affinity.insert(*slot);
                 }
             }
@@ -167,15 +421,31 @@ impl InMemoryElementIndex {
                 for slot in slots {
                     affinity.insert(*slot);
 
-                    in_guard
+                    if in_guard
                         .entry((*slot, in_node.clone()))
                         .or_default()
-                        .insert(metadata.reference.clone());
+                        .insert(metadata.reference.clone())
+                    {
+                        self.undo_notes.record(|| {
+                            ElementNote::InboundAdded(
+                                (*slot, in_node.clone()),
+                                metadata.reference.clone(),
+                            )
+                        });
+                    }
 
-                    out_guard
+                    if out_guard
                         .entry((*slot, out_node.clone()))
                         .or_default()
-                        .insert(metadata.reference.clone());
+                        .insert(metadata.reference.clone())
+                    {
+                        self.undo_notes.record(|| {
+                            ElementNote::OutboundAdded(
+                                (*slot, out_node.clone()),
+                                metadata.reference.clone(),
+                            )
+                        });
+                    }
                 }
             }
         };
@@ -193,7 +463,7 @@ impl InMemoryElementIndex {
                 metadata,
                 properties,
             } => {
-                let join_spec_by_label = self.join_spec_by_label.read().await;
+                let join_spec_by_label = self.join_spec_by_label.read().await.clone();
                 for (label, joins) in join_spec_by_label.iter() {
                     if !metadata.labels.iter().any(|value| value.as_ref() == label) {
                         continue;
@@ -231,6 +501,17 @@ impl InMemoryElementIndex {
                                         .entry(qjk.clone())
                                         .or_default()
                                         .insert(metadata.reference.clone());
+                                    if did_insert {
+                                        self.undo_notes.record(|| {
+                                            ElementNote::PartialJoinAdded(Box::new(
+                                                PartialJoinEntry {
+                                                    outer_key: (qj.id.clone(), value_hash),
+                                                    join_key: qjk.clone(),
+                                                    element_ref: metadata.reference.clone(),
+                                                },
+                                            ))
+                                        });
+                                    }
 
                                     let mut elements_to_set = Vec::new();
                                     let mut values_to_delete = Vec::new();
@@ -358,7 +639,7 @@ impl InMemoryElementIndex {
                 metadata,
                 properties,
             } => {
-                let join_spec_by_label = self.join_spec_by_label.read().await;
+                let join_spec_by_label = self.join_spec_by_label.read().await.clone();
                 for (label, joins) in join_spec_by_label.iter() {
                     if !metadata.labels.iter().any(|value| value.as_ref() == label) {
                         continue;
@@ -435,6 +716,13 @@ impl InMemoryElementIndex {
         };
 
         if did_remove {
+            self.undo_notes.record(|| {
+                ElementNote::PartialJoinRemoved(Box::new(PartialJoinEntry {
+                    outer_key: outer_key.clone(),
+                    join_key: join_key.clone(),
+                    element_ref: old_element.clone(),
+                }))
+            });
             for qjk2 in &query_join.keys {
                 if join_key == qjk2 {
                     continue;
@@ -470,6 +758,7 @@ impl InMemoryElementIndex {
 #[async_trait]
 impl ElementIndex for InMemoryElementIndex {
     async fn get_slot_elements(&self, slot: usize) -> Result<ElementStream, IndexError> {
+        self.finish_undo().await;
         let references: Vec<_> = self
             .slot_affinity
             .read()
@@ -491,6 +780,7 @@ impl ElementIndex for InMemoryElementIndex {
         slot: usize,
         element_ref: &ElementReference,
     ) -> Result<Option<Arc<Element>>, IndexError> {
+        self.finish_undo().await;
         let guard = self.element_by_slot.read().await;
         if guard.contains(&(slot, element_ref.clone())) {
             let guard = self.elements.read().await;
@@ -508,6 +798,7 @@ impl ElementIndex for InMemoryElementIndex {
         slot: usize,
         inbound_ref: &ElementReference,
     ) -> Result<ElementStream, IndexError> {
+        self.finish_undo().await;
         let guard = self.element_by_slot_in.read().await;
         match guard.get(&(slot, inbound_ref.clone())) {
             None => Ok(Box::pin(tokio_stream::empty::<ElementResult>())),
@@ -531,6 +822,7 @@ impl ElementIndex for InMemoryElementIndex {
         slot: usize,
         outbound_ref: &ElementReference,
     ) -> Result<ElementStream, IndexError> {
+        self.finish_undo().await;
         let guard = self.element_by_slot_out.read().await;
         match guard.get(&(slot, outbound_ref.clone())) {
             None => Ok(Box::pin(tokio_stream::empty::<ElementResult>())),
@@ -552,6 +844,7 @@ impl ElementIndex for InMemoryElementIndex {
         &self,
         element_ref: &ElementReference,
     ) -> Result<Option<Arc<Element>>, IndexError> {
+        self.finish_undo().await;
         let guard = self.elements.read().await;
         match guard.get(element_ref) {
             None => Ok(None),
@@ -564,10 +857,14 @@ impl ElementIndex for InMemoryElementIndex {
         element: &Element,
         slot_affinity: &Vec<usize>,
     ) -> Result<(), IndexError> {
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let mut guard = self.elements.write().await;
 
         let new_element = Arc::new(element.clone());
         let old_element = guard.insert(element.reference().clone(), new_element.clone());
+        self.undo_notes
+            .record(|| ElementNote::Element(element.reference().clone(), old_element.clone()));
 
         drop(guard);
 
@@ -585,15 +882,24 @@ impl ElementIndex for InMemoryElementIndex {
                 .entry(new_element.reference().clone())
                 .or_insert_with(ElementArchive::new);
 
-            archive.insert(new_element.clone());
+            let time = new_element.effective_from();
+            let replaced = archive.insert(new_element.clone());
+            self.undo_notes
+                .record(|| ElementNote::Version(new_element.reference().clone(), time, replaced));
         }
 
         Ok(())
     }
 
     async fn delete_element(&self, element_ref: &ElementReference) -> Result<(), IndexError> {
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let mut guard = self.elements.write().await;
         let old_element = guard.remove(element_ref);
+        if let Some(old_element) = &old_element {
+            self.undo_notes
+                .record(|| ElementNote::Element(element_ref.clone(), Some(old_element.clone())));
+        }
 
         drop(guard);
         if let Some(old_element) = old_element {
@@ -605,31 +911,41 @@ impl ElementIndex for InMemoryElementIndex {
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        let mut guard = self.elements.write().await;
-        guard.clear();
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
+        let mut slot_affinity = self.slot_affinity.write().await;
+        let mut element_by_slot = self.element_by_slot.write().await;
+        let mut element_by_slot_in = self.element_by_slot_in.write().await;
+        let mut element_by_slot_out = self.element_by_slot_out.write().await;
+        let mut partial_joins = self.partial_joins.write().await;
+        let mut elements = self.elements.write().await;
 
-        let mut guard = self.slot_affinity.write().await;
-        guard.clear();
-
-        let mut guard = self.element_by_slot.write().await;
-        guard.clear();
-
-        let mut guard = self.element_by_slot_in.write().await;
-        guard.clear();
-
-        let mut guard = self.element_by_slot_out.write().await;
-        guard.clear();
-
-        let mut guard = self.partial_joins.write().await;
-        guard.clear();
+        self.undo_notes.record(|| {
+            ElementNote::Cleared(Box::new(ClearedMaps {
+                slot_affinity: std::mem::take(&mut slot_affinity),
+                element_by_slot: std::mem::take(&mut element_by_slot),
+                element_by_slot_in: std::mem::take(&mut element_by_slot_in),
+                element_by_slot_out: std::mem::take(&mut element_by_slot_out),
+                partial_joins: std::mem::take(&mut partial_joins),
+                elements: std::mem::take(&mut elements),
+            }))
+        });
+        slot_affinity.clear();
+        element_by_slot.clear();
+        element_by_slot_in.clear();
+        element_by_slot_out.clear();
+        partial_joins.clear();
+        elements.clear();
 
         Ok(())
     }
 
     async fn set_joins(&self, joins: &[IndexJoin]) -> Result<(), IndexError> {
+        self.finish_undo().await;
         let joins_by_label = index_joins_by_label(joins)?;
         let mut join_spec_by_label = self.join_spec_by_label.write().await;
-        join_spec_by_label.clone_from(&joins_by_label);
+        let replaced = std::mem::replace(&mut *join_spec_by_label, Arc::new(joins_by_label));
+        self.undo_notes.record(|| ElementNote::Joins(replaced));
         Ok(())
     }
 }
@@ -645,6 +961,7 @@ impl ElementArchiveIndex for InMemoryElementIndex {
             return Err(IndexError::ArchiveNotEnabled);
         }
 
+        self.finish_undo().await;
         let guard = self.element_archive.read().await;
         match guard.get(element_ref) {
             None => Ok(None),
@@ -666,6 +983,7 @@ impl ElementArchiveIndex for InMemoryElementIndex {
 
         let from = range.from;
         let to = range.to;
+        self.finish_undo().await;
         let guard = self.element_archive.read().await;
         match guard.get(element_ref) {
             None => Ok(Box::pin(tokio_stream::empty::<ElementResult>())),
@@ -680,13 +998,17 @@ impl ElementArchiveIndex for InMemoryElementIndex {
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let mut guard = self.element_archive.write().await;
+        self.undo_notes
+            .record(|| ElementNote::ArchiveCleared(std::mem::take(&mut *guard)));
         guard.clear();
         Ok(())
     }
 }
 
-struct ElementArchive {
+pub(super) struct ElementArchive {
     data: BTreeMap<ElementTimestamp, Arc<Element>>,
 }
 
@@ -697,8 +1019,8 @@ impl ElementArchive {
         }
     }
 
-    fn insert(&mut self, element: Arc<Element>) {
-        self.data.insert(element.effective_from(), element);
+    fn insert(&mut self, element: Arc<Element>) -> Option<Arc<Element>> {
+        self.data.insert(element.effective_from(), element)
     }
 
     fn retrieve_previous_start_timestamp(&self, time: ElementTimestamp) -> ElementTimestamp {

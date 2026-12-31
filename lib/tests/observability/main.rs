@@ -12,4 +12,3 @@ mod graph_observability;
 mod metrics_e2e;
 mod observability_foundations;
 mod plugin_telemetry;
-mod query_metrics_observability;

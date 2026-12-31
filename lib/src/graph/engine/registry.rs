@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::graph::OperationEpoch;
+use crate::graph::{FailurePhase, LifecycleState};
 
 #[derive(Clone, Default)]
 pub(super) struct MetadataChanges {
@@ -42,90 +42,50 @@ impl MetadataChanges {
 pub(crate) struct GraphRegistrySnapshot {
     pub desired: Arc<GraphSnapshot>,
     pub observed: Arc<ObservedGraph>,
+    /// The Running components that the data flow has not followed yet, and those that
+    /// failed and that the graph still stops ([`failure_stops_due`]).
+    pub(crate) flow_behind: im::OrdSet<ComponentId>,
+    /// The switches and the readers of the data flow.
+    pub(crate) flow: controller::FlowView,
+    /// The components that the graph is about to start by itself (`canAutoStart` in
+    /// `spec/component_state.qnt`). One that is not Stopped any more has begun.
+    pub(crate) due_starts: im::OrdSet<ComponentId>,
+    /// The components whose new object is under way or could not be built, or whose old one
+    /// is not disposed (`stageDue`, `stale` and `discardDue` in `spec/unit_change.qnt`).
+    pub(crate) new_objects: im::OrdMap<ComponentId, controller::NewObject>,
+    /// The all-or-nothing change that is open in the graph (rules 53 to 58).
+    pub(crate) open_change: Option<Arc<controller::OpenChangeStatus>>,
     resources: im::OrdMap<ResourceId, specification::WeakResourceHandle>,
-    configurations: im::OrdMap<ComponentId, CapturedComponentConfiguration>,
-    query_apis: im::OrdMap<ComponentId, std::sync::Weak<crate::graph::QueryApi>>,
-    source_schema_readers:
-        im::OrdMap<ComponentId, std::sync::Weak<dyn crate::graph::SourceSchemaReader>>,
-    source_schema_admissions: im::OrdMap<ComponentId, (Option<OperationEpoch>, bool)>,
-    output_readers: im::OrdMap<ComponentId, crate::graph::WeakOutputReaders>,
-    primary_ports: im::OrdMap<ComponentId, crate::graph::PortPrimaries>,
-    factories: im::OrdMap<ImplementationIdentity, std::sync::Weak<dyn ComponentFactory>>,
-    deferred_activation: im::OrdSet<ComponentId>,
-    /// Each component's slot, for asking its live object to assess a change.
-    slots: im::OrdMap<ComponentId, std::sync::Weak<controller::InstanceSlot>>,
+    /// The components that have an object.
+    constructed: im::OrdSet<ComponentId>,
+    component_types: im::OrdMap<ImplementationIdentity, std::sync::Weak<dyn TypeDescription>>,
 }
 
 impl GraphRegistrySnapshot {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         desired: Arc<GraphSnapshot>,
         observed: Arc<ObservedGraph>,
         resources: &BTreeMap<ResourceId, ResourceHandle>,
-        configurations: im::OrdMap<ComponentId, CapturedComponentConfiguration>,
-        query_apis: im::OrdMap<ComponentId, std::sync::Weak<crate::graph::QueryApi>>,
-        source_schema_readers: im::OrdMap<
-            ComponentId,
-            std::sync::Weak<dyn crate::graph::SourceSchemaReader>,
-        >,
-        output_readers: im::OrdMap<ComponentId, crate::graph::WeakOutputReaders>,
-        factories: &BTreeMap<ImplementationIdentity, Arc<dyn ComponentFactory>>,
-        deferred_activation: im::OrdSet<ComponentId>,
+        component_types: &BTreeMap<ImplementationIdentity, Arc<dyn TypeDescription>>,
     ) -> Self {
         Self {
             desired: desired.clone(),
             observed,
-            configurations,
-            query_apis,
-            source_schema_readers,
-            source_schema_admissions: im::OrdMap::new(),
-            output_readers,
-            primary_ports: desired
-                .specifications
+            flow: controller::FlowView::default(),
+            flow_behind: im::OrdSet::new(),
+            due_starts: im::OrdSet::new(),
+            new_objects: im::OrdMap::new(),
+            open_change: None,
+            constructed: im::OrdSet::new(),
+            component_types: component_types
                 .iter()
-                .filter_map(|(id, specification)| {
-                    factories
-                        .get(&specification.implementation)
-                        .map(|factory| (id.clone(), factory.primary_ports()))
-                })
-                .collect(),
-            deferred_activation,
-            factories: factories
-                .iter()
-                .map(|(id, factory)| (id.clone(), Arc::downgrade(factory)))
+                .map(|(id, component_type)| (id.clone(), Arc::downgrade(component_type)))
                 .collect(),
             resources: resources
                 .iter()
                 .map(|(id, handle)| (id.clone(), handle.downgrade()))
                 .collect(),
-            slots: im::OrdMap::new(),
         }
-    }
-
-    /// Asks the live object of `id` to assess a change from `current` to
-    /// `proposed`. Its answer may only lower the boundary of the plan the
-    /// fingerprints give (7.3).
-    pub(crate) fn assess_live(
-        &self,
-        id: &ComponentId,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<crate::graph::LiveAnswer> {
-        match self.slots.get(id).and_then(std::sync::Weak::upgrade) {
-            Some(slot) => slot.assess_update(current, proposed),
-            None => Ok(crate::graph::LiveAnswer::Unavailable),
-        }
-    }
-
-    pub(crate) fn configuration_snapshot(&self) -> GraphResult<GraphConfigurationSnapshot> {
-        Ok(GraphConfigurationSnapshot {
-            topology: self.desired.select(super::super::GraphSelection::All)?,
-            configurations: self
-                .configurations
-                .iter()
-                .map(|(id, value)| (id.clone(), value.clone()))
-                .collect(),
-        })
     }
 
     pub(crate) fn resource(&self, id: &ResourceId) -> GraphResult<ResourceHandle> {
@@ -140,181 +100,70 @@ impl GraphRegistrySnapshot {
             .ok_or(GraphError::StaleGeneration)
     }
 
-    pub(crate) fn component_configuration(
-        &self,
-        id: &ComponentId,
-    ) -> Option<&CapturedComponentConfiguration> {
-        self.configurations.get(id)
-    }
-
-    pub(crate) fn factory(
+    pub(crate) fn component_type(
         &self,
         implementation: &ImplementationIdentity,
-    ) -> Option<Arc<dyn ComponentFactory>> {
-        self.factories
+    ) -> Option<Arc<dyn TypeDescription>> {
+        self.component_types
             .get(implementation)
             .and_then(std::sync::Weak::upgrade)
     }
 
-    pub(crate) fn has_query_authoring(&self, specification: &ComponentSpecification) -> bool {
-        self.factory(&specification.implementation)
-            .is_some_and(|factory| factory.query_authoring().is_some())
-    }
-
-    pub(crate) fn authored_query_configuration(
-        &self,
-        specification: &ComponentSpecification,
-    ) -> Option<anyhow::Result<crate::config::ResolvedQueryConfig>> {
-        self.factory(&specification.implementation)
-            .and_then(|factory| {
-                factory
-                    .query_authoring()
-                    .map(|authoring| authoring.query_configuration(specification, &self.desired.id))
-            })
-    }
-
-    pub(crate) fn query_api(&self, id: &ComponentId) -> Option<Arc<crate::graph::QueryApi>> {
-        self.query_apis.get(id).and_then(std::sync::Weak::upgrade)
-    }
-
-    /// The providers published for one component generation, if it registered any.
-    pub(crate) fn output_readers(
-        &self,
-        id: &ComponentId,
-    ) -> Option<&crate::graph::WeakOutputReaders> {
-        self.output_readers.get(id)
-    }
-
-    pub(crate) fn activation_is_deferred(&self, id: &ComponentId) -> bool {
-        self.deferred_activation.contains(id)
-    }
-
-    pub(crate) fn output_endpoint(
-        &self,
-        component: &ComponentId,
-        explicit: Option<&PortId>,
-    ) -> GraphResult<Endpoint> {
-        let node = self
-            .desired
-            .nodes
-            .iter()
-            .find(|node| node.descriptor.id() == component)
-            .ok_or_else(|| topology(format!("unknown input component {component}")))?;
-        let primaries = self
-            .primary_ports
-            .get(component)
-            .cloned()
-            .unwrap_or_default();
-        let port = primaries.resolve(node.descriptor.ports(), PortDirection::Output, explicit)?;
-        Ok(Endpoint::new(component.clone(), port))
-    }
-
-    pub(crate) fn source_schema_reader(
-        &self,
-        id: &ComponentId,
-    ) -> GraphResult<Option<Arc<dyn crate::graph::SourceSchemaReader>>> {
-        self.source_schema_readers
-            .get(id)
-            .map(|reader| reader.upgrade().ok_or(GraphError::StaleGeneration))
-            .transpose()
-    }
-
-    /// None precedes the controller's first construction metadata publication.
-    pub(crate) fn source_schema_admission(
-        &self,
-        id: &ComponentId,
-    ) -> Option<(Option<OperationEpoch>, bool)> {
-        self.source_schema_admissions.get(id).copied()
+    /// Whether the component has an object.
+    pub(crate) fn is_constructed(&self, id: &ComponentId) -> bool {
+        self.constructed.contains(id)
     }
 }
 
-fn slots(graph: &Graph) -> im::OrdMap<ComponentId, std::sync::Weak<controller::InstanceSlot>> {
-    graph
-        .ids
-        .iter()
-        .map(|(id, index)| (id.clone(), Arc::downgrade(&graph.components[*index])))
-        .collect()
+/// The components whose failure has a stop to come: the graph calls the hook `stop`, and
+/// then the component is Failed. A step of the graph's own, so the graph is Changing (P12).
+/// A stop that failed itself waits for a request.
+fn failure_stops_due(observed: &ObservedGraph) -> impl Iterator<Item = ComponentId> + '_ {
+    let stopping = observed.components.iter().filter(|(_, node)| {
+        let phase = node.failure.as_ref().map(|failure| failure.phase);
+        node.state() == LifecycleState::Stopping
+            && matches!(
+                phase,
+                Some(FailurePhase::Creation | FailurePhase::Activation | FailurePhase::Processing)
+            )
+    });
+    stopping.map(|(id, _)| id.clone())
 }
 
 pub(super) fn publish(graph: &Graph) {
     let changed = std::mem::take(&mut *graph.metadata_changes.lock_recover());
     let desired = graph.desired.borrow().clone();
     let observed = graph.observed();
-    graph
-        .observability
-        .telemetry
-        .publish_components(&observed, Some(&graph.peers));
+    graph.observability.telemetry.publish_components(&observed);
     let previous = graph.registry.borrow().clone();
-    let next = if !Arc::ptr_eq(&previous.desired, &desired) {
+    let mut flow_behind = graph.data_flow.behind(&observed);
+    flow_behind.extend(failure_stops_due(&observed));
+    let mut next = if !Arc::ptr_eq(&previous.desired, &desired) {
         let mut next = GraphRegistrySnapshot::new(
             desired,
             observed,
             &graph.resource_handles,
-            graph
-                .ids
-                .iter()
-                .map(|(id, index)| (id.clone(), graph.components[*index].configuration()))
-                .collect(),
-            graph
-                .ids
-                .iter()
-                .filter_map(|(id, index)| {
-                    graph.components[*index]
-                        .query_api()
-                        .map(|api| (id.clone(), api))
-                })
-                .collect(),
-            graph
-                .ids
-                .iter()
-                .filter_map(|(id, index)| {
-                    graph.components[*index]
-                        .source_schema_reader()
-                        .map(|reader| (id.clone(), reader))
-                })
-                .collect(),
-            graph
-                .ids
-                .iter()
-                .filter_map(|(id, index)| {
-                    graph.components[*index]
-                        .output_readers()
-                        .map(|readers| (id.clone(), readers))
-                })
-                .collect(),
-            &graph.factories,
-            graph.deferred_activation.clone(),
+            &graph.component_types,
         );
-        next.slots = slots(graph);
-        for (id, index) in &graph.ids {
-            let (reservation, captured, reader) =
-                graph.components[*index].source_schema_admission();
-            replace_optional(&mut next.source_schema_readers, id, reader);
-            next.source_schema_admissions
-                .insert(id.clone(), (reservation, captured));
-        }
+        let ids = graph.ids.iter();
+        next.constructed = ids
+            .filter(|(_, index)| graph.components[**index].is_constructed())
+            .map(|(id, _)| id.clone())
+            .collect();
         next
     } else {
         let mut next = (*previous).clone();
         next.observed = observed.clone();
-        next.slots = slots(graph);
-        next.deferred_activation = graph.deferred_activation.clone();
         for id in changed {
             if let Some(index) = graph.ids.get(&id) {
                 let slot = &graph.components[*index];
-                next.configurations.insert(id.clone(), slot.configuration());
-                replace_optional(&mut next.query_apis, &id, slot.query_api());
-                let (reservation, captured, reader) = slot.source_schema_admission();
-                replace_optional(&mut next.source_schema_readers, &id, reader);
-                next.source_schema_admissions
-                    .insert(id.clone(), (reservation, captured));
-                replace_optional(&mut next.output_readers, &id, slot.output_readers());
+                if slot.is_constructed() {
+                    next.constructed.insert(id);
+                } else {
+                    next.constructed.remove(&id);
+                }
             } else {
-                next.configurations.remove(&id);
-                next.query_apis.remove(&id);
-                next.source_schema_readers.remove(&id);
-                next.source_schema_admissions.remove(&id);
-                next.output_readers.remove(&id);
+                next.constructed.remove(&id);
             }
         }
         for change in previous.observed.resources.diff(&observed.resources) {
@@ -333,22 +182,12 @@ pub(super) fn publish(graph: &Graph) {
         }
         next
     };
+    next.flow_behind = flow_behind;
+    next.flow = graph.data_flow.view();
+    next.due_starts = graph.due_starts.clone();
+    next.new_objects = graph.new_objects.clone();
+    next.open_change = graph.open_change.clone();
     graph.registry.send_replace(Arc::new(next));
-}
-
-fn replace_optional<T: Clone>(
-    map: &mut im::OrdMap<ComponentId, T>,
-    id: &ComponentId,
-    value: Option<T>,
-) {
-    match value {
-        Some(value) => {
-            map.insert(id.clone(), value);
-        }
-        None => {
-            map.remove(id);
-        }
-    }
 }
 
 pub(super) fn publish_observed(
@@ -358,6 +197,11 @@ pub(super) fn publish_observed(
     registry.send_modify(|current| {
         let mut next = (**current).clone();
         next.observed = observed;
+        // The graph has ended, so it has no step to take.
+        next.flow_behind = im::OrdSet::new();
+        next.due_starts = im::OrdSet::new();
+        next.new_objects = im::OrdMap::new();
+        next.open_change = None;
         *current = Arc::new(next);
     });
 }
@@ -369,12 +213,6 @@ impl GraphControl {
 
     pub(crate) fn subscribe_registry(&self) -> watch::Receiver<Arc<GraphRegistrySnapshot>> {
         self.registry.clone()
-    }
-
-    /// Capture topology and component configuration from one graph publication.
-    /// Does not quiesce components, poll their getters, or serialize queued data.
-    pub fn configuration_snapshot(&self) -> GraphResult<GraphConfigurationSnapshot> {
-        self.registry_snapshot().configuration_snapshot()
     }
 }
 

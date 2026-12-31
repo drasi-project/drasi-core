@@ -29,130 +29,37 @@ use std::{
 use tokio::{sync::watch, task::JoinHandle};
 
 use super::{
-    ComponentBatch, DeploymentReport, DesiredMutation, Graph, GraphControl, GraphError,
-    GraphRevision, GraphRun, GraphSelection, GraphState, ObservedGraph, OperationSummary,
-    RejectedResources, ResourceOwnership, StartReport, TopologyBindings,
+    DeploymentReport, DesiredMutation, Graph, GraphControl, GraphError, GraphRun, GraphSelection,
+    ObservedGraph, OperationDeadline, OperationSummary, StartReport, TopologyBindings,
 };
 use crate::error::{DrasiError, Result};
 
-#[derive(Debug, Clone)]
-pub struct GraphInfo {
-    pub id: String,
-    pub state: GraphState,
-    pub revision: GraphRevision,
-    pub driver_error: Option<Arc<str>>,
-}
-
-/// A failed construction/registration rollback whose asynchronous cleanup is
-/// still owned. Downcast the cause of `DrasiError::Internal` to this type and
-/// keep it alive while retrying `cleanup()`.
-pub struct GraphCleanupError {
+/// A failed construction or registration whose clean-up failed too. It is the cause of a
+/// `DrasiError::Internal`.
+pub(crate) struct GraphCleanupError {
     cause: DrasiError,
-    cleanup_error: Option<DrasiError>,
-    owner: RejectedBatches,
-}
-impl GraphCleanupError {
-    pub fn cause(&self) -> &DrasiError {
-        &self.cause
-    }
-    pub fn cleanup_error(&self) -> &DrasiError {
-        self.cleanup_error.as_ref().unwrap_or(&self.cause)
-    }
-    pub async fn cleanup(&self) -> Result<()> {
-        let mut failures = Vec::new();
-        if let DrasiError::Internal(cause) = &self.cause {
-            if let Some(nested) = cause.downcast_ref::<Self>() {
-                if let Err(error) = Box::pin(nested.cleanup()).await {
-                    failures.push(error.into());
-                }
-            }
-        }
-        if let Err(error) = self.owner.shutdown().await {
-            failures.push(error.into());
-        }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(operation_cause(
-                "registration",
-                "cleanup",
-                crate::error::OperationFailures::new("registration cleanup failed", failures),
-            ))
-        }
-    }
+    cleanup_error: DrasiError,
 }
 impl std::fmt::Debug for GraphCleanupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GraphCleanupError")
             .field("cause", &self.cause)
-            .field("cleanup_error", self.cleanup_error())
-            .finish_non_exhaustive()
+            .field("cleanup_error", &self.cleanup_error)
+            .finish()
     }
 }
 impl std::fmt::Display for GraphCleanupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{}; cleanup remains owned and retryable: {}",
-            self.cause,
-            self.cleanup_error()
+            "{}; its cleanup did not complete: {}",
+            self.cause, self.cleanup_error
         )
     }
 }
 impl std::error::Error for GraphCleanupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.cause)
-    }
-}
-
-struct RejectedBatches {
-    core: Mutex<Option<crate::DrasiLib>>,
-    batches: Vec<Arc<PendingComponents>>,
-    cleanup: tokio::sync::Mutex<()>,
-}
-impl RejectedBatches {
-    async fn shutdown(&self) -> Result<()> {
-        let _cleanup = self.cleanup.lock().await;
-        let mut failures = Vec::new();
-        let core = self
-            .core
-            .lock_checked("rejected batch instance ownership")
-            .map_err(|poisoned| operation_cause("registration", "cleanup", poisoned))?
-            .clone();
-        if let Some(core) = core {
-            match core.shutdown().await.result {
-                Ok(()) => {
-                    self.core
-                        .lock_checked("rejected batch instance ownership")
-                        .map_err(|poisoned| operation_cause("registration", "cleanup", poisoned))?
-                        .take();
-                }
-                Err(error) => failures.push(error.into()),
-            }
-        }
-        for batch in &self.batches {
-            if let Err(error) = batch.cleanup().await {
-                failures.push(error.into());
-            }
-        }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(operation_cause(
-                "registration",
-                "cleanup",
-                crate::error::OperationFailures::new("registration cleanup failed", failures),
-            ))
-        }
-    }
-}
-impl Drop for RejectedBatches {
-    fn drop(&mut self) {
-        let pending = self.core.get_mut().map_or(true, |core| core.is_some())
-            || self.batches.iter().any(|batch| !batch.complete());
-        if pending {
-            log::warn!("Computation rollback owner dropped before cleanup completed; asynchronous resource cleanup is not guaranteed");
-        }
     }
 }
 
@@ -240,6 +147,7 @@ struct Entry {
     task: tokio::sync::RwLock<Option<JoinHandle<()>>>,
     cleanup: tokio::sync::Mutex<()>,
     disposed: AtomicBool,
+    deadline: super::ShutdownDeadline,
 }
 
 fn driver_result(result: std::result::Result<(), GraphError>) -> anyhow::Result<()> {
@@ -298,6 +206,7 @@ impl Entry {
     fn new(mut graph: Graph, instance: &str) -> Arc<Self> {
         let id = graph.snapshot().id.to_string();
         graph.set_execution_scope(Arc::from(instance));
+        let deadline = graph.shutdown_deadline();
         let graph = Arc::new(GraphSlot(Mutex::new(Some(graph))));
         let control = Arc::new(OnceLock::new());
         let (cancel, mut cancellation) = watch::channel(false);
@@ -318,6 +227,7 @@ impl Entry {
             task: tokio::sync::RwLock::new(None),
             cleanup: tokio::sync::Mutex::new(()),
             disposed: AtomicBool::new(false),
+            deadline,
         });
         let work =
             async move {
@@ -351,7 +261,7 @@ impl Entry {
             };
         let scope =
             crate::observability::ExecutionScope::capture().with_context(Default::default());
-        crate::workers::try_spawn_owned_worker(&entry.task, scope.scope(work))
+        drasi_contracts::runtime::workers::try_spawn_owned_worker(&entry.task, scope.scope(work))
             .expect("new instance owns a vacant driver slot");
         entry
     }
@@ -381,40 +291,48 @@ impl Entry {
         self.cancel.send_replace(true);
     }
 
-    async fn shutdown(&self, pending: &[Arc<PendingComponents>]) -> Result<()> {
+    /// Requests the shutdown. The end of the run counts in `deadline`.
+    fn request_shutdown_until(&self, deadline: &OperationDeadline) {
+        *self.deadline.lock_recover() = Some(deadline.clone());
         self.request_shutdown();
-        let _cleanup = self.cleanup.lock().await;
+    }
+
+    async fn shutdown(&self, deadline: &OperationDeadline) -> Result<()> {
+        const JOINING: &str = "joining graph cleanup";
+        let timed_out = |error: GraphError| operation_cause(&self.id, "shutdown", error);
+        self.request_shutdown_until(deadline);
+        let cleanup = deadline.wait(JOINING, true, self.cleanup.lock()).await;
+        let _cleanup = cleanup.map_err(timed_out)?;
         if self.disposed.load(Ordering::Acquire) {
-            for batch in pending {
-                batch.cleanup().await?;
-            }
             return Ok(());
         }
-        let mut task = self.task.write().await;
+        let task = deadline.wait(JOINING, true, self.task.write()).await;
+        let mut task = task.map_err(timed_out)?;
         let joined = if let Some(handle) = task.as_mut() {
-            let result = handle.await;
+            let result = deadline.wait(JOINING, true, handle).await;
+            let result = result.map_err(timed_out)?;
             *task = None;
             result.map_err(|error| operation_cause(&self.id, "join", error))
         } else {
             Ok(())
         };
         drop(task);
-        for batch in pending {
-            batch.cleanup().await?;
-        }
         let mut graph = self
             .graph
             .take()
             .map_err(|error| operation_cause(&self.id, "shutdown", error))?;
         graph
-            .dispose()
+            .dispose_until(deadline)
             .await
             .map_err(|error| operation_cause(&self.id, "dispose", error))?;
         graph.graph.take();
         self.disposed.store(true, Ordering::Release);
         joined?;
         if let DriverState::Finished(Some(error)) = &*self.driver.borrow() {
-            return Err(operation_cause(&self.id, "shutdown", error.clone()));
+            // What the run did not clean up within the limit is cleaned up now.
+            if !only_ran_out_of_time(error) {
+                return Err(operation_cause(&self.id, "shutdown", error.clone()));
+            }
         }
         Ok(())
     }
@@ -440,6 +358,25 @@ impl Drop for Entry {
                 log::warn!("Computation {} dropped without awaited shutdown; asynchronous plugin cleanup is not guaranteed", self.id);
             }
         }
+    }
+}
+
+/// Whether a run ended with no other problem than a clean-up that met its time limit.
+fn only_ran_out_of_time(error: &(dyn std::error::Error + 'static)) -> bool {
+    let failures = error.downcast_ref::<crate::error::OperationFailures>();
+    if let Some(failures) = failures.map(crate::error::OperationFailures::failures) {
+        let mut failures = failures.iter();
+        return failures.len() > 0 && failures.all(|it| only_ran_out_of_time(it.as_ref()));
+    }
+    match error.downcast_ref::<GraphError>() {
+        Some(GraphError::LifecycleTimeout(_)) => true,
+        Some(GraphError::Cleanup { primary, errors }) => {
+            matches!(primary.as_deref(), None | Some(GraphError::Cancelled))
+                && !errors.is_empty()
+                && errors.iter().all(|it| only_ran_out_of_time(it))
+        }
+        Some(_) => false,
+        None => error.source().is_some_and(only_ran_out_of_time),
     }
 }
 
@@ -528,24 +465,6 @@ impl GraphHandle {
     pub(crate) fn observed(&self) -> Arc<ObservedGraph> {
         self.control().observed()
     }
-    pub(crate) fn inspector(&self) -> super::GraphInspector {
-        self.control().inspector()
-    }
-    pub(crate) fn info(&self) -> GraphInfo {
-        let control = self.control();
-        let driver_error = match &*self.entry.driver.borrow() {
-            DriverState::Finished(error) => {
-                error.as_ref().map(|error| Arc::from(error.to_string()))
-            }
-            _ => None,
-        };
-        GraphInfo {
-            id: self.id().to_owned(),
-            state: control.state(),
-            revision: control.desired_snapshot().revision,
-            driver_error,
-        }
-    }
     pub(crate) async fn deployment(&self) -> Result<DeploymentReport> {
         self.control()
             .deployment_report()
@@ -590,8 +509,9 @@ impl GraphHandle {
             .await
             .map_err(|error| operation_cause(self.id(), "start", error))
     }
-    pub(crate) async fn shutdown(&self) -> Result<()> {
-        self.entry.shutdown(&[]).await
+    /// Shuts the graph down as a part of the shutdown that `deadline` limits.
+    pub(crate) async fn shutdown_until(&self, deadline: &OperationDeadline) -> Result<()> {
+        self.entry.shutdown(deadline).await
     }
 
     pub(crate) async fn shutdown_completion(&self) -> crate::ShutdownCompletion {
@@ -616,7 +536,6 @@ pub(crate) struct InstanceGraph {
     stop_epoch: watch::Sender<u64>,
     instance_id: String,
     entry: Mutex<Option<Arc<Entry>>>,
-    pending: Mutex<Vec<Arc<PendingComponents>>>,
     closed: AtomicBool,
 }
 
@@ -628,7 +547,6 @@ impl InstanceGraph {
             stop_epoch: watch::channel(0).0,
             instance_id,
             entry: Mutex::new(None),
-            pending: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
         }
     }
@@ -656,7 +574,10 @@ impl InstanceGraph {
         work: impl std::future::Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
         let scope = crate::observability::ExecutionScope::capture();
-        crate::workers::try_spawn_owned_worker(&self.startup_task, scope.scope(work))?;
+        drasi_contracts::runtime::workers::try_spawn_owned_worker(
+            &self.startup_task,
+            scope.scope(work),
+        )?;
         Ok(())
     }
 
@@ -716,114 +637,33 @@ impl StartupCancellation {
     }
 }
 
-pub(crate) async fn build_instance(
-    build: impl FnOnce(
-        Vec<Arc<PendingComponents>>,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<crate::DrasiLib>> + Send>,
-    >,
-    batches: Vec<ComponentBatch>,
-) -> Result<crate::DrasiLib> {
-    let mut ids = std::collections::BTreeSet::new();
-    let invalid = batches
-        .iter()
-        .flat_map(|batch| &batch.definition.components)
-        .find_map(|component| {
-            let id = component.descriptor.id();
-            (!ids.insert(id.clone())).then(|| DrasiError::already_exists_by_id("component", id))
-        });
-    if let Some(error) = invalid {
-        return Err(dispose_rejected(batches, None, error).await);
-    }
-    let pending: Vec<_> = batches
-        .into_iter()
-        .map(|batch| PendingComponents::new(batch, None))
-        .collect();
-    match build(pending.clone()).await {
-        Ok(core) => Ok(core),
-        Err(error) => {
-            let owner = RejectedBatches {
-                core: Mutex::new(None),
-                batches: pending,
-                cleanup: tokio::sync::Mutex::new(()),
-            };
-            match owner.shutdown().await {
-                Ok(()) => Err(error),
-                Err(cleanup) => Err(DrasiError::Internal(anyhow::Error::new(
-                    GraphCleanupError {
-                        cause: error,
-                        cleanup_error: Some(cleanup),
-                        owner,
-                    },
-                ))),
-            }
-        }
-    }
-}
-
-async fn dispose_rejected(
-    batches: Vec<ComponentBatch>,
-    core: Option<crate::DrasiLib>,
-    error: DrasiError,
-) -> DrasiError {
-    let owner = RejectedBatches {
-        core: Mutex::new(core),
-        batches: batches
-            .into_iter()
-            .map(|batch| PendingComponents::new(batch, None))
-            .collect(),
-        cleanup: tokio::sync::Mutex::new(()),
-    };
-    match owner.shutdown().await {
-        Ok(()) => error,
-        Err(cleanup) => DrasiError::Internal(anyhow::Error::new(GraphCleanupError {
-            cause: error,
-            cleanup_error: Some(cleanup),
-            owner,
-        })),
-    }
-}
-
-pub(crate) async fn reject_components(
-    batch: Arc<PendingComponents>,
-    error: DrasiError,
-) -> DrasiError {
-    match batch.cleanup().await {
-        Ok(()) => error,
-        Err(cleanup) => components_cleanup_error(batch, error, Some(cleanup)),
-    }
-}
-
-pub(crate) fn components_cleanup_error(
-    batch: Arc<PendingComponents>,
-    cause: DrasiError,
-    cleanup_error: Option<DrasiError>,
-) -> DrasiError {
-    DrasiError::Internal(anyhow::Error::new(GraphCleanupError {
-        cause,
-        cleanup_error,
-        owner: RejectedBatches {
-            core: Mutex::new(None),
-            batches: vec![batch],
-            cleanup: tokio::sync::Mutex::new(()),
-        },
-    }))
-}
-
+/// Shuts down an instance that was not built, which failed with `error`.
 pub(crate) async fn cleanup_failed_instance(
     core: crate::DrasiLib,
     error: DrasiError,
 ) -> DrasiError {
-    dispose_rejected(Vec::new(), Some(core), error).await
+    after_cleanup(error, core.shutdown().await.result)
+}
+
+/// The answer for `cause` after the cleanup that followed it.
+fn after_cleanup(cause: DrasiError, cleanup: Result<()>) -> DrasiError {
+    match cleanup {
+        Ok(()) => cause,
+        Err(cleanup_error) => DrasiError::Internal(anyhow::Error::new(GraphCleanupError {
+            cause,
+            cleanup_error,
+        })),
+    }
 }
 
 impl InstanceGraph {
-    pub(crate) fn request_shutdown(&self) {
+    /// Requests the shutdown of the graph, which counts in `deadline`.
+    pub(crate) fn request_shutdown(&self, deadline: &OperationDeadline) {
         self.interrupt_startup();
         self.closed.store(true, Ordering::Release);
         let entry = self.entry.lock_recover();
         if let Some(entry) = entry.as_ref() {
-            entry.request_shutdown();
+            entry.request_shutdown_until(deadline);
         }
     }
     pub(crate) async fn initialize(&self, graph: Graph) -> Result<GraphHandle> {
@@ -852,40 +692,34 @@ impl InstanceGraph {
             .ok_or_else(|| DrasiError::invalid_state("instance graph is not initialized"))?;
         entry.ready().await
     }
-    pub(crate) fn retain(
-        &self,
-        batch: ComponentBatch,
-        control: Option<GraphControl>,
-    ) -> Arc<PendingComponents> {
-        let batch = PendingComponents::new(batch, control);
-        let mut pending = self.pending.lock_recover();
-        pending.retain(|batch| !batch.complete());
-        pending.push(batch.clone());
-        batch
+    /// Shuts the graph down when the instance itself is gone. The limit is the one of the graph.
+    pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
+        let entry = self.entry.lock_recover().clone();
+        let control = entry.as_ref().and_then(|entry| entry.control.get());
+        let deadline = match control {
+            Some(control) => control.shutdown_deadline()?,
+            None => {
+                let limit = super::DEFAULT_SHUTDOWN_TIMEOUT;
+                OperationDeadline::new(self.instance_id.as_str(), "shutdown", limit)?
+            }
+        };
+        self.shutdown_until(&deadline).await
     }
 
-    pub(crate) fn retain_pending(&self, batch: Arc<PendingComponents>) {
-        self.pending.lock_recover().push(batch);
-    }
-    pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
-        self.request_shutdown();
-        self.join_startup().await?;
+    /// Shuts the graph down as a part of the shutdown that `deadline` limits.
+    pub(crate) async fn shutdown_until(&self, deadline: &OperationDeadline) -> anyhow::Result<()> {
+        self.request_shutdown(deadline);
+        let startup = self.join_startup();
+        deadline
+            .wait("joining the start of the instance", true, startup)
+            .await??;
         let entry = self
             .entry
             .lock_checked("instance graph ownership")
             .map_err(anyhow::Error::from)?
             .clone();
-        let pending = self
-            .pending
-            .lock_checked("component cleanup ownership")
-            .map_err(anyhow::Error::from)?
-            .clone();
         if let Some(entry) = entry {
-            entry.shutdown(&pending).await?;
-        } else {
-            for batch in pending {
-                batch.cleanup().await?;
-            }
+            entry.shutdown(deadline).await?;
         }
         Ok(())
     }
@@ -899,15 +733,6 @@ impl InstanceGraph {
             .lock_checked("instance graph ownership")
             .map_err(anyhow::Error::from)?
             .clone();
-        if self
-            .pending
-            .lock_checked("component cleanup ownership")
-            .map_err(anyhow::Error::from)?
-            .iter()
-            .any(|batch| !batch.complete())
-        {
-            return Ok(crate::ShutdownCompletion::Incomplete);
-        }
         Ok(match entry {
             Some(entry) => entry.shutdown_completion().await,
             None => crate::ShutdownCompletion::Complete,
@@ -923,198 +748,24 @@ impl Drop for InstanceGraph {
     }
 }
 
-pub(crate) struct PendingComponents {
-    value: tokio::sync::Mutex<Option<ComponentBatch>>,
-    resources: Option<Arc<RejectedResources>>,
-    control: Mutex<Option<GraphControl>>,
-    done: AtomicBool,
-    cleanup_started: AtomicBool,
-}
-
-impl PendingComponents {
-    pub(crate) fn attach_control(&self, control: GraphControl) {
-        *self.control.lock_recover() = Some(control);
-    }
-
-    pub(crate) async fn lock(&self) -> Result<tokio::sync::MutexGuard<'_, Option<ComponentBatch>>> {
-        let value = self.value.lock().await;
-        if self.cleanup_started.load(Ordering::Acquire) {
-            return Err(DrasiError::invalid_state(
-                "component batch cleanup has begun",
-            ));
-        }
-        Ok(value)
-    }
-
-    pub(crate) async fn external_bindings(
-        &self,
-    ) -> Result<std::collections::BTreeMap<super::BindingToken, super::ComponentDescriptor>> {
-        let value = self.value.lock().await;
-        value
-            .as_ref()
-            .map(|batch| {
-                batch
-                    .bindings
-                    .components
-                    .iter()
-                    .map(|(binding, component)| (binding.clone(), component.descriptor().clone()))
-                    .collect()
-            })
-            .ok_or_else(|| DrasiError::invalid_state("component batch was already submitted"))
-    }
-
-    pub(crate) async fn resources(
-        &self,
-    ) -> Result<std::collections::BTreeMap<super::ResourceId, super::ResourceHandle>> {
-        let value = self.value.lock().await;
-        value
-            .as_ref()
-            .map(|batch| batch.bindings.resources.clone())
-            .ok_or_else(|| DrasiError::invalid_state("component batch was already submitted"))
-    }
-
-    fn new(batch: ComponentBatch, control: Option<GraphControl>) -> Arc<Self> {
-        let resources = RejectedResources::new(
-            batch.definition.resources.iter().cloned(),
-            &batch.bindings.resources,
-        );
-        Arc::new(Self {
-            value: tokio::sync::Mutex::new(Some(batch)),
-            resources,
-            control: Mutex::new(control),
-            done: AtomicBool::new(false),
-            cleanup_started: AtomicBool::new(false),
-        })
-    }
-
-    pub(crate) async fn take(&self) -> Result<ComponentBatch> {
-        let mut value = self.value.lock().await;
-        if self.cleanup_started.load(Ordering::Acquire) {
-            return Err(DrasiError::invalid_state(
-                "component batch cleanup has begun",
-            ));
-        }
-        value
-            .take()
-            .ok_or_else(|| DrasiError::invalid_state("component batch was already submitted"))
-    }
-
-    fn complete(&self) -> bool {
-        self.done.load(Ordering::Acquire)
-    }
-
-    pub(crate) async fn cleanup(&self) -> Result<()> {
-        {
-            let mut value = self.value.lock().await;
-            self.cleanup_started.store(true, Ordering::Release);
-            if let Some(batch) = value.as_mut() {
-                for resource in &batch.definition.resources {
-                    if resource.ownership == ResourceOwnership::Graph {
-                        batch.bindings.resources.remove(&resource.id);
-                    }
-                }
-            }
-        }
-        let existing = self
-            .control
-            .lock_recover()
-            .as_ref()
-            .map(|control| control.registry_snapshot());
-        let handles = existing
-            .as_ref()
-            .map(|snapshot| {
-                snapshot
-                    .desired
-                    .resources
-                    .keys()
-                    .filter_map(|id| {
-                        snapshot
-                            .resource(id)
-                            .ok()
-                            .map(|handle| (id.clone(), handle))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        if let Some(resources) = &self.resources {
-            resources
-                .dispose(&handles, std::time::Duration::from_secs(30))
-                .await
-                .map_err(|error| operation_cause("components", "cleanup", error))?;
-        }
-        let value = self.value.lock().await.take();
-        let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
-        self.done.store(true, Ordering::Release);
-        dropped.map_err(|payload| {
-            operation_cause(
-                "components",
-                "cleanup",
-                super::ComponentPanic::new(anyhow::anyhow!(
-                    "rejected component batch destruction: {}",
-                    super::bounded_panic_message(payload)
-                )),
-            )
-        })
-    }
-}
-
-impl Drop for PendingComponents {
-    fn drop(&mut self) {
-        if self
-            .resources
-            .as_ref()
-            .is_some_and(|resources| !resources.complete())
-        {
-            log::warn!("Component batch dropped before awaited resource cleanup completed");
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::graph::ResourceId;
-    use crate::graph::{Component, ComponentDescriptor, ComponentId, LifecyclePolicy, Service};
-    use std::sync::atomic::AtomicUsize;
-
-    struct IdleService {
-        descriptor: ComponentDescriptor,
-        stops: Arc<AtomicUsize>,
-    }
-
-    #[async_trait::async_trait]
-    impl Component for IdleService {
-        fn description(&self) -> crate::graph::ComponentDescription {
-            crate::graph::ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.descriptor
-        }
-        crate::passive_component_lifecycle!(start);
-        async fn stop(&mut self, _context: &crate::graph::StopContext) -> anyhow::Result<()> {
-            self.stops.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-        crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
-    }
-
-    #[async_trait::async_trait]
-    impl Service for IdleService {
-        async fn run(&mut self) -> anyhow::Result<()> {
-            std::future::pending().await
-        }
-    }
+    use crate::graph::{ComponentId, LifecyclePolicy};
+    use crate::test_fixtures::scripted::graph_source;
+    use drasi_scripted_components::{Hook, Scripts};
 
     async fn shutdown_after_accepted_revision_change() -> anyhow::Result<()> {
         let id = ComponentId::generate();
-        let stops = Arc::new(AtomicUsize::new(0));
-        let mut graph = Graph::builder("shutdown-revision")
-            .service(
+        let scripts = Scripts::new();
+        let idle = scripts.script("idle");
+        let (specification, component_type) = graph_source(id.clone());
+        let mut graph = Graph::builder(scripts.instance().as_str())
+            .component(
                 super::super::ComponentName::try_new("idle")?,
-                Box::new(IdleService {
-                    descriptor: ComponentDescriptor::try_new(id.clone(), vec![])?,
-                    stops: stops.clone(),
-                }),
+                specification,
+                component_type,
             )
             .build()?;
         let run = graph.start()?;
@@ -1141,7 +792,7 @@ mod tests {
         )
         .await??;
         assert!(change.await?.0 > revision.0);
-        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert_eq!(idle.count(Hook::Stop), 1);
         Ok(())
     }
 
@@ -1157,17 +808,17 @@ mod tests {
 
     async fn shutdown_after_external_cancellation() -> anyhow::Result<()> {
         for _ in 0..8 {
-            let stops = Arc::new(AtomicUsize::new(0));
-            let graph = Graph::builder("external-cancellation")
-                .service(
+            let scripts = Scripts::new();
+            let idle = scripts.script("idle");
+            let (specification, component_type) = graph_source(ComponentId::generate());
+            let graph = Graph::builder(scripts.instance().as_str())
+                .component(
                     super::super::ComponentName::try_new("idle")?,
-                    Box::new(IdleService {
-                        descriptor: ComponentDescriptor::try_new(ComponentId::generate(), vec![])?,
-                        stops: stops.clone(),
-                    }),
+                    specification,
+                    component_type,
                 )
                 .build()?;
-            let entry = Entry::new(graph, "external-cancellation");
+            let entry = Entry::new(graph, scripts.instance().as_str());
             let handle = entry.ready().await?;
             let control = handle.control();
             assert_eq!(
@@ -1178,8 +829,10 @@ mod tests {
                 OperationSummary::Completed
             );
             control.cancel();
-            entry.shutdown(&[]).await?;
-            assert_eq!(stops.load(Ordering::SeqCst), 1);
+            let limit = std::time::Duration::from_secs(5);
+            let deadline = OperationDeadline::new("instance", "shutdown", limit)?;
+            entry.shutdown(&deadline).await?;
+            assert_eq!(idle.count(Hook::Stop), 1);
         }
         Ok(())
     }
@@ -1198,7 +851,7 @@ mod tests {
 
     async fn shutdown_outcome_joins_failed_graph_driver() -> anyhow::Result<()> {
         let core = crate::DrasiLib::builder()
-            .with_shutdown_timeout_ms(2_000)
+            .with_definition_yaml("version: 1\ninstance: {shutdownTimeoutMs: 2000}")
             .build()
             .await?;
         let entry = core.instance_graph.entry.lock().unwrap().clone().unwrap();

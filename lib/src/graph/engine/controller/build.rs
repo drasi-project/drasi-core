@@ -1,0 +1,271 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! What the first object of a component and a staged one have in common: the scope in which
+//! their hooks run, the settings with their values, and the build.
+
+use drasi_contracts::{
+    contract::{graph_side::GraphSide, ComponentObject},
+    sync::{Poisoned, RwLockExt},
+};
+
+use super::*;
+use crate::graph::{
+    component_stores::ComponentStore,
+    component_type::{open_store, ToBuild, TypeDescription},
+    engine::{specification, ComponentSpecification, CreationCheck, ResourceHandle},
+    ComponentCreationError, ResourceId, ResourceSpecification,
+};
+
+/// The log, the metrics and the trace of an operation on a component.
+pub(super) struct OperationScope {
+    observations: Arc<crate::observability::ComponentObservations>,
+    execution: crate::observability::ExecutionScope,
+    span: tracing::Span,
+}
+
+impl OperationScope {
+    /// What the observations of the hooks have as their parent.
+    pub(super) fn parent(&self) -> crate::observability::ExecutionContext {
+        self.execution.context().clone()
+    }
+
+    /// Runs the operation in this scope, until `registration` is aborted.
+    pub(super) async fn run<T>(
+        self,
+        future: BoxFuture<'static, T>,
+        registration: futures::future::AbortRegistration,
+    ) -> Result<T, Aborted> {
+        let future = self.execution.scope(future.instrument(self.span));
+        Abortable::new(self.observations.scope(future), registration).await
+    }
+}
+
+/// What the graph gives to each build of an object of one component.
+pub(super) struct BuildContext {
+    node: NodeSnapshot,
+    instance_id: Arc<str>,
+    graph_id: Arc<str>,
+    declarations: BTreeMap<ResourceId, ResourceSpecification>,
+    resources: BTreeMap<ResourceId, ResourceHandle>,
+    creation_check: Result<Option<Arc<dyn CreationCheck>>, Poisoned>,
+    of_the_change: bool,
+}
+
+type Settings = BTreeMap<Arc<str>, serde_json::Value>;
+
+impl BuildContext {
+    pub(super) fn new(graph: &Graph, index: usize) -> Self {
+        Self {
+            node: graph.nodes[index].clone(),
+            instance_id: graph.execution_scope.clone(),
+            graph_id: graph.snapshot.id.clone(),
+            declarations: graph.snapshot.resources.clone(),
+            resources: graph.resource_handles.clone(),
+            creation_check: graph
+                .creation_check
+                .read_checked("creation check")
+                .map(|check| check.clone()),
+            // From the apply on, the graph has the configuration of the change.
+            of_the_change: graph.open_change.as_ref().is_some_and(|open| {
+                matches!(
+                    open.phase,
+                    OpenChangePhase::Applying | OpenChangePhase::Applied
+                )
+            }),
+        }
+    }
+
+    /// The build is one of the open change, which is still prepared.
+    pub(super) fn prepares_the_change(mut self) -> Self {
+        self.of_the_change = true;
+        self
+    }
+
+    fn failed(&self, error: ComponentCreationError) -> GraphError {
+        GraphError::Creation {
+            component: self.node.descriptor.id().clone(),
+            disposition: error.disposition,
+            source: error.source,
+        }
+    }
+
+    /// The settings with the value of each reference, checked for a build.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault of the specification, a value that cannot be resolved until
+    /// `deadline`, and what the component type or this process refuses.
+    pub(super) async fn settings(
+        &self,
+        specification: &ComponentSpecification,
+        component_type: &dyn TypeDescription,
+        deadline: tokio::time::Instant,
+        identity: &super::super::execution::Identity,
+    ) -> GraphResult<Settings> {
+        let id = self.node.descriptor.id();
+        specification::validate_specification(
+            specification,
+            component_type,
+            &self.declarations,
+            &self.resources,
+        )
+        .map_err(|error| super::super::addition::validation_failure(id, error))?;
+        let schema = &component_type.descriptor().configuration;
+        let settings = tokio::time::timeout_at(
+            deadline,
+            schema.resolve_values(&specification.configuration, &self.resources),
+        )
+        .await
+        .map_err(|_| identity.interrupted("configuration resolution timeout"))?
+        .map_err(|error| self.failed(error))?;
+        let refused = |source| GraphError::Creation {
+            component: id.clone(),
+            disposition: FailureDisposition::Terminal,
+            source,
+        };
+        specification::check_for_build(specification, &settings, |settings| {
+            component_type.check_settings(settings)
+        })
+        .map_err(|source| refused(source.context("the component type refuses the settings")))?;
+        // Check point 2: what this process provides (5.5).
+        let check = self.creation_check.as_ref();
+        let check = check.map_err(|poisoned| refused((*poisoned).into()))?;
+        if let Some(check) = check {
+            check.check(id, self.of_the_change).map_err(refused)?;
+        }
+        Ok(settings)
+    }
+
+    /// Builds an object, and with `opens` opens the store of the component for it first.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the store or of the build, and one when both together take
+    /// longer than until `deadline`.
+    pub(super) async fn build(
+        &self,
+        component_type: &dyn TypeDescription,
+        specification: &Arc<ComponentSpecification>,
+        settings: Settings,
+        graph_side: Option<Arc<dyn GraphSide>>,
+        opens: Option<&ComponentStore>,
+        (deadline, limit): (tokio::time::Instant, std::time::Duration),
+    ) -> GraphResult<ComponentObject> {
+        let built = async {
+            if let Some(store) = opens {
+                open_store(store, &self.graph_id, specification, &self.resources).await?;
+            }
+            let built = component_type.build(ToBuild {
+                instance_id: self.instance_id.clone(),
+                name: self.node.name.clone(),
+                specification: specification.clone(),
+                settings,
+                graph_side,
+            });
+            let built = built.await;
+            // Without an object no `dispose` closes it.
+            if let (Err(_), Some(store)) = (&built, opens) {
+                if let Err(error) = store.close(false).await {
+                    let id = self.node.descriptor.id();
+                    log::error!("The store of {id} did not close: {error}");
+                }
+            }
+            built
+        };
+        tokio::time::timeout_at(deadline, built)
+            .await
+            .map_err(|error| GraphError::Creation {
+                component: self.node.descriptor.id().clone(),
+                disposition: FailureDisposition::Retryable,
+                source: anyhow::Error::new(error)
+                    .context(format!("component construction exceeded {limit:?}")),
+            })?
+            .map_err(|error| self.failed(error))
+    }
+}
+
+impl Operations {
+    /// The scope of an operation on the object `generation` of the component at `index`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the telemetry cannot be bound.
+    pub(super) fn scope(
+        &self,
+        graph: &Graph,
+        index: usize,
+        generation: ComponentGeneration,
+    ) -> GraphResult<OperationScope> {
+        let slot = &graph.components[index];
+        let node = &graph.nodes[index];
+        let generation = generation.0;
+        let telemetry = &graph.observability.telemetry;
+        let specification = graph.snapshot.specifications.get(&slot.id);
+        let scoped = crate::observability::ScopedComponent::described(
+            node.role,
+            &node.descriptor,
+            specification.map(|specification| specification.implementation.name.as_ref()),
+        );
+        let observations = telemetry
+            .observations(scoped.clone(), generation)
+            .map_err(|error| component_error(node, "bind operation telemetry", error.into()))?;
+        if let Some(specification) = specification {
+            observations
+                .bind_implementation(&specification.implementation)
+                .map_err(|error| {
+                    component_error(node, "bind implementation telemetry", error.into())
+                })?;
+        }
+        let of_the_graph = |operation| {
+            crate::observability::TelemetryScope::graph(
+                graph.execution_scope.clone(),
+                graph.snapshot.id.clone(),
+            )
+            .map_err(|error| component_error(node, operation, error.into()))
+        };
+        let execution = crate::observability::ExecutionScope::new(
+            self.lifecycle_contexts
+                .get(&index)
+                .cloned()
+                .unwrap_or_else(crate::observability::ExecutionContext::current),
+        )
+        .with_component(
+            of_the_graph("bind execution scope")?.scoped(scoped.clone()),
+            generation,
+        )
+        .with_adapter(telemetry.context_adapter().cloned())
+        .with_required_transport(telemetry.policy().distributed_tracing_required())
+        .with_plugin_telemetry(Some(
+            telemetry
+                .plugin_binding(
+                    of_the_graph("bind plugin scope")?.scoped(scoped),
+                    generation,
+                    "component",
+                    graph.observability.logging.clone(),
+                )
+                .map_err(|error| component_error(node, "bind plugin telemetry", error.into()))?,
+        ));
+        let span = tracing::info_span!("graph_component",
+            instance_id = %graph.execution_scope,
+            component_id = %slot.id,
+            component_role = node.role.as_str(),
+            generation);
+        Ok(OperationScope {
+            observations,
+            execution,
+            span,
+        })
+    }
+}

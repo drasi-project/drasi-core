@@ -34,25 +34,9 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
         .iter()
         .map(|resource| &resource.id)
         .collect();
-    if desired.recovery_requirements.iter().any(|requirement| {
-        requirement.guarantees.is_empty() || !ids.contains(&requirement.subscriber)
-    }) {
-        return Err(topology(
-            "recovery assertion requires a known subscriber and at least one guarantee",
-        ));
-    }
-    if desired
-        .subscriptions
-        .iter()
-        .any(|(from, to)| from == to || !ids.contains(to))
-        || desired
-            .readiness_required
-            .iter()
-            .any(|id| !ids.contains(id))
-        || desired.component_resources.iter().any(|(id, values)| {
-            !ids.contains(id) || values.iter().any(|value| !resources.contains(value))
-        })
-        || desired.component_plugins.keys().any(|id| !ids.contains(id))
+    if desired.component_resources.iter().any(|(id, values)| {
+        !ids.contains(id) || values.iter().any(|value| !resources.contains(value))
+    }) || desired.component_plugins.keys().any(|id| !ids.contains(id))
         || desired
             .resource_configurations
             .keys()
@@ -74,7 +58,7 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
                 || spec.completion != node.completion
             {
                 return Err(topology(
-                    "factory specification and desired interface disagree",
+                    "component specification and desired interface disagree",
                 ));
             }
         }
@@ -91,9 +75,9 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
 pub(in crate::graph) fn validate_bootstrap_relationships(
     ids: &BTreeMap<ComponentId, usize>,
     nodes: &[NodeSnapshot],
-    edges: &[EdgeSnapshot],
+    edges: &[DesiredRelationship],
 ) -> GraphResult<()> {
-    let is_bootstrap = |edge: &EdgeSnapshot| {
+    let is_bootstrap = |edge: &DesiredRelationship| {
         nodes[ids[&edge.definition.from.component]]
             .descriptor
             .ports()
@@ -103,7 +87,7 @@ pub(in crate::graph) fn validate_bootstrap_relationships(
                     && port.kind() == crate::graph::engine::PortKind::Bootstrap
             })
     };
-    let mut subscribers: BTreeMap<&ComponentId, Vec<&EdgeSnapshot>> = BTreeMap::new();
+    let mut subscribers: BTreeMap<&ComponentId, Vec<&DesiredRelationship>> = BTreeMap::new();
     for edge in edges.iter().filter(|edge| is_bootstrap(edge)) {
         subscribers
             .entry(&edge.definition.to.component)

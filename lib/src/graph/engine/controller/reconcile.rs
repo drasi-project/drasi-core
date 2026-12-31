@@ -13,20 +13,21 @@
 // limitations under the License.
 
 use super::super::{
-    recovery, resolve, validate_unbound_relationship, ComponentConstruction, DesiredComponent,
-    DesiredPipe, DesiredRelationship, DesiredTopology, EdgeDefinition, EdgeSnapshot,
-    ImplementationIdentity, ResourceHandle, ResourceSpecification, TopologyBindings,
+    resolve, validate_unbound_relationship, ComponentConstruction, DesiredComponent,
+    DesiredTopology, EdgeDefinition, ImplementationIdentity, ResourceHandle, TopologyBindings,
 };
 use super::*;
 use crate::graph::{
-    ComponentFactory, ComponentRole, ComponentUpdateData, ComponentUpdateExecution,
-    ComponentUpdateMode, DependencyWait, PipeProvider, PortDirection, RemovalPolicy,
-    ResourceConstructor, ResourceId, ResourcePurpose,
+    ComponentRole, ComponentUpdateExecution, DependencyWait, PortDirection, RemovalPolicy,
+    ResourceConstructor, ResourceId,
 };
+use crate::management::UpdatePlan;
+use drasi_contracts::contract::Loss;
 use std::future::Future;
 
 mod commit;
 mod execute;
+mod kept;
 mod prepare;
 mod preview;
 mod realize;
@@ -39,16 +40,14 @@ pub(super) use execute::execute;
 pub(super) use prepare::Prepared;
 use prepare::*;
 use preview::*;
-pub(super) use preview::{check_protected, preview, preview_with_updates};
+pub(super) use preview::{preview, preview_with_updates};
 pub use preview::{DesiredMutation, ReconciliationPreview};
 use realize::*;
 pub use report::ReconciliationReport;
 pub(in crate::graph) use validate::validate_bootstrap_relationships;
 pub(crate) use validate::validate_definition;
-#[cfg(test)]
-pub(super) use waits::quiesce;
 use waits::*;
-pub(super) use waits::{drive, resume, settle_propagated_stops};
+pub(super) use waits::{resume, settle_failure_stops, settle_operations, stop_again};
 
 #[cfg(test)]
 mod tests;
@@ -76,16 +75,6 @@ impl GraphControl {
         preview: ReconciliationPreview,
         bindings: TopologyBindings,
     ) -> GraphResult<ReconciliationReport> {
-        self.reconcile_with_activation(preview, bindings, None)
-            .await
-    }
-
-    pub(crate) async fn reconcile_with_activation(
-        &self,
-        preview: ReconciliationPreview,
-        bindings: TopologyBindings,
-        activation: Option<(ComponentId, crate::graph::instance::StartupCancellation)>,
-    ) -> GraphResult<ReconciliationReport> {
         self.observe_control("reconcile")?
             .run_control(async {
                 self.require_configuration_write()?;
@@ -95,15 +84,11 @@ impl GraphControl {
                         preview,
                         bindings,
                         management_access: self.management_access,
-                        activation,
                         reply,
                     })
                     .await
                     .map_err(|_| GraphError::ControllerClosed)?;
                 let report = result.await.map_err(|_| GraphError::ControllerClosed)??;
-                if report.committed {
-                    self.refresh_dependencies().await?;
-                }
                 Ok(report)
             })
             .await

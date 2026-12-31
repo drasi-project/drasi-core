@@ -3,9 +3,33 @@
 
 //! Durable author-assessed update intent, separate from authoring input.
 
+use drasi_contracts::contract::Loss;
 use serde::{Deserialize, Serialize};
 
-use crate::graph::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
+use crate::graph::{ComponentId, ComponentSpecification};
+
+/// The plan of an accepted update: what the change loses, as the component type answered
+/// (G6). Everything that the graph does for the update follows from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatePlan {
+    /// What the change loses.
+    pub loses: Loss,
+    /// The change also makes the component wait, and nothing is lost: the same
+    /// object is stopped, gets its settings and is started. A new object starts anyway.
+    pub restarts: bool,
+}
+
+impl UpdatePlan {
+    /// The plan of a change that loses `loses`, and that makes the component wait when
+    /// `is_restarted`.
+    pub fn new(loses: Loss, is_restarted: bool) -> Self {
+        Self {
+            loses,
+            restarts: is_restarted && loses == Loss::None,
+        }
+    }
+}
 
 /// Authoring description retained to resolve an interrupted accepted update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16,7 +40,7 @@ use crate::graph::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
     deny_unknown_fields
 )]
 pub enum ComponentUpdateDefinition {
-    /// A registered factory recipe, without resolved secrets or runtime handles.
+    /// A registered component type recipe, without resolved secrets or runtime handles.
     Component(ComponentSpecification),
 }
 
@@ -30,8 +54,8 @@ pub struct AcceptedComponentUpdate {
     pub component_id: ComponentId,
     /// Stable execution identity across retries and process recovery.
     pub operation_id: String,
-    /// Exact author-provided strategy accepted by the owner.
-    pub plan: ComponentUpdatePlan,
+    /// What the update loses.
+    pub plan: UpdatePlan,
     /// Previously accepted recipe.
     pub current: ComponentUpdateDefinition,
     /// Newly accepted recipe.
@@ -43,11 +67,6 @@ impl AcceptedComponentUpdate {
         anyhow::ensure!(
             !self.operation_id.is_empty() && self.operation_id.len() <= 1024,
             "accepted update has an invalid operation identity"
-        );
-        anyhow::ensure!(
-            self.plan.data == crate::graph::ComponentUpdateData::Preserve
-                || self.plan.mode == crate::graph::ComponentUpdateMode::Recreate,
-            "stored data reconstruction requires Recreate"
         );
         let (
             ComponentUpdateDefinition::Component(current),
@@ -84,9 +103,9 @@ impl AcceptedComponentUpdate {
 
 /// One component's one-time operation an accepted request carries that is
 /// executed after the request is committed: the erasure of everything a
-/// component the request deletes holds, and the `replace` or `restart`
-/// directive (7.5) of a component the request gives no planned update (a
-/// planned update carries those itself). Like an
+/// component the request deletes holds, and what a directive of the change asks for a
+/// component to which the request gives no planned update (a planned update carries it
+/// itself). Like an
 /// accepted update it is the journal entry's own record: it is incomplete
 /// until [`super::ConfigurationSession::complete_updates`] marks its
 /// operation, so it runs once.
@@ -105,9 +124,13 @@ pub struct AcceptedDirective {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DirectiveAction {
-    /// Recreate it (`replace`).
+    /// Build a new object for it, which goes on with the data (`replace`). The child
+    /// instance that runs the component plans it. For a component of the instance itself it
+    /// says that there was no object to replace.
     Replace,
-    /// Restart it without reconstruction (`restart`).
+    /// Throw its data away and begin again (`begin_again`), as for `Replace`.
+    BeginAgain,
+    /// Stop the object that it has, because the change makes it wait, and start it again.
     Restart,
     /// Erase everything the deleted component holds.
     Erase,

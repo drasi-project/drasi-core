@@ -71,16 +71,6 @@ pub struct NodeSnapshot {
     pub role: ComponentRole,
     pub completion: Option<ReactionCompletion>,
     pub output_streams: BTreeMap<PortId, StreamId>,
-    pub input_merge: InputMergePolicy,
-}
-
-#[derive(Debug, Clone)]
-pub struct EdgeSnapshot {
-    pub definition: EdgeDefinition,
-    pub capabilities: PipeCapabilities,
-    pub policy: RelationshipPolicy,
-    pub resources: BTreeMap<ResourceId, ResourcePurpose>,
-    pub pipe: DesiredPipe,
 }
 
 #[derive(Debug, Clone)]
@@ -88,9 +78,7 @@ pub struct GraphSnapshot {
     pub id: Arc<str>,
     pub revision: GraphRevision,
     pub nodes: Arc<[NodeSnapshot]>,
-    pub edges: Arc<[EdgeSnapshot]>,
-    pub requirements: PipeRequirements,
-    pub recovery_requirements: Vec<super::super::RecoveryRequirement>,
+    pub edges: Arc<[DesiredRelationship]>,
     pub lifecycle_policies: BTreeMap<ComponentId, LifecyclePolicy>,
     pub specifications: BTreeMap<ComponentId, ComponentSpecification>,
     pub external_bindings: BTreeMap<ComponentId, BindingToken>,
@@ -100,28 +88,16 @@ pub struct GraphSnapshot {
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub unbound_relationships: Arc<[DesiredRelationship]>,
-    /// Data subscriptions implemented by ordinary source/query/reaction hosts.
-    pub subscriptions: Arc<[(ComponentId, ComponentId)]>,
-    pub readiness_required: BTreeSet<ComponentId>,
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
     /// What each component's entry names that the graph does not have yet:
     /// the component does not start until a request resolves it.
     pub awaiting: BTreeMap<ComponentId, BTreeSet<super::topology::AwaitedPart>>,
+    /// The log of a logged graph; none for a memory graph.
+    pub(crate) log: Option<super::topology::LogOfGraph>,
 }
 
 impl GraphSnapshot {
-    pub(in crate::graph) fn has_input_definition(&self, component: &ComponentId) -> bool {
-        self.edges
-            .iter()
-            .any(|e| &e.definition.to.component == component)
-            || self
-                .unbound_relationships
-                .iter()
-                .any(|e| &e.definition.to.component == component)
-            || self.subscriptions.iter().any(|(_, to)| to == component)
-    }
-
     /// Whether a relationship connects bootstrap ports rather than data ports.
     pub fn is_bootstrap_relationship(&self, edge: &EdgeDefinition) -> bool {
         self.nodes
@@ -147,10 +123,9 @@ impl GraphSnapshot {
             )
             .filter(|edge| !self.is_bootstrap_relationship(edge))
             .map(|edge| (&edge.from.component, &edge.to.component))
-            .chain(self.subscriptions.iter().map(|(from, to)| (from, to)))
     }
 
-    /// Immediate upstream components, including host-managed subscriptions.
+    /// Immediate upstream components.
     /// Unresolved producer identities remain visible until supplied or removed.
     pub fn data_dependencies(&self, component: &ComponentId) -> BTreeSet<ComponentId> {
         self.data_connections()

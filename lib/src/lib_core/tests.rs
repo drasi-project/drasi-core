@@ -13,11 +13,9 @@
 // limitations under the License.
 
 use super::*;
-use crate::{definition::GraphDefinition, management::Request};
 
 async fn create_test_server() -> DrasiLib {
     DrasiLib::builder()
-        .with_test_query_factory()
         .with_id("test-server")
         .build()
         .await
@@ -30,11 +28,7 @@ async fn create_test_server() -> DrasiLib {
 
 #[tokio::test]
 async fn test_build_minimal_instance() {
-    let result = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("test")
-        .build()
-        .await;
+    let result = DrasiLib::builder().with_id("test").build().await;
     assert!(result.is_ok(), "Minimal DrasiLib build should succeed");
 }
 
@@ -81,7 +75,6 @@ async fn test_start_then_stop() {
 #[tokio::test]
 async fn test_get_config_returns_runtime_config() {
     let core = DrasiLib::builder()
-        .with_test_query_factory()
         .with_id("config-test")
         .build()
         .await
@@ -91,40 +84,8 @@ async fn test_get_config_returns_runtime_config() {
 }
 
 #[tokio::test]
-async fn test_component_graph_returns_graph_backed_read_facade() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("graph-test")
-        .build()
-        .await
-        .expect("Failed to build");
-
-    let graph = core.component_graph();
-    let snapshot = graph.snapshot().await.unwrap();
-    assert_eq!(snapshot.instance_id, "graph-test");
-    assert_eq!(
-        core.inspect_inventory()
-            .await
-            .unwrap()
-            .scopes
-            .values()
-            .filter(|scope| scope.owner.is_none())
-            .count(),
-        1
-    );
-    assert!(graph
-        .inspector()
-        .unwrap()
-        .snapshot()
-        .desired
-        .nodes
-        .iter()
-        .all(|node| node.descriptor.id().as_str() != "__inspection_projection__"));
-}
-
-#[tokio::test]
 async fn test_builder_returns_drasi_lib_builder() {
-    let builder = DrasiLib::builder().with_test_query_factory();
+    let builder = DrasiLib::builder();
     let result = builder.with_id("builder-test").build().await;
     assert!(
         result.is_ok(),
@@ -138,153 +99,69 @@ async fn test_builder_returns_drasi_lib_builder() {
 
 mod snapshot_tests {
     use super::*;
-    use crate::builder::QueryConfigBuilder;
-    use crate::graph::ComponentBatch;
-    use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
 
-    /// A graph component of plugin `kind` whose configuration is `properties`.
-    struct ConfiguredComponent {
-        descriptor: crate::graph::ComponentDescriptor,
-        properties: serde_json::Value,
+    use crate::test_fixtures::scripted::{self, REACTION, SOURCE};
+    use crate::{Bootstrap, DrasiLibBuilder, Entry, Query};
+    use drasi_continuous_model_query::continuous_query::ContinuousQuery;
+    use drasi_scripted_components::Scripts;
+
+    /// A source that does not start, configured with `properties`.
+    fn propertied_source(properties: serde_json::Value) -> Entry {
+        scripted::source(false).setting("setting", properties)
     }
 
-    impl ConfiguredComponent {
-        fn new(
-            kind: &str,
-            port: crate::graph::PortDescriptor,
-            properties: serde_json::Value,
-        ) -> Self {
-            let descriptor = crate::graph::ComponentDescriptor::try_new(
-                drasi_core_types::ComponentId::generate(),
-                vec![port],
-            )
-            .expect("component descriptor")
-            .with_plugin_identity(drasi_contracts::PluginIdentity {
-                id: kind.into(),
-                version: "1.0.0".into(),
-            })
-            .expect("plugin identity");
-            Self {
-                descriptor,
-                properties,
-            }
-        }
+    /// Adds the source `pg-source` with `properties` that name a secret and a
+    /// value of the environment, and the query `q1` that reads it. The host has
+    /// no secret store, so the source is not built.
+    async fn add_propertied_source(core: &DrasiLib, properties: serde_json::Value) {
+        core.add_source("pg-source", propertied_source(properties))
+            .await
+            .unwrap();
+        core.add_continuous_model("q1", query("MATCH (n) RETURN n", "pg-source"))
+            .await
+            .unwrap();
     }
 
-    #[async_trait::async_trait]
-    impl crate::graph::Component for ConfiguredComponent {
-        fn description(&self) -> crate::graph::ComponentDescription {
-            crate::graph::ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &crate::graph::ComponentDescriptor {
-            &self.descriptor
-        }
-        fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-            Ok(self.properties.clone())
-        }
-        crate::passive_component_lifecycle!();
-    }
-
-    #[async_trait::async_trait]
-    impl crate::graph::Source for ConfiguredComponent {
-        async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
-            std::future::pending().await
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl crate::graph::Reaction for ConfiguredComponent {
-        fn completion(&self) -> crate::graph::ReactionCompletion {
-            crate::graph::ReactionCompletion::Accepted
-        }
-        async fn handle(&mut self, _input: crate::graph::InputEnvelope) -> anyhow::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// A `test-postgres` graph source configured with `properties`.
-    fn propertied_source(name: &str, properties: serde_json::Value) -> ComponentBatch {
-        use crate::graph::{
-            GraphChangeCodec, LifecyclePolicy, PipeRequirements, PortDescriptor, PortDirection,
-            PortId, StreamId,
-        };
-        let port = PortId::try_new("out").expect("source port");
-        let source = ConfiguredComponent::new(
-            "test-postgres",
-            PortDescriptor::new(
-                port.clone(),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            ),
-            properties,
-        );
-        let id = source.descriptor.id().clone();
-        ComponentBatch::builder()
-            .lifecycle_policy(id.clone(), LifecyclePolicy { auto_start: false })
-            .source(
-                drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-                Box::new(source),
-            )
-            .bind_stream(
-                crate::graph::Endpoint::new(id.clone(), port),
-                StreamId::try_new(format!("{id}/out")).expect("source stream"),
-            )
-            .build()
-            .expect("source batch")
-    }
-
-    /// Add a `test-http` graph reaction configured with `properties`, reading `query`.
+    /// Adds a reaction that does not start, configured with `properties`,
+    /// reading `query`.
     async fn add_propertied_reaction(
         core: &DrasiLib,
         name: &str,
         query: &str,
         properties: serde_json::Value,
     ) {
-        use crate::graph::{
-            PipeRequirements, PortDescriptor, PortDirection, PortId, QueryChangeCodec,
-        };
-        let port = PortId::try_new("in").expect("reaction port");
-        let reaction = ConfiguredComponent::new(
-            "test-http",
-            PortDescriptor::new(
-                port.clone(),
-                PortDirection::Input,
-                QueryChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            ),
-            properties,
-        );
-        let input = crate::graph::Endpoint::new(reaction.descriptor.id().clone(), port);
-        core.add_graph_reaction(name, &[query], false, Box::new(reaction), input)
+        let entry = scripted::reaction(&[query], false).setting("setting", properties);
+        scripted::declared(core, name, core.add_reaction(name, entry))
             .await
             .unwrap();
+    }
+
+    /// A Continuous Query of `source` that does not start.
+    fn query(text: &str, source: &str) -> Query {
+        Query::cypher(text)
+            .input(source)
+            .bootstrap(Bootstrap::None)
+            .auto_start(false)
+    }
+
+    /// A builder of the instance `id` with the scripted components and the
+    /// Continuous Query.
+    fn instance(id: &str) -> DrasiLibBuilder {
+        scripted::builder(&Scripts::of(id)).with_component::<ContinuousQuery>()
     }
 
     // -- Test helpers --
 
     async fn build_core_with_components() -> DrasiLib {
-        // Queries read graph outputs; pg-source stays a standalone Source.
-        let (builder, _app_source) = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("snapshot-test")
-            .with_components(propertied_source(
+        // The query reads app-source; pg-source stays a standalone Source.
+        let core = instance("snapshot-test")
+            .with_source(
                 "pg-source",
-                serde_json::json!({"host": "localhost", "port": 5432}),
-            ))
-            .with_application_source("app-source");
-        let core = builder
-            .build_with_queries([QueryConfigBuilder::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
+                propertied_source(serde_json::json!({"host": "localhost", "port": 5432})),
             )
-            .query("MATCH (n:Person) RETURN n.name")
-            .enable_bootstrap(false)
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("app-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build()])
+            .with_source("app-source", scripted::source(true))
+            .with_continuous_model("q1", query("MATCH (n:Person) RETURN n.name", "app-source"))
+            .build()
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -298,27 +175,20 @@ mod snapshot_tests {
         core
     }
 
-    /// The configuration DrasiLib captured from the component `name`.
+    /// The settings that DrasiLib gives back of the component `name`.
     async fn properties(core: &DrasiLib, name: &str) -> serde_json::Map<String, serde_json::Value> {
-        let id = core.component(name).await.unwrap().id;
-        let publication = core.graph_runtime.control().unwrap().registry_snapshot();
-        let Some(crate::graph::CapturedComponentConfiguration::Available { values }) =
-            publication.component_configuration(&id)
-        else {
-            panic!("{name} has no captured configuration");
-        };
-        values.as_object().cloned().unwrap_or_default()
+        let (_, entry) = core.component_entry(name).unwrap();
+        let mut config = entry.config.unwrap_or_default();
+        match config.remove("setting") {
+            Some(serde_json::Value::Object(properties)) => properties,
+            other => panic!("the properties of {name} are {other:?}"),
+        }
     }
 
-    /// The `autoStart` that the graph view reports for the component `name`.
-    async fn auto_start(core: &DrasiLib, name: &str) -> bool {
-        let graph = core.graph().await.unwrap();
-        let node = graph
-            .nodes
-            .iter()
-            .find(|node| node.name.as_ref().map(|n| n.as_str()) == Some(name))
-            .unwrap_or_else(|| panic!("{name} should be in the graph"));
-        node.metadata["autoStart"] == "true"
+    /// The `autoStart` that the entry of the component `name` has.
+    fn auto_start(core: &DrasiLib, name: &str) -> bool {
+        let (_, entry) = core.component_entry(name).unwrap();
+        entry.auto_start.unwrap_or(true)
     }
 
     // -- Tests --
@@ -330,11 +200,8 @@ mod snapshot_tests {
 
         let snapshot = core.graph().await.unwrap();
 
-        assert_eq!(snapshot.instance_id, "test-server");
-        assert!(snapshot
-            .nodes
-            .iter()
-            .all(|node| node.id.component_id().is_none()));
+        assert!(snapshot.components.is_empty());
+        assert!(snapshot.connections.is_empty());
         assert!(core
             .components(crate::status::ComponentFilter::all())
             .await
@@ -356,9 +223,8 @@ mod snapshot_tests {
                 .unwrap()
                 .id()
         );
-        // The program supplied this source as an object: it has no kind.
-        assert_eq!(pg_source.kind, None);
-        assert!(!auto_start(&core, "pg-source").await);
+        assert_eq!(pg_source.kind.as_deref(), Some(SOURCE));
+        assert!(!auto_start(&core, "pg-source"));
         let properties = properties(&core, "pg-source").await;
         assert_eq!(
             properties.get("host"),
@@ -373,12 +239,9 @@ mod snapshot_tests {
 
         let name = crate::ComponentName::try_new("q1").unwrap();
         let id = core.component("q1").await.unwrap().id;
-        let query = core
-            .get_continuous_model_config_by_name(&name)
-            .await
-            .unwrap()
-            .into_query()
-            .expect("query form");
+        let (_, query) = core.component_entry("q1").unwrap();
+        let query_id = query.id.clone();
+        let config = query.config.unwrap_or_default();
 
         assert_eq!(
             &id,
@@ -388,15 +251,19 @@ mod snapshot_tests {
                 .unwrap()
                 .id()
         );
-        assert_eq!(query.id, id);
-        assert_eq!(query.name, name);
-        assert_eq!(query.query, "MATCH (n:Person) RETURN n.name");
+        assert_eq!(query_id, Some(id));
+        assert_eq!(core.component("q1").await.unwrap().name, name.as_str());
+        assert_eq!(
+            config.get("query"),
+            Some(&serde_json::json!("MATCH (n:Person) RETURN n.name"))
+        );
         let app_source = core.component("app-source").await.unwrap();
+        assert_eq!(
+            core.component("q1").await.unwrap().dependencies,
+            vec![app_source.id]
+        );
         assert!(
-            query
-                .inputs
-                .iter()
-                .any(|s| s.component.as_id() == Some(&app_source.id)),
+            serde_json::to_value(&query.inputs).unwrap() == serde_json::json!(["app-source"]),
             "Query should reference app-source"
         );
     }
@@ -407,8 +274,7 @@ mod snapshot_tests {
 
         let reaction = core.component("http-reaction").await.unwrap();
 
-        // The program supplied this reaction as an object: it has no kind.
-        assert_eq!(reaction.kind, None);
+        assert_eq!(reaction.kind.as_deref(), Some(REACTION));
         assert_eq!(
             reaction.dependencies,
             vec![core.component("q1").await.unwrap().id]
@@ -424,90 +290,9 @@ mod snapshot_tests {
     }
 
     #[tokio::test]
-    async fn snapshot_includes_dependency_edges() {
+    async fn snapshot_includes_source_to_query_edge() {
         let core = build_core_with_components().await;
-
-        let snapshot = core.graph().await.unwrap();
-
-        // Should have edges: source→query (Feeds) and query→reaction (Feeds)
-        assert!(
-            !snapshot.edges.is_empty(),
-            "Snapshot should include dependency edges"
-        );
-        let source_id = core.component("app-source").await.unwrap().id;
         let query_id = core.component("q1").await.unwrap().id;
-
-        // Check source→query edge exists
-        let has_source_to_query = snapshot.edges.iter().any(|e| {
-            e.from == crate::graph::GraphEntityId::Component(source_id.clone())
-                && e.to == crate::graph::GraphEntityId::Component(query_id.clone())
-        });
-        assert!(
-            has_source_to_query,
-            "Should have edge from app-source to q1"
-        );
-    }
-
-    #[tokio::test]
-    async fn snapshot_includes_query_to_reaction_edge() {
-        let core = build_core_with_components().await;
-        let snapshot = core.graph().await.unwrap();
-        let query_id = core.component("q1").await.unwrap().id;
-        let reaction_id = core.component("http-reaction").await.unwrap().id;
-
-        let edge = |from: &crate::ComponentId, to: &crate::ComponentId| {
-            snapshot
-                .edges
-                .iter()
-                .filter(|e| {
-                    e.from == crate::graph::GraphEntityId::Component(from.clone())
-                        && e.to == crate::graph::GraphEntityId::Component(to.clone())
-                })
-                .map(|e| e.relationship.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            edge(&query_id, &reaction_id),
-            vec![crate::component_graph::RelationshipKind::Feeds],
-            "Should have one edge from q1 to http-reaction"
-        );
-        assert_eq!(
-            edge(&reaction_id, &query_id),
-            vec![crate::component_graph::RelationshipKind::SubscribesTo],
-            "http-reaction should subscribe to q1"
-        );
-    }
-
-    #[tokio::test]
-    async fn snapshot_includes_source_to_pipeline_query_edge() {
-        use crate::graph::{ComponentId, Endpoint, PortId};
-        let core = build_core_with_components().await;
-        let source_id = core.component("pg-source").await.unwrap().id;
-        let query_id = ComponentId::generate();
-        let pipeline = core
-            .pipeline()
-            .unwrap()
-            .graph_source(Endpoint::new(
-                source_id.clone(),
-                PortId::try_new("out").unwrap(),
-            ))
-            .unwrap()
-            .query(
-                QueryConfigBuilder::cypher(
-                    drasi_core_types::ComponentName::try_new("pipeline-query")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n:Person) RETURN n.name")
-                .enable_bootstrap(false)
-                .with_input_by_id(source_id.clone())
-                .auto_start(false)
-                .build()
-                .with_assigned_id(query_id.clone()),
-            );
-        core.apply(Request::merge(GraphDefinition::new()))
-            .provide(pipeline.build().unwrap())
-            .await
-            .unwrap();
 
         let snapshot = core.graph().await.unwrap();
         assert!(core
@@ -518,26 +303,14 @@ mod snapshot_tests {
             .unwrap()
             .iter()
             .any(|query| query.id == query_id));
-        let edge = |from: &ComponentId, to: &ComponentId| {
-            snapshot
-                .edges
-                .iter()
-                .filter(|e| {
-                    e.from == crate::graph::GraphEntityId::Component(from.clone())
-                        && e.to == crate::graph::GraphEntityId::Component(to.clone())
-                })
-                .map(|e| e.relationship.clone())
-                .collect::<Vec<_>>()
-        };
+        let connections = snapshot.connections.iter();
+        let connections: Vec<_> = connections.map(ToString::to_string).collect();
         assert_eq!(
-            edge(&source_id, &query_id),
-            vec![crate::component_graph::RelationshipKind::Feeds],
-            "pg-source should feed the pipeline query"
-        );
-        assert_eq!(
-            edge(&query_id, &source_id),
-            vec![crate::component_graph::RelationshipKind::SubscribesTo],
-            "the pipeline query should subscribe to pg-source"
+            connections,
+            [
+                "q1.out -> http-reaction.in: connected",
+                "app-source.out -> q1.app-source: connected",
+            ]
         );
         core.shutdown().await.result.unwrap();
     }
@@ -564,39 +337,15 @@ mod snapshot_tests {
 
     #[tokio::test]
     async fn snapshot_multiple_sources_and_reactions() {
-        let (builder, _s2) = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("multi-test")
-            .with_components(propertied_source(
+        let core = instance("multi-test")
+            .with_source(
                 "src-a",
-                serde_json::json!({"host": "localhost"}),
-            ))
-            .with_application_source("src-b");
-        let core = builder
-            .build_with_queries([
-                QueryConfigBuilder::cypher(
-                    drasi_core_types::ComponentName::try_new("qa").expect("fixture component name"),
-                )
-                .query("MATCH (n:A) RETURN n")
-                .enable_bootstrap(false)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("src-b")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
-                QueryConfigBuilder::cypher(
-                    drasi_core_types::ComponentName::try_new("qb").expect("fixture component name"),
-                )
-                .query("MATCH (n:B) RETURN n")
-                .enable_bootstrap(false)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("src-b")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
-            ])
+                propertied_source(serde_json::json!({"host": "localhost"})),
+            )
+            .with_source("src-b", scripted::source(true))
+            .with_continuous_model("qa", query("MATCH (n:A) RETURN n", "src-b"))
+            .with_continuous_model("qb", query("MATCH (n:B) RETURN n", "src-b"))
+            .build()
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -630,7 +379,7 @@ mod snapshot_tests {
         );
         assert!(
             sources.iter().any(|s| s.name == "src-b"),
-            "src-b (application source) should be listed"
+            "src-b should be listed"
         );
     }
 
@@ -640,7 +389,7 @@ mod snapshot_tests {
 
         // The reaction was added with auto_start=false
         assert!(
-            !auto_start(&core, "http-reaction").await,
+            !auto_start(&core, "http-reaction"),
             "Reaction auto_start should be captured as false"
         );
     }
@@ -652,28 +401,13 @@ mod snapshot_tests {
         let raw_config = serde_json::json!({
             "host": "db.example.com",
             "port": 5432,
-            "password": { "kind": "secret", "name": "DB_PASSWORD" },
-            "sslMode": { "kind": "EnvironmentVariable", "name": "SSL_MODE", "default": "prefer" }
+            "password": "${secret:DB_PASSWORD}",
+            "sslMode": "${env:SSL_MODE:-prefer}"
         });
 
-        let core = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("raw-config-test")
-            .with_allow_external_component_ids(true)
-            .with_components(propertied_source("pg-source", raw_config))
-            .build_with_queries([QueryConfigBuilder::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("pg-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build()])
-            .await
-            .unwrap();
+        let core = instance("raw-config-test").build().await.unwrap();
         core.start().await.unwrap();
+        add_propertied_source(&core, raw_config).await;
 
         let src_properties = properties(&core, "pg-source").await;
 
@@ -687,15 +421,13 @@ mod snapshot_tests {
         // Secret reference preserved (not resolved to plaintext)
         assert_eq!(
             src_properties.get("password"),
-            Some(&serde_json::json!({"kind": "secret", "name": "DB_PASSWORD"}))
+            Some(&serde_json::json!("${secret:DB_PASSWORD}"))
         );
 
         // Environment variable reference preserved (not resolved)
         assert_eq!(
             src_properties.get("sslMode"),
-            Some(
-                &serde_json::json!({"kind": "EnvironmentVariable", "name": "SSL_MODE", "default": "prefer"})
-            )
+            Some(&serde_json::json!("${env:SSL_MODE:-prefer}"))
         );
     }
 
@@ -703,28 +435,16 @@ mod snapshot_tests {
     async fn snapshot_preserves_secret_references_in_reaction_properties() {
         let raw_config = serde_json::json!({
             "endpoint": "https://api.example.com/webhook",
-            "apiKey": { "kind": "secret", "name": "API_KEY" },
+            "apiKey": "${secret:API_KEY}",
             "retryCount": 3,
-            "timeout": { "kind": "EnvironmentVariable", "name": "TIMEOUT_MS", "default": "5000" }
+            "timeout": "${env:TIMEOUT_MS:-5000}"
         });
 
         // First, create a graph source so the query has something to reference
-        let (builder, _source) = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("raw-config-reaction-test")
-            .with_application_source("pg-source");
-        let core = builder
-            .build_with_queries([QueryConfigBuilder::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .enable_bootstrap(false)
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("pg-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build()])
+        let core = instance("raw-config-reaction-test")
+            .with_source("pg-source", scripted::source(true))
+            .with_continuous_model("q1", query("MATCH (n) RETURN n", "pg-source"))
+            .build()
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -735,15 +455,13 @@ mod snapshot_tests {
         // Secret reference preserved
         assert_eq!(
             rxn_properties.get("apiKey"),
-            Some(&serde_json::json!({"kind": "secret", "name": "API_KEY"}))
+            Some(&serde_json::json!("${secret:API_KEY}"))
         );
 
         // Env var reference preserved
         assert_eq!(
             rxn_properties.get("timeout"),
-            Some(
-                &serde_json::json!({"kind": "EnvironmentVariable", "name": "TIMEOUT_MS", "default": "5000"})
-            )
+            Some(&serde_json::json!("${env:TIMEOUT_MS:-5000}"))
         );
 
         // Static values preserved
@@ -767,21 +485,10 @@ mod snapshot_tests {
             "sslMode": "prefer"
         });
 
-        let core = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("camelcase-test")
-            .with_allow_external_component_ids(true)
-            .with_components(propertied_source("pg-source", raw_config))
-            .build_with_queries([QueryConfigBuilder::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("pg-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build()])
+        let core = instance("camelcase-test")
+            .with_source("pg-source", propertied_source(raw_config))
+            .with_continuous_model("q1", query("MATCH (n) RETURN n", "pg-source"))
+            .build()
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -810,32 +517,17 @@ mod snapshot_tests {
             "host": "db.example.com",
             "port": 5432,
             "database": "${DB_NAME:-mydb}",
-            "password": { "kind": "secret", "name": "DB_PASSWORD" },
-            "sslMode": { "kind": "EnvironmentVariable", "name": "SSL_MODE", "default": "prefer" },
+            "password": "${secret:DB_PASSWORD}",
+            "sslMode": "${env:SSL_MODE:-prefer}",
             "tables": [
                 { "name": "users", "keys": ["id"] },
                 { "name": "orders", "keys": ["order_id"] }
             ]
         });
 
-        let core = DrasiLib::builder()
-            .with_test_query_factory()
-            .with_id("mixed-config-test")
-            .with_allow_external_component_ids(true)
-            .with_components(propertied_source("pg-source", raw_config))
-            .build_with_queries([QueryConfigBuilder::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("pg-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build()])
-            .await
-            .unwrap();
+        let core = instance("mixed-config-test").build().await.unwrap();
         core.start().await.unwrap();
+        add_propertied_source(&core, raw_config).await;
 
         let properties = properties(&core, "pg-source").await;
 
@@ -856,13 +548,11 @@ mod snapshot_tests {
         );
         assert_eq!(
             restored.get("password"),
-            Some(&serde_json::json!({"kind": "secret", "name": "DB_PASSWORD"}))
+            Some(&serde_json::json!("${secret:DB_PASSWORD}"))
         );
         assert_eq!(
             restored.get("sslMode"),
-            Some(
-                &serde_json::json!({"kind": "EnvironmentVariable", "name": "SSL_MODE", "default": "prefer"})
-            )
+            Some(&serde_json::json!("${env:SSL_MODE:-prefer}"))
         );
         assert_eq!(
             restored.get("tables"),

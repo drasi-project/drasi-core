@@ -18,38 +18,22 @@ use std::{
 };
 
 use crate::graph::{
-    BindingState, ComponentFailure, ComponentGeneration, ComponentId, ConfigurationValue,
-    DataAvailability, DesiredPipe, DesiredRelationship, EdgeDefinition, GraphRevision,
-    GraphSnapshot, ImplementationIdentity, NodeSnapshot, ObservedComponent, ObservedGraph,
-    ObservedRelationship, ObservedResource, PipeCapabilities, PipeProvider, PluginIdentity, PortId,
-    ResourceId, ResourcePurpose, ResourceSpecification,
+    ComponentId, ConfigurationValue, GraphRevision, GraphSnapshot, ImplementationIdentity,
+    NodeSnapshot, ObservedComponent, ObservedGraph, ObservedResource, PluginIdentity, ResourceId,
+    ResourceSpecification,
 };
 
 /// The identity of an entity in one graph's inspection.
-///
-/// Pipes use full port endpoints; host subscriptions use component pairs in a
-/// separate namespace.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum GraphEntityId {
     /// A graph component.
     Component(ComponentId),
-    /// A DrasiLib instance root, by instance ID.
-    Instance(String),
     /// A graph resource.
     Resource(ResourceId),
     /// A particular plugin ID/version pair.
     Plugin(PluginIdentity),
     /// A plugin across all its versions, by plugin ID.
     PluginFamily(Arc<str>),
-    /// A pipe between two port endpoints.
-    Pipe(EdgeDefinition),
-    /// A host subscription between two components.
-    Subscription {
-        /// The producer.
-        from: ComponentId,
-        /// The subscriber.
-        to: ComponentId,
-    },
 }
 
 pub(in crate::graph) fn encode_entity_key(value: &str) -> String {
@@ -57,21 +41,12 @@ pub(in crate::graph) fn encode_entity_key(value: &str) -> String {
 }
 
 impl GraphEntityId {
-    /// Returns the component ID of a [`Self::Component`] entity.
-    pub fn component_id(&self) -> Option<&ComponentId> {
-        match self {
-            Self::Component(id) => Some(id),
-            _ => None,
-        }
-    }
-
     /// Returns the entity's stable, collision-free graph-as-data key. Each identifier is encoded
     /// separately, so delimiters in user identifiers cannot alias another entity.
     /// Component keys are exactly their UUIDs. Other entity kinds are namespaced.
     pub fn key(&self) -> String {
         match self {
             Self::Component(id) => id.as_str().to_owned(),
-            Self::Instance(id) => format!("v1:instance:{}", encode_entity_key(id)),
             Self::Resource(id) => format!("resource:{}", encode_entity_key(id.as_str())),
             Self::Plugin(identity) => format!(
                 "v1:plugin:{}:{}",
@@ -79,18 +54,6 @@ impl GraphEntityId {
                 encode_entity_key(&identity.version),
             ),
             Self::PluginFamily(id) => format!("v1:plugin-family:{}", encode_entity_key(id)),
-            Self::Pipe(edge) => format!(
-                "v1:pipe:{}:{}:{}:{}",
-                encode_entity_key(edge.from.component.as_str()),
-                encode_entity_key(edge.from.port.as_str()),
-                encode_entity_key(edge.to.component.as_str()),
-                encode_entity_key(edge.to.port.as_str()),
-            ),
-            Self::Subscription { from, to } => format!(
-                "v1:subscription:{}:{}",
-                encode_entity_key(from.as_str()),
-                encode_entity_key(to.as_str()),
-            ),
         }
     }
 }
@@ -112,16 +75,14 @@ pub enum GraphEntityKind {
     Plugin,
     /// A plugin across its versions.
     PluginFamily,
-    /// A pipe or host subscription.
-    Pipe,
 }
 
-/// How a component was constructed, without configuration values or factory handles.
+/// How a component was constructed, without configuration values or component type handles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComponentEntityConstruction {
-    /// From a registered factory.
+    /// From a registered component type.
     Factory {
-        /// The factory's implementation identity.
+        /// The component type's implementation identity.
         implementation: ImplementationIdentity,
         /// The version of the configuration format.
         configuration_version: u32,
@@ -137,7 +98,7 @@ pub struct ComponentEntity {
     /// The desired node, including its complete declared port and schema interfaces.
     pub desired: NodeSnapshot,
     /// The component's kind, `<publisher>.<role>/<name>`; `None` for a
-    /// component a program built without a factory. Its role is
+    /// component a program built without a component type. Its role is
     /// `desired.role`.
     pub kind: Option<Arc<str>>,
     /// How the component was constructed.
@@ -151,7 +112,7 @@ pub struct ComponentEntity {
 impl ComponentEntity {
     /// Returns the plugin the component comes from, if known.
     ///
-    /// It prefers authoritative host observations, then explicit factory
+    /// It prefers authoritative host observations, then explicit component type
     /// provenance, then the wrapped instance's descriptor. No identity is
     /// inferred from types.
     pub fn plugin_identity(&self) -> Option<&PluginIdentity> {
@@ -220,120 +181,6 @@ impl PluginFamilyEntity {
     }
 }
 
-/// How a data path is carried.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PipeRepresentation {
-    /// A graph pipe from a [`PipeProvider`].
-    GraphProvider,
-    /// A subscription that a component host executes.
-    HostSubscription,
-}
-
-/// A graph pipe in a [`GraphTopology`].
-#[derive(Debug, Clone)]
-pub struct PipeEntity {
-    /// The declared relationship.
-    pub relationship: DesiredRelationship,
-    /// Negotiated capabilities of a configured edge, absent for an unbound declaration.
-    pub capabilities: Option<PipeCapabilities>,
-    /// The resources the pipe uses, with their roles.
-    pub resources: BTreeMap<ResourceId, ResourcePurpose>,
-    /// A retained relationship with no configured edge. This does not describe
-    /// provider binding success; consult `binding()` for the observed state.
-    pub declared_only: bool,
-    /// The observed binding, if any.
-    pub observed: Option<ObservedRelationship>,
-}
-
-impl PipeEntity {
-    /// Returns how the data path is carried.
-    pub fn representation(&self) -> PipeRepresentation {
-        PipeRepresentation::GraphProvider
-    }
-
-    /// Returns the observed binding state; `Declared` when not observed.
-    pub fn binding(&self) -> BindingState {
-        self.observed
-            .as_ref()
-            .map_or(BindingState::Declared, |state| state.binding)
-    }
-
-    /// Returns the observed data availability; `Unknown` when not observed.
-    pub fn availability(&self) -> DataAvailability {
-        self.observed
-            .as_ref()
-            .map_or(DataAvailability::Unknown, |state| state.availability)
-    }
-
-    /// Returns the observed binding generation, if any.
-    pub fn generation(&self) -> Option<u64> {
-        self.observed.as_ref().map(|state| state.generation)
-    }
-
-    /// Returns the observed binding failure, with its original local cause.
-    ///
-    /// Graph-as-data emits only its phase.
-    pub fn failure(&self) -> Option<&ComponentFailure> {
-        self.observed
-            .as_ref()
-            .and_then(|state| state.failure.as_ref())
-    }
-}
-
-/// A configured data subscription that a component host executes.
-///
-/// This is a pipe entity for topology, not a [`PipeProvider`] instance.
-/// No ports, capacity, capabilities or binding state are inferred.
-#[derive(Debug, Clone)]
-pub struct SubscriptionPipeEntity {
-    /// The producer.
-    pub from: ComponentId,
-    /// The subscriber.
-    pub to: ComponentId,
-    /// The producer's observed state, if any.
-    pub producer_observed: Option<ObservedComponent>,
-    /// The subscriber's observed state, if any.
-    pub subscriber_observed: Option<ObservedComponent>,
-    /// Declared readiness gating, not confirmation of current peer readiness.
-    pub producer_requires_downstream_ready: bool,
-    /// Declared readiness gating of the subscriber.
-    pub subscriber_requires_downstream_ready: bool,
-}
-
-impl SubscriptionPipeEntity {
-    /// Returns how the data path is carried.
-    pub fn representation(&self) -> PipeRepresentation {
-        PipeRepresentation::HostSubscription
-    }
-
-    /// Returns the producer's observed generation, if any.
-    pub fn producer_generation(&self) -> Option<ComponentGeneration> {
-        self.producer_observed
-            .as_ref()
-            .map(|state| state.generation)
-    }
-
-    /// Returns the subscriber's observed generation, if any.
-    pub fn subscriber_generation(&self) -> Option<ComponentGeneration> {
-        self.subscriber_observed
-            .as_ref()
-            .map(|state| state.generation)
-    }
-
-    /// Returns whether the producer has started, from the published startup
-    /// state; current peer readiness is not in the snapshot.
-    pub fn producer_started(&self) -> Option<bool> {
-        self.producer_observed.as_ref().map(|state| state.started)
-    }
-
-    /// Returns whether the subscriber has started, from the published startup
-    /// state; current peer readiness is not in the snapshot.
-    pub fn subscriber_started(&self) -> Option<bool> {
-        self.subscriber_observed.as_ref().map(|state| state.started)
-    }
-}
-
 /// An entity of a [`GraphTopology`].
 #[derive(Debug, Clone)]
 pub enum GraphEntity {
@@ -345,10 +192,6 @@ pub enum GraphEntity {
     Plugin(PluginEntity),
     /// A plugin across its versions.
     PluginFamily(PluginFamilyEntity),
-    /// A graph pipe.
-    Pipe(PipeEntity),
-    /// A host subscription.
-    SubscriptionPipe(SubscriptionPipeEntity),
 }
 
 impl GraphEntity {
@@ -359,7 +202,6 @@ impl GraphEntity {
             Self::Resource(_) => GraphEntityKind::Resource,
             Self::Plugin(_) => GraphEntityKind::Plugin,
             Self::PluginFamily(_) => GraphEntityKind::PluginFamily,
-            Self::Pipe(_) | Self::SubscriptionPipe(_) => GraphEntityKind::Pipe,
         }
     }
 }
@@ -367,43 +209,15 @@ impl GraphEntity {
 /// The kind of a [`GraphEntityLink`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GraphEntityLinkKind {
-    /// A declared resource, component-provider, configuration or pipe dependency.
+    /// A declared resource, component-provider or configuration dependency.
     UsesResource,
     /// Component -> the plugin version it comes from.
     DependsOnPlugin,
     /// Plugin version -> unversioned plugin family, without lifecycle coupling.
     VersionOfPlugin,
-    /// Subscriber -> pipe -> producer. Descriptive data dependency only; this
+    /// Subscriber -> producer, by a connection. Descriptive data dependency only; this
     /// does not imply required creation, activation or failure coupling.
     DependsOnData,
-    /// Producer component -> pipe, naming the component's output port.
-    PipeInput {
-        /// The producer's output port.
-        port: PortId,
-    },
-    /// Pipe -> subscriber component, naming the component's input port.
-    PipeOutput {
-        /// The subscriber's input port.
-        port: PortId,
-    },
-    /// Producer component -> host subscription pipe. No port is declared.
-    SubscriptionInput,
-    /// Host subscription pipe -> subscriber component. No port is declared.
-    SubscriptionOutput,
-}
-
-impl GraphEntityLinkKind {
-    /// Returns whether the link is a dependency (resource, plugin or data),
-    /// rather than an adjacency or pipe endpoint.
-    pub fn is_dependency(&self) -> bool {
-        matches!(
-            self,
-            Self::UsesResource
-                | Self::DependsOnPlugin
-                | Self::VersionOfPlugin
-                | Self::DependsOnData
-        )
-    }
 }
 
 /// A directed link between two entities of a [`GraphTopology`].
@@ -422,7 +236,7 @@ pub struct GraphEntityLink {
 /// Local observations retain their original failure references.
 ///
 /// Declared connection links may reference absent components. Their identities
-/// are retained rather than inventing placeholder components or pipe providers.
+/// are retained rather than inventing placeholder components.
 #[derive(Debug, Clone)]
 pub struct GraphTopology {
     /// The graph's ID.
@@ -445,7 +259,7 @@ impl GraphTopology {
     ) -> impl Iterator<Item = &'a GraphEntityLink> {
         self.links
             .iter()
-            .filter(move |link| &link.from == dependent && link.kind.is_dependency())
+            .filter(move |link| &link.from == dependent)
     }
 
     /// Returns the dependency links to `dependency`.
@@ -453,9 +267,7 @@ impl GraphTopology {
         &'a self,
         dependency: &'a GraphEntityId,
     ) -> impl Iterator<Item = &'a GraphEntityLink> {
-        self.links
-            .iter()
-            .filter(move |link| &link.to == dependency && link.kind.is_dependency())
+        self.links.iter().filter(move |link| &link.to == dependency)
     }
 
     pub(crate) fn new(desired: &GraphSnapshot, observed: &ObservedGraph) -> Self {
@@ -514,34 +326,6 @@ impl GraphTopology {
                 .nodes
                 .insert(entity_id, GraphEntity::Component(entity));
         }
-        for (from, to) in desired.subscriptions.iter() {
-            let id = GraphEntityId::Subscription {
-                from: from.clone(),
-                to: to.clone(),
-            };
-            topology.nodes.insert(
-                id.clone(),
-                GraphEntity::SubscriptionPipe(SubscriptionPipeEntity {
-                    from: from.clone(),
-                    to: to.clone(),
-                    producer_observed: observed.components.get(from).cloned(),
-                    subscriber_observed: observed.components.get(to).cloned(),
-                    producer_requires_downstream_ready: desired.readiness_required.contains(from),
-                    subscriber_requires_downstream_ready: desired.readiness_required.contains(to),
-                }),
-            );
-            topology.links.insert(GraphEntityLink {
-                from: GraphEntityId::Component(from.clone()),
-                to: id.clone(),
-                kind: GraphEntityLinkKind::SubscriptionInput,
-            });
-            topology.links.insert(GraphEntityLink {
-                from: id.clone(),
-                to: GraphEntityId::Component(to.clone()),
-                kind: GraphEntityLinkKind::SubscriptionOutput,
-            });
-            topology.insert_data_dependencies(id, from, to);
-        }
         for (id, resource) in &desired.resources {
             topology.nodes.insert(
                 GraphEntityId::Resource(id.clone()),
@@ -593,96 +377,15 @@ impl GraphTopology {
                 GraphEntity::PluginFamily(family),
             );
         }
-        for edge in desired.edges.iter() {
-            topology.insert_pipe(PipeEntity {
-                relationship: DesiredRelationship {
-                    definition: edge.definition.clone(),
-                    policy: edge.policy.clone(),
-                    pipe: edge.pipe.clone(),
-                },
-                capabilities: Some(edge.capabilities.clone()),
-                resources: edge.resources.clone(),
-                declared_only: false,
-                observed: observed.relationships.get(&edge.definition).cloned(),
-            });
-        }
-        for relationship in desired.unbound_relationships.iter() {
-            if topology
-                .nodes
-                .contains_key(&GraphEntityId::Pipe(relationship.definition.clone()))
-            {
-                continue;
-            }
-            let resources = match &relationship.pipe {
-                DesiredPipe::Retained(config) => config.resource_dependencies(),
-                DesiredPipe::Qos(config) => config.resource_dependencies(),
-                DesiredPipe::Ranked(config) => config.resource_dependencies(),
-                DesiredPipe::External { resources, .. } => resources.clone(),
-                DesiredPipe::Bounded { .. }
-                | DesiredPipe::ByteBounded(_)
-                | DesiredPipe::Broadcast { .. } => BTreeMap::new(),
-            };
-            topology.insert_pipe(PipeEntity {
-                relationship: relationship.clone(),
-                capabilities: None,
-                resources,
-                declared_only: true,
-                observed: observed
-                    .relationships
-                    .get(&relationship.definition)
-                    .cloned(),
+        let waiting = desired.unbound_relationships.iter();
+        for connection in desired.edges.iter().chain(waiting) {
+            let edge = &connection.definition;
+            topology.links.insert(GraphEntityLink {
+                from: GraphEntityId::Component(edge.to.component.clone()),
+                to: GraphEntityId::Component(edge.from.component.clone()),
+                kind: GraphEntityLinkKind::DependsOnData,
             });
         }
         topology
-    }
-
-    fn insert_pipe(&mut self, pipe: PipeEntity) {
-        let definition = &pipe.relationship.definition;
-        let id = GraphEntityId::Pipe(definition.clone());
-        self.links.insert(GraphEntityLink {
-            from: GraphEntityId::Component(definition.from.component.clone()),
-            to: id.clone(),
-            kind: GraphEntityLinkKind::PipeInput {
-                port: definition.from.port.clone(),
-            },
-        });
-        self.links.insert(GraphEntityLink {
-            from: id.clone(),
-            to: GraphEntityId::Component(definition.to.component.clone()),
-            kind: GraphEntityLinkKind::PipeOutput {
-                port: definition.to.port.clone(),
-            },
-        });
-        for resource in pipe.resources.keys() {
-            self.links.insert(GraphEntityLink {
-                from: id.clone(),
-                to: GraphEntityId::Resource(resource.clone()),
-                kind: GraphEntityLinkKind::UsesResource,
-            });
-        }
-        self.insert_data_dependencies(
-            id.clone(),
-            &definition.from.component,
-            &definition.to.component,
-        );
-        self.nodes.insert(id, GraphEntity::Pipe(pipe));
-    }
-
-    fn insert_data_dependencies(
-        &mut self,
-        pipe: GraphEntityId,
-        from: &ComponentId,
-        to: &ComponentId,
-    ) {
-        self.links.insert(GraphEntityLink {
-            from: GraphEntityId::Component(to.clone()),
-            to: pipe.clone(),
-            kind: GraphEntityLinkKind::DependsOnData,
-        });
-        self.links.insert(GraphEntityLink {
-            from: pipe,
-            to: GraphEntityId::Component(from.clone()),
-            kind: GraphEntityLinkKind::DependsOnData,
-        });
     }
 }

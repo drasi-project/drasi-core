@@ -12,7 +12,7 @@ pub struct ComponentConflict {
     pub name: ComponentName,
     /// The component's role.
     pub role: ComponentRole,
-    /// Its kind and version, for a component built by a factory.
+    /// Its kind and version, for a component built by a component type.
     pub implementation: Option<ImplementationIdentity>,
     pub plugin: Option<PluginIdentity>,
     pub realization: Option<RealizationState>,
@@ -85,6 +85,13 @@ impl GraphSnapshot {
         self.nodes.iter().find(|node| node.descriptor.id() == id)
     }
 
+    /// Whether the program supplied the object of this component, so that the graph can
+    /// never build another one.
+    pub(crate) fn has_a_supplied_object(&self, id: &ComponentId) -> bool {
+        let settings = self.specifications.get(id);
+        settings.is_none_or(|it| crate::application::supplied::is_supplied(&it.implementation))
+    }
+
     /// Look up a case-sensitive name in this coherent graph publication.
     /// Names are never interpreted as UUID references.
     pub fn component_by_name(&self, name: &ComponentName) -> Option<&NodeSnapshot> {
@@ -142,12 +149,8 @@ impl GraphControl {
 }
 
 impl Graph {
-    pub(super) fn check_identity_admission(
-        &self,
-        component: &ComponentId,
-        created: bool,
-    ) -> GraphResult<()> {
-        if !self.allow_external_component_ids && !created {
+    pub(super) fn check_identity_admission(&self, component: &ComponentId) -> GraphResult<()> {
+        if !self.allow_external_component_ids {
             return Err(GraphError::ExternalComponentId {
                 component: component.clone(),
             });
@@ -175,19 +178,6 @@ impl Graph {
         }
     }
 
-    pub(super) fn check_component_identity(
-        &self,
-        id: &ComponentId,
-        name: &ComponentName,
-    ) -> GraphResult<()> {
-        if let Some(node) = self.snapshot.component_by_id(id) {
-            return Err(GraphError::DuplicateComponentId {
-                existing: Box::new(self.snapshot.conflict(node, &self.observed())),
-            });
-        }
-        self.check_component_name(id, name)
-    }
-
     pub(super) fn check_component_name(
         &self,
         id: &ComponentId,
@@ -212,7 +202,7 @@ impl Graph {
         name: ComponentName,
     ) -> GraphResult<()> {
         let index = *self.ids.get(id).ok_or(GraphError::StaleGeneration)?;
-        if self.components[index].generation != generation {
+        if self.components[index].generation() != generation {
             return Err(GraphError::StaleGeneration);
         }
         self.check_component_name(id, &name)?;
@@ -232,6 +222,7 @@ impl Graph {
             .find(|node| node.descriptor.id() == id)
             .ok_or(GraphError::StaleGeneration)?;
         node.name = name.clone();
+        self.data_flow.renamed(id, name.as_str());
         self.nodes[index].name = name;
         self.snapshot.nodes = nodes.into();
         self.snapshot.revision = revision;

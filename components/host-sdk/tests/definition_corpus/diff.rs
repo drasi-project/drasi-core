@@ -852,16 +852,16 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             kind: Some(PipeKind::Broadcast),
             ..PipeEntry::default()
         });
-        let propagates = first
+        let rebinds = first
             .policy
             .as_ref()
-            .and_then(|policy| policy.propagate_failure.as_ref())
+            .and_then(|policy| policy.rebind_on_subscriber_replace.as_ref())
             .and_then(Setting::value)
             .copied()
             .unwrap_or(false);
         let mut policy = first.clone();
         policy.policy = Some(PolicyEntry {
-            propagate_failure: Some(Setting::Value(!propagates)),
+            rebind_on_subscriber_replace: Some(Setting::Value(!rebinds)),
             ..first.policy.clone().unwrap_or_default()
         });
         // Each also records the input fields the author wrote (3.13 rule 5).
@@ -879,7 +879,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             (
                 "change a policy key",
                 policy,
-                vec!["/policy/propagate_failure", "/authored"],
+                vec!["/policy/rebind_on_subscriber_replace", "/authored"],
             ),
         ] {
             if first.pipe.as_ref().and_then(|pipe| pipe.kind) != Some(PipeKind::Bounded)

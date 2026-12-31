@@ -3,21 +3,16 @@
 
 //! Compiling a definition into the desired state it describes (section 5).
 //!
-//! [`compile`](fn@compile) resolves every kind to a registered factory, matches entries
+//! [`compile`](fn@compile) resolves every kind to a registered component type, matches entries
 //! to the current components and assigns IDs, declares the stores and
 //! providers with their resource entries, turns each component's `config`
-//! into stored values with its derived settings, and resolves inputs,
-//! and bootstrap into connections. It changes nothing and
+//! into stored values, asks its component type for its ports and needs, and
+//! resolves inputs and bootstrap into connections. It changes nothing and
 //! reports every problem it finds at its place in the document.
 //!
-//! It then generates each source's admission journal, binds every
-//! factory's dependency slots to generated resource entries on the
-//! component's store and identity (5.3), and generates a scheduled source
-//! for each component whose factory asks for one (4.5). An entry exists only
-//! for a store something uses. The built-in kinds' slots are bound as 4.5
-//! says for each kind; a transaction's steps resolve among the registered
-//! factories; a durable time merge, middleware continuous model or
-//! transaction is read only through durable `qos` pipes.
+//! It then binds the slots of every component to generated resource
+//! entries on the component's store and identity (5.3). An entry exists only
+//! for a store something uses.
 //!
 //! Environment and parameter references are resolved with the values of
 //! this run before anything is compiled; the compiled state holds the
@@ -26,7 +21,7 @@
 //! written is refused.
 //!
 //! The authored facts the desired state keeps as written (the configuration
-//! record, `defaults`, `instance` and the declared providers) are kept in
+//! record, `graph`, `defaults`, `instance` and the declared providers) are kept in
 //! normal form (3.13), which the compile works out as it goes
 //! ([`normalize`](fn@normalize) returns it), so that a definition and its
 //! normal form compile to one desired state and an export reads it back.
@@ -43,41 +38,43 @@ use super::error::Location;
 use super::registry::{ProviderDescriptor, ProviderRegistry};
 use super::settings::Settings;
 use super::{
-    ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition,
-    ResourceRole, RoleSection, StateStoreDefault, DERIVED_KEYWORD,
+    ComponentEntry, DefinitionError, DefinitionIssue, GraphDefinition, ResourceRole, RoleSection,
+    StateStoreDefault,
 };
-use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
+use crate::application::supplied::is_supplied;
+use crate::graph::{
+    self as g,
+    component_type::{TypeDescription, CONTINUOUS_QUERY},
+    ComponentTypeRegistry,
+};
 use crate::management::references::{self, Run};
-use drasi_contracts::configuration_change::SnapshotsBinding;
+use drasi_contracts::definition::{instead_of_removed_key, Defaults, KeyPlace, UNKNOWN_KEY};
 
 use crate::management::{
     AuthoredField, ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance,
     DesiredProvider, IdentityBinding, InputField, ReferenceAddress, ReferenceSite, ResourceOrigin,
 };
 
-mod generated;
+mod cycles;
 mod inputs;
 mod isolation;
-mod normal;
+pub(super) mod normal;
 mod predictable;
 mod providers;
-mod recovery;
 mod settings;
 mod slots;
-mod steps;
 #[cfg(test)]
 pub(crate) mod tests;
 mod values;
+mod whole_graph;
 
-pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
+pub(crate) use inputs::{data_port, only_data_port, only_port, policy};
 pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND};
 pub(super) use normal::{input_entry, secret_reference};
 use predictable::placeholder_id;
+pub(crate) use values::for_check;
 pub(crate) use values::CONFIGURATION_RESOURCE;
-pub(super) use values::{for_check, CheckedValues, ResolvedReference};
-
-/// The kinds DrasiLib generates itself; a definition never names one.
-pub(super) const INTERNAL_KINDS: [&str; 1] = [g::QUERY_SCHEDULED_KIND];
+pub(super) use values::{naming_references, ResolvedReference};
 
 /// What is wrong with `kind` written in the section of `role`: it is not
 /// written `<publisher>.<role>/<name>`, or it names another role.
@@ -106,12 +103,12 @@ pub fn host_prefix(owner: &str) -> String {
 
 /// What a definition is compiled against.
 ///
-/// Compiling reads the registered factories and, when the instance already
+/// Compiling reads the registered component types and, when the instance already
 /// has configuration, its current desired state; it changes neither.
 #[derive(Clone, Copy)]
 pub struct CompileContext<'a> {
-    /// The registered component factories.
-    pub factories: &'a FactoryRegistry,
+    /// The registered component types.
+    pub component_types: &'a ComponentTypeRegistry,
     /// The registry of the provider factories the host offers for stores,
     /// secret stores and identity providers, read once per compile.
     pub providers: &'a ProviderRegistry,
@@ -150,11 +147,11 @@ static NO_VALUES: BTreeMap<String, Value> = BTreeMap::new();
 static NO_PROVIDERS: LazyLock<ProviderRegistry> = LazyLock::new(ProviderRegistry::new);
 
 impl<'a> CompileContext<'a> {
-    /// A context with the registered `factories` and the instance's ID, no
+    /// A context with the registered `component types` and the instance's ID, no
     /// provider factories, no current state and no application components.
-    pub fn new(factories: &'a FactoryRegistry, instance_id: &'a str) -> Self {
+    pub fn new(component_types: &'a ComponentTypeRegistry, instance_id: &'a str) -> Self {
         Self {
-            factories,
+            component_types,
             providers: &NO_PROVIDERS,
             current: None,
             instance_id,
@@ -226,7 +223,7 @@ impl<'a> CompileContext<'a> {
 /// The definition is one that [`super::GraphDefinitionExt`] loaded: its
 /// structure is checked. Its environment and parameter references resolve
 /// with the process environment and the parameter values of `context`.
-/// Every component kind resolves to a factory in `context`, and each entry
+/// Every component kind resolves to a component type in `context`, and each entry
 /// keeps the ID of the current component it matches.
 ///
 /// # Errors
@@ -251,12 +248,12 @@ pub fn compile(
 /// The normal form of `definition` (3.13): the definition as written, with
 /// every `version` the host resolves filled in, every structural field the
 /// author wrote kept as written, inputs in their shortest form,
-/// `bootstrap` and `initialState` as rule 8 says, no `id` and no
+/// `bootstrap` as rule 8 says, no `id` and no
 /// `instance.id`, and secret references in their shortest spelling.
 /// References, parameters included, stay as written.
 ///
-/// Normalizing compiles the definition with the factories, provider
-/// factories and parameter values of `context`, to learn the versions and
+/// Normalizing compiles the definition with the component types, provider
+/// component types and parameter values of `context`, to learn the versions and
 /// ports it needs, and refuses a definition that does not compile. It does
 /// not need what only a run supplies: the program's application components,
 /// a temporary directory, or the instance the definition names.
@@ -325,7 +322,6 @@ pub(crate) struct Kept {
     pub(super) name: String,
     entry: ComponentEntry,
     pub(super) component: g::DesiredComponent,
-    journal: Option<inputs::Journal>,
     /// The connections into it in the current state, each with its
     /// producer's name.
     pub(super) reads: Vec<(String, g::EdgeDefinition)>,
@@ -337,22 +333,43 @@ pub(crate) struct Kept {
 /// `identity` resolves to the
 /// definition's entry, else to what the instance has: its components (by
 /// their stored IDs, ports and streams), its declared stores and providers
-/// and its parameters. The stored `defaults` and `instance` apply; the
-/// definition may write them only as they are.
+/// and its parameters. The stored `graph`, `defaults` and `instance` apply;
+/// the definition may write them only as they are.
 ///
 /// The result holds the instance-wide parts of the merged state (providers,
-/// parameters, `defaults`, `instance`) and, for the entries only, their
+/// parameters, `graph`, `defaults`, `instance`) and, for the entries only, their
 /// components, generated components, connections, resources and records;
 /// the caller lays it over the current state.
 ///
 /// # Errors
 ///
-/// As for [`compile_with_ids`]; also `instance` or `defaults` that differ
-/// from the stored ones, and a name an entry takes from a kept component.
+/// As for [`compile_with_ids`]; also `graph`, `instance` or `defaults` that
+/// differ from the stored ones, and a name an entry takes from a kept component.
 pub(crate) fn compile_merge(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
     ids: &mut g::ComponentIds,
+) -> Result<DesiredInstance, DefinitionError> {
+    merge(definition, context, ids, false)
+}
+
+/// The components of the current state of `context` that a compile now would bind or connect
+/// in another way, compiled again as [`compile_merge`] does it. The plugin of such a
+/// component was not installed when a part that it uses changed, and it is back (T4).
+pub(crate) fn match_with_plugins(
+    context: &CompileContext<'_>,
+    ids: &mut g::ComponentIds,
+) -> Result<DesiredInstance, DefinitionError> {
+    merge(&GraphDefinition::new(), context, ids, true)
+}
+
+/// `every_part`: the components are matched against every part of the graph, and not only
+/// against those that `definition` changes.
+fn merge(
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
+    ids: &mut g::ComponentIds,
+    every_part: bool,
 ) -> Result<DesiredInstance, DefinitionError> {
     let Some(current) = context.current else {
         return compile_with_ids(definition, context, ids);
@@ -361,6 +378,8 @@ pub(crate) fn compile_merge(
     let mut merged = definition.clone();
     merged.parameters = frame.parameters;
     merged.parameters.extend(definition.parameters.clone());
+    // The stored choice, also where the definition writes the same one in other words.
+    merged.graph = frame.graph;
     merged.instance = definition.instance.clone().or(frame.instance);
     merged.defaults = definition.defaults.clone().or(frame.defaults);
     for (name, group) in frame.isolation {
@@ -380,6 +399,12 @@ pub(crate) fn compile_merge(
         .filter(|name| !named.contains(name))
         .cloned()
         .collect();
+    let changed_stores: BTreeSet<&str> = definition
+        .state_stores
+        .iter()
+        .filter(|(name, entry)| frame.state_stores.get(*name).is_some_and(|it| it != *entry))
+        .map(|(name, _)| name.as_str())
+        .collect();
     for (name, entry) in frame.state_stores {
         if !named.contains(&name) {
             merged.state_stores.insert(name, entry);
@@ -396,7 +421,29 @@ pub(crate) fn compile_merge(
         }
     }
     let kept = kept(current, context.owner.is_some());
-    resolve_waits(definition, &mut merged, current, context)?;
+    let changed = named_components(definition, current);
+    let parts = match every_part {
+        true => merged.clone(),
+        false => definition.clone(),
+    };
+    let change = Change {
+        parts: &parts,
+        changed: &changed,
+        changed_stores: &changed_stores,
+        every_part,
+    };
+    match_again(&change, &mut merged, current, context)?;
+    let read = kept.iter().any(|reader| {
+        let mut reads = reader.reads.iter();
+        reads.any(|(_, edge)| changed.contains(&edge.from.component))
+    });
+    if read {
+        // The OUT ports of a producer follow from its settings, so only a compile gives them.
+        // It allocates no ID.
+        let parts = framed.clone();
+        let (next, _) = compile_into(&merged, context, None, Mode::Compile, &kept, parts)?;
+        lost_ports(&next, &kept, &mut merged, current, context)?;
+    }
     let (mut desired, _) = compile_into(&merged, context, Some(ids), Mode::Compile, &kept, framed)?;
     // A store or provider the merge keeps keeps its owner (4.7).
     for provider in &mut desired.providers {
@@ -411,6 +458,9 @@ pub(crate) fn compile_merge(
         }
     }
     let mut issues = Vec::new();
+    if let Some(written) = &definition.graph {
+        issues.extend(whole_graph::not_as_stored(written, current.graph.as_ref()));
+    }
     if definition.instance.is_some() && desired.instance != current.instance {
         issues.push(DefinitionIssue::new(
             "instance",
@@ -424,69 +474,22 @@ pub(crate) fn compile_merge(
         ));
     }
     if issues.is_empty() {
-        issues.extend(closed_cycles(definition, current, &desired));
-    }
-    if issues.is_empty() {
         Ok(desired)
     } else {
         Err(DefinitionError { issues })
     }
 }
 
-/// The data cycles the merge closes, each refused at an entry of the merge
-/// on it (`graph_topology.qnt`, rule "cycle"): a name a component waits for
-/// counts, since the merge that adds the part connects it.
-fn closed_cycles(
-    definition: &GraphDefinition,
-    current: &DesiredInstance,
-    compiled: &DesiredInstance,
-) -> Vec<DefinitionIssue> {
-    let merged = crate::management::apply::overlay(current, compiled.clone());
-    let Err(error) = merged.topology.validate_structure() else {
-        return Vec::new();
-    };
-    let message = error.to_string();
-    if !message.contains("cycle") {
-        return Vec::new();
-    }
-    let mut readers: BTreeMap<&g::ComponentId, BTreeSet<&g::ComponentId>> = BTreeMap::new();
-    for edge in &merged.topology.relationships {
-        readers
-            .entry(&edge.definition.from.component)
-            .or_default()
-            .insert(&edge.definition.to.component);
-    }
-    let on_cycle = |start: &g::ComponentId| {
-        let mut seen = BTreeSet::new();
-        let mut next: Vec<&g::ComponentId> =
-            readers.get(start).into_iter().flatten().copied().collect();
-        while let Some(id) = next.pop() {
-            if id == start {
-                return true;
-            }
-            if seen.insert(id) {
-                next.extend(readers.get(id).into_iter().flatten().copied());
-            }
-        }
-        false
-    };
-    definition
-        .components()
-        .filter(|(_, name, _)| {
-            compiled
-                .topology
-                .components
-                .iter()
-                .find(|component| component.name.as_str() == name.as_str())
-                .is_some_and(|component| on_cycle(component.descriptor.id()))
-        })
-        .map(|(section, name, _)| {
-            DefinitionIssue::new(
-                Location::root().key(section.key()).key(name).as_str(),
-                format!("the compiled graph is invalid: {message}"),
-            )
-        })
-        .collect()
+/// What [`match_again`] matches the kept components against.
+struct Change<'a> {
+    /// The parts that can end a wait.
+    parts: &'a GraphDefinition,
+    /// The components that the merge changes.
+    changed: &'a BTreeSet<g::ComponentId>,
+    /// The stores that the merge changes.
+    changed_stores: &'a BTreeSet<&'a str>,
+    /// Every part of the graph can end a wait or have changed.
+    every_part: bool,
 }
 
 /// Adds to `merged` the entry of each component of `current` that waits
@@ -494,17 +497,27 @@ fn closed_cycles(
 /// (`graph_topology.qnt`, T4): a producer or bootstrap provider by the name
 /// it waits for, a store, secret store or identity provider it is bound to
 /// that is absent, or a secret store or identity provider its scope lacks
-/// (the merge declares one of that role). Each is compiled again from its
+/// (the merge declares one of that role); or an OUT port of a producer that the merge changes
+/// (`changed`). So is each component that uses one of the `changed_stores`, whose entry the
+/// merge writes in another form: what the compiler derives from a store is then what a compile
+/// of the whole definition derives. One whose plugin is not installed is left to
+/// [`super::connect_without_plugins`], because the merge has no fault for it (T1). Each is compiled again from its
 /// export, so its wait is resolved
 /// by this request: the input is connected and bound to the part's ID, and
 /// what the compiler derives from the part is derived now. The graph never
 /// resolves a wait by itself.
-fn resolve_waits(
-    definition: &GraphDefinition,
+fn match_again(
+    change: &Change<'_>,
     merged: &mut GraphDefinition,
     current: &DesiredInstance,
     context: &CompileContext<'_>,
 ) -> Result<(), DefinitionError> {
+    let Change {
+        parts: definition,
+        changed,
+        changed_stores,
+        every_part,
+    } = *change;
     let names: BTreeSet<&str> = merged
         .components()
         .map(|(_, name, _)| name.as_str())
@@ -562,6 +575,7 @@ fn resolve_waits(
         if merged
             .section(section)
             .contains_key(component.name.as_str())
+            || super::has_no_plugin(context, component)
         {
             continue;
         }
@@ -572,9 +586,11 @@ fn resolve_waits(
             .map(|record| &record.awaiting);
         let producer = awaiting.is_some_and(|awaiting| {
             awaiting.inputs.iter().any(|input| {
-                crate::management::names_present(&input.entry, &names)
-                    || crate::management::awaited_store(&input.entry)
-                        .is_some_and(|store| definition.state_stores.contains_key(store))
+                names.contains(input.entry.from())
+                    || input
+                        .producer
+                        .as_ref()
+                        .is_some_and(|id| changed.contains(id))
             }) || awaiting
                 .bootstrap
                 .as_ref()
@@ -586,40 +602,247 @@ fn resolve_waits(
                     && (declared.contains(resource)
                         || crate::management::scope_role(resource)
                             .is_some_and(|role| scope.contains(&role)))
-            }) || awaiting
-                .is_some_and(|awaiting| awaiting.scope.iter().any(|role| scope.contains(role))));
-        if !producer && !resource {
+            }));
+        let store_changed = !changed_stores.is_empty()
+            && stores_of(current, component)
+                .iter()
+                .any(|store| changed_stores.contains(store.as_str()))
+            || every_part && is_bound_otherwise(current, component, context);
+        if !producer && !resource && !store_changed {
             continue;
         }
-        // A host's component is compiled again from the host's own export.
-        if let Some(owner) = context.owner {
-            let owned =
-                owned_export.get_or_insert_with(|| super::export_owned(current, context, owner));
-            if let Some(entry) = owned.section(section).get(component.name.as_str()) {
-                entries.push((section, component.name.to_string(), entry.clone()));
-            }
-            continue;
-        }
-        match super::export_component(current, context, id) {
-            Ok(super::ComponentExport::Entry(entry)) => {
-                entries.push((section, component.name.to_string(), entry))
-            }
-            Ok(super::ComponentExport::NoEntry(_)) => {}
-            Err(refused) => {
-                return Err(DefinitionError::single(
-                    Location::root()
-                        .key(section.key())
-                        .key(component.name.as_str())
-                        .as_str(),
-                    refused.to_string(),
-                ))
-            }
-        }
+        entries.extend(entry_again(current, context, component, &mut owned_export)?);
     }
-    for (section, name, entry) in entries {
+    // An input of such a component follows a producer that the merge renames.
+    let renamed: BTreeMap<&str, &str> = definition
+        .components()
+        .filter_map(|(_, name, entry)| {
+            let id = entry.id.as_ref()?;
+            let mut components = current.topology.components.iter();
+            let before = components.find(|component| component.descriptor.id() == id)?;
+            (before.name.as_str() != name).then_some((before.name.as_str(), name.as_str()))
+        })
+        .collect();
+    for (section, name, mut entry) in entries {
+        for input in &mut entry.inputs {
+            if let Some(name) = renamed.get(input.from()) {
+                *input.from_mut() = (*name).to_owned();
+            }
+        }
         merged.section_mut(section).insert(name, entry);
     }
     Ok(())
+}
+
+/// The components of `current` that `definition` has an entry of, by ID or by name.
+fn named_components(
+    definition: &GraphDefinition,
+    current: &DesiredInstance,
+) -> BTreeSet<g::ComponentId> {
+    let mut names = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for (_, name, entry) in definition.components() {
+        match &entry.id {
+            Some(id) => ids.insert(id.clone()),
+            None => names.insert(name.as_str()),
+        };
+    }
+    let components = current.topology.components.iter();
+    let components = components.filter(|component| names.contains(component.name.as_str()));
+    ids.extend(components.map(|component| component.descriptor.id().clone()));
+    ids
+}
+
+/// The entry of `component` as it stands, to compile it again: a host's component from the
+/// host's own export. None for one that has no entry.
+fn entry_again(
+    current: &DesiredInstance,
+    context: &CompileContext<'_>,
+    component: &g::DesiredComponent,
+    owned_export: &mut Option<GraphDefinition>,
+) -> Result<Option<(RoleSection, String, ComponentEntry)>, DefinitionError> {
+    let section = RoleSection::of(component.role);
+    let name = component.name.as_str();
+    if let Some(owner) = context.owner {
+        let owned =
+            owned_export.get_or_insert_with(|| super::export_owned(current, context, owner));
+        let entry = owned.section(section).get(name);
+        return Ok(entry.map(|entry| (section, name.to_owned(), entry.clone())));
+    }
+    match super::export_component(current, context, component.descriptor.id()) {
+        Ok(super::ComponentExport::Entry(entry)) => Ok(Some((section, name.to_owned(), entry))),
+        Ok(super::ComponentExport::NoEntry(_)) => Ok(None),
+        Err(refused) => Err(DefinitionError::single(
+            Location::root().key(section.key()).key(name).as_str(),
+            refused.to_string(),
+        )),
+    }
+}
+
+/// Adds to `merged` the entry of each component that the merge keeps and that reads an OUT
+/// port which its producer no longer has in `next`, the entries of the merge as they compile.
+/// Compiled again, the component waits for that port (P7, T1), and its producer changes as
+/// the merge says. The input names the port also where its entry names none: the component
+/// was built for what that port carries.
+fn lost_ports(
+    next: &DesiredInstance,
+    kept: &[Kept],
+    merged: &mut GraphDefinition,
+    current: &DesiredInstance,
+    context: &CompileContext<'_>,
+) -> Result<(), DefinitionError> {
+    let port = |desired: &DesiredInstance, endpoint: &g::Endpoint| {
+        let mut components = desired.topology.components.iter();
+        let component =
+            components.find(|component| component.descriptor.id() == &endpoint.component)?;
+        let mut ports = component.descriptor.ports().iter();
+        let port = ports.find(|port| {
+            port.id() == &endpoint.port && port.direction() == g::PortDirection::Output
+        });
+        Some(port.map(g::PortDescriptor::kind))
+    };
+    let mut owned_export = None;
+    for reader in kept {
+        if merged.section(reader.section).contains_key(&reader.name) {
+            continue;
+        }
+        let lost: Vec<_> = reader
+            .reads
+            .iter()
+            .filter(|(_, edge)| {
+                port(next, &edge.from).is_some_and(|after| Some(after) != port(current, &edge.from))
+            })
+            .collect();
+        // An input of a component without its plugin is matched after the merge.
+        if lost.is_empty() || super::has_no_plugin(context, &reader.component) {
+            continue;
+        }
+        let entry = entry_again(current, context, &reader.component, &mut owned_export)?;
+        let Some((section, name, mut entry)) = entry else {
+            continue;
+        };
+        for (producer, edge) in lost {
+            for input in &mut entry.inputs {
+                let mut settings = input.settings();
+                if settings.from == *producer && settings.port.is_none() {
+                    settings.port = Some(edge.from.port.to_string());
+                    *input = normal::input_entry(settings);
+                }
+            }
+        }
+        merged.section_mut(section).insert(name, entry);
+    }
+    Ok(())
+}
+
+/// The store that the entry of `component` or `defaults` names, or the one of the log in a
+/// logged graph.
+fn store_named(desired: &DesiredInstance, component: &g::DesiredComponent) -> String {
+    if let Some(log) = &desired.topology.log {
+        return log.store_name().to_owned();
+    }
+    let id = component.descriptor.id();
+    let record = desired.configuration.components.get(id);
+    let named = record.and_then(|record| record.bindings.state_store.clone());
+    let section = RoleSection::of(component.role);
+    named.unwrap_or_else(|| default_store(desired.defaults.as_ref(), section))
+}
+
+/// The components that had no resource for their store, which was in memory, and whose store
+/// leaves or is another one under its name. The topology alone does not say it. None of a
+/// logged graph: its components are in the store of the log, which is a resource.
+pub(crate) fn losing_a_store_in_memory(
+    before: &DesiredInstance,
+    after: &DesiredInstance,
+) -> BTreeSet<g::ComponentId> {
+    let is_bound = |component: &g::DesiredComponent| match &component.construction {
+        g::ComponentConstruction::Factory(specification) => {
+            let bound = specification.dependencies.get(slots::STATE);
+            bound.is_some_and(|resources| !resources.is_empty())
+        }
+        g::ComponentConstruction::External { .. } => false,
+    };
+    let entry = |desired: &DesiredInstance, store: &str| {
+        let mut declared = desired.providers.iter();
+        let declared = declared.find(|it| it.role == ResourceRole::StateStore && it.name == store);
+        declared.cloned()
+    };
+    let components = after.topology.components.iter();
+    let losing = components.filter(|component| {
+        let mut earlier = before.topology.components.iter();
+        let earlier = earlier.find(|it| it.descriptor.id() == component.descriptor.id());
+        let Some(earlier) = earlier.filter(|it| !is_bound(it) && is_bound(component)) else {
+            return false;
+        };
+        let store = store_named(before, earlier);
+        let had = entry(before, &store);
+        store == store_named(after, component) && had.is_some() && had != entry(after, &store)
+    });
+    losing
+        .map(|component| component.descriptor.id().clone())
+        .collect()
+}
+
+/// The names of the declared stores that `component` uses: the one that its entry or
+/// `defaults` names, and those under its slots.
+fn stores_of(desired: &DesiredInstance, component: &g::DesiredComponent) -> BTreeSet<String> {
+    let named = store_named(desired, component);
+    let resources = needed_resources(desired, component);
+    let declared = desired.providers.iter().filter(|it| {
+        it.role == ResourceRole::StateStore
+            && crate::management::provider_resource(it.role, &it.name)
+                .is_some_and(|resource| resources.contains(&resource))
+    });
+    declared.map(|it| it.name.clone()).chain([named]).collect()
+}
+
+/// Whether `component` is bound to its store and would not be
+/// now, or the reverse: see [`Compiler::fits_in_memory`].
+fn is_bound_otherwise(
+    current: &DesiredInstance,
+    component: &g::DesiredComponent,
+    context: &CompileContext<'_>,
+) -> bool {
+    let g::ComponentConstruction::Factory(specification) = &component.construction else {
+        return false;
+    };
+    if current.topology.log.is_some() {
+        // No component of a logged graph is bound to a store.
+        return false;
+    }
+    let component_type = context.component_types.get(&specification.implementation);
+    let slot = slots::STATE;
+    let Some(component_type) = component_type.filter(|it| it.uses_slot(specification, slot)) else {
+        return false;
+    };
+    let Ok(ports) = component_type.ports(specification) else {
+        return false;
+    };
+    let store = store_named(current, component);
+    let mut declared = current.providers.iter();
+    let declared = declared.find(|it| it.role == ResourceRole::StateStore && it.name == store);
+    let in_memory = store == super::MEMORY_STORE
+        || declared.is_some_and(|it| it.kind == super::MEMORY_STATE_STORE_KIND);
+    let no_archive = declared.is_some_and(providers::says_no_archive);
+    let fits = in_memory && slots::memory_fits(&ports, &store, no_archive);
+    let bound = specification.dependencies.get(slot);
+    bound.is_some_and(|resources| !resources.is_empty()) == fits
+}
+
+/// The store of a component of `section` that names none.
+pub(crate) fn default_store(defaults: Option<&Defaults>, section: RoleSection) -> String {
+    let named = match defaults.and_then(|defaults| defaults.state_store.as_ref()) {
+        Some(StateStoreDefault::All(store)) => Some(store.clone()),
+        Some(StateStoreDefault::ByRole(roles)) => match section {
+            RoleSection::Sources => roles.sources.clone(),
+            RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
+            RoleSection::ContinuousModels => roles.continuous_models.clone(),
+            RoleSection::Reactions => roles.reactions.clone(),
+            RoleSection::Services => roles.services.clone(),
+        },
+        None => None,
+    };
+    named.unwrap_or_else(|| super::MEMORY_STORE.into())
 }
 
 /// The resources `component` is bound to and those its settings read from
@@ -642,6 +865,7 @@ fn needed_resources(
                 .values()
                 .flat_map(g::ConfigurationValue::resources),
         )
+        .chain(desired.topology.log.iter().map(|log| &log.store))
         .cloned()
         .collect();
     while let Some(resource) = next.pop() {
@@ -686,16 +910,10 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                 .map(|record| record.bindings.clone())
                 .unwrap_or_default();
             let (kind, version) = match &component.construction {
-                g::ComponentConstruction::Factory(specification)
-                    if !crate::application::kinds::is_application(
-                        &specification.implementation,
-                    ) =>
-                {
-                    (
-                        specification.implementation.name.to_string(),
-                        Some(specification.implementation.version.to_string()),
-                    )
-                }
+                g::ComponentConstruction::Factory(specification) => (
+                    specification.implementation.name.to_string(),
+                    Some(specification.implementation.version.to_string()),
+                ),
                 _ => (
                     drasi_contracts::Role::from(component.role)
                         .application_kind()
@@ -710,42 +928,9 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                     .then(|| {
                         super::BootstrapEntry::Provider(super::BootstrapProvider {
                             provider: provider.name.to_string(),
-                            pipe: None,
                         })
                     })
             });
-            let journal =
-                current
-                    .configuration
-                    .resource_origins
-                    .iter()
-                    .find_map(|(resource, origin)| {
-                        let ResourceOrigin::Channel { component, .. } = origin else {
-                            return None;
-                        };
-                        let Some(g::ResourceEntry::Qos {
-                            channel,
-                            recovery:
-                                Some(drasi_contracts::resources::QosRecovery::Admission { .. }),
-                            ..
-                        }) = topology.resource_configurations.get(resource)
-                        else {
-                            return None;
-                        };
-                        (component == id).then(|| inputs::Journal {
-                            resource: resource.clone(),
-                            definition: g::QosChannelDefinition {
-                                stream: channel.stream.clone(),
-                                capacity: channel.capacity,
-                                durable: channel.durable,
-                                retention: channel.retention.into(),
-                            },
-                            field: Location::root()
-                                .key(section.key())
-                                .key(component.as_str())
-                                .key("admission"),
-                        })
-                    });
             Kept {
                 section,
                 name: component.name.to_string(),
@@ -755,13 +940,10 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                     id: Some(id.clone()),
                     isolation: current.configuration.isolation(id).map(str::to_owned),
                     state_store: bindings.state_store,
-                    admission: bindings.admission,
-                    publication: bindings.publication,
                     bootstrap,
                     ..ComponentEntry::default()
                 },
                 component: component.clone(),
-                journal,
                 reads: topology
                     .relationships
                     .iter()
@@ -799,7 +981,7 @@ fn compile_into(
     // Predictable IDs (7.2), in passes in dependency order. Each pass gives
     // every new component whose ID is not derived yet a placeholder, and
     // derives the IDs of those whose producers have their own IDs in it,
-    // from the fingerprints and graph facts it compiles them with; a last
+    // from the graph facts it compiles them with; a last
     // pass compiles with every ID.
     let mut resolved = definition.clone();
     Settings::new(
@@ -885,23 +1067,22 @@ fn compile_pass(
     compiler.issues.extend(settings.issues);
     compiler.expressions = settings.expressions;
     compiler.shape();
+    compiler.graph();
     compiler.instance();
     compiler.providers();
     compiler.defaults();
     compiler.declare();
-    let mut ids = ids;
-    compiler.identify(ids.as_deref_mut());
+    compiler.identify(ids);
     compiler.keep();
     compiler.isolation();
     compiler.describe();
-    compiler.admission();
-    compiler.connect(ids.as_deref_mut());
+    compiler.connect();
+    compiler.transforms_of_rows();
+    compiler.cycles();
     compiler.settle();
     compiler.bind();
-    compiler.activations();
-    compiler.generate(ids);
+    compiler.stores_written_again();
     compiler.wire();
-    compiler.recovery();
     if !compiler.issues.is_empty() {
         return Err(DefinitionError {
             issues: compiler.issues,
@@ -916,9 +1097,11 @@ fn compile_pass(
 /// A store a definition can name: `memory` or a declared one. Its entry is
 /// generated when something uses it ([`Compiler::use_store`]).
 struct Store {
-    volatile: bool,
     resource: g::ResourceId,
     entry: g::ResourceEntry,
+    /// The definition says that this store in memory keeps no archive. One that says
+    /// nothing gives an archive to a component that needs it.
+    no_archive: bool,
 }
 
 /// One declared component.
@@ -927,36 +1110,24 @@ struct Member<'d> {
     name: &'d str,
     entry: &'d ComponentEntry,
     location: Location,
-    /// The factory; `None` for an application component or an unresolved
-    /// kind.
-    factory: Option<Arc<dyn ComponentFactory>>,
-    application: bool,
+    /// The component type; `None` for an unresolved kind.
+    component_type: Option<Arc<dyn TypeDescription>>,
     /// Whether the member compiled so far without a problem that leaves it
     /// unusable for later steps.
     valid: bool,
-    /// Whether its factory refused its `config`, so its ports are unknown;
+    /// Whether its component type refused its `config`, so its ports are unknown;
     /// its inputs and bootstrap are still checked (4.1: every error).
     config_refused: bool,
     id: Option<g::ComponentId>,
-    /// The authored `config` as stored values, without derived settings.
-    config: BTreeMap<Arc<str>, g::ConfigurationValue>,
-    /// The factory's derived settings, by field name.
-    derived: BTreeMap<Arc<str>, DerivedSetting>,
     specification: Option<g::ComponentSpecification>,
     descriptor: Option<g::ComponentDescriptor>,
     streams: BTreeMap<g::PortId, g::StreamId>,
     inputs: Vec<inputs::Input>,
-    /// Whether any input supplies starting state, or a provider does.
-    bootstrap: bool,
     store: String,
-    /// The admission journal of a source with `admission`.
-    journal: Option<inputs::Journal>,
     /// What the normal form of each resolved input needs (3.13).
     facts: Vec<inputs::InputFacts>,
     /// The input connections in rank order, when nothing else keeps it.
     order: Vec<g::EdgeDefinition>,
-    /// The input connections the author wrote with `initialState: true`.
-    authored_initial_state: BTreeSet<g::EdgeDefinition>,
     /// The inputs and bootstrap provider it names that the graph does not
     /// have yet, as written (`graph_topology.qnt`, T2).
     awaiting: crate::management::Awaiting,
@@ -981,15 +1152,16 @@ impl Member<'_> {
             .any(|port| port.direction() == direction && port.kind() == kind)
     }
 
-    fn primaries(&self) -> g::PortPrimaries {
-        self.factory
-            .as_ref()
-            .map(|factory| factory.primary_ports())
-            .unwrap_or_default()
-    }
-
-    fn takes(&self, setting: DerivedSetting) -> bool {
-        self.derived.values().any(|derived| *derived == setting)
+    /// Whether an input without `toPort` goes to the IN port with the name of its
+    /// producer.
+    fn names_ports_after_inputs(&self) -> bool {
+        let (component_type, specification) =
+            (self.component_type.as_ref(), self.specification.as_ref());
+        component_type
+            .zip(specification)
+            .is_some_and(|(component_type, specification)| {
+                component_type.names_ports_after_inputs(specification)
+            })
     }
 }
 
@@ -1001,8 +1173,6 @@ pub(super) struct Compiler<'d, 'c> {
     context: &'c CompileContext<'c>,
     /// Each setting's reference as written, by the field it was written in.
     expressions: BTreeMap<String, String>,
-    /// Every field the definition writes, outside `config` blocks.
-    written: BTreeSet<String>,
     /// The input fields the author wrote, by connection (3.13, rule 5).
     authored_inputs: BTreeSet<(g::EdgeDefinition, InputField)>,
     issues: Vec<DefinitionIssue>,
@@ -1024,23 +1194,8 @@ pub(super) struct Compiler<'d, 'c> {
     /// Where each authored connection is written, for the problems the
     /// graph's own validation finds in it.
     connection_locations: BTreeMap<g::EdgeDefinition, Location>,
-    channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
     /// Each generated entry's dependencies on other resources.
     dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourcePurpose>>,
-    /// The components DrasiLib generated, with their stored form.
-    generated: Vec<g::DesiredComponent>,
-    /// Components with `waitForSubscribers`.
-    readiness: BTreeSet<g::ComponentId>,
-    /// Components whose `scheduling` slot is bound, with its entry; each is
-    /// served by a generated scheduled source.
-    scheduled: Vec<(usize, g::ResourceId)>,
-    /// The fresh ID of each new transaction step, by component and step
-    /// name, so that every description of the component gives it one ID.
-    new_step_ids: std::cell::RefCell<BTreeMap<(usize, String), g::ComponentId>>,
-    /// The step IDs the author wrote, by component.
-    authored_step_ids: std::cell::RefCell<BTreeMap<usize, BTreeSet<g::ComponentId>>>,
-    /// Every step ID, by component.
-    step_ids: std::cell::RefCell<BTreeMap<usize, BTreeSet<g::ComponentId>>>,
     mode: Mode,
     /// The components of the current state a merge keeps.
     kept: &'d [Kept],
@@ -1063,7 +1218,7 @@ enum Allocation {
     Random,
     /// A pass of predictable IDs: the IDs derived so far, by name, and for
     /// every other new component a placeholder named after it, which no
-    /// other compile gives, so that the fingerprints and graph facts the IDs
+    /// other compile gives, so that the graph facts the IDs
     /// are derived from are the same in every run.
     Deriving(BTreeMap<String, g::ComponentId>),
     /// The predictable IDs derived by the passes, by name.
@@ -1081,13 +1236,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
             authored,
             context,
             expressions: BTreeMap::new(),
-            written: {
-                let mut written = BTreeSet::new();
-                if let Ok(document) = serde_json::to_value(authored) {
-                    fields(&document, &Location::root(), &mut written);
-                }
-                written
-            },
             authored_inputs: BTreeSet::new(),
             issues: Vec::new(),
             uses_configuration: Cell::new(false),
@@ -1104,25 +1252,13 @@ impl<'d, 'c> Compiler<'d, 'c> {
             ids: BTreeMap::new(),
             relationships: Vec::new(),
             connection_locations: BTreeMap::new(),
-            channels: BTreeMap::new(),
             dependencies: BTreeMap::new(),
-            generated: Vec::new(),
-            readiness: BTreeSet::new(),
-            scheduled: Vec::new(),
-            new_step_ids: Default::default(),
-            authored_step_ids: Default::default(),
-            step_ids: Default::default(),
             mode: Mode::Compile,
             kept: &[],
             framed: BTreeSet::new(),
             allocation: Allocation::Random,
             allocated: BTreeSet::new(),
         }
-    }
-
-    /// Whether this compile allocates predictable IDs (either pass).
-    pub(super) fn predictable(&self) -> bool {
-        !matches!(self.allocation, Allocation::Random)
     }
 
     fn issue(&mut self, location: &Location, message: impl Into<String>) {
@@ -1135,14 +1271,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
         Run {
             declarations: &self.authored.parameters,
             parameters: self.context.parameters,
-        }
-    }
-
-    /// Records that the value of the setting written at `field` lands at
-    /// `address`, when that setting is a reference.
-    fn site(&mut self, field: &Location, address: ReferenceAddress) {
-        if let Some(expression) = self.expressions.get(field.as_str()).cloned() {
-            self.record_site(field.as_str(), expression, address);
         }
     }
 
@@ -1237,7 +1365,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
     }
 
-    /// The pipe capacities of `defaults` are at least 1. A store or
+    /// The buffer of `defaults` holds at least one record. A store or
     /// identity provider `defaults` names that is absent is no fault: each
     /// component that takes it waits for it (`graph_topology.qnt`, T2).
     fn defaults(&mut self) {
@@ -1245,38 +1373,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
             return;
         };
         let location = Location::root().key("defaults");
-        for (key, value) in [
-            ("pipeCapacity", lit(&defaults.pipe_capacity)),
-            (
-                "bootstrapPipeCapacity",
-                lit(&defaults.bootstrap_pipe_capacity),
-            ),
-        ] {
-            if value == Some(0) {
-                self.issue(&location.key(key), "a pipe capacity is at least 1");
-            }
+        if defaults
+            .buffer
+            .is_some_and(|size| settings::buffer_size(size).is_none())
+        {
+            self.issue(&location.key("buffer"), settings::BUFFER_TOO_SMALL);
         }
     }
 
     /// The store of a component that names none.
     fn default_store(&self, section: RoleSection) -> String {
-        let defaults = self
-            .definition
-            .defaults
-            .as_ref()
-            .and_then(|defaults| defaults.state_store.as_ref());
-        match defaults {
-            Some(StateStoreDefault::All(store)) => store.clone(),
-            Some(StateStoreDefault::ByRole(roles)) => match section {
-                RoleSection::Sources => roles.sources.clone(),
-                RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
-                RoleSection::ContinuousModels => roles.continuous_models.clone(),
-                RoleSection::Reactions => roles.reactions.clone(),
-                RoleSection::Services => roles.services.clone(),
-            }
-            .unwrap_or_else(|| super::MEMORY_STORE.into()),
-            None => super::MEMORY_STORE.into(),
-        }
+        default_store(self.definition.defaults.as_ref(), section)
     }
 
     /// Names, kinds, versions and roles (3.2, 5.1 step 2).
@@ -1290,26 +1397,20 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 name,
                 entry,
                 location: location.clone(),
-                factory: None,
-                application: super::is_application_kind(&entry.kind),
+                component_type: None,
                 valid: true,
                 config_refused: false,
                 id: None,
-                config: BTreeMap::new(),
-                derived: BTreeMap::new(),
                 specification: None,
                 descriptor: None,
                 streams: BTreeMap::new(),
                 inputs: Vec::new(),
-                bootstrap: false,
                 store: entry
                     .state_store
                     .clone()
                     .unwrap_or_else(|| self.default_store(section)),
-                journal: None,
                 facts: Vec::new(),
                 order: Vec::new(),
-                authored_initial_state: BTreeSet::new(),
                 awaiting: crate::management::Awaiting::default(),
                 kept: false,
                 isolation: entry.isolation.clone(),
@@ -1319,7 +1420,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 Some(problem) => {
                     self.issue(&location.key("kind"), problem);
                     member.valid = false;
-                    member.application = false;
                     false
                 }
                 None => true,
@@ -1347,39 +1447,13 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 );
                 member.valid = false;
             }
-            if member.application {
-                if entry.version.is_some() {
-                    self.issue(
-                        &location.key("version"),
-                        "an application component has no factory, so it takes no `version`",
-                    );
-                }
-                if entry.config.is_some() {
-                    self.issue(
-                        &location.key("config"),
-                        "an application component takes no `config`; a component that needs settings registers a factory with its own kind",
-                    );
-                }
-                if self.mode == Mode::Compile
-                    && !self.context.host.application_components.contains(name)
-                {
-                    self.issue(
-                        &location.key("kind"),
-                        format!(
-                            "`{name}` requires an application component of the program [R3]; \
-                             the program supplies no constructor for `{name}`: supply one \
-                             (`DrasiLibBuilder::with_application_component`), or give `{name}` \
-                             a plugin kind"
-                        ),
-                    );
-                }
-            } else if kind_named {
+            if kind_named {
                 match self.resolve_kind(&location, &entry.kind, entry.version.as_deref()) {
-                    Some(factory) => {
-                        // A registered factory's kind names the factory's
-                        // role (`FactoryRegistry::register`); this holds for
+                    Some(component_type) => {
+                        // A registered component type's kind names the component type's
+                        // role (`ComponentTypeRegistry::register`); this holds for
                         // a registry built another way.
-                        let role = factory.descriptor().role;
+                        let role = component_type.descriptor().role;
                         if role != section.role() {
                             self.issue(
                                 &location.key("kind"),
@@ -1392,49 +1466,15 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             );
                             member.valid = false;
                         }
-                        member.factory = Some(factory);
+                        member.component_type = Some(component_type);
                     }
                     None => member.valid = false,
                 }
-                if entry.completion.is_some() {
-                    self.issue(
-                        &location.key("completion"),
-                        format!(
-                            "`completion` applies to an application reaction; kind `{}` declares its own",
-                            entry.kind
-                        ),
-                    );
-                }
             }
             self.fields(&member);
+            self.removed_settings(&mut member);
             self.by_name.insert(name.clone(), self.members.len());
             self.members.push(member);
-        }
-        let declared: BTreeSet<_> = self
-            .members
-            .iter()
-            .filter(|member| member.application)
-            .map(|member| member.name)
-            .collect();
-        let extra: Vec<_> = self
-            .context
-            .host
-            .application_components
-            .iter()
-            .filter(|name| !declared.contains(name.as_str()))
-            .cloned()
-            .collect();
-        if self.mode == Mode::Compile {
-            for name in extra {
-                self.issue(
-                    &Location::root(),
-                    format!(
-                        "the program supplies a constructor for application component `{name}` \
-                         [R3]; the definition declares no application component `{name}`: \
-                         declare it, or remove the constructor"
-                    ),
-                );
-            }
         }
     }
 
@@ -1463,7 +1503,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
     }
 
-    /// Fields whose applicability is known without the factory's ports.
+    /// Fields whose applicability is known without the component type's ports.
     fn fields(&mut self, member: &Member<'_>) {
         let entry = member.entry;
         let location = &member.location;
@@ -1478,35 +1518,32 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 self.issue(&location.key("description"), message);
             }
         }
-        if entry.admission.is_some() && member.section != RoleSection::Sources {
-            self.issue(
-                &location.key("admission"),
-                "`admission` applies only to a source",
-            );
-        }
-        if entry.delivery.is_some() && member.section != RoleSection::Reactions {
-            self.issue(
-                &location.key("delivery"),
-                "`delivery` applies only to a reaction",
-            );
-        }
-        if member.application {
-            if entry.publication.is_some() {
-                self.issue(
-                    &location.key("publication"),
-                    "`publication` applies to a plugin with indexed processing, not an application component",
-                );
+    }
+
+    /// Refuses each key of a `config` that was a part of the format of a definition and is
+    /// not any more, with what to write (T1). The schema does not look into a `config`.
+    fn removed_settings(&mut self, member: &mut Member<'_>) {
+        let mut refuse = |at: Location, place: KeyPlace, config: &super::PluginConfig| {
+            for key in config.keys() {
+                if let Some(instead) = instead_of_removed_key(place, key) {
+                    self.issue(&at.key(key), format!("{UNKNOWN_KEY}: {instead}"));
+                    member.valid = false;
+                    member.config_refused = true;
+                }
             }
-            match (member.section, entry.completion) {
-                (RoleSection::Reactions, None) => self.issue(
-                    &location.key("completion"),
-                    "an application reaction says when it completes an input: `accepted` or `handled`",
-                ),
-                (RoleSection::Reactions, Some(_)) | (_, None) => {}
-                (_, Some(_)) => self.issue(
-                    &location.key("completion"),
-                    "`completion` applies only to a reaction",
-                ),
+        };
+        let (entry, location) = (member.entry, &member.location);
+        if let Some(config) = entry
+            .config
+            .as_ref()
+            .filter(|_| entry.kind == CONTINUOUS_QUERY)
+        {
+            refuse(location.key("config"), KeyPlace::QueryConfig, config);
+        }
+        for (position, input) in entry.inputs.iter().enumerate() {
+            if let Some(config) = &input.settings().config {
+                let at = location.key("inputs").index(position).key("config");
+                refuse(at, KeyPlace::InputConfig, config);
             }
         }
     }
@@ -1516,9 +1553,9 @@ impl<'d, 'c> Compiler<'d, 'c> {
         location: &Location,
         kind: &str,
         version: Option<&str>,
-    ) -> Option<Arc<dyn ComponentFactory>> {
+    ) -> Option<Arc<dyn TypeDescription>> {
         match self.find_kind(location, kind, version) {
-            Ok(factory) => Some(factory),
+            Ok(component_type) => Some(component_type),
             Err(issue) => {
                 self.issues.push(issue);
                 None
@@ -1526,31 +1563,32 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
     }
 
-    /// The registered factory of `kind` and `version`, for the entry at
+    /// The registered component type of `kind` and `version`, for the entry at
     /// `location`.
     pub(super) fn find_kind(
         &self,
         location: &Location,
         kind: &str,
         version: Option<&str>,
-    ) -> Result<Arc<dyn ComponentFactory>, DefinitionIssue> {
+    ) -> Result<Arc<dyn TypeDescription>, DefinitionIssue> {
         let refuse = |at: Location, message: String| DefinitionIssue::new(at.as_str(), message);
-        if INTERNAL_KINDS.contains(&kind) {
-            return Err(refuse(
-                location.key("kind"),
-                format!("kind `{kind}` is internal: DrasiLib generates it and a definition cannot name it"),
-            ));
-        }
         let candidates: Vec<_> = self
             .context
-            .factories
+            .component_types
             .implementations()
             .filter(|(identity, _)| identity.name.as_ref() == kind)
+            // The type of an object that the program supplied is of its component only.
+            .filter(|(identity, _)| {
+                !is_supplied(identity) || version == Some(identity.version.as_ref())
+            })
             .collect();
         if candidates.is_empty() {
+            let instead = instead_of_removed_key(KeyPlace::Kind, kind)
+                .map(|instead| format!(": {instead}"))
+                .unwrap_or_default();
             return Err(refuse(
                 location.key("kind"),
-                format!("kind `{kind}` is not registered"),
+                format!("kind `{kind}` is not registered{instead}"),
             ));
         }
         let versions = || {
@@ -1565,7 +1603,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 .iter()
                 .find(|(identity, _)| identity.version.as_ref() == version)
             {
-                Some((_, factory)) => Ok(Arc::clone(factory)),
+                Some((_, component_type)) => Ok(Arc::clone(component_type)),
                 None => Err(refuse(
                     location.key("version"),
                     format!(
@@ -1606,9 +1644,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             })
             .unwrap_or_default();
         let kind_of = |component: &g::DesiredComponent| match &component.construction {
-            g::ComponentConstruction::Factory(specification)
-                if !crate::application::kinds::is_application(&specification.implementation) =>
-            {
+            g::ComponentConstruction::Factory(specification) => {
                 specification.implementation.name.to_string()
             }
             _ => drasi_contracts::Role::from(component.role)
@@ -1790,10 +1826,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 );
                 continue;
             }
-            let (factory, specification) = match &kept.component.construction {
+            let (component_type, specification) = match &kept.component.construction {
                 g::ComponentConstruction::Factory(specification) => (
                     self.context
-                        .factories
+                        .component_types
                         .get(&specification.implementation)
                         .cloned(),
                     Some(specification.clone()),
@@ -1812,23 +1848,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 name: &kept.name,
                 entry: &kept.entry,
                 location: Location::root().key(kept.section.key()).key(&kept.name),
-                factory,
-                application: super::is_application_kind(&kept.entry.kind),
+                component_type,
                 valid: true,
                 config_refused: false,
                 id: Some(id.clone()),
-                config: BTreeMap::new(),
-                derived: BTreeMap::new(),
                 specification,
                 descriptor: Some(kept.component.descriptor.clone()),
                 streams: kept.component.streams.clone(),
                 inputs: Vec::new(),
-                bootstrap: false,
                 store,
-                journal: kept.journal.clone(),
                 facts: Vec::new(),
                 order: Vec::new(),
-                authored_initial_state: BTreeSet::new(),
                 awaiting: crate::management::Awaiting::default(),
                 kept: true,
                 isolation: kept.entry.isolation.clone(),
@@ -1909,58 +1939,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
         let mut topology = DesiredInstance::default().topology;
         topology.graph_id = self.context.graph_id.to_owned();
+        topology.log = crate::management::log_of(self.definition.graph.as_ref());
         if let Some(current) = self.context.current {
             topology.revision = current.topology.revision;
         }
-        // Each component's fingerprints (7.3), when its kind computes them;
-        // a component whose kind computes none is planned from its stored
-        // specification (DrasiLib's fallback), which the record need not
-        // keep.
-        let declarations: Vec<Option<drasi_contracts::InstanceDeclaration>> =
-            (0..self.members.len())
-                .map(|index| {
-                    (!self.members[index].kept)
-                        .then(|| self.producer_declaration(index))
-                        .flatten()
-                })
-                .collect();
-        // What each component requires of its scope that only a secret store
-        // or an identity provider provides: what its kind always requires
-        // and what its declaration requires.
-        let scope_needs: Vec<BTreeSet<drasi_contracts::Capability>> = declarations
-            .iter()
-            .zip(&self.members)
-            .map(|(declared, member)| {
-                let always = member
-                    .factory
-                    .as_ref()
-                    .map(|factory| factory.kind_capabilities().with_laws().requires)
-                    .unwrap_or_default();
-                let declared = declared
-                    .as_ref()
-                    .map(|declared| declared.claims().with_laws().requires)
-                    .unwrap_or_default();
-                always
-                    .into_iter()
-                    .chain(declared)
-                    .filter(|claim| claim.site == drasi_contracts::Site::Component)
-                    .map(|claim| claim.capability)
-                    .filter(|capability| {
-                        matches!(
-                            capability,
-                            drasi_contracts::Capability::Secrets
-                                | drasi_contracts::Capability::Identity
-                        )
-                    })
-                    .collect()
-            })
-            .collect();
-        let fingerprints: Vec<Option<drasi_contracts::Fingerprints>> = declarations
-            .into_iter()
-            .map(|declared| declared.and_then(|declared| declared.fingerprints))
-            .collect();
         let mut locations = BTreeMap::new();
-        for (index, member) in std::mem::take(&mut self.members).into_iter().enumerate() {
+        for member in std::mem::take(&mut self.members) {
             if member.kept {
                 continue;
             }
@@ -1970,24 +1954,15 @@ impl<'d, 'c> Compiler<'d, 'c> {
             };
             locations.insert(id.to_string(), member.location.clone());
             let entry = member.entry;
-            // The IDs written now, and those an author wrote before that
-            // the component and its steps keep (matched by name). A host's
+            // The ID written now, or the one an author wrote before that
+            // the component keeps (matched by name). A host's
             // components are never in the author's export, and their entries
             // are compiled again with every ID written (4.7), so none of
             // theirs is recorded.
-            let mut authored_ids = self
-                .authored_step_ids
-                .borrow_mut()
-                .remove(&index)
-                .unwrap_or_default();
+            let mut authored_ids = BTreeSet::new();
             if entry.id.is_some() {
                 authored_ids.insert(id.clone());
             }
-            let steps = self
-                .step_ids
-                .borrow_mut()
-                .remove(&index)
-                .unwrap_or_default();
             if self.context.owner.is_some() {
                 authored_ids.clear();
             } else if let Some(before) = self
@@ -1999,19 +1974,13 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     before
                         .authored_ids
                         .iter()
-                        .filter(|kept| **kept == id || steps.contains(*kept))
+                        .filter(|kept| **kept == id)
                         .cloned(),
                 );
             }
             let Some(specification) = member.specification else {
                 continue;
             };
-            let mut awaiting = member.awaiting.clone();
-            awaiting.scope = self.scope_waits(
-                member.isolation.as_deref(),
-                scope_needs.get(index).cloned().unwrap_or_default(),
-                &specification,
-            );
             let construction = g::ComponentConstruction::Factory(specification);
             let role = member.section.role();
             topology.components.push(g::DesiredComponent {
@@ -2034,12 +2003,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             .and_then(|defaults| defaults.auto_start)
                             .unwrap_or(true)
                     }),
-                },
-                input_merge: match entry.input_merge {
-                    Some(super::InputMerge::EventTime) => {
-                        g::InputMergePolicy::EventTimeAcrossStreams
-                    }
-                    _ => g::InputMergePolicy::Arrival,
                 },
                 construction,
             });
@@ -2064,51 +2027,20 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             IdentityBinding::Provider(identity.clone())
                         }
                     }),
-                    delivery: entry.delivery.clone(),
-                    snapshots: entry.snapshots.as_ref().map(|snapshots| SnapshotsBinding {
-                        max_readers: snapshots.max_readers.clone(),
-                        timeout_ms: snapshots.timeout_ms.clone(),
-                    }),
-                    admission: entry.admission.clone(),
-                    publication: entry.publication,
+                    ports: entry.ports.clone(),
+                    reorder_window_ms: entry.reorder_window_ms,
                 },
                 origin: None,
                 isolation: entry.isolation.clone(),
                 owner: self.context.owner.map(str::to_owned),
                 inputs: member.order.clone(),
                 authored_ids,
-                authored_initial_state: member.authored_initial_state.clone(),
                 authored_fields: authored_fields(entry),
                 authored_inputs: BTreeSet::new(),
-                fingerprints: fingerprints.get(index).cloned().flatten(),
-                awaiting,
+                awaiting: member.awaiting,
             };
             if !record.is_empty() {
                 self.configuration.components.insert(id.clone(), record);
-            }
-            if let Some(recovery) = &entry.recovery {
-                topology.recovery_requirements.push(g::RecoveryRequirement {
-                    subscriber: id.clone(),
-                    scope: match recovery.failure_scope {
-                        Some(scope) => g::RecoveryScope::Failure(failure_mode(scope)),
-                        None => g::RecoveryScope::MemoryLifetime,
-                    },
-                    guarantees: recovery
-                        .guarantees
-                        .iter()
-                        .map(|guarantee| match guarantee {
-                            super::Guarantee::Acceptance => g::RecoveryGuarantee::Acceptance,
-                            super::Guarantee::Replay => g::RecoveryGuarantee::Replay,
-                            super::Guarantee::CommittedProcessing => {
-                                g::RecoveryGuarantee::CommittedProcessing
-                            }
-                            super::Guarantee::Publication => g::RecoveryGuarantee::Publication,
-                            super::Guarantee::ExternalEffects => {
-                                g::RecoveryGuarantee::ExternalEffects
-                            }
-                        })
-                        .collect(),
-                });
             }
         }
         for (edge, field) in std::mem::take(&mut self.authored_inputs) {
@@ -2126,20 +2058,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 .authored_inputs
                 .insert(crate::management::authored_input(&edge, field));
         }
-        topology.components.append(&mut self.generated);
         topology.relationships = std::mem::take(&mut self.relationships);
         topology.resources = std::mem::take(&mut self.resources);
         topology.resource_configurations = std::mem::take(&mut self.entries);
         topology.resource_dependencies = std::mem::take(&mut self.dependencies);
-        topology.readiness_required = std::mem::take(&mut self.readiness);
-        if let Some(defaults) = &self.definition.defaults {
-            topology.requirements = g::PipeRequirements::new(
-                defaults
-                    .pipe_requirements
-                    .iter()
-                    .map(|requirement| pipe_capability(*requirement)),
-            );
-        }
         topology
             .components
             .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
@@ -2156,6 +2078,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             version: crate::management::DESIRED_INSTANCE_VERSION,
             topology,
             providers,
+            graph: normal.graph.clone(),
             defaults: normal.defaults.clone(),
             instance: normal.instance.clone(),
             parameters: normal.parameters.clone(),
@@ -2178,18 +2101,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
     }
 }
 
-/// The value of a setting whose reference is resolved.
-fn lit<T: Clone>(setting: &Option<super::Setting<T>>) -> Option<T> {
-    setting.as_ref().and_then(super::Setting::value).cloned()
-}
-
-fn undeclared_store(who: &str, store: &str) -> String {
-    format!(
-        "{who} requires store `{store}` [R3]; this definition declares no store `{store}` under \
-         `stateStores`: declare it there, or name a declared store or `memory`, which always exists"
-    )
-}
-
 /// R3 for a component name (5.5): who names it, what the definition
 /// declares, and the remedies. `who` is quoted, or a phrase such as "this
 /// setting".
@@ -2206,11 +2117,6 @@ fn authored_fields(entry: &ComponentEntry) -> BTreeSet<AuthoredField> {
     let mut fields = BTreeSet::new();
     for (written, field) in [
         (entry.auto_start.is_some(), AuthoredField::AutoStart),
-        (entry.input_merge.is_some(), AuthoredField::InputMerge),
-        (
-            entry.wait_for_subscribers.is_some(),
-            AuthoredField::WaitForSubscribers,
-        ),
         (
             entry.bootstrap == Some(super::BootstrapEntry::Mode(super::BootstrapMode::Inputs)),
             AuthoredField::Bootstrap,
@@ -2220,38 +2126,7 @@ fn authored_fields(entry: &ComponentEntry) -> BTreeSet<AuthoredField> {
             fields.insert(field);
         }
     }
-    fields.extend(
-        entry
-            .streams
-            .keys()
-            .filter_map(|port| g::PortId::try_new(port.as_str()).ok())
-            .map(|port| AuthoredField::Stream { port }),
-    );
     fields
-}
-
-fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {
-    references::failure_mode(scope)
-}
-
-/// Every field `value` writes at `location`, outside `config` blocks.
-fn fields(value: &Value, location: &Location, written: &mut BTreeSet<String>) {
-    written.insert(location.to_string());
-    match value {
-        Value::Array(items) => {
-            for (index, item) in items.iter().enumerate() {
-                fields(item, &location.index(index), written);
-            }
-        }
-        Value::Object(members) => {
-            for (key, member) in members {
-                if key != "config" {
-                    fields(member, &location.key(key), written);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 /// Collects every string and key outside a `config` block that holds a
@@ -2289,71 +2164,8 @@ fn shaped(value: &Value, location: &Location, found: &mut Vec<(Location, String)
         _ => {}
     }
 }
-fn pipe_capability(requirement: super::PipeRequirement) -> g::PipeCapability {
-    use super::PipeRequirement as R;
-    match requirement {
-        R::FifoPerStream => g::PipeCapability::FifoPerStream,
-        R::RankedEventOrder => g::PipeCapability::RankedEventOrder,
-        R::Backpressure => g::PipeCapability::Backpressure,
-        R::DurableAcceptance => g::PipeCapability::DurableAcceptance,
-        R::ExplicitAcknowledgement => g::PipeCapability::ExplicitAcknowledgement,
-        R::Replay => g::PipeCapability::Replay,
-        R::RetainedHistory => g::PipeCapability::RetainedHistory,
-        R::Transactions => g::PipeCapability::Transactions,
-        R::ExactlyOnce => g::PipeCapability::ExactlyOnce,
-    }
-}
 
 impl Compiler<'_, '_> {
-    /// What a component in isolation group `group` (none: the instance
-    /// itself) that requires `needs` of its scope waits for
-    /// (`graph_topology.qnt`, `ScopeNotProvided`): a secret store when it
-    /// requires `secrets` and its scope has none, an identity provider when it
-    /// requires `identity` and its scope has none. Whether the scope has one is
-    /// the check's own answer ([`super::scope_resources`]), so a component the
-    /// check would not build waits. A component whose entry names a store or
-    /// provider of that role (a secret reference, `identity`) waits for that
-    /// one instead, so the wait has one cause.
-    fn scope_waits(
-        &self,
-        group: Option<&str>,
-        needs: BTreeSet<drasi_contracts::Capability>,
-        specification: &g::ComponentSpecification,
-    ) -> BTreeSet<ResourceRole> {
-        let scope = super::Scope::of(group, self.context.owner);
-        let has = super::scope_resources(&scope, &self.providers, &self.resources);
-        let names = |role: ResourceRole, resource: &g::ResourceId| {
-            resource
-                .as_str()
-                .strip_prefix(role.kebab())
-                .is_some_and(|rest| rest.starts_with('/'))
-        };
-        let reads_a_secret_store = specification
-            .configuration
-            .values()
-            .flat_map(g::ConfigurationValue::resources)
-            .any(|resource| names(ResourceRole::SecretStore, resource));
-        let names_an_identity_provider = specification
-            .dependencies
-            .values()
-            .flatten()
-            .any(|resource| names(ResourceRole::IdentityProvider, resource));
-        let mut waits = BTreeSet::new();
-        if needs.contains(&drasi_contracts::Capability::Secrets)
-            && !has.contains(&drasi_contracts::Capability::Secrets)
-            && !reads_a_secret_store
-        {
-            waits.insert(ResourceRole::SecretStore);
-        }
-        if needs.contains(&drasi_contracts::Capability::Identity)
-            && !has.contains(&drasi_contracts::Capability::Identity)
-            && !names_an_identity_provider
-        {
-            waits.insert(ResourceRole::IdentityProvider);
-        }
-        waits
-    }
-
     /// A failure of the graph's own validation, at the most specific place
     /// it can be traced to: the one connection whose check fails on its own,
     /// else the first component the message names, else the document.
@@ -2381,31 +2193,9 @@ impl Compiler<'_, '_> {
                 .map(|(_, location)| location.clone())
                 .unwrap_or_default()
         });
-        let required = self
-            .definition
-            .defaults
-            .as_ref()
-            .is_some_and(|defaults| !defaults.pipe_requirements.is_empty());
-        let hint = if required && message.contains("does not support required capability") {
-            "; `defaults.pipeRequirements`, or a port of the connection, requires it"
-        } else {
-            ""
-        };
         DefinitionError::single(
             location.as_str(),
-            format!("the compiled graph is invalid: {message}{hint}"),
+            format!("the compiled graph is invalid: {message}"),
         )
     }
-}
-
-/// The derived setting a configuration field is, from its marker.
-pub(super) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
-    let schema = field.constraint.as_ref()?.schema();
-    let marker = schema.get(DERIVED_KEYWORD).or_else(|| {
-        schema
-            .get("allOf")
-            .and_then(Value::as_array)
-            .and_then(|all| all.iter().find_map(|schema| schema.get(DERIVED_KEYWORD)))
-    })?;
-    DerivedSetting::parse(marker.as_str()?)
 }

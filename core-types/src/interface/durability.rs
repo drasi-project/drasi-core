@@ -53,41 +53,58 @@ impl FailureSurvival {
 pub struct StorageDurability {
     /// Whether committed data survives a process restart.
     pub process_restart: FailureSurvival,
+    /// Whether committed data survives a loss of power, or a crash of the
+    /// operating system. A store that promises nothing here says
+    /// [`NotGuaranteed`](FailureSurvival::NotGuaranteed).
+    pub power_loss: FailureSurvival,
 }
 
 impl StorageDurability {
     /// No declaration.
     pub const UNKNOWN: Self = Self {
         process_restart: FailureSurvival::Unknown,
+        power_loss: FailureSurvival::Unknown,
     };
 
     /// Survives no failure.
     pub const VOLATILE: Self = Self {
         process_restart: FailureSurvival::NotGuaranteed,
+        power_loss: FailureSurvival::NotGuaranteed,
     };
 
-    /// Survives a process restart.
+    /// Survives a process restart, and promises nothing for a loss of power.
     pub const LOCAL_PROCESS_RESTART: Self = Self {
         process_restart: FailureSurvival::Guaranteed,
+        power_loss: FailureSurvival::NotGuaranteed,
+    };
+
+    /// Survives a process restart and a loss of power.
+    pub const LOCAL_POWER_LOSS: Self = Self {
+        process_restart: FailureSurvival::Guaranteed,
+        power_loss: FailureSurvival::Guaranteed,
     };
 
     /// Whether committed data may be lost when the process restarts: its
     /// survival of a process restart is not
     /// [`Guaranteed`](FailureSurvival::Guaranteed), unknown included. This is
     /// the one derivation of "volatile" from a store's declared durability;
-    /// a store that is not volatile provides `persistence`.
+    /// a store that is not volatile provides `persistence`. A loss of power has
+    /// no part in it.
     pub const fn is_volatile(self) -> bool {
         !matches!(self.process_restart, FailureSurvival::Guaranteed)
     }
 
-    /// Returns the common guarantee when both storage boundaries are required.
+    /// Returns the common guarantee when both storage boundaries are required,
+    /// for each failure on its own.
     pub const fn intersection(self, other: Self) -> Self {
         Self {
             process_restart: self.process_restart.intersection(other.process_restart),
+            power_loss: self.power_loss.intersection(other.power_loss),
         }
     }
 
-    /// Checks that committed data is guaranteed to survive a process restart.
+    /// Checks that committed data is guaranteed to survive a process restart. It
+    /// asks nothing about a loss of power.
     ///
     /// # Errors
     ///
@@ -117,7 +134,6 @@ mod tests {
     fn persistence_requires_affirmative_evidence() {
         use FailureSurvival::*;
         for process_restart in [Unknown, NotGuaranteed, Guaranteed] {
-            let declaration = StorageDurability { process_restart };
             let expected = if process_restart == Guaranteed {
                 Ok(())
             } else {
@@ -125,9 +141,30 @@ mod tests {
                     actual: process_restart,
                 })
             };
-            assert_eq!(declaration.require(), expected);
-            assert_eq!(declaration.is_volatile(), process_restart != Guaranteed);
+            // The answer for a loss of power changes nothing.
+            for power_loss in [Unknown, NotGuaranteed, Guaranteed] {
+                let declaration = StorageDurability {
+                    process_restart,
+                    power_loss,
+                };
+                assert_eq!(declaration.require(), expected);
+                assert_eq!(declaration.is_volatile(), process_restart != Guaranteed);
+            }
         }
+    }
+
+    #[test]
+    fn only_a_store_that_says_nothing_leaves_a_loss_of_power_unknown() {
+        use FailureSurvival::*;
+        for (declaration, power_loss) in [
+            (StorageDurability::UNKNOWN, Unknown),
+            (StorageDurability::VOLATILE, NotGuaranteed),
+            (StorageDurability::LOCAL_PROCESS_RESTART, NotGuaranteed),
+            (StorageDurability::LOCAL_POWER_LOSS, Guaranteed),
+        ] {
+            assert_eq!(declaration.power_loss, power_loss);
+        }
+        assert!(!StorageDurability::LOCAL_POWER_LOSS.is_volatile());
     }
 
     #[test]
@@ -142,15 +179,23 @@ mod tests {
                 } else {
                     Unknown
                 };
-                let left = StorageDurability {
-                    process_restart: left,
+                // Each failure is combined on its own: the other one is guaranteed.
+                let of_restart = |process_restart| StorageDurability {
+                    process_restart,
+                    ..StorageDurability::LOCAL_POWER_LOSS
                 };
-                let right = StorageDurability {
-                    process_restart: right,
+                let of_power = |power_loss| StorageDurability {
+                    power_loss,
+                    ..StorageDurability::LOCAL_POWER_LOSS
                 };
-                let result = left.intersection(right);
-                assert_eq!(result, right.intersection(left));
-                assert_eq!(result.process_restart, expected);
+                for (declaration, combined) in [
+                    ([of_restart(left), of_restart(right)], of_restart(expected)),
+                    ([of_power(left), of_power(right)], of_power(expected)),
+                ] {
+                    let [left, right] = declaration;
+                    assert_eq!(left.intersection(right), combined);
+                    assert_eq!(right.intersection(left), combined);
+                }
             }
         }
     }
@@ -159,17 +204,23 @@ mod tests {
     fn serialized_declarations_preserve_unknown_and_reject_incomplete_or_extra_fields() {
         assert_eq!(StorageDurability::default(), StorageDurability::UNKNOWN);
         let value = serde_json::to_value(StorageDurability::UNKNOWN).expect("serialize");
-        assert_eq!(value, serde_json::json!({"processRestart": "unknown"}));
+        assert_eq!(
+            value,
+            serde_json::json!({"processRestart": "unknown", "powerLoss": "unknown"})
+        );
         assert_eq!(
             serde_json::from_value::<StorageDurability>(value.clone()).expect("round trip"),
             StorageDurability::UNKNOWN
         );
-        assert!(serde_json::from_value::<StorageDurability>(serde_json::json!({})).is_err());
-        for removed in ["powerLoss", "storageLoss"] {
-            let mut unsupported = value.clone();
-            unsupported[removed] = serde_json::json!("guaranteed");
-            assert!(serde_json::from_value::<StorageDurability>(unsupported).is_err());
+        for missing in ["processRestart", "powerLoss"] {
+            let mut incomplete = value.clone();
+            let fields = incomplete.as_object_mut().expect("an object");
+            fields.remove(missing).expect("a declared field");
+            assert!(serde_json::from_value::<StorageDurability>(incomplete).is_err());
         }
+        let mut unsupported = value;
+        unsupported["storageLoss"] = serde_json::json!("guaranteed");
+        assert!(serde_json::from_value::<StorageDurability>(unsupported).is_err());
         for removed in ["powerLoss", "storageLoss"] {
             assert!(serde_json::from_value::<FailureMode>(serde_json::json!(removed)).is_err());
         }

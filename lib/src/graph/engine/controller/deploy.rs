@@ -23,7 +23,8 @@ pub(super) async fn deploy(
     graph: &mut Graph,
     cancel: &mut watch::Receiver<bool>,
     operations: &mut Operations,
-) -> GraphResult<PipeGuard> {
+) -> GraphResult<()> {
+    follow_graph(graph);
     update(graph, |state| {
         for id in &state.resources.keys().cloned().collect::<Vec<_>>() {
             let resource = state.resources.get_mut(id).expect("observed resource");
@@ -38,88 +39,50 @@ pub(super) async fn deploy(
     let mut unavailable = BTreeSet::new();
     let mut creation_failures = BTreeMap::new();
     let mut creation_blocks = BTreeMap::new();
-    let mut pending: BTreeSet<_> = graph.order.iter().copied().collect();
-    let empty_controls = PipeGuard(BTreeMap::new());
-    while !pending.is_empty() || !operations.active.is_empty() {
-        for &index in &graph.order {
-            if !pending.contains(&index) {
-                continue;
-            }
-            let slot = &graph.components[index];
-            let required: Vec<_> = graph
-                .snapshot
-                .edges
-                .iter()
-                .filter(|edge| {
-                    edge.policy.required_for_creation && edge.definition.to.component == slot.id
-                })
-                .map(|edge| graph.ids[&edge.definition.from.component])
-                .collect();
-            if required.iter().any(|dependency| {
-                pending.contains(dependency) || operations.active.contains_key(dependency)
-            }) {
-                continue;
-            }
-            pending.remove(&index);
-            if required
-                .iter()
-                .any(|dependency| unavailable.contains(dependency))
-            {
-                unavailable.insert(index);
-                let waiting = creation_dependencies(graph, index);
-                let blocked = operations.defer_creation(graph, index, Operation::Create, waiting);
-                creation_blocks.insert(index, blocked);
-                continue;
-            }
-            if let Some(cause) = slot.damage() {
-                unavailable.insert(index);
-                creation_failures.insert(
-                    index,
-                    failure(GraphError::Reported { cause }, FailurePhase::Creation),
-                );
-                continue;
-            }
-            if let Some(failure) = graph.observed().components[&slot.id]
-                .failure
-                .as_ref()
-                .filter(|failure| {
-                    matches!(
-                        failure.phase,
-                        FailurePhase::Creation | FailurePhase::Validation
-                    )
-                })
-            {
-                unavailable.insert(index);
-                creation_failures.insert(index, failure.clone());
-                continue;
-            }
-            let waiting = creation_dependencies(graph, index);
-            if !waiting.is_empty() {
-                unavailable.insert(index);
-                let blocked = operations.defer_creation(graph, index, Operation::Create, waiting);
-                creation_blocks.insert(index, blocked);
-                continue;
-            }
-            if let Err(error) = operations.launch(graph, index, Operation::Create) {
-                unavailable.insert(index);
-                creation_failures.insert(index, failure(error, FailurePhase::Creation));
-            }
+    for &index in &graph.order {
+        let slot = &graph.components[index];
+        if let Some(cause) = slot.damage() {
+            unavailable.insert(index);
+            creation_failures.insert(
+                index,
+                failure(GraphError::Reported { cause }, FailurePhase::Creation),
+            );
+            continue;
         }
-        if operations.futures.is_empty() {
-            if pending.is_empty() {
-                break;
-            }
-            return Err(topology(
-                "component construction dependencies could not advance",
-            ));
+        if let Some(failure) = graph.observed().components[&slot.id]
+            .failure
+            .as_ref()
+            .filter(|failure| {
+                matches!(
+                    failure.phase,
+                    FailurePhase::Creation | FailurePhase::Validation
+                )
+            })
+        {
+            unavailable.insert(index);
+            creation_failures.insert(index, failure.clone());
+            continue;
         }
+        let waiting = creation_dependencies(graph, index);
+        if !waiting.is_empty() {
+            unavailable.insert(index);
+            let blocked = operations.defer_creation(graph, index, Operation::Create, waiting);
+            creation_blocks.insert(index, blocked);
+            continue;
+        }
+        if let Err(error) = operations.launch(graph, index, Operation::Create) {
+            unavailable.insert(index);
+            creation_failures.insert(index, failure(error, FailurePhase::Creation));
+        }
+    }
+    while !operations.active.is_empty() && !operations.futures.is_empty() {
         let completion = tokio::select! {
             biased;
             _ = cancelled(cancel) => return Err(GraphError::Cancelled),
             completion = operations.futures.next() => completion.expect("owned creation task"),
         };
         let index = completion.index;
-        operations.complete(graph, completion, &empty_controls)?;
+        operations.complete(graph, completion)?;
         if let Some(failure) = graph.observed().components[graph.nodes[index].descriptor.id()]
             .failure
             .as_ref()
@@ -128,131 +91,26 @@ pub(super) async fn deploy(
             creation_failures.insert(index, failure.clone());
         }
     }
-    let mut controls = PipeGuard(BTreeMap::new());
-    let unconstructed = unavailable.clone();
     let mut binding_failures = BTreeMap::new();
-    // Connections are made in data order (7.7), so that a producer's inputs
-    // are bound before its outputs, and a subscriber of a producer whose own
-    // inputs failed to bind is not connected.
-    let position: BTreeMap<usize, usize> = graph
-        .order
-        .iter()
-        .enumerate()
-        .map(|(position, index)| (*index, position))
-        .collect();
-    let mut edges: Vec<(usize, EdgeSnapshot)> = graph
-        .edges
-        .iter()
-        .map(|(index, edge)| (*index, edge.clone()))
-        .collect();
-    edges.sort_by_key(|(index, edge)| {
+    let mut edges: Vec<DesiredRelationship> = graph.snapshot.edges.to_vec();
+    // In data order, so that the first failure of a component is the one that is kept.
+    let order: BTreeMap<_, _> = graph.order.iter().zip(0..).collect();
+    edges.sort_by_key(|edge| {
+        let (from, to) = (&edge.definition.from, &edge.definition.to);
         (
-            position[&graph.ids[&edge.definition.from.component]],
-            position[&graph.ids[&edge.definition.to.component]],
-            *index,
+            order.get(&graph.ids[&from.component]).copied(),
+            order.get(&graph.ids[&to.component]).copied(),
         )
     });
-    for (edge_index, edge) in &edges {
-        let edge_index = *edge_index;
-        let from = graph.ids[&edge.definition.from.component];
+    for edge in &edges {
         let to = graph.ids[&edge.definition.to.component];
-        if unconstructed.contains(&from)
-            || unconstructed.contains(&to)
-            || binding_failures.contains_key(&from)
-            || edge
-                .resources
-                .keys()
-                .any(|id| !graph.resource_handles.contains_key(id))
-        {
-            update(graph, |state| {
-                let observed = state
-                    .relationships
-                    .get_mut(&edge.definition)
-                    .expect("relationship");
-                observed.binding = BindingState::Declared;
-                observed.availability = DataAvailability::Unavailable;
-            });
-            if edge.policy.required_for_binding {
-                unavailable.insert(to);
-                // A subscriber that is not built does not hold its
-                // producer (`ObservedGraph::subscriber_holds_producer`).
-                if !unconstructed.contains(&to)
-                    && graph.observed().subscriber_holds_producer(&edge.definition)
-                {
-                    unavailable.insert(from);
-                }
+        if let Err(error) = bind(graph, edge) {
+            // A component that is not built says why itself.
+            if unavailable.insert(to) {
+                let failed = failure(error, FailurePhase::Binding);
+                record_refused_connection(graph, &edge.definition, &failed);
+                binding_failures.insert(to, failed);
             }
-            continue;
-        }
-        if let Err(error) = check_edge_compatibility(graph, edge) {
-            if !matches!(error, GraphError::Incompatible { .. }) {
-                return Err(error);
-            }
-            let failed = failure(error, FailurePhase::Binding);
-            record_incompatible_edge(graph, &edge.definition, &failed);
-            unavailable.insert(to);
-            binding_failures.entry(to).or_insert(failed);
-            continue;
-        }
-        let binding_generation = graph.next_binding_generation;
-        graph.next_binding_generation = binding_generation
-            .checked_add(1)
-            .ok_or_else(|| GraphError::internal("binding generation exhausted"))?;
-        update(graph, |state| {
-            let observed = state
-                .relationships
-                .get_mut(&edge.definition)
-                .expect("declared relationship");
-            observed.binding = BindingState::Binding;
-            observed.generation = binding_generation;
-            observed.failure = None;
-            observed.transition_time = Utc::now();
-        });
-        let constructed = construct_pipe(graph, edge_index, edge)?;
-        let provided = reconcile::drive(graph, operations, &controls, cancel, constructed)
-            .await
-            .and_then(|provided| install_pipe(graph, &mut controls, edge_index, edge, provided));
-        match provided {
-            Ok(()) => update(graph, |state| {
-                let observed = state
-                    .relationships
-                    .get_mut(&edge.definition)
-                    .expect("relationship");
-                observed.binding = BindingState::Bound;
-                observed.availability = DataAvailability::Idle;
-            }),
-            Err(error) => {
-                if let Some(control) = controls.0.get(&edge_index) {
-                    control.cancel();
-                }
-                if edge.policy.required_for_binding {
-                    unavailable.insert(graph.ids[&edge.definition.from.component]);
-                    unavailable.insert(graph.ids[&edge.definition.to.component]);
-                }
-                let failure = failure(error, FailurePhase::Binding);
-                update(graph, |state| {
-                    let observed = state
-                        .relationships
-                        .get_mut(&edge.definition)
-                        .expect("relationship");
-                    observed.binding = BindingState::Failed;
-                    observed.availability = DataAvailability::Unavailable;
-                    observed.failure = Some(failure);
-                });
-            }
-        }
-    }
-    loop {
-        let before = unavailable.len();
-        for edge in graph.snapshot.edges.iter() {
-            if edge.policy.required_for_creation
-                && unavailable.contains(&graph.ids[&edge.definition.from.component])
-            {
-                unavailable.insert(graph.ids[&edge.definition.to.component]);
-            }
-        }
-        if unavailable.len() == before {
-            break;
         }
     }
     let mut outcomes = im::OrdMap::new();
@@ -299,25 +157,14 @@ pub(super) async fn deploy(
                         .edges
                         .iter()
                         .filter_map(|edge| {
-                            if edge.policy.required_for_creation
-                                && edge.definition.to.component == *id
-                                && unavailable.contains(&graph.ids[&edge.definition.from.component])
-                            {
-                                return Some(edge.definition.from.component.clone());
-                            }
-                            if !edge.policy.required_for_binding
+                            if edge.policy.orphan_permitted
                                 || graph.observed().relationships[&edge.definition].binding
                                     == BindingState::Bound
                             {
                                 return None;
                             }
-                            if edge.definition.from.component == *id {
-                                Some(edge.definition.to.component.clone())
-                            } else if edge.definition.to.component == *id {
-                                Some(edge.definition.from.component.clone())
-                            } else {
-                                None
-                            }
+                            (edge.definition.to.component == *id)
+                                .then(|| edge.definition.from.component.clone())
                         })
                         .collect(),
                     resources: Vec::new(),
@@ -346,5 +193,78 @@ pub(super) async fn deploy(
             .collect(),
     };
     update(graph, |state| state.deployment = Some(Arc::new(report)));
-    Ok(controls)
+    Ok(())
+}
+
+/// Whether the data flow has the connection, or gets it when its sender has a plan. A sender
+/// without one blocks nothing (P4).
+///
+/// # Errors
+///
+/// Returns why the data flow does not take it.
+pub(in crate::graph::engine) fn check_connection(
+    graph: &Graph,
+    edge: &DesiredRelationship,
+) -> GraphResult<()> {
+    graph.data_flow.connected(edge)
+}
+
+/// Publishes a connection that the data flow has as `Bound` (K2). Whether its two ends
+/// are built has no part in it (P4).
+///
+/// # Errors
+///
+/// Returns why the data flow does not have it. The connection stays as it was.
+// INVARIANT: the observed state has an entry for every edge of this graph.
+#[allow(clippy::expect_used)]
+pub(super) fn bind(graph: &Graph, edge: &DesiredRelationship) -> GraphResult<()> {
+    check_connection(graph, edge)?;
+    update(graph, |state| {
+        let relationships = &mut state.relationships;
+        let observed = relationships
+            .get_mut(&edge.definition)
+            .expect("relationship");
+        observed.binding = BindingState::Bound;
+        observed.availability = DataAvailability::Idle;
+        observed.failure = None;
+        observed.transition_time = Utc::now();
+    });
+    Ok(())
+}
+
+/// Records a connection that the data flow does not take: it is failed and unbound, and its
+/// subscriber has the terminal binding failure. Both components stay in the graph.
+// INVARIANT: relationship; component
+#[allow(clippy::expect_used)]
+pub(in crate::graph::engine) fn record_refused_connection(
+    graph: &Graph,
+    edge: &crate::graph::EdgeDefinition,
+    failed: &ComponentFailure,
+) {
+    update(graph, |state| {
+        let observed = state.relationships.get_mut(edge).expect("relationship");
+        observed.binding = BindingState::Failed;
+        observed.availability = DataAvailability::Unavailable;
+        observed.failure = Some(failed.clone());
+        observed.transition_time = Utc::now();
+        let subscriber = state
+            .components
+            .get_mut(&edge.to.component)
+            .expect("component");
+        if subscriber.failure.is_none() {
+            subscriber.failure = Some(failed.clone());
+        }
+        subscriber.realization = RealizationState::Blocked;
+        subscriber.transition_time = Utc::now();
+    });
+}
+
+/// Whether a failure is a connection that the data flow does not take. It ends when the
+/// data flow takes every connection of the component.
+pub(in crate::graph::engine) fn is_refused_connection(failure: &ComponentFailure) -> bool {
+    failure.phase == FailurePhase::Binding
+        && matches!(
+            failure.cause.underlying(),
+            GraphError::ConnectionRefused { .. }
+        )
 }

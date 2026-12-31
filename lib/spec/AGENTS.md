@@ -77,9 +77,24 @@ pages is the user.
   names a rule that the rules page does not have, and when a picture in
   `rules/` is not what the script writes.
 - `background/` holds dated records, and none of it is a rule. Do not change
-  a dated record to match a later decision. `background/code-change-plan.md`
-  is the one living file there: it lists only the work that is not done, and
-  a finished step is deleted from it.
+  a dated record to match a later decision.
+- `overhaul/` holds the plan of the code changes that bring DrasiLib to the
+  models, and its tools. It is a plan, not a rule. `overhaul/plan.md` lists
+  only the work that is not done: a finished step is deleted from it in the
+  commit that finishes it. Read its sections 2 to 5 before you change code
+  for the overhaul: they say how the agents work, how each build, test run
+  and model check is timed (`overhaul/timed.py`) and what stops the work when
+  a run is slow, and how the models guide the code and judge it.
+  `overhaul/rule_tests.py` lists which rules have a test in the code that is
+  named after them. `overhaul/page_examples.py` checks that each example
+  of section 1 of `overhaul/call-sites.md` is the text of a test of the
+  component contract (`components/contracts/tests/contract/`): change the
+  page and that test together. `overhaul/choices.md` records each choice that the
+  primary agent made where the rules were silent, for the owner's review:
+  such a choice is not a rule until the owner confirms it.
+  `overhaul/call-sites.md` shows the API and the YAML form that the code is
+  taken to, and it is a proposal until the owner has reviewed it.
+  `overhaul/status.md` says where the work stands.
 
 ## Decisions that need the user
 

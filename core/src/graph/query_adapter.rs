@@ -255,7 +255,7 @@ impl QueryExecution {
         .await
     }
 
-    /// Includes the builder's existing shadow queue; no spawned timer/consumer.
+    /// The queue of delayed work that the query was built with.
     pub fn future_queue(&self) -> Arc<dyn FutureQueue> {
         self.inner.future_queue()
     }

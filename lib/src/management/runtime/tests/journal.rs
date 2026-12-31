@@ -33,21 +33,6 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
         .unwrap()
         .is_empty());
 
-    // Nothing is removed, so there is no recovery domain to retire.
-    let error = management
-        .apply_directed(
-            current.revision,
-            "retire".into(),
-            current.desired.clone(),
-            vec![ChangeDirective::Retire],
-            Default::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        format!("{error:#}").contains("`retire`: the request retires no recovery domain"),
-        "{error:#}"
-    );
     let unknown = ComponentId::generate();
     let error = management
         .apply_directed(
@@ -55,7 +40,6 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
             "restart".into(),
             current.desired.clone(),
             vec![ChangeDirective::Restart(vec![unknown.clone()])],
-            Default::default(),
         )
         .await
         .unwrap_err();
@@ -67,5 +51,32 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
     );
     assert_eq!(core.configuration().unwrap().revision, current.revision);
     assert!(core.configuration_changes(0).await.unwrap().is_empty());
+    core.shutdown().await.result.unwrap();
+}
+
+/// The program supplied the object of the component, and only the program can make another
+/// one. So both words are refused at their place, before anything is stored.
+#[tokio::test]
+async fn a_word_for_a_component_whose_object_the_program_supplied_is_refused() {
+    use crate::test_fixtures::scripted;
+    use crate::{definition::GraphDefinition, management::Request};
+
+    let core = crate::DrasiLib::builder().build().await.unwrap();
+    let nothing = || Request::merge(GraphDefinition::new());
+    let (email, _, _) = scripted::Supplied::entry();
+    core.add_reaction("email", email).await.unwrap();
+    let before = core.configuration().unwrap().revision;
+    for (request, place) in [
+        (core.apply(nothing()).replace("email"), "replace[0]"),
+        (core.apply(nothing()).begin_again("email"), "begin_again[0]"),
+    ] {
+        let error = format!("{:?}", request.await.unwrap_err());
+        assert!(error.contains(place), "{error}");
+        assert!(
+            error.contains("component `email`: the program supplied its object"),
+            "{error}"
+        );
+    }
+    assert_eq!(core.configuration().unwrap().revision, before);
     core.shutdown().await.result.unwrap();
 }

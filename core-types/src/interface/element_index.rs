@@ -63,6 +63,10 @@ pub fn index_joins_by_label(joins: &[IndexJoin]) -> Result<IndexJoinsByLabel, In
 
 /// The current graph elements a query has matched, by identity and by match
 /// slot.
+///
+/// The namespace and the ID of an element, and the label and the property of a join key,
+/// can hold any characters. A store keeps two of them apart also when their parts join
+/// to one text.
 #[async_trait]
 pub trait ElementIndex: Send + Sync {
     /// Returns the current version of an element.
@@ -71,6 +75,11 @@ pub trait ElementIndex: Send + Sync {
         element_ref: &ElementReference,
     ) -> Result<Option<Arc<Element>>, IndexError>;
     /// Stores an element and the match slots it fills.
+    ///
+    /// The element takes the place of the one that [`get_element`](Self::get_element)
+    /// returns now, in the synthetic joins too: an earlier change of the same session
+    /// counts. A synthetic join connects the nodes whose key values are equal, as
+    /// [`ElementValue`](crate::models::ElementValue) defines it.
     async fn set_element(
         &self,
         element: &Element,
@@ -101,7 +110,12 @@ pub trait ElementIndex: Send + Sync {
         slot: usize,
         outbound_ref: &ElementReference,
     ) -> Result<ElementStream, IndexError>;
-    /// Removes every element.
+    /// Removes every element, also those that the open session stored. The configured
+    /// joins stay, and so does the archive.
+    ///
+    /// During a session it is a write of the session: the reads that follow find
+    /// nothing, and a rollback brings every element back. With no session open it acts
+    /// at once.
     async fn clear(&self) -> Result<(), IndexError>;
 
     /// Configures synthetic joins before evaluation; failures must stop construction.
@@ -109,9 +123,17 @@ pub trait ElementIndex: Send + Sync {
 }
 
 /// Past versions of graph elements, for temporal reads such as `past()`.
+///
+/// A read gives versions of the element that it asks for only. An element that has no
+/// version at a time has none, whatever its neighbours in the store have.
+///
+/// An element has one version for each time: when it is stored again with the effective
+/// time of a version, it takes the place of that version. The last write wins, whether
+/// the version is of the open session or of an earlier one.
 #[async_trait]
 pub trait ElementArchiveIndex: Send + Sync {
-    /// Returns the version of an element that was current at `time`.
+    /// Returns the version of an element that was current at `time`: `None` before its
+    /// first version.
     async fn get_element_as_at(
         &self,
         element_ref: &ElementReference,
@@ -123,6 +145,8 @@ pub trait ElementArchiveIndex: Send + Sync {
         element_ref: &ElementReference,
         range: TimestampRange<ElementTimestamp>,
     ) -> Result<ElementStream, IndexError>;
-    /// Removes every archived version.
+    /// Removes every archived version, also those that the open session stored. The
+    /// current elements stay. It belongs to the open session as
+    /// [`ElementIndex::clear`] does.
     async fn clear(&self) -> Result<(), IndexError>;
 }

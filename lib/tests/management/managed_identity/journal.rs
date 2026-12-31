@@ -4,43 +4,35 @@
 //! Every entry API that accepts a configuration request produces exactly
 //! one journal entry, through the one place that computes the change.
 
-use super::{name, PluginComponentFactory};
-use drasi_contracts::configuration_change::{ConfigurationChange, ConfigurationOperation};
-use drasi_lib::{graph::*, management::*, DrasiLib, Query};
+use super::{name, FileStore, OwnedFile, Provider};
+use crate::support::HostAccess as _;
+use crate::support::{query::builder, REACTION, SOURCE};
+use drasi_contracts::configuration_change::{
+    ChangeMode, ChangeRecord, ConfigurationChange, ConfigurationOperation, PutBackReason,
+};
+use drasi_lib::{management::*, DrasiLib, Entry, Query};
 use futures::future::BoxFuture;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 const CAPACITY: &str = "DRASI_LIB_TEST_JOURNAL_CAPACITY";
 
 const DEFINITION: &str = r#"
 version: 1
+parameters:
+  CAPACITY: {env: DRASI_LIB_TEST_JOURNAL_CAPACITY}
 sources:
-  orders: {kind: drasi.source/application}
+  orders: {kind: test.source/scripted, config: {keptSetting: "${param:CAPACITY}"}}
 continuousModels:
   hot:
     kind: drasi.continuous-model/query
-    inputs: [{from: orders, pipe: {capacity: "${env:DRASI_LIB_TEST_JOURNAL_CAPACITY}"}}]
+    bootstrap: none
+    inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 "#;
 
-fn reaction_factory() -> anyhow::Result<Arc<PluginComponentFactory>> {
-    Ok(Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("journal.reaction/plugin", "1")?,
-        role: ComponentRole::Reaction,
-        configuration_version: 1,
-        configuration: ConfigurationSchema {
-            fields: BTreeMap::new(),
-            allow_additional: false,
-        },
-        dependencies: BTreeMap::new(),
-    })))
-}
-
-fn reaction_entry(factory: &PluginComponentFactory) -> drasi_lib::definition::ComponentEntry {
+fn reaction_entry() -> drasi_lib::definition::ComponentEntry {
     drasi_lib::definition::ComponentEntry {
-        kind: factory.0.implementation.name.to_string(),
-        version: Some(factory.0.implementation.version.to_string()),
-        config: serde_json::json!({}).as_object().cloned(),
+        kind: REACTION.into(),
         auto_start: Some(false),
         ..Default::default()
     }
@@ -81,23 +73,19 @@ async fn one_entry(
     Ok(change)
 }
 
-type Step = for<'a> fn(
-    &'a DrasiLib,
-    &'a Arc<PluginComponentFactory>,
-) -> BoxFuture<'a, anyhow::Result<Option<AcceptanceReceipt>>>;
+type Step = for<'a> fn(&'a DrasiLib) -> BoxFuture<'a, anyhow::Result<Option<AcceptanceReceipt>>>;
 
-/// Which instance a step runs on: the one seeded from the definition, with
-/// the host's resolver, or one without a definition that accepts the IDs a
-/// supplied component brings.
+/// Which instance a step runs on: the one seeded from the definition, or one
+/// that is built without a definition.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum On {
     Seeded,
-    Adapter,
+    Empty,
 }
 
 fn steps() -> Vec<(&'static str, On, Step)> {
     vec![
-        ("apply_operations", On::Seeded, |core, _| {
+        ("apply_operations", On::Seeded, |core| {
             Box::pin(async move {
                 let current = core.configuration()?;
                 let mut desired = current.desired;
@@ -118,13 +106,13 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 ))
             })
         }),
-        ("apply", On::Seeded, |core, factory| {
+        ("apply", On::Seeded, |core| {
             Box::pin(async move {
                 let revision = core.configuration()?.revision;
                 let definition = crate::support::one_entry(
                     drasi_lib::definition::RoleSection::Reactions,
                     "audit",
-                    reaction_entry(factory),
+                    reaction_entry(),
                 );
                 Ok(Some(
                     core.apply(Request::merge(definition))
@@ -135,11 +123,11 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 ))
             })
         }),
-        ("add_reaction", On::Seeded, |core, factory| {
+        ("add_reaction", On::Seeded, |core| {
             Box::pin(async move {
                 let revision = core.configuration()?.revision;
                 let receipt = core
-                    .add_reaction("batch", reaction_entry(factory))
+                    .add_reaction("batch", reaction_entry())
                     .expected_revision(revision)
                     .request_id("batch")
                     .await?
@@ -148,7 +136,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 Ok(Some(receipt))
             })
         }),
-        ("remove_component", On::Seeded, |core, _| {
+        ("remove_component", On::Seeded, |core| {
             Box::pin(async move {
                 let audit = core
                     .graph_control()?
@@ -170,7 +158,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 Ok(Some(receipt))
             })
         }),
-        ("apply_snapshot", On::Seeded, |core, _| {
+        ("apply_snapshot", On::Seeded, |core| {
             Box::pin(async move {
                 let revision = core.configuration()?.revision;
                 Ok(Some(
@@ -182,26 +170,26 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 ))
             })
         }),
-        ("add_component", On::Adapter, |core, _| {
+        ("add_source", On::Empty, |core| {
             Box::pin(async move {
-                crate::support::add_application_source(core, "orders", true).await?;
+                core.add_source("orders", Entry::kind(SOURCE)).await?;
                 Ok(None)
             })
         }),
-        ("add_continuous_model", On::Adapter, |core, _| {
+        ("add_continuous_model", On::Empty, |core| {
             Box::pin(async move {
                 core.add_continuous_model(
                     "extra",
                     Query::cypher("MATCH (o:Order) RETURN o.total AS total")
                         .input("orders")
                         .auto_start(false)
-                        .bootstrap(false),
+                        .bootstrap(drasi_lib::Bootstrap::None),
                 )
                 .await?;
                 Ok(None)
             })
         }),
-        ("update_component", On::Adapter, |core, _| {
+        ("update_component", On::Empty, |core| {
             Box::pin(async move {
                 core.update_component("extra", |entry| {
                     entry.setting(
@@ -213,7 +201,7 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                 Ok(None)
             })
         }),
-        ("start-time resolution", On::Seeded, |core, _| {
+        ("start-time resolution", On::Seeded, |core| {
             Box::pin(async move {
                 core.stop().await?;
                 std::env::set_var(CAPACITY, "16");
@@ -226,50 +214,38 @@ fn steps() -> Vec<(&'static str, On, Step)> {
 
 async fn every_entry_api() -> anyhow::Result<()> {
     std::env::set_var(CAPACITY, "8");
-    let factory = reaction_factory()?;
-    let mut factories = crate::support::query::registry();
-    factories.register(factory.clone())?;
-    let application = crate::support::definition::Application::default();
-    let core = application
-        .source(
-            DrasiLib::builder()
-                .with_component_factories(factories)
-                .with_management_resources(Arc::new(crate::support::definition::host_resources()))
-                .with_definition_yaml(DEFINITION),
-            "orders",
-        )
-        .build()
-        .await?;
+    let core = builder().with_definition_yaml(DEFINITION).build().await?;
 
     // Seeding is the first change: all additions, from an empty
-    // configuration.
+    // configuration. The declared parameter is in the settings of the
+    // instance and the graph, which are never added.
     let seed = one_entry(&core, "seeding", 0, None).await?;
-    assert!(seed
-        .operations
-        .iter()
-        .all(|operation| matches!(operation, ConfigurationOperation::Added { .. })));
+    assert!(seed.operations.iter().all(|operation| match operation {
+        ConfigurationOperation::Added { .. } => true,
+        ConfigurationOperation::Updated { after, .. } => {
+            matches!(after, ChangeRecord::Instance(_) | ChangeRecord::Graph(_))
+        }
+        ConfigurationOperation::Deleted { .. } => false,
+    }));
     assert_eq!(
         seed.operations,
         diff(&DesiredInstance::default(), &core.configuration()?.desired)?
     );
     core.start().await?;
     assert!(core.configuration_changes(1).await?.is_empty());
-    let adapter = crate::support::query::builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await?;
-    adapter.start().await?;
+    let empty = builder().build().await?;
+    empty.start().await?;
 
     for (api, on, step) in steps() {
-        let core = if on == On::Seeded { &core } else { &adapter };
+        let core = if on == On::Seeded { &core } else { &empty };
         let before = core.configuration()?.revision;
-        let receipt = step(core, &factory).await?;
+        let receipt = step(core).await?;
         one_entry(core, api, before, receipt.as_ref()).await?;
-        let status = core.reconcile_desired_state().await?;
+        let status = core.reconcile().await?;
         anyhow::ensure!(status.error.is_none(), "{api}: {status:?}");
     }
 
-    for core in [&core, &adapter] {
+    for core in [&core, &empty] {
         let changes = core.configuration_changes(0).await?;
         assert_eq!(
             changes
@@ -294,4 +270,75 @@ async fn every_entry_api_journals_one_change_per_accepted_request() -> anyhow::R
     tokio::time::timeout(Duration::from_secs(120), every_entry_api())
         .await
         .map_err(|_| anyhow::anyhow!("the entry APIs did not finish in time"))?
+}
+
+/// The mark of an open change is in the file with its entry, so the next
+/// process finds it, and it can put the change back or end it.
+#[tokio::test]
+async fn a_reopened_store_still_has_the_open_change() -> anyhow::Result<()> {
+    let core = builder()
+        .with_source("orders", Entry::kind(SOURCE))
+        .build()
+        .await?;
+    let (before, mut after) = {
+        let configuration = core.configuration()?.desired;
+        (configuration.clone(), configuration)
+    };
+    core.shutdown().await.result?;
+    after.topology.components[0].lifecycle.auto_start ^= true;
+
+    let file = OwnedFile::new()?;
+    // Each open is that of a new process: only the file goes on.
+    let open = || Provider(Arc::new(FileStore::new(file.0.clone())));
+    let whole = |current: &CommittedConfiguration, desired: &DesiredInstance, request: &str| {
+        let change = configuration_change(current, desired, request, &[], Vec::new())?;
+        anyhow::Ok(change.map(|change| ConfigurationChange {
+            mode: ChangeMode::AllOrNothing,
+            ..change
+        }))
+    };
+    let session = open().open("instance").await?;
+    let seed = || InitialConfiguration::new("seed", before.clone(), None);
+    session
+        .initialize_if_absent("seed", Box::new(seed))
+        .await?
+        .expect("a new file");
+    let change = whole(&session.load().await?, &after, "whole")?;
+    session
+        .commit(1, "whole", &after, None, change.as_ref())
+        .await?;
+    session.close().await?;
+
+    let session = open().open("instance").await?;
+    let found = session.load().await?;
+    assert_eq!((found.revision, &found.desired), (2, &after));
+    let expected = OpenChange {
+        revision: 2,
+        previous: before.clone(),
+    };
+    assert_eq!(found.open_change(), Some(&expected));
+    let entries = session.configuration_changes(1).await?;
+    let back = journal::reversal(&entries[0], "back", PutBackReason::NewInstance, false)?;
+    session
+        .commit(2, "back", &before, None, Some(&back))
+        .await?;
+    session.close().await?;
+
+    let session = open().open("instance").await?;
+    let found = session.load().await?;
+    assert_eq!((found.revision, &found.desired), (3, &before));
+    assert_eq!(found.open_change(), None);
+    assert_eq!(session.configuration_changes(2).await?, [back]);
+    let change = whole(&found, &after, "again")?;
+    session
+        .commit(3, "again", &after, None, change.as_ref())
+        .await?;
+    session.end_change(4).await?;
+    session.close().await?;
+
+    let session = open().open("instance").await?;
+    let found = session.load().await?;
+    assert_eq!((found.revision, found.open_change()), (4, None));
+    session.close().await?;
+    Ok(())
 }

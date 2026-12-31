@@ -6,10 +6,6 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-mod application_reaction_lifecycle;
 mod component_object_lifecycle;
-mod failure_policy;
-mod graceful_stop;
 mod runtime_lifecycle;
 mod task_execution;
-mod worker_failures;

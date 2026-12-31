@@ -4,9 +4,9 @@
 use super::super::*;
 use drasi_lib::{
     graph::{
-        ComponentAddition, ComponentConstruction, ComponentDescriptor, ComponentId, ComponentRole,
+        ComponentConstruction, ComponentDescriptor, ComponentId, ComponentRole,
         ComponentSpecification, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-        ConfigurationValue, ImplementationIdentity,
+        ConfigurationValue, DesiredComponent, ImplementationIdentity,
     },
     management::ComponentUpdateDefinition,
     ComponentName,
@@ -30,10 +30,13 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
     };
     let desired = |specification: &ComponentSpecification| -> Result<DesiredInstance> {
         let mut desired = DesiredInstance::default();
-        desired.topology.components.push(
-            ComponentAddition::declaration(ComponentName::try_new("query")?, specification.clone())
-                .definition,
-        );
+        desired
+            .topology
+            .components
+            .push(DesiredComponent::declaration(
+                ComponentName::try_new("query")?,
+                specification.clone(),
+            ));
         Ok(desired.normalized()?)
     };
     let before = specification("MATCH (n) RETURN n")?;

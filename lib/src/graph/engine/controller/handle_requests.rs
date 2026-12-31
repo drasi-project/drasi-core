@@ -16,12 +16,24 @@
 
 use super::*;
 
-/// Generation-fenced lifecycle requests waiting behind conflicting work.
+/// What a person asks with a start of one component.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// A start, which says that the component is to run.
+    Start,
+    /// A retry, which leaves that as it is (`requestRetry`): it ends the failure, and starts
+    /// only a component that is to run.
+    Retry,
+}
+
+/// Lifecycle requests waiting behind conflicting work. Each names its components, whatever
+/// objects they have when it begins; a removed component has none.
 /// Requests for the same component begin in arrival order.
 pub(super) enum HandleRequest {
     Start {
         component: ComponentId,
         generation: ComponentGeneration,
+        asked: Asked,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
     StartMembers {
@@ -33,6 +45,7 @@ pub(super) enum HandleRequest {
         generation: ComponentGeneration,
         reply: oneshot::Sender<GraphResult<StopReport>>,
     },
+    /// The stop of the instance.
     StopMembers {
         members: BTreeMap<ComponentId, ComponentGeneration>,
         reply: oneshot::Sender<GraphResult<StopReport>>,
@@ -48,6 +61,28 @@ impl HandleRequest {
             Self::StartMembers { members, .. } | Self::StopMembers { members, .. } => {
                 members.keys().cloned().collect()
             }
+        }
+    }
+
+    /// The component got a new object while the request waited: the request is for that one.
+    pub(super) fn is_of_the_new_object(&mut self, id: &ComponentId, new: ComponentGeneration) {
+        match self {
+            Self::Start {
+                component,
+                generation,
+                ..
+            }
+            | Self::Stop {
+                component,
+                generation,
+                ..
+            } if component == id => *generation = new,
+            Self::StartMembers { members, .. } | Self::StopMembers { members, .. } => {
+                if let Some(generation) = members.get_mut(id) {
+                    *generation = new;
+                }
+            }
+            Self::Start { .. } | Self::Stop { .. } => {}
         }
     }
 
@@ -92,18 +127,19 @@ impl HandleRequest {
                 }
             }
             let edges = graph
+                .snapshot
                 .edges
-                .values()
-                .map(|edge| (&edge.definition, &edge.pipe))
+                .iter()
+                .map(|edge| &edge.definition)
                 .chain(
                     graph
                         .snapshot
                         .unbound_relationships
                         .iter()
-                        .filter(|edge| edge.policy.required_for_binding)
-                        .map(|edge| (&edge.definition, &edge.pipe)),
+                        .filter(|edge| !edge.policy.orphan_permitted)
+                        .map(|edge| &edge.definition),
                 );
-            for (edge, pipe) in edges {
+            for edge in edges {
                 let binding = &observed.relationships[edge];
                 if (&edge.from.component != id && &edge.to.component != id)
                     || !matches!(
@@ -111,6 +147,8 @@ impl HandleRequest {
                         BindingState::Declared | BindingState::Binding
                     )
                     || binding.failure.is_some()
+                    // It is made after a switch, which waits for no start.
+                    || graph.data_flow.waits_for_the_switch_of(edge).is_some()
                 {
                     continue;
                 }
@@ -129,21 +167,16 @@ impl HandleRequest {
                     continue;
                 }
                 pending.extend(endpoints);
-                let dependencies = pipe.resource_dependencies();
-                resources.extend(dependencies.keys().cloned());
                 // A start reservation must not obstruct an actionable binding.
                 if binding.binding == BindingState::Binding
-                    || dependencies
-                        .keys()
-                        .all(|id| graph.resource_handles.contains_key(id))
-                        && endpoints.iter().all(|endpoint| {
-                            !operations.pending_creation.contains_key(endpoint)
-                                && matches!(
-                                    observed.components[graph.nodes[*endpoint].descriptor.id()]
-                                        .realization,
-                                    RealizationState::Created | RealizationState::Blocked
-                                )
-                        })
+                    || endpoints.iter().all(|endpoint| {
+                        !operations.pending_creation.contains_key(endpoint)
+                            && matches!(
+                                observed.components[graph.nodes[*endpoint].descriptor.id()]
+                                    .realization,
+                                RealizationState::Created | RealizationState::Blocked
+                            )
+                    })
                 {
                     return false;
                 }
@@ -202,6 +235,7 @@ impl HandleRequest {
             Self::StartMembers { .. } => {
                 Self::start_dependencies_settled(graph, operations, &selected)
                     && !operations.conflicts(&selected, false)
+                    && !selected.iter().any(|index| operations.holds_starts(*index))
                     && operations
                         .reconciliation
                         .as_ref()
@@ -209,7 +243,13 @@ impl HandleRequest {
             }
             Self::Stop { .. } | Self::StopMembers { .. } => {
                 let observed = graph.observed();
-                !operations.conflicts(&selected, false)
+                // An object at rest that gets its settings has no work to stop.
+                let gets_settings = selected.iter().any(|index| {
+                    let active = operations.active.get(index);
+                    active.is_some_and(|active| active.operation == Operation::Reconfigure)
+                });
+                !gets_settings
+                    && !operations.conflicts(&selected, false)
                     && operations
                         .reconciliation
                         .as_ref()
@@ -227,10 +267,18 @@ impl HandleRequest {
         }
     }
 
-    pub(super) fn validate(&self, graph: &Graph) -> GraphResult<BTreeSet<usize>> {
+    pub(super) fn validate(
+        &self,
+        graph: &Graph,
+        operations: &Operations,
+    ) -> GraphResult<BTreeSet<usize>> {
         let selected = match self {
-            Self::StartMembers { members, .. } | Self::StopMembers { members, .. } => {
-                member_indices(graph, members)?
+            Self::StartMembers { members, .. } => member_indices(graph, members)?,
+            // One that has left the graph meanwhile has nothing to stop.
+            Self::StopMembers { members, .. } => {
+                let there = members.iter();
+                let there = there.filter(|(id, _)| graph.ids.contains_key(*id));
+                member_indices(graph, there)?
             }
             Self::Start {
                 component,
@@ -245,14 +293,31 @@ impl HandleRequest {
                 let index = graph
                     .ids
                     .get(component)
-                    .filter(|index| graph.components[**index].generation == *generation)
+                    .filter(|index| graph.components[**index].is_named_by(*generation))
                     .copied()
                     .ok_or(GraphError::StaleGeneration)?;
                 // After a failed creation neither a start nor a stop request
                 // is valid (`spec/component_state.qnt`): the request there
-                // is a retry.
-                let state = graph.observed().components[component].state();
-                if state == crate::graph::LifecycleState::CreationFailed {
+                // is a retry. So it is for a start after a `stop` or a
+                // `dispose` that failed, and nothing starts what is disposed.
+                let observed = &graph.observed().components[component];
+                let state = observed.state();
+                // A stop there only withdraws the start, so it is valid while the
+                // component is to run.
+                let stops_nothing = matches!(self, Self::Stop { .. })
+                    && matches!(
+                        state,
+                        crate::graph::LifecycleState::Pending
+                            | crate::graph::LifecycleState::Creating
+                            | crate::graph::LifecycleState::Blocked
+                    )
+                    && !operations.has_a_start_to_withdraw(graph, index);
+                if state == crate::graph::LifecycleState::CreationFailed
+                    || stops_nothing
+                    || matches!(self, Self::Start { .. })
+                        && (state == crate::graph::LifecycleState::Disposing
+                            || observed.clean_up_failed())
+                {
                     return Err(GraphError::RequestRefused {
                         component: component.clone(),
                         request: if matches!(self, Self::Start { .. }) {
@@ -266,11 +331,6 @@ impl HandleRequest {
                 BTreeSet::from([index])
             }
         };
-        if matches!(self, Self::Start { .. } | Self::StartMembers { .. })
-            && graph.retirement_active()
-        {
-            return Err(GraphError::OperationInProgress);
-        }
         Ok(selected)
     }
 
@@ -289,46 +349,125 @@ impl HandleRequest {
         self,
         graph: &mut Graph,
         operations: &mut Operations,
-        _controls: &PipeGuard,
         _cancel: &mut watch::Receiver<bool>,
     ) -> GraphResult<()> {
-        let selected = match self.validate(graph) {
+        let selected = match self.validate(graph, operations) {
             Ok(selected) => selected,
             Err(error) => {
                 self.reject(error);
                 return Ok(());
             }
         };
-        // A request starts the count of the graph's own retries again.
-        super::observations::reset_retries(graph, &selected);
+        // A request for a component starts the count of the graph's own retries again. One
+        // for the instance does so only for what it starts.
+        let selected = match &self {
+            Self::StartMembers { .. } => without_the_failed(graph, selected),
+            _ => selected,
+        };
+        if !matches!(self, Self::StopMembers { .. }) {
+            super::observations::reset_retries(graph, &selected);
+        }
         match self {
             Self::Start {
-                component, reply, ..
+                component,
+                asked,
+                reply,
+                ..
             } => {
-                graph.deferred_activation.remove(&component);
-                operations.begin_start(graph, selected, Some(reply), true);
+                if asked == Asked::Start {
+                    set_to_run(graph, [&component], true);
+                }
+                operations.ends_the_failures(graph, &selected);
+                if !graph.instance_runs {
+                    let _ = reply.send(Ok(StartReport {
+                        revision: graph.snapshot.revision,
+                        summary: OperationSummary::Completed,
+                        components: BTreeMap::from([(component, StartOutcome::InstanceNotRunning)]),
+                    }));
+                    return Ok(());
+                }
+                operations.begin_start(graph, selected, Some(reply), StartedBy::Person);
                 Ok(())
             }
-            Self::StartMembers { members, reply } => {
-                for id in members.keys() {
-                    graph.deferred_activation.remove(id);
-                }
-                operations.begin_start(graph, selected, Some(reply), true);
+            Self::StartMembers { reply, .. } => {
+                operations.begin_start(graph, selected, Some(reply), StartedBy::Person);
                 Ok(())
             }
             Self::Stop {
                 component, reply, ..
             } => {
-                graph.deferred_activation.insert(component);
+                set_to_run(graph, [&component], false);
                 operations.begin_drain(graph, selected, DrainReply::Stop(reply));
                 Ok(())
             }
-            Self::StopMembers { members, reply } => {
-                graph.deferred_activation.extend(members.into_keys());
+            // A shutdown leaves no failure.
+            Self::StopMembers { reply, .. } if operations.terminal_stop => {
                 operations.begin_drain(graph, selected, DrainReply::Stop(reply));
+                Ok(())
+            }
+            Self::StopMembers { reply, .. } => {
+                operations.begin_stop_of_the_instance(graph, selected, reply);
                 Ok(())
             }
         }
+    }
+}
+
+/// Without the components that failed since the start of the instance looked at them: it ends no
+/// failure (`start` in `spec/drasilib_unit.qnt`).
+fn without_the_failed(graph: &Graph, selected: BTreeSet<usize>) -> BTreeSet<usize> {
+    let observed = graph.observed();
+    let has_failed = |index: &usize| {
+        let node = &observed.components[graph.nodes[*index].descriptor.id()];
+        node.failure.is_some()
+            && matches!(
+                node.lifecycle,
+                ComponentLifecycle::Failed | ComponentLifecycle::Stopping
+            )
+    };
+    let selected = selected.into_iter();
+    selected.filter(|index| !has_failed(index)).collect()
+}
+
+impl Operations {
+    /// A start or a retry ends the failure of a component that has stopped already
+    /// (`requestStart`, `requestRetry`). The start is due from the same publication on, so
+    /// nobody sees the graph at rest between the two (P12).
+    fn ends_the_failures(&mut self, graph: &mut Graph, selected: &BTreeSet<usize>) {
+        for index in selected {
+            let id = graph.nodes[*index].descriptor.id().clone();
+            let observed = graph.observed();
+            let node = &observed.components[&id];
+            let has_stopped = node.realization == RealizationState::Created
+                && matches!(
+                    node.lifecycle,
+                    ComponentLifecycle::Failed | ComponentLifecycle::Stopped
+                )
+                && !self.active.contains_key(index)
+                && graph.components[*index]
+                    .take()
+                    .is_ok_and(|lease| !lease.attempted);
+            if node.failure.is_none() || !has_stopped {
+                continue;
+            }
+            if starts_by_itself(graph, &id) {
+                graph.due_starts.insert(id.clone());
+            }
+            super::stop::acknowledge_stop(graph, &id);
+        }
+    }
+
+    /// Whether a stop has a start to withdraw: the component is to run, or a request that
+    /// waits says so.
+    fn has_a_start_to_withdraw(&self, graph: &Graph, index: usize) -> bool {
+        let id = graph.nodes[index].descriptor.id();
+        let asked = self.handle_requests.iter().any(|queued| {
+            matches!(
+                queued.request,
+                HandleRequest::Start { .. } | HandleRequest::StartMembers { .. }
+            ) && queued.components().contains(id)
+        });
+        asked || is_to_run(graph, id)
     }
 }
 
@@ -351,7 +490,6 @@ impl std::ops::Deref for PendingHandleRequest {
 pub(super) async fn submit_handle_request(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     request: HandleRequest,
 ) -> GraphResult<()> {
@@ -362,7 +500,7 @@ pub(super) async fn submit_handle_request(
     {
         return Ok(());
     }
-    if let Err(error) = request.validate(graph) {
+    if let Err(error) = request.validate(graph, operations) {
         request.reject(error);
         return Ok(());
     }
@@ -390,7 +528,7 @@ pub(super) async fn submit_handle_request(
         }
         Ok(())
     } else {
-        request.begin(graph, operations, controls, cancel).await
+        request.begin(graph, operations, cancel).await
     }
 }
 
@@ -401,7 +539,6 @@ pub(super) async fn submit_handle_request(
 pub(super) async fn begin_handle_requests(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
 ) -> GraphResult<bool> {
     let mut began = false;
@@ -417,7 +554,7 @@ pub(super) async fn begin_handle_requests(
             let scope =
                 crate::observability::ExecutionScope::capture().with_context(request.context);
             scope
-                .scope(request.request.begin(graph, operations, controls, cancel))
+                .scope(request.request.begin(graph, operations, cancel))
                 .await?;
             began = true;
         }

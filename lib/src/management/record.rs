@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::graph::{ComponentId, DesiredTopology, EdgeDefinition, PortId, ResourceId};
+use crate::graph::{ComponentId, DesiredTopology, EdgeDefinition, ResourceId};
 
 /// The resource a declared store, secret store or identity provider is
 /// keyed by, and its entry has: `state-store/<name>`, `secret-store/<name>` or
@@ -21,12 +21,9 @@ pub(crate) fn provider_resource(role: ResourceRole, name: &str) -> Option<Resour
 /// or "the identity provider of its scope" while its scope has none
 /// (`lib/spec/graph_topology.qnt`, T2): one per role, which no declared store
 /// or provider can have, because a name holds no `/`. The resource of an
-/// unqualified secret reference, and what a component whose kind requires
-/// `secrets` or `identity` of its scope waits for ([`Awaiting::scope`]). It
+/// unqualified secret reference. It
 /// never has an entry, so the component cannot be built until a request
 /// declares a store or provider and binds it again.
-///
-/// [`Awaiting::scope`]: drasi_contracts::configuration_change::Awaiting::scope
 pub(crate) fn scope_resource(role: ResourceRole) -> Option<ResourceId> {
     ResourceId::try_new(format!("{}/{SCOPE_RESOURCE}", role.kebab())).ok()
 }
@@ -76,9 +73,8 @@ pub(crate) fn provider_dependencies(
         .map(|resource| (resource.clone(), crate::graph::ResourcePurpose::SecretStore))
         .collect()
 }
-use drasi_contracts::configuration_change::SnapshotsBinding;
-pub use drasi_contracts::configuration_change::{AuthoredField, ConnectionSetting, InputField};
-use drasi_contracts::definition::{Admission, Delivery, Publication, ResourceRole};
+pub(crate) use drasi_contracts::configuration_change::{AuthoredField, InputField};
+use drasi_contracts::definition::{PortEntry, ResourceRole};
 
 /// The configuration-only facts of a desired state, keyed by the component
 /// or resource they describe.
@@ -134,15 +130,12 @@ impl ConfigurationRecord {
         for record in self.components.values_mut() {
             record.inputs.retain(|edge| connected(topology, edge));
             record
-                .authored_initial_state
-                .retain(|edge| connected(topology, edge));
-            record
                 .authored_inputs
                 .retain(|input| connected(topology, &input.edge));
         }
         self.resource_origins.retain(|id, _| resources.contains(id));
         self.references
-            .retain(|site| site.address.targets(topology, &components, &resources));
+            .retain(|site| site.address.targets(&components));
     }
 
     /// Refuses an entry for a component, resource or connection `topology`
@@ -160,18 +153,6 @@ impl ConfigurationRecord {
         {
             anyhow::bail!(
                 "the input order names a connection from {} to {} the desired state does not have",
-                edge.from.component,
-                edge.to.component
-            );
-        }
-        if let Some(edge) = self
-            .components
-            .values()
-            .flat_map(|record| &record.authored_initial_state)
-            .find(|edge| !connected(topology, edge))
-        {
-            anyhow::bail!(
-                "`initialState: true` is recorded of a connection from {} to {} the desired state does not have",
                 edge.from.component,
                 edge.to.component
             );
@@ -199,7 +180,7 @@ impl ConfigurationRecord {
         if let Some(site) = self
             .references
             .iter()
-            .find(|site| !site.address.targets(topology, &components, &resources))
+            .find(|site| !site.address.targets(&components))
         {
             anyhow::bail!(
                 "the reference of {} lands where the desired state has nothing",
@@ -264,45 +245,28 @@ pub struct ComponentRecord {
     pub owner: Option<String>,
     /// The connections into the component in the order its `inputs` are
     /// written, their rank (3.4). Kept for a component with more than one
-    /// input whose plugin takes no derived setting that keeps their order
-    /// (`inputs` or `inputStreams`); the connections themselves are stored
+    /// input; the connections themselves are stored
     /// in canonical order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<EdgeDefinition>,
-    /// The IDs the author wrote: the component's own when its entry writes
-    /// `id`, and each of its steps' that writes one. An export that keeps
-    /// only authored IDs writes these and no other (6.3).
+    /// The ID the author wrote: the component's own when its entry writes
+    /// `id`. An export that keeps only authored IDs writes these and no
+    /// other (6.3).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_ids: BTreeSet<ComponentId>,
-    /// The connections into the component whose input the author wrote
-    /// with `initialState: true` (3.6). Each requires `startingState` of its
-    /// producer (M1.d) whether or not the connection has a state lane, which
-    /// the connection's policy records only with a lane; a change that
-    /// keeps the component matches it against a changed producer, and an
-    /// export writes it back.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub authored_initial_state: BTreeSet<EdgeDefinition>,
     /// The structural fields the author wrote whose home in the topology
-    /// keeps only the effective value (`autoStart`, `inputMerge`,
-    /// `waitForSubscribers`, `bootstrap: inputs`, each `streams` entry): an
+    /// keeps only the effective value (`autoStart`, `bootstrap: inputs`): an
     /// export writes each as stored even when it equals its effective
     /// default (3.13, rule 5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_fields: BTreeSet<AuthoredField>,
     /// The fields of its inputs the author wrote whose connection keeps only
-    /// the effective value (`as`, `pipe` and `policy` settings), by
-    /// connection: an export writes each as stored (3.13, rule 5).
+    /// the effective value (`toPort`), by connection: an export writes each as stored (3.13, rule 5).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_inputs: BTreeSet<AuthoredInput>,
-    /// The fingerprints, with their version, that the component's
-    /// declaration returned when it was configured, for a kind that computes
-    /// them: a change is planned from them and from the stored specification
-    /// (7.3), so a changed plugin fingerprint version is a state change.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprints: Option<drasi_contracts::Fingerprints>,
     /// What the component's entry names that the graph does not have yet,
     /// as written (`lib/spec/graph_topology.qnt`, T2): each input whose
-    /// producer or pipe store is absent, with its position in `inputs`,
+    /// producer, or whose port of it, is absent, with its position in `inputs`,
     /// and an absent bootstrap provider. It has no connection while it
     /// waits; the request that adds or declares the part resolves it once,
     /// to the part's ID. This is the one stored fact that names a component
@@ -311,30 +275,7 @@ pub struct ComponentRecord {
     pub awaiting: Awaiting,
 }
 
-pub use drasi_contracts::configuration_change::{AwaitedInput, Awaiting};
-
-/// The written name of the producer an awaited input reads.
-pub(crate) fn awaited_producer(entry: &drasi_contracts::definition::InputEntry) -> &str {
-    match entry {
-        drasi_contracts::definition::InputEntry::Name(text) => text,
-        drasi_contracts::definition::InputEntry::Map(settings) => &settings.from,
-    }
-}
-
-/// Whether the written input names a component of `names`, by the
-/// compiler's rule: the whole text, else, written as a name, the text
-/// before its last dot.
-pub(crate) fn names_present(
-    entry: &drasi_contracts::definition::InputEntry,
-    names: &BTreeSet<&str>,
-) -> bool {
-    let text = awaited_producer(entry);
-    names.contains(text)
-        || matches!(entry, drasi_contracts::definition::InputEntry::Name(_))
-            && text
-                .rsplit_once('.')
-                .is_some_and(|(name, _)| names.contains(name))
-}
+pub(crate) use drasi_contracts::configuration_change::{AwaitedInput, Awaiting};
 
 /// An awaited input as an entry writes it: a producer named by its ID
 /// under its current name.
@@ -343,39 +284,50 @@ pub(crate) fn written_awaited(
     desired: &super::DesiredInstance,
 ) -> drasi_contracts::definition::InputEntry {
     let mut entry = input.entry.clone();
-    if let (Some(producer), drasi_contracts::definition::InputEntry::Map(settings)) =
-        (&input.producer, &mut entry)
-    {
-        if let Some(component) = desired
-            .topology
-            .components
-            .iter()
-            .find(|component| component.descriptor.id() == producer)
-        {
-            settings.from = component.name.to_string();
-        }
+    let mut components = desired.topology.components.iter();
+    let producer = components.find(|it| Some(it.descriptor.id()) == input.producer.as_ref());
+    if let Some(producer) = producer {
+        *entry.from_mut() = producer.name.to_string();
     }
     entry
 }
 
-/// The store an awaited input's pipe names, when it names one.
-pub(crate) fn awaited_store(entry: &drasi_contracts::definition::InputEntry) -> Option<&str> {
-    match entry {
-        drasi_contracts::definition::InputEntry::Name(_) => None,
-        drasi_contracts::definition::InputEntry::Map(settings) => settings
-            .pipe
-            .as_ref()
-            .and_then(|pipe| pipe.state_store.as_deref()),
+/// Why no data connection leaves `producer` for an input that names `port`, or that names no
+/// port. It says so also when the port fits by now: a request connects what it makes fit.
+fn no_port(producer: &crate::graph::DesiredComponent, port: Option<&str>) -> String {
+    let kind = match &producer.construction {
+        crate::graph::ComponentConstruction::Factory(specification) => {
+            format!(" (kind `{}`)", specification.implementation.name)
+        }
+        crate::graph::ComponentConstruction::External { .. } => String::new(),
+    };
+    let name = &producer.name;
+    match port {
+        Some(port) => format!("`{name}`{kind} has no data output port `{port}`"),
+        None => format!("`{name}`{kind} has no primary data output port; name the port"),
     }
+}
+
+/// The log of a logged graph, as the graph gets it; none for a memory graph.
+pub(crate) fn log_of(
+    graph: Option<&drasi_contracts::definition::GraphEntry>,
+) -> Option<crate::graph::LogOfGraph> {
+    let graph =
+        graph.filter(|graph| graph.kind == drasi_contracts::definition::GraphKind::Logged)?;
+    let store = graph.state_store.as_deref()?;
+    let steps_behind = graph.steps_behind.unwrap_or_default();
+    Some(crate::graph::LogOfGraph {
+        store: provider_resource(ResourceRole::StateStore, store)?,
+        // A graph of this process is never that many steps ahead.
+        steps_behind: steps_behind.try_into().unwrap_or(usize::MAX),
+    })
 }
 
 /// The parts each component of `desired` waits for that its entry names
 /// and `desired` does not have (`lib/spec/graph_topology.qnt`, T2): the
-/// producer or bootstrap provider no component is named, and the store of
-/// an input's pipe that no entry declares. The graph holds the start of
-/// each such component ([`crate::graph::DesiredTopology::awaiting`]), and
-/// the build of one whose scope lacks a secret store or an identity provider
-/// its kind requires ([`crate::graph::AwaitedPart::Build`]).
+/// producer or bootstrap provider no component is named, and
+/// the OUT port that its producer does not have. The graph holds the start of
+/// each such component ([`crate::graph::DesiredTopology::awaiting`]).
 pub(crate) fn awaited_parts(
     desired: &super::DesiredInstance,
 ) -> BTreeMap<ComponentId, BTreeSet<crate::graph::AwaitedPart>> {
@@ -386,18 +338,11 @@ pub(crate) fn awaited_parts(
         .iter()
         .map(|component| component.name.as_str())
         .collect();
-    let stores: BTreeSet<&str> = desired
-        .providers
-        .iter()
-        .filter(|provider| provider.role == ResourceRole::StateStore)
-        .map(|provider| provider.name.as_str())
-        .chain([drasi_contracts::definition::MEMORY_STORE])
-        .collect();
-    let ids: BTreeSet<&ComponentId> = desired
+    let ids: BTreeMap<&ComponentId, &crate::graph::DesiredComponent> = desired
         .topology
         .components
         .iter()
-        .map(|component| component.descriptor.id())
+        .map(|component| (component.descriptor.id(), component))
         .collect();
     let name = |text: &str| crate::graph::ComponentName::try_new(text).ok();
     let mut awaiting = BTreeMap::new();
@@ -406,47 +351,34 @@ pub(crate) fn awaited_parts(
         for input in &record.awaiting.inputs {
             let mut absent = false;
             let present = match &input.producer {
-                Some(producer) => ids.contains(producer),
-                None => names_present(&input.entry, &names),
+                Some(producer) => ids.contains_key(producer),
+                None => names.contains(input.entry.from()),
             };
             if !present {
                 absent = true;
                 if input.producer.is_none() {
-                    parts.extend(name(awaited_producer(&input.entry)).map(AwaitedPart::Component));
+                    parts.extend(name(input.entry.from()).map(AwaitedPart::Component));
                 }
-            }
-            if let Some(store) = awaited_store(&input.entry).filter(|store| !stores.contains(store))
-            {
-                absent = true;
-                parts.extend(
-                    provider_resource(ResourceRole::StateStore, store).map(AwaitedPart::Resource),
-                );
             }
             // A request resolves what it adds: an input kept waiting with
             // every part present still does not start.
             if !absent {
                 match &input.producer {
-                    None => parts
-                        .extend(name(awaited_producer(&input.entry)).map(AwaitedPart::Component)),
-                    Some(_) => parts.extend(
-                        awaited_store(&input.entry)
-                            .and_then(|store| provider_resource(ResourceRole::StateStore, store))
-                            .map(AwaitedPart::Resource),
-                    ),
+                    None => parts.extend(name(input.entry.from()).map(AwaitedPart::Component)),
+                    Some(id) => parts.extend(ids.get(id).map(|producer| {
+                        let port = input.entry.settings().port;
+                        AwaitedPart::Port {
+                            producer: id.clone(),
+                            reason: no_port(producer, port.as_deref()),
+                            port,
+                        }
+                    })),
                 }
             }
         }
         if let Some(provider) = &record.awaiting.bootstrap {
             parts.extend(name(&provider.provider).map(AwaitedPart::Component));
         }
-        parts.extend(
-            record
-                .awaiting
-                .scope
-                .iter()
-                .filter_map(|role| scope_resource(*role))
-                .map(AwaitedPart::Build),
-        );
         if !parts.is_empty() {
             awaiting.insert(id.clone(), parts);
         }
@@ -476,18 +408,12 @@ pub struct ComponentBindings {
     /// The named identity provider, or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentityBinding>,
-    /// The `delivery` settings.
+    /// The `ports` settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ports: BTreeMap<String, PortEntry>,
+    /// The `reorderWindowMs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<Delivery>,
-    /// The `snapshots` settings, with the outputs named by component ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshots: Option<SnapshotsBinding>,
-    /// The `admission` settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub admission: Option<Admission>,
-    /// The `publication` mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publication: Option<Publication>,
+    pub reorder_window_ms: Option<u64>,
 }
 
 impl ComponentBindings {
@@ -544,24 +470,6 @@ pub enum ResourceOrigin {
         /// The slot's name.
         slot: String,
     },
-    /// The channel that keeps one producer port's output in a store: the
-    /// `qos` pipes reading that port through that store share it.
-    Channel {
-        /// The producer.
-        component: ComponentId,
-        /// The producer's port.
-        port: PortId,
-        /// The state store's name.
-        state_store: String,
-    },
-    /// The history of the `retained` pipe of one connection.
-    Pipe {
-        /// The connection.
-        edge: EdgeDefinition,
-        /// The store that keeps the history, named also when it is volatile
-        /// and the entry depends on no store resource.
-        state_store: String,
-    },
     /// The graph as a whole, for a graph-wide entry such as `configuration`.
     Graph,
 }
@@ -576,8 +484,8 @@ pub struct ReferenceSite {
     /// then relative to that entry, so that a rename changes nothing here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component: Option<ComponentId>,
-    /// The field of the definition, for example `defaults.pipeCapacity`, or
-    /// of the component's entry, for example `inputs[0].pipe.capacity`.
+    /// The field of the definition, for example
+    /// `stateStores.main.config.path`, or of the component's entry, for example `config.port`.
     pub field: String,
     /// The value as written: `${env:NAME}`, `${env:NAME:-default}`,
     /// `${param:NAME}`, or a string with parameter references in it.
@@ -589,7 +497,7 @@ pub struct ReferenceSite {
 impl ReferenceSite {
     /// The field the reference is written in, in the definition the desired
     /// state `topology` belongs to, for example
-    /// `continuousModels.hot.inputs[0].pipe.capacity`.
+    /// `continuousModels.hot.config.limit`.
     pub fn location(&self, topology: &DesiredTopology) -> String {
         let Some(id) = &self.component else {
             return self.field.clone();
@@ -614,20 +522,6 @@ impl ReferenceSite {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ReferenceAddress {
-    /// A setting of a connection's pipe or policy.
-    Connection {
-        /// The connection.
-        edge: EdgeDefinition,
-        /// The setting.
-        setting: ConnectionSetting,
-    },
-    /// A setting of a generated resource entry.
-    Resource {
-        /// The entry's resource.
-        resource: ResourceId,
-        /// The setting.
-        setting: ResourceSetting,
-    },
     /// A position in a component's configuration.
     Configuration {
         /// The component.
@@ -653,45 +547,10 @@ pub enum ReferenceAddress {
 }
 
 impl ReferenceAddress {
-    fn targets(
-        &self,
-        topology: &DesiredTopology,
-        components: &BTreeSet<&ComponentId>,
-        resources: &BTreeSet<&ResourceId>,
-    ) -> bool {
+    fn targets(&self, components: &BTreeSet<&ComponentId>) -> bool {
         match self {
-            Self::Connection { edge, .. } => topology
-                .relationships
-                .iter()
-                .any(|relationship| &relationship.definition == edge),
-            Self::Resource { resource, .. } => resources.contains(resource),
             Self::Configuration { component, .. } => components.contains(component),
             Self::Provider { .. } => true,
         }
     }
-}
-
-/// A setting of a generated resource entry a reference may fill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum ResourceSetting {
-    /// A `qos` channel's or retained history's capacity.
-    Capacity,
-    /// A `qos` channel's or retained history's retention.
-    Retention,
-    /// A `qos` channel's largest entry.
-    MaxEntryBytes,
-    /// A replay channel's receipts.
-    ReceiptCapacity,
-    /// An admission journal's most writers.
-    MaxProducers,
-    /// An admission journal's receipts per writer.
-    ReceiptsPerProducer,
-    /// A delivery ledger's most streams.
-    MaxStreams,
-    /// A delivery ledger's receipts per stream.
-    ReceiptsPerStream,
-    /// The most readers of current output.
-    MaxReaders,
-    /// How long a read of current output may take.
-    TimeoutMs,
 }

@@ -4,8 +4,8 @@
 //! The configuration change between two desired states (7.3, 7.4).
 //!
 //! A desired state is split into records ([`configuration_records`]): the
-//! `instance` settings, the `graph` (its ID, `defaults`, parameter
-//! declarations and pipe requirements), one record per resource ID, one per
+//! `instance` settings, the `graph` (its ID, the definition's `graph` and
+//! `defaults`, and the parameter declarations), one record per resource ID, one per
 //! component ID and one per connection. Every stored fact belongs to exactly
 //! one record, so [`apply_change`] can put a state back together from them:
 //! applying `diff(a, b)` to `a` gives `b`.
@@ -17,26 +17,22 @@
 //!   has, `state-store/<name>`, `secret-store/<name>` or `identity-provider/<name>`, even
 //!   while nothing uses it and it has no entry).
 //! - A **component** record holds the component as stored (name, role,
-//!   kind, version, configuration with its derived settings, dependency
-//!   bindings, ports, streams, `autoStart`, `inputMerge`), its recovery
-//!   assertion, `waitForSubscribers`, the producers it
-//!   subscribes to, and its configuration-only facts: description,
+//!   kind, version, configuration, dependency
+//!   bindings, ports, streams, `autoStart`), the producers it subscribes to, and its configuration-only facts: description,
 //!   bindings, origin and input order.
-//! - A **connection** record holds the pipe and policy of one connection.
+//! - A **connection** record holds the policy of one connection.
 //! - Each environment or parameter reference site belongs to the record its
 //!   value lands in. Sites are compared by expression: a changed `${...}` is
 //!   an update even when it resolves to the same value.
 //!
 //! A record is added or deleted when its key appears or goes, and updated
 //! when any part of it differs. Generated components and resources are
-//! records like any other. Retiring a recovery domain is not a stored
-//! fact: it is the one-time `retire` directive (7.5).
+//! records like any other.
 //!
 //! Both states must be resolved with the values of one run: a setting an
 //! environment or parameter reference fills holds the value it last
 //! resolved to, and a value that changed only because the environment did
-//! is not a difference the request caused. [`diff_in_run`] resolves both
-//! states with the values of the run before it diffs them.
+//! is not a difference the request caused.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -47,18 +43,16 @@ use anyhow::Context;
 use drasi_contracts::configuration_change::{
     self as change, ChangeRecord, ConfigurationOperation, ConnectionKey, RecordKey,
 };
-use drasi_contracts::definition::InputMerge;
 use serde_json::Value;
 
 use super::{
-    references, AuthoredInput, ComponentBindings, ComponentRecord, DesiredInstance,
-    DesiredProvider, GeneratedFor, IdentityBinding, ReferenceSite, ResourceOrigin,
+    AuthoredInput, ComponentBindings, ComponentRecord, DesiredInstance, DesiredProvider,
+    GeneratedFor, IdentityBinding, ReferenceSite, ResourceOrigin,
 };
 use crate::graph::{
     BindingToken, ComponentConstruction, ComponentName, ComponentSpecification, DesiredComponent,
     DesiredRelationship, DesiredTopology, EdgeDefinition, Endpoint, ImplementationIdentity,
-    InputMergePolicy, LifecyclePolicy, PipeRequirements, RecoveryRequirement, ResourceId,
-    ResourceSpecification,
+    LifecyclePolicy, ResourceId, ResourceSpecification,
 };
 
 #[cfg(test)]
@@ -68,9 +62,7 @@ mod tests;
 /// keys: instance, graph, resources, components, connections, and within
 /// each by key. It is pure, and two computations give identical operations.
 ///
-/// Both states must be resolved with the values of one run; use
-/// [`diff_in_run`] for a stored state whose references were resolved in an
-/// earlier run. Updates carry no plan: the configuration owner attaches the
+/// Both states must be resolved with the values of one run. Updates carry no plan: the configuration owner attaches the
 /// plan its planner returns for each updated component
 /// ([`ConfigurationOperation::set_plan`]).
 ///
@@ -83,25 +75,6 @@ pub fn diff(
     after: &DesiredInstance,
 ) -> crate::error::Result<Vec<ConfigurationOperation>> {
     operations(before, after).map_err(crate::DrasiError::invalid_config_cause)
-}
-
-/// [`diff`] of `before` and `after` with every environment and parameter
-/// reference of each resolved with the values of this run: `parameters`
-/// and the process environment. A reference that does not resolve keeps the
-/// value it last resolved to.
-///
-/// # Errors
-///
-/// As for [`diff`].
-pub fn diff_in_run(
-    before: &DesiredInstance,
-    after: &DesiredInstance,
-    parameters: &BTreeMap<String, Value>,
-) -> crate::error::Result<Vec<ConfigurationOperation>> {
-    diff(
-        &references::refresh(before, parameters),
-        &references::refresh(after, parameters),
-    )
 }
 
 /// The records of `desired`, by key.
@@ -324,23 +297,6 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             component.descriptor.id()
         );
     }
-    for requirement in &topology.recovery_requirements {
-        owner(
-            &mut components,
-            &requirement.subscriber,
-            "a recovery requirement",
-        )?
-        .recovery
-        .push(stored(requirement)?);
-    }
-    for id in &topology.readiness_required {
-        owner(&mut components, id, "waitForSubscribers")?.wait_for_subscribers = true;
-    }
-    for (producer, subscriber) in &topology.subscriptions {
-        owner(&mut components, subscriber, "a subscription")?
-            .subscriptions
-            .push(producer.clone());
-    }
     for (id, provided) in &topology.component_resources {
         owner(&mut components, id, "an instance-provided resource")?
             .resources
@@ -361,13 +317,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         record.owner = facts.owner.clone();
         record.input_order = facts.inputs.iter().map(connection_key).collect();
         record.authored_ids = facts.authored_ids.clone();
-        record.authored_initial_state = facts
-            .authored_initial_state
-            .iter()
-            .map(connection_key)
-            .collect();
         record.authored_fields = facts.authored_fields.clone();
-        record.fingerprints = facts.fingerprints.clone();
         record.awaiting = facts.awaiting.clone();
     }
 
@@ -389,7 +339,6 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             input_port: key.input_port.clone(),
             producer: key.producer.clone(),
             output_port: key.output_port.clone(),
-            pipe: stored(&relationship.pipe)?,
             policy: stored(&relationship.policy)?,
             unbound,
             references: Vec::new(),
@@ -432,20 +381,6 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
                     .references
                     .push(image);
             }
-            super::ReferenceAddress::Connection { edge, .. } => connections
-                .get_mut(&connection_key(edge))
-                .with_context(|| {
-                    format!(
-                        "the reference of {} lands in connection {}, which is not declared",
-                        site.field,
-                        edge.label()
-                    )
-                })?
-                .references
-                .push(image),
-            super::ReferenceAddress::Resource { resource, .. } => {
-                entry(&mut resources, resource).references.push(image);
-            }
             super::ReferenceAddress::Provider {
                 role: section,
                 name,
@@ -470,9 +405,9 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         RecordKey::Graph,
         ChangeRecord::Graph(change::GraphRecord {
             graph_id: topology.graph_id.clone(),
+            graph: desired.graph.clone(),
             defaults: desired.defaults.clone(),
             parameters: desired.parameters.clone(),
-            pipe_requirements: topology.requirements.required().clone(),
             isolation: desired.isolation.clone(),
         }),
     );
@@ -547,13 +482,6 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         completion: component.completion,
         streams: component.streams.clone(),
         auto_start: component.lifecycle.auto_start,
-        input_merge: match component.input_merge {
-            InputMergePolicy::Arrival => InputMerge::Arrival,
-            InputMergePolicy::EventTimeAcrossStreams => InputMerge::EventTime,
-        },
-        recovery: Vec::new(),
-        wait_for_subscribers: false,
-        subscriptions: Vec::new(),
         resources: BTreeSet::new(),
         host_plugin: None,
         bindings: change::ComponentBindings::default(),
@@ -563,9 +491,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         input_order: Vec::new(),
         references: Vec::new(),
         authored_ids: BTreeSet::new(),
-        authored_initial_state: BTreeSet::new(),
         authored_fields: BTreeSet::new(),
-        fingerprints: None,
         awaiting: change::Awaiting::default(),
     };
     match &component.construction {
@@ -615,16 +541,14 @@ fn compose(
             resources: Vec::new(),
             resource_configurations: BTreeMap::new(),
             resource_dependencies: BTreeMap::new(),
-            requirements: PipeRequirements::default(),
-            recovery_requirements: Vec::new(),
             boundary_relationships: Vec::new(),
-            subscriptions: Vec::new(),
-            readiness_required: BTreeSet::new(),
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
             awaiting: BTreeMap::new(),
+            log: None,
         },
         providers: Vec::new(),
+        graph: None,
         defaults: None,
         instance: None,
         parameters: BTreeMap::new(),
@@ -646,9 +570,10 @@ fn compose(
             ChangeRecord::Instance(record) => desired.instance = record.settings,
             ChangeRecord::Graph(record) => {
                 desired.topology.graph_id = record.graph_id;
+                desired.graph = record.graph;
+                desired.topology.log = super::log_of(desired.graph.as_ref());
                 desired.defaults = record.defaults;
                 desired.parameters = record.parameters;
-                desired.topology.requirements = PipeRequirements::new(record.pipe_requirements);
                 desired.isolation = record.isolation;
             }
             ChangeRecord::Resource(record) => {
@@ -723,7 +648,6 @@ fn compose(
                 let relationship = DesiredRelationship {
                     definition: edge(&record.key()),
                     policy: read(&record.policy, "relationship policy")?,
-                    pipe: read(&record.pipe, "pipe")?,
                 };
                 if record.unbound {
                     desired.topology.boundary_relationships.push(relationship);
@@ -756,7 +680,6 @@ fn compose(
     topology
         .boundary_relationships
         .sort_by(|left, right| left.definition.cmp(&right.definition));
-    topology.subscriptions.sort();
     desired
         .providers
         .sort_by(|left, right| (left.role, &left.name).cmp(&(right.role, &right.name)));
@@ -781,14 +704,14 @@ fn compose_component(
                     && record.configuration_version.is_none()
                     && record.config.is_empty()
                     && record.dependencies.is_empty(),
-                "an object the program built has no factory settings"
+                "an object the program built has no settings"
             );
             ComponentConstruction::External {
                 binding: read::<BindingToken>(&Value::String(binding.clone()), "binding")?,
             }
         }
         (None, Some(_), Some(_)) => ComponentConstruction::Factory(record_specification(&record)?),
-        _ => anyhow::bail!("it has neither a factory kind and version nor a binding"),
+        _ => anyhow::bail!("it has neither a kind and a version nor a binding"),
     };
     let topology = &mut desired.topology;
     topology.components.push(DesiredComponent {
@@ -800,30 +723,8 @@ fn compose_component(
         lifecycle: LifecyclePolicy {
             auto_start: record.auto_start,
         },
-        input_merge: match record.input_merge {
-            InputMerge::Arrival => InputMergePolicy::Arrival,
-            InputMerge::EventTime => InputMergePolicy::EventTimeAcrossStreams,
-        },
         construction,
     });
-    for requirement in &record.recovery {
-        let requirement: RecoveryRequirement = read(requirement, "recovery requirement")?;
-        anyhow::ensure!(
-            requirement.subscriber == id,
-            "its recovery requirement is for component {}",
-            requirement.subscriber
-        );
-        topology.recovery_requirements.push(requirement);
-    }
-    if record.wait_for_subscribers {
-        topology.readiness_required.insert(id.clone());
-    }
-    topology.subscriptions.extend(
-        record
-            .subscriptions
-            .into_iter()
-            .map(|producer| (producer, id.clone())),
-    );
     if !record.resources.is_empty() {
         topology
             .component_resources
@@ -843,10 +744,8 @@ fn compose_component(
         owner: record.owner,
         inputs: record.input_order.iter().map(edge).collect(),
         authored_ids: record.authored_ids,
-        authored_initial_state: record.authored_initial_state.iter().map(edge).collect(),
         authored_fields: record.authored_fields,
         authored_inputs: BTreeSet::new(),
-        fingerprints: record.fingerprints,
         awaiting: record.awaiting,
     };
     if !facts.is_empty() {
@@ -855,12 +754,12 @@ fn compose_component(
     Ok(())
 }
 
-/// The factory specification a component record holds.
+/// The component type specification a component record holds.
 pub(super) fn record_specification(
     record: &change::ComponentRecord,
 ) -> anyhow::Result<ComponentSpecification> {
     let (Some(kind), Some(version), None) = (&record.kind, &record.version, &record.binding) else {
-        anyhow::bail!("component {} is not built by a factory", record.id);
+        anyhow::bail!("component {} is not built from a component type", record.id);
     };
     let implementation = ImplementationIdentity {
         name: Arc::from(kind.as_str()),
@@ -875,7 +774,7 @@ pub(super) fn record_specification(
         implementation,
         configuration_version: record
             .configuration_version
-            .context("it has a factory and no configuration version")?,
+            .context("it has a kind and no configuration version")?,
         configuration: record
             .config
             .iter()
@@ -897,10 +796,8 @@ impl From<&ComponentBindings> for change::ComponentBindings {
                 IdentityBinding::Provider(name) => change::IdentityBinding::Provider(name.clone()),
                 IdentityBinding::None => change::IdentityBinding::None,
             }),
-            delivery: bindings.delivery.clone(),
-            snapshots: bindings.snapshots.clone(),
-            admission: bindings.admission.clone(),
-            publication: bindings.publication,
+            ports: bindings.ports.clone(),
+            reorder_window_ms: bindings.reorder_window_ms,
         }
     }
 }
@@ -913,10 +810,8 @@ impl From<&change::ComponentBindings> for ComponentBindings {
                 change::IdentityBinding::Provider(name) => IdentityBinding::Provider(name.clone()),
                 change::IdentityBinding::None => IdentityBinding::None,
             }),
-            delivery: bindings.delivery.clone(),
-            snapshots: bindings.snapshots.clone(),
-            admission: bindings.admission.clone(),
-            publication: bindings.publication,
+            ports: bindings.ports.clone(),
+            reorder_window_ms: bindings.reorder_window_ms,
         }
     }
 }
@@ -935,22 +830,6 @@ impl From<&ResourceOrigin> for change::ResourceOrigin {
                 component: component.clone(),
                 slot: slot.clone(),
             },
-            ResourceOrigin::Channel {
-                component,
-                port,
-                state_store: storage,
-            } => Self::Channel {
-                component: component.clone(),
-                port: port.clone(),
-                state_store: storage.clone(),
-            },
-            ResourceOrigin::Pipe {
-                edge,
-                state_store: storage,
-            } => Self::Pipe {
-                connection: connection_key(edge),
-                state_store: storage.clone(),
-            },
             ResourceOrigin::Graph => Self::Graph,
         }
     }
@@ -967,22 +846,6 @@ impl From<change::ResourceOrigin> for ResourceOrigin {
                 name,
             },
             change::ResourceOrigin::Slot { component, slot } => Self::Slot { component, slot },
-            change::ResourceOrigin::Channel {
-                component,
-                port,
-                state_store: storage,
-            } => Self::Channel {
-                component,
-                port,
-                state_store: storage,
-            },
-            change::ResourceOrigin::Pipe {
-                connection,
-                state_store: storage,
-            } => Self::Pipe {
-                edge: edge(&connection),
-                state_store: storage,
-            },
             change::ResourceOrigin::Graph => Self::Graph,
         }
     }

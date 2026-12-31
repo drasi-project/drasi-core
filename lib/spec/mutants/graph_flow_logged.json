@@ -62,5 +62,37 @@
   "instance": "graph_flow_logged_stop",
   "property": "theRulesOfTheLogHold",
   "note": "the end of an error does not go onto the line of writes"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canBegin(",
+  "replace": "      F::canBegin(",
+  "instance": "graph_flow_logged_empty_readers",
+  "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+  "note": "a component takes its place on a sender that has no object"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canBegin(",
+  "replace": "      F::canBegin(",
+  "instance": "graph_flow_logged_empty_readers",
+  "property": "theFirstObjectOfASenderRestartsNoReader",
+  "note": "a reader has a place to lose at the first object of its sender"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canFinishLoad(",
+  "replace": "      F::canFinishLoad(",
+  "instance": "graph_flow_logged_empty_readers",
+  "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+  "note": "a component with the data of its provider takes its place on a sender that has no object"
+ },
+ {
+  "rule": "G10",
+  "find": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()",
+  "replace": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and F::sendersOf(c) != Set()",
+  "instance": "graph_flow_logged_empty_readers",
+  "property": "theFlowNeverStopsByItself",
+  "note": "the wait for the object of a sender never ends"
  }
 ]

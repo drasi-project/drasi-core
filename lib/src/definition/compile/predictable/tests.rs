@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::definition::compatibility::HostFacts;
-use crate::definition::fixtures::{factories, providers, INSTANCE};
+use crate::definition::fixtures::{component_types, providers, INSTANCE};
 use crate::definition::{compile, CompileContext, GraphDefinition, GraphDefinitionExt};
 use crate::graph as g;
 use crate::management::DesiredInstance;
@@ -42,8 +42,8 @@ fn compiled(text: &str, host: &HostFacts) -> DesiredInstance {
 /// `text` compiled as a change of `current`, when there is one.
 fn compiled_on(text: &str, current: Option<&DesiredInstance>, host: &HostFacts) -> DesiredInstance {
     let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
-    let (factories, providers) = (factories(), providers());
-    let mut context = CompileContext::new(&factories, INSTANCE)
+    let (component_types, providers) = (component_types(), providers());
+    let mut context = CompileContext::new(&component_types, INSTANCE)
         .with_provider_registry(&providers)
         .with_host_facts(host);
     if let Some(current) = current {
@@ -126,27 +126,21 @@ fn a_predictable_id_changes_with_what_makes_the_component_the_same() {
 }
 
 #[test]
-fn a_predictable_id_stays_through_runtime_and_live_changes() {
+fn a_predictable_id_stays_when_the_component_is_the_same() {
     let base = ids(&compiled(BASE, &host(true)));
-    for (from, to) in [
-        (
-            "{state: 1, runtime: 1, live: 1}",
-            "{state: 1, runtime: 2, live: 1}",
-        ),
-        (
-            "{state: 1, runtime: 1, live: 1}",
-            "{state: 1, runtime: 1, live: 2}",
-        ),
+    let settings = "config: {state: 1, runtime: 1, live: 1}\n";
+    for to in [
+        "config: {live: 1, state: 1, runtime: 1}\n",
+        "config: {state: 1, runtime: 1, live: 1}\n    description: a text\n",
+        "config: {state: 1, runtime: 1, live: 1}\n    autoStart: false\n",
     ] {
-        let changed = ids(&compiled(&BASE.replacen(from, to, 1), &host(true)));
+        let changed = ids(&compiled(&BASE.replacen(settings, to, 1), &host(true)));
         assert_eq!(changed, base, "{to}");
     }
 }
 
 /// A component's ID is the same whether its producers join in the same
-/// change or were there before it: it is derived from the fingerprint the
-/// component has with its producers' own IDs, on which a state fingerprint
-/// that holds the inputs (as a query's does) depends.
+/// change or were there before it: it is derived from its producers' own IDs.
 #[test]
 fn a_predictable_id_does_not_depend_on_what_joins_with_it() {
     const SOURCE: &str = "version: 1\nsources:\n  feed: {kind: test.source/restartable}\n";
@@ -175,9 +169,9 @@ fn an_authored_id_equal_to_a_predictable_one_is_refused() {
         base["upper"]
     );
     let definition = GraphDefinition::from_yaml(&text).unwrap_or_else(|error| panic!("{error}"));
-    let (factories, providers) = (factories(), providers());
+    let (component_types, providers) = (component_types(), providers());
     let host = host(true);
-    let context = CompileContext::new(&factories, INSTANCE)
+    let context = CompileContext::new(&component_types, INSTANCE)
         .with_provider_registry(&providers)
         .with_host_facts(&host);
     let error = compile(&definition, &context).expect_err("the collision is refused");

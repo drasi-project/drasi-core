@@ -159,46 +159,6 @@ pub fn next_incarnation(now: u64, floor: u64) -> u64 {
     now.max(floor.saturating_add(1))
 }
 
-/// Why an output position cannot be accepted from a live producer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum PositionError {
-    /// The producer began a numbering below the one already recorded from
-    /// it: its clock went back.
-    #[error(
-        "producer incarnation {received} is below incarnation {recorded} already recorded from it: \
-         the producer's clock went back"
-    )]
-    ClockRegression {
-        /// The incarnation already recorded.
-        recorded: u64,
-        /// The incarnation received.
-        received: u64,
-    },
-}
-
-/// Orders a live producer's position `received` against the last position
-/// `recorded` from it, both `(incarnation, sequence)`: `Ok(true)` when it is
-/// new (above), `Ok(false)` when it is at or below in the same numbering (a
-/// duplicate), and a clock regression when its incarnation is lower.
-///
-/// # Errors
-///
-/// [`PositionError::ClockRegression`] when `received` has a lower
-/// incarnation than `recorded`.
-pub fn live_position_is_new(
-    recorded: Option<(u64, u64)>,
-    received: (u64, u64),
-) -> Result<bool, PositionError> {
-    match recorded {
-        None => Ok(true),
-        Some(recorded) if received.0 < recorded.0 => Err(PositionError::ClockRegression {
-            recorded: recorded.0,
-            received: received.0,
-        }),
-        Some(recorded) => Ok(received > recorded),
-    }
-}
-
 /// Versioned graph-only progress, separate from raw source provenance and the
 /// strictly increasing transport emission sequence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -551,34 +511,6 @@ mod tests {
             assert_eq!(next_incarnation(now, floor), expected, "{now} {floor}");
         }
         assert!(incarnation_clock() > 1_700_000_000_000_000);
-    }
-
-    #[test]
-    fn incarnation_and_sequence_are_one_ordered_position() {
-        use PositionError::ClockRegression;
-        for (recorded, received, expected) in [
-            (None, (5, 1), Ok(true)),
-            (Some((5, 3)), (5, 4), Ok(true)),
-            (Some((5, 3)), (5, 3), Ok(false)),
-            (Some((5, 3)), (5, 1), Ok(false)),
-            // A higher incarnation begins a new numbering: new at any sequence.
-            (Some((5, 3)), (6, 1), Ok(true)),
-            // A lower one from a live producer is its clock going back.
-            (
-                Some((5, 3)),
-                (4, 9),
-                Err(ClockRegression {
-                    recorded: 5,
-                    received: 4,
-                }),
-            ),
-        ] {
-            assert_eq!(
-                live_position_is_new(recorded, received),
-                expected,
-                "{recorded:?} {received:?}"
-            );
-        }
     }
 
     #[test]

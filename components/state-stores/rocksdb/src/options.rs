@@ -68,7 +68,9 @@ impl RocksIndexOptions {
     /// standalone write returns, so acknowledged data survives an
     /// operating-system crash or power loss (assuming the device honours sync
     /// requests). The declared durability stays the one `persistence`:
-    /// surviving a process restart.
+    /// surviving a process restart. For the log of a graph
+    /// ([`GraphLogStore`](drasi_core::interface::GraphLogStore)) each write is
+    /// stored when it returns.
     pub fn with_sync_writes(mut self, sync_writes: bool) -> Self {
         self.sync_writes = sync_writes;
         self

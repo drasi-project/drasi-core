@@ -13,241 +13,49 @@
 // limitations under the License.
 
 use super::*;
+use crate::definition::InputEntry;
 use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
+use crate::test_fixtures::scripted::{self, handle};
+use crate::Query;
 use async_trait::async_trait;
-use drasi_core::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
-};
-use std::sync::atomic::Ordering;
-use std::{
-    sync::{
-        atomic::{AtomicBool, AtomicUsize},
-        Mutex as StdMutex,
-    },
-    time::Duration,
-};
-use tokio::sync::{mpsc, Notify};
+use drasi_continuous_model_query::continuous_query::ContinuousQuery;
+use drasi_scripted_components::{Hook, Outcome, Scripts};
+use std::time::Duration;
 
 mod group_lifecycle;
 
 mod lifecycle;
 
-mod output_catalogue;
-
-mod source_schema;
-
-#[derive(Default)]
-struct PeerControl {
-    messages: StdMutex<Vec<PeerMessage>>,
-    received: Notify,
-}
-
-#[async_trait]
-impl ControlHandler for PeerControl {
-    async fn on_message(&self, message: PeerMessage, _: ComponentControl) -> anyhow::Result<()> {
-        self.messages.lock().unwrap().push(message);
-        self.received.notify_one();
-        Ok(())
-    }
-}
-
-struct PluginService {
-    descriptor: ComponentDescriptor,
-    starts: Arc<AtomicUsize>,
-    stops: Arc<AtomicUsize>,
-}
-
-#[async_trait]
-impl Component for PluginService {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
-        self.starts.fetch_add(1, Ordering::AcqRel);
-        Ok(())
-    }
-    async fn stop(&mut self, _context: &crate::graph::StopContext) -> anyhow::Result<()> {
-        self.stops.fetch_add(1, Ordering::AcqRel);
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
-}
-
-#[async_trait]
-impl Service for PluginService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-struct PluginServiceFactory {
-    descriptor: FactoryDescriptor,
-    starts: Arc<AtomicUsize>,
-    stops: Arc<AtomicUsize>,
-    state_stores: Vec<Arc<dyn drasi_core::graph::StateStore>>,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("injected creation failure")]
-struct PluginCreationFailure;
-
-#[async_trait]
-impl ComponentFactory for PluginServiceFactory {
-    fn declare(
-        &self,
-        _context: &crate::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(crate::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        if context.specification.configuration.get("fail")
-            == Some(&ConfigurationValue::Literal(true.into()))
-        {
-            return Err(ComponentCreationError::terminal(PluginCreationFailure));
-        }
-        if !self.state_stores.is_empty() {
-            let provided = context
-                .resources::<crate::graph::QueryStateStoreResource>("indexes")
-                .map_err(ComponentCreationError::terminal)?;
-            if provided.len() != self.state_stores.len()
-                || provided
-                    .iter()
-                    .zip(&self.state_stores)
-                    .any(|(actual, expected)| !Arc::ptr_eq(&actual.0, expected))
-            {
-                return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                    "index inventory does not retain the configured provider instances"
-                )));
-            }
-        }
-        Ok(ConstructedComponent::service(Box::new(PluginService {
-            descriptor: context.specification.descriptor.clone(),
-            starts: self.starts.clone(),
-            stops: self.stops.clone(),
-        })))
-    }
-}
-
-struct UnboundPluginSource {
-    descriptor: ComponentDescriptor,
-}
-
-#[async_trait]
-impl Component for UnboundPluginSource {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    crate::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Source for UnboundPluginSource {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-
-#[derive(Default)]
-struct SourceControl {
-    drops: AtomicUsize,
-    initializations: AtomicUsize,
-    auto_start: AtomicBool,
-    starts: AtomicUsize,
-    stops: AtomicUsize,
-    deprovisions: AtomicUsize,
-    fail_starts: AtomicUsize,
-    fail_stop: AtomicBool,
-    panic_start: AtomicBool,
-    pending_start: AtomicBool,
-    waiting_start: AtomicBool,
-    fail_initialize: AtomicBool,
-    pending_initialize: AtomicBool,
-    entered: Notify,
-    release: Notify,
-    pending_stop: AtomicBool,
-    stop_entered: Notify,
-    stop_release: Notify,
-}
-
 #[tokio::test]
 async fn graph_registry_is_authoritative_for_owned_components() {
-    let core = builder()
-        .with_graph_source("source")
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-            ),
-        )])
+    let core = scripted::builder(&Scripts::new())
+        .with_source("source", scripted::source(true))
+        .with_component::<ContinuousQuery>()
+        .with_continuous_model("query", query("source"))
+        .with_reaction("reaction", scripted::reaction(&["query"], false))
+        .build()
         .await
         .unwrap();
-    let (reaction, _output) = core
-        .add_application_reaction("reaction", &["query"], false)
-        .await
-        .unwrap();
-    let source_id = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone();
-    let query_id = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone();
-    let reaction_id = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone();
-    for id in [&source_id, &query_id, &reaction_id] {
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_id(id)
-            .unwrap()
-            .wait_created()
-            .await
-            .unwrap();
+    let reaction = handle(&core, "reaction");
+    let source_id = handle(&core, "source").id().clone();
+    let query_id = handle(&core, "query").id().clone();
+    let reaction_id = reaction.id().clone();
+    for name in ["source", "query", "reaction"] {
+        handle(&core, name).wait_created().await.unwrap();
     }
     let runtime = core.graph_runtime.as_ref();
-    assert!(runtime
-        .control()
-        .unwrap()
-        .desired_snapshot()
+    let desired = runtime.control().unwrap().desired_snapshot();
+    assert!(desired
         .nodes
         .iter()
         .any(|node| node.descriptor.id() == &reaction_id));
-    assert!(runtime
-        .query_declarations_at(&runtime.control().unwrap().registry_snapshot())
-        .unwrap()
-        .contains_key(&query_id));
+    assert_eq!(
+        desired.specifications[&query_id]
+            .implementation
+            .name
+            .as_ref(),
+        "drasi.continuous-model/query"
+    );
     assert!(core
         .components(crate::status::ComponentFilter::role(
             crate::ComponentRole::Source
@@ -281,52 +89,28 @@ async fn graph_registry_is_authoritative_for_owned_components() {
     assert_eq!(query.id, query_id);
     assert_eq!(query.state, crate::graph::LifecycleState::Stopped);
     assert_eq!(core.component("reaction").await.unwrap().id, reaction_id);
-    assert_ne!(
-        core.component("query").await.unwrap().role,
-        crate::ComponentRole::Source
-    );
+    assert_ne!(query.role, crate::ComponentRole::Source);
     assert_eq!(
-        core.get_continuous_model_config_by_id(&query_id)
-            .await
-            .unwrap()
-            .into_query()
-            .expect("query form")
-            .inputs[0]
-            .component
-            .as_id(),
-        Some(&source_id)
+        producers(&core, &query_id),
+        std::slice::from_ref(&source_id)
     );
-    core.component_metrics("query").await.unwrap();
+    let metrics = core.component_metrics("query").await.unwrap();
+    assert_eq!(metrics.inputs[0].from, "source");
     for name in ["source", "query", "reaction"] {
         let _lines = core
             .logs(crate::status::LogSelector::Component(name.into()))
             .await
             .unwrap();
     }
-    let snapshot = core.graph().await.unwrap();
-    assert!(snapshot
-        .nodes
-        .iter()
-        .any(|node| node.id == GraphEntityId::Component(source_id.clone())));
-    assert!(snapshot.edges.iter().any(|edge| {
-        edge.from == GraphEntityId::Component(source_id.clone())
-            && edge.to == GraphEntityId::Component(query_id.clone())
-    }));
+    let graph = core.graph().await.unwrap();
+    assert!(graph.components.iter().any(|it| it.id == source_id));
+    let connections: Vec<_> = graph.connections.iter().map(ToString::to_string).collect();
+    assert!(connections.contains(&"source.out -> query.source: connected".to_owned()));
+    core.start().await.unwrap();
     core.start_component("query").await.unwrap();
     core.start_component("reaction").await.unwrap();
     reaction.wait_started().await.unwrap();
-    assert_eq!(
-        core.get_continuous_model_config_by_id(&query_id)
-            .await
-            .unwrap()
-            .into_query()
-            .expect("query form")
-            .inputs[0]
-            .component
-            .as_id(),
-        Some(&source_id)
-    );
-    assert!(core.remove_component("source").await.is_err());
+    assert_eq!(producers(&core, &query_id), [source_id]);
     core.remove_settled("reaction").await.unwrap();
     core.remove_settled("query").await.unwrap();
     core.remove_settled("source").await.unwrap();
@@ -335,39 +119,24 @@ async fn graph_registry_is_authoritative_for_owned_components() {
 
 #[tokio::test]
 async fn public_operations_share_the_single_graph_runtime() {
-    let core = builder()
-        .with_graph_source("source")
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-            ),
-        )])
+    let core = scripted::builder(&Scripts::new())
+        .with_source("source", scripted::source(true))
+        .with_continuous_model("query", scripted::model(&["source"], false))
+        .with_reaction("reaction", scripted::reaction(&["query"], false))
+        .build()
         .await
         .unwrap();
-    let (_reaction, _output) = core
-        .add_application_reaction("reaction", &["query"], false)
-        .await
-        .unwrap();
-    for id in ["source", "query", "reaction"] {
-        let name = crate::ComponentName::try_new(id).expect("fixture component name");
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(&name)
-            .unwrap()
-            .wait_created()
-            .await
-            .unwrap();
+    for name in ["source", "query", "reaction"] {
+        handle(&core, name).wait_created().await.unwrap();
     }
     assert_eq!(
-        core.inspect_inventory()
-            .await
+        core.graph_control()
             .unwrap()
-            .scopes
-            .values()
-            .filter(|scope| scope.owner.is_none())
-            .count(),
-        1
+            .inspector()
+            .topology()
+            .graph_id
+            .as_ref(),
+        "__drasi_lib_runtime__"
     );
     core.components(crate::status::ComponentFilter::role(
         crate::ComponentRole::Source,
@@ -390,7 +159,8 @@ async fn public_operations_share_the_single_graph_runtime() {
     core.component_schema("source").await.unwrap();
     core.graph().await.unwrap();
     core.configuration().unwrap();
-    core.component_metrics("query").await.unwrap();
+    let metrics = core.component_metrics("query").await.unwrap();
+    assert_eq!(metrics.inputs[0].from, "source");
     let _lines = core
         .logs(crate::status::LogSelector::Component("source".into()))
         .await
@@ -404,6 +174,7 @@ async fn public_operations_share_the_single_graph_runtime() {
         .await
         .unwrap();
     let _status = core.watch();
+    core.start().await.unwrap();
     core.start_component("query").await.unwrap();
     core.graph_control()
         .unwrap()
@@ -415,21 +186,9 @@ async fn public_operations_share_the_single_graph_runtime() {
         .await
         .unwrap();
     core.start_component("reaction").await.unwrap();
-    core.start().await.unwrap();
     core.stop().await.unwrap();
-    let unchanged = core
-        .get_continuous_model_config_by_name(&ComponentName::try_new("query").unwrap())
-        .await
-        .unwrap()
-        .into_query()
-        .expect("query form")
-        .into_authoring();
-    core.update_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        unchanged,
-    )
-    .await
-    .unwrap();
+    let unchanged = scripted::model(&["source"], false);
+    core.update_component("query", |_| unchanged).await.unwrap();
     core.remove_settled("reaction").await.unwrap();
     core.remove_settled("query").await.unwrap();
     core.remove_settled("source").await.unwrap();
@@ -437,181 +196,39 @@ async fn public_operations_share_the_single_graph_runtime() {
 }
 
 #[tokio::test]
-async fn a_cloned_instance_shares_its_graph_backed_query() {
-    let core = builder()
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None,
-        )])
-        .await
-        .unwrap();
-    core.graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .unwrap()
-        .wait_created()
-        .await
-        .unwrap();
-    let clone = core.clone();
-    assert_eq!(
-        clone
-            .inspect_inventory()
-            .await
-            .unwrap()
-            .scopes
-            .values()
-            .filter(|scope| scope.owner.is_none())
-            .count(),
-        1
-    );
-    let query = crate::test_fixtures::instance::query_instance(
-        &clone,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
-    assert!(query.as_any().is::<GraphQuery>());
-    core.shutdown().await.result.unwrap();
-}
-
-#[tokio::test]
-async fn detached_snapshot_status_and_membership_cannot_change_public_inspection() {
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    let core = builder()
-        .with_component_fixture(source)
+async fn a_cloned_instance_shares_its_query() {
+    let core = scripted::builder(&Scripts::new())
+        .with_source("source", scripted::source(true))
+        .with_component::<ContinuousQuery>()
+        .with_continuous_model("query", query("source"))
         .build()
         .await
         .unwrap();
-    core.graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
-        .unwrap()
-        .wait_created()
-        .await
-        .unwrap();
-    let mut snapshot = core.graph().await.expect("graph snapshot");
-    snapshot.nodes.push(crate::component_graph::ComponentNode {
-        id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
-        name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
-        role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
-        status: ComponentStatus::Running,
-        metadata: HashMap::new(),
-    });
-    snapshot
-        .nodes
-        .iter_mut()
-        .find(|node| {
-            node.name
-                .as_ref()
-                .is_some_and(|name| name.as_str() == "source")
-        })
-        .unwrap()
-        .status = ComponentStatus::Error;
-    assert_eq!(
-        core.component("source").await.unwrap().state,
-        crate::graph::LifecycleState::Stopped
-    );
-    assert!(core
-        .components(crate::status::ComponentFilter::role(
-            crate::ComponentRole::ContinuousModel
-        ))
-        .await
-        .unwrap()
-        .is_empty());
-    assert!(core.component("phantom").await.map(|c| c.state).is_err());
-    assert!(core.component("phantom").await.map(|c| c.state).is_err());
-    assert!(core
-        .logs(crate::status::LogSelector::Component("phantom".into()))
-        .await
-        .is_err());
-    assert!(core
-        .graph()
-        .await
-        .unwrap()
-        .nodes
-        .iter()
-        .all(|node| node.role != Some(crate::ComponentRole::ContinuousModel)));
-    assert!(!core
-        .graph()
-        .await
-        .expect("graph snapshot")
-        .contains_by_name(
-            &crate::ComponentName::try_new("phantom").expect("fixture component name"),
-        ));
-    core.shutdown().await.result.unwrap();
-}
-
-#[tokio::test]
-async fn detached_snapshot_cannot_veto_a_graph_addition() {
-    let core = builder().build().await.unwrap();
-    let runtime = core.graph_runtime.as_ref();
-    let mut detached = core.graph().await.expect("graph snapshot");
-    detached.nodes.push(crate::component_graph::ComponentNode {
-        id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
-        name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
-        role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
-        status: ComponentStatus::Running,
-        metadata: HashMap::new(),
-    });
-    let (source, source_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    let handle = core.add_component_fixture(source).await.unwrap();
-    handle.wait_created().await.unwrap();
-    assert_eq!(source_control.initializations.load(Ordering::Acquire), 1);
-    assert_eq!(
-        core.graph()
-            .await
-            .unwrap()
-            .get_component_by_id(&component_id_by_name(&core, "source"))
-            .unwrap()
-            .role,
-        Some(crate::ComponentRole::Source),
-    );
-    let source_id = component_id_by_name(&core, "source");
-    assert!(runtime
-        .control()
-        .unwrap()
-        .desired_snapshot()
-        .nodes
-        .iter()
-        .any(|node| node.descriptor.id() == &source_id));
+    let query = handle(&core, "query");
+    query.wait_created().await.unwrap();
+    let clone = core.clone();
+    let topology = clone.graph_control().unwrap().inspector().topology();
+    assert_eq!(topology.graph_id.as_ref(), "__drasi_lib_runtime__");
+    let shared = handle(&clone, "query");
+    assert_eq!(shared.id(), query.id());
+    assert_eq!(shared.generation(), query.generation());
+    core.start().await.unwrap();
+    clone.start_component("query").await.unwrap();
+    assert!(query.observed().unwrap().started);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn graph_activation_policy_controls_default_startup_and_configuration_reads() {
-    let (source, source_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    source_control.auto_start.store(true, Ordering::Release);
-    let mut query = config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        None,
-    );
-    query.auto_start = true;
-    let core = builder()
-        .with_component_fixture(source)
-        .build_with_queries([query])
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts)
+        .with_source("source", scripted::source(true))
+        .with_continuous_model("query", scripted::model(&[], true))
+        .build()
         .await
         .unwrap();
-    for id in ["source", "query"] {
-        let name = crate::ComponentName::try_new(id).expect("fixture component name");
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(&name)
-            .unwrap()
-            .wait_created()
-            .await
-            .unwrap();
+    for name in ["source", "query"] {
+        handle(&core, name).wait_created().await.unwrap();
     }
     let mut current = core.configuration().unwrap();
     for component in &mut current.desired.topology.components {
@@ -625,86 +242,31 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
     )
     .await
     .unwrap();
-    let report = core.reconcile_desired_state().await.unwrap();
+    let report = core.management().unwrap().reconcile().await.unwrap();
     assert!(report.applied, "{report:?}");
     assert!(report.error.is_none(), "{report:?}");
     core.start().await.unwrap();
-    assert_eq!(source_control.starts.load(Ordering::Acquire), 0);
-    assert!(
-        !core
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
-            )
-            .unwrap()
-            .observed()
-            .unwrap()
-            .started
-    );
-    assert!(
-        !core
-            .get_continuous_model_config_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
-            )
-            .await
-            .unwrap()
-            .into_query()
-            .expect("query form")
-            .auto_start
-    );
-    let snapshot = core.graph().await.unwrap();
-    for name in ["source", "query"] {
-        let node = snapshot
-            .nodes
-            .iter()
-            .find(|node| node.name.as_ref().map(|n| n.as_str()) == Some(name))
-            .unwrap();
-        assert_eq!(node.metadata["autoStart"], "false", "{name}");
-    }
+    assert_eq!(scripts.script("source").count(Hook::Start), 0);
+    assert!(!handle(&core, "query").observed().unwrap().started);
+    let (_, entry) = core.component_entry("query").unwrap();
+    assert_eq!(entry.auto_start, Some(false));
+    let (_, entry) = core.component_entry("source").unwrap();
+    assert_eq!(entry.auto_start, Some(false));
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn replacement_preserves_declared_autostart_without_starting_a_stopped_instance() {
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    let core = builder()
-        .with_component_fixture(source)
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts)
+        .with_source("source", scripted::source(false))
         .build()
         .await
         .unwrap();
-    core.graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
-        .unwrap()
-        .wait_created()
-        .await
-        .unwrap();
-    let (replacement, replacement_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    replacement_control
-        .auto_start
-        .store(true, Ordering::Release);
-    core.replace_component_fixture(
-        crate::config::ComponentReference::by_name(
-            drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        ),
-        replacement,
-    )
-    .await
-    .unwrap();
-    let source = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
-        .unwrap();
+    handle(&core, "source").wait_created().await.unwrap();
+    core.remove_settled("source").await.unwrap();
+    let source = scripted::add_source(&core, "source", true).await.unwrap();
+    source.wait_created().await.unwrap();
     assert!(
         core.graph_control()
             .unwrap()
@@ -712,61 +274,38 @@ async fn replacement_preserves_declared_autostart_without_starting_a_stopped_ins
             .lifecycle_policies[source.id()]
         .auto_start
     );
-    assert_eq!(replacement_control.starts.load(Ordering::Acquire), 0);
+    let calls = scripts.script("source");
+    assert_eq!(calls.count(Hook::Start), 0);
     core.start().await.unwrap();
     source.wait_started().await.unwrap();
-    assert_eq!(replacement_control.starts.load(Ordering::Acquire), 1);
+    assert_eq!(calls.count(Hook::Start), 1);
+    assert_eq!(calls.objects().len(), 2);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy() {
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
-    let query = core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
-            ),
-        ))
+    let core = scripted::builder(&Scripts::new()).build().await.unwrap();
+    let query = scripted::add_model(&core, "query", &["later"], false)
         .await
         .unwrap();
     let control = core.graph_control().unwrap();
     let later = crate::ComponentName::try_new("later").unwrap();
     assert_waiting_for(&core, &query, &later).await;
-    assert_eq!(
-        core.get_continuous_model_config_by_id(query.id())
-            .await
-            .unwrap()
-            .into_query()
-            .expect("query form")
-            .inputs[0]
-            .component,
-        crate::config::ComponentReference::by_name(later.clone()),
-    );
-    core.add_graph_source("unrelated")
-        .await
-        .unwrap()
-        .wait_created()
+    let (_, entry) = core.component_entry("query").unwrap();
+    assert_eq!(entry.inputs, [InputEntry::Name("later".into())]);
+    let unrelated = scripted::add_source(&core, "unrelated", true)
         .await
         .unwrap();
+    unrelated.wait_created().await.unwrap();
     core.remove_settled("unrelated").await.unwrap();
-    let source = core.add_graph_source("later").await.unwrap();
+    let source = scripted::add_source(&core, "later", true).await.unwrap();
     source.wait_created().await.unwrap();
-    let status = core.reconcile_desired_state().await.unwrap();
+    let status = core.management().unwrap().reconcile().await.unwrap();
     assert!(status.error.is_none(), "{status:?}");
-    let query = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_id(query.id())
-        .unwrap();
+    let query = control.component_handle_by_id(query.id()).unwrap();
     query.wait_created().await.unwrap();
     let source_id = source.id().clone();
-    // Graph sources feed queries through declared edges, not host subscriptions.
     assert!(control.desired_snapshot().edges.iter().any(|edge| {
         edge.definition.from.component == source_id && &edge.definition.to.component == query.id()
     }));
@@ -788,7 +327,6 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
         )
         .await
         .is_err());
-    assert!(core.remove_component("later").await.is_err());
     let closure = control
         .desired_snapshot()
         .select(GraphSelection::Dependencies(vec![query.id().clone()]))
@@ -820,280 +358,31 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
     core.remove_settled("later").await.unwrap();
     core.shutdown().await.result.unwrap();
 }
-/// A graph source whose lifecycle hooks are controlled by [`SourceControl`].
-struct ControlledSource {
-    descriptor: ComponentDescriptor,
-    control: Arc<SourceControl>,
-}
-impl Drop for ControlledSource {
-    fn drop(&mut self) {
-        self.control.drops.fetch_add(1, Ordering::AcqRel);
-    }
-}
-/// A [`ControlledSource`] to add by name; its auto start is read when added.
-struct ControlledSourceFixture {
-    name: drasi_core_types::ComponentName,
-    id: ComponentId,
-    control: Arc<SourceControl>,
-    plugin: Option<PluginIdentity>,
-}
-impl ControlledSource {
-    fn fixture(
-        name: drasi_core_types::ComponentName,
-    ) -> (ControlledSourceFixture, Arc<SourceControl>) {
-        Self::fixture_with_id(name, ComponentId::generate())
-    }
-    fn fixture_with_id(
-        name: drasi_core_types::ComponentName,
-        id: ComponentId,
-    ) -> (ControlledSourceFixture, Arc<SourceControl>) {
-        let control = Arc::new(SourceControl::default());
-        (
-            ControlledSourceFixture {
-                name,
-                id,
-                control: control.clone(),
-                plugin: None,
-            },
-            control,
-        )
-    }
-}
-impl ControlledSourceFixture {
-    /// Declare the plugin that implements this source.
-    fn with_plugin(mut self, plugin: PluginIdentity) -> Self {
-        self.plugin = Some(plugin);
-        self
-    }
-    fn parts(
-        self,
-    ) -> (
-        drasi_core_types::ComponentName,
-        ControlledSource,
-        PortId,
-        StreamId,
-        bool,
-    ) {
-        let port = PortId::try_new("out").expect("source port");
-        let stream = StreamId::try_new(format!("{}/out", self.id)).expect("source stream");
-        let auto_start = self.control.auto_start.load(Ordering::Acquire);
-        let descriptor = ComponentDescriptor::try_new(
-            self.id,
-            vec![crate::graph::PortDescriptor::new(
-                port.clone(),
-                crate::graph::PortDirection::Output,
-                crate::graph::GraphChangeCodec::schema()
-                    .descriptor()
-                    .clone(),
-                crate::graph::PipeRequirements::default(),
-            )],
-        )
-        .expect("source descriptor");
-        let descriptor = match self.plugin {
-            Some(plugin) => descriptor
-                .with_plugin_identity(plugin)
-                .expect("plugin identity"),
-            None => descriptor,
-        };
-        (
-            self.name,
-            ControlledSource {
-                descriptor,
-                control: self.control,
-            },
-            port,
-            stream,
-            auto_start,
-        )
-    }
-}
-impl crate::test_fixtures::creation::ComponentFixture for ControlledSourceFixture {
-    fn batch(self) -> crate::graph::ComponentBatch {
-        let (name, source, port, stream, auto_start) = self.parts();
-        let output = Endpoint::new(source.descriptor.id().clone(), port);
-        crate::graph::ComponentBatch::builder()
-            .lifecycle_policy(
-                source.descriptor.id().clone(),
-                LifecyclePolicy { auto_start },
-            )
-            .source(name, Box::new(source))
-            .bind_stream(output, stream)
-            .build()
-            .expect("controlled source batch")
-    }
-    fn addition(self) -> crate::graph::ComponentAddition {
-        let (name, source, port, stream, auto_start) = self.parts();
-        crate::graph::ComponentAddition::new(
-            name,
-            crate::graph::ConstructedComponent::source(Box::new(source)),
-        )
-        .auto_start(auto_start)
-        .bind_stream(port, stream)
-    }
-}
-/// A plain controlled graph source named `name`.
-fn graph_source_fixture(name: &str, auto_start: bool) -> ControlledSourceFixture {
-    let (fixture, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-    );
-    control.auto_start.store(auto_start, Ordering::Release);
-    fixture
-}
-#[async_trait]
-impl Component for ControlledSource {
-    /// The test numbers its changes the same way in every process, so a
-    /// subscriber that kept its position restarts from it (M1.a).
-    fn claims(&self) -> crate::graph::InstanceClaims {
-        crate::graph::InstanceClaims::new().providing(crate::graph::Claim::any_output(
-            crate::graph::Capability::RestartableOutput,
-        ))
-    }
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::json!({ "kind": "controlled", "properties": {} }))
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn initialize(
-        &mut self,
-        _context: &crate::graph::InitializeContext,
-    ) -> anyhow::Result<()> {
-        self.control.initializations.fetch_add(1, Ordering::AcqRel);
-        if self.control.fail_initialize.load(Ordering::Acquire) {
-            anyhow::bail!("injected initialization failure");
-        }
-        if self.control.pending_initialize.load(Ordering::Acquire) {
-            self.control.entered.notify_one();
-            self.control.release.notified().await;
-        }
-        Ok(())
-    }
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
-        self.control.starts.fetch_add(1, Ordering::AcqRel);
-        if self.control.panic_start.load(Ordering::Acquire) {
-            panic!("injected startup panic");
-        }
-        if self.control.waiting_start.load(Ordering::Acquire) {
-            self.control.entered.notify_one();
-            self.control.release.notified().await;
-        }
-        if self.control.pending_start.load(Ordering::Acquire) {
-            self.control.entered.notify_one();
-            std::future::pending::<()>().await;
-        }
-        if self
-            .control
-            .fail_starts
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
-                value.checked_sub(1)
-            })
-            .is_ok()
-        {
-            anyhow::bail!("injected start failure");
-        }
-        log::info!("controlled-source-start");
-        Ok(())
-    }
-    async fn stop(&mut self, _context: &crate::graph::StopContext) -> anyhow::Result<()> {
-        self.control.stops.fetch_add(1, Ordering::AcqRel);
-        if self.control.pending_stop.load(Ordering::Acquire) {
-            self.control.stop_entered.notify_one();
-            self.control.stop_release.notified().await;
-        }
-        if self.control.fail_stop.load(Ordering::Acquire) {
-            anyhow::bail!("injected stop failure");
-        }
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(pause, resume);
-    async fn dispose(&mut self, context: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            self.control.deprovisions.fetch_add(1, Ordering::AcqRel);
-        }
-        Ok(())
-    }
-}
-#[async_trait]
-impl Source for ControlledSource {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-
 fn builder() -> crate::DrasiLibBuilder {
-    DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .with_test_query_factory()
+    DrasiLib::builder().with_external_ids()
 }
-fn config(
-    name: drasi_core_types::ComponentName,
-    source: Option<crate::ComponentName>,
-) -> crate::config::QueryConfig {
-    let query = crate::builder::QueryConfigBuilder::cypher(name)
-        .query("MATCH (n:Person) RETURN n.name AS name")
+/// A Continuous Query that does not start by itself.
+fn query(source: &str) -> Query {
+    Query::cypher("MATCH (n:Person) RETURN n.name AS name")
+        .bootstrap(crate::Bootstrap::None)
         .auto_start(false)
-        .enable_bootstrap(false);
-    match source {
-        Some(source) => query.with_input_by_name(source).build(),
-        None => query.build(),
-    }
-}
-async fn insert(core: &DrasiLib, source: &drasi_core_types::ComponentId) {
-    insert_person(core, source, "one", "Alice").await;
-}
-async fn insert_person(
-    _core: &DrasiLib,
-    source: &drasi_core_types::ComponentId,
-    id: &str,
-    name: &str,
-) {
-    if let Some(handle) = crate::test_fixtures::creation::graph_source_handle(source) {
-        handle
-            .send(SourceChange::Insert {
-                element: Element::Node {
-                    metadata: ElementMetadata {
-                        reference: ElementReference::new(source.as_str(), id),
-                        labels: vec!["Person".into()].into(),
-                        effective_from: 1000,
-                    },
-                    properties: ElementPropertyMap::from(serde_json::json!({"name":name})),
-                },
-            })
-            .await
-            .unwrap();
-        return;
-    }
-    panic!("only application graph sources accept test input");
-}
-/// The next query result envelope delivered to a graph reaction.
-async fn next_input(
-    receiver: &mut mpsc::Receiver<crate::graph::InputEnvelope>,
-) -> crate::graph::InputEnvelope {
-    tokio::time::timeout(Duration::from_secs(2), receiver.recv())
-        .await
-        .unwrap()
-        .unwrap()
+        .input(source)
 }
 
-/// The rows a query result envelope adds.
-fn added_rows(input: &crate::graph::InputEnvelope) -> Vec<serde_json::Value> {
-    use crate::graph::{ChangeOperation, QueryChangeCodec};
-    input
-        .envelope
-        .changes()
-        .operations()
-        .iter()
-        .filter_map(|operation| match operation {
-            ChangeOperation::Added { after, .. } => Some(QueryChangeCodec::row_values_to_json(
-                &QueryChangeCodec::decode_row(after)
-                    .expect("query row")
-                    .values,
-            )),
-            _ => None,
-        })
+/// The stores of the program that the queries of these tests name.
+const DECLARED_STORES: &str = "version: 1
+stateStores:
+  primary: { kind: drasi.state-store/application }
+  secondary: { kind: drasi.state-store/application }
+";
+
+/// The producers that the connections of a component come from.
+fn producers(core: &DrasiLib, reader: &ComponentId) -> Vec<ComponentId> {
+    let desired = core.graph_control().unwrap().desired_snapshot();
+    let edges = desired.edges.iter().map(|edge| &edge.definition);
+    edges
+        .filter(|edge| &edge.to.component == reader)
+        .map(|edge| edge.from.component.clone())
         .collect()
 }
 
@@ -1122,41 +411,6 @@ fn component_id_by_name(core: &DrasiLib, name: &str) -> ComponentId {
         .unwrap()
         .id()
         .clone()
-}
-
-async fn apply_graph_topology(
-    core: &DrasiLib,
-    edit: impl FnOnce(&mut DesiredTopology),
-) -> crate::Result<crate::management::ManagementStatus> {
-    let mut current = core.configuration()?;
-    edit(&mut current.desired.topology);
-    crate::test_fixtures::apply_desired(
-        core.management()?,
-        current.revision,
-        format!("plugin-test-{}", current.revision),
-        current.desired,
-    )
-    .await
-    .map_err(crate::DrasiError::from)?;
-    core.reconcile_desired_state().await
-}
-
-fn remove_definition(topology: &mut DesiredTopology, id: &ComponentId) {
-    topology
-        .components
-        .retain(|node| node.descriptor.id() != id);
-    topology.relationships.retain(|edge| {
-        &edge.definition.from.component != id && &edge.definition.to.component != id
-    });
-    topology.boundary_relationships.retain(|edge| {
-        &edge.definition.from.component != id && &edge.definition.to.component != id
-    });
-    topology
-        .subscriptions
-        .retain(|(from, to)| from != id && to != id);
-    topology.readiness_required.remove(id);
-    topology.component_plugins.remove(id);
-    topology.component_resources.remove(id);
 }
 
 async fn assert_creation_failed(_core: &DrasiLib, handle: &ComponentHandle, message: &str) {
@@ -1206,65 +460,41 @@ async fn assert_waiting_for(
 }
 
 #[tokio::test]
-async fn invalid_query_addition_retains_the_original_declared_configuration() {
-    let core = builder().build().await.unwrap();
-    let mut invalid = config(
-        drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
-        None,
+async fn a_failed_query_retains_its_declared_configuration() {
+    let scripts = Scripts::new();
+    let error = scripted::failure("this is not a query");
+    scripts.script("invalid").fail_next(Hook::Initialize, error);
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let invalid = scripted::model(&[], false).edit(|entry| {
+        entry.description = Some("a query that is never built".into());
+    });
+    core.add_continuous_model("invalid", invalid).await.unwrap();
+    let name = ComponentName::try_new("invalid").unwrap();
+    let handle = component_handle(&core, &name, "continuousModel").await;
+    assert_creation_failed(&core, &handle, "this is not a query").await;
+    let (_, entry) = core.component_entry("invalid").unwrap();
+    assert_eq!(entry.kind, scripted::MODEL);
+    assert_eq!(
+        entry.description.as_deref(),
+        Some("a query that is never built")
     );
-    invalid.query = "this is not a query".into();
-    core.declare_query(invalid.clone()).await.unwrap();
-    let handle = component_handle(
-        &core,
-        &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
-        "continuousModel",
-    )
-    .await;
-    assert_creation_failed(&core, &handle, "").await;
-    let query = core
-        .get_continuous_model_config_by_name(
-            &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
-        )
-        .await
-        .unwrap()
-        .into_query()
-        .expect("query form");
-    assert_eq!(query.query, invalid.query);
     assert_eq!(
         core.component("invalid").await.unwrap().state,
         crate::graph::LifecycleState::CreationFailed
     );
     let runtime = core.graph_runtime.as_ref();
-    let snapshot = runtime.inspector().unwrap().snapshot();
+    let snapshot = runtime.control().unwrap().inspector().snapshot();
     assert_eq!(
         snapshot.desired.specifications[handle.id()]
-            .configuration
-            .get(crate::graph::QUERY_DECLARATION_FIELD),
-        Some(&ConfigurationValue::Literal(
-            serde_json::to_value(invalid.with_assigned_id(handle.id().clone())).unwrap()
-        )),
+            .implementation
+            .name
+            .as_ref(),
+        scripted::MODEL
     );
-    let declared = core.graph_runtime.query(handle.id()).await.unwrap();
-    assert_eq!(
-        declared.inspector().snapshot().desired.id,
-        snapshot.desired.id
-    );
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("independent").expect("fixture component name"),
-    );
-    core.add_component_fixture(source)
-        .await
-        .unwrap()
-        .wait_created()
-        .await
-        .unwrap();
+    let independent = scripted::add_source(&core, "independent", false).await;
+    independent.unwrap().wait_created().await.unwrap();
     core.remove_settled("invalid").await.unwrap();
-    assert!(core
-        .get_continuous_model_config_by_name(
-            &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name")
-        )
-        .await
-        .is_err());
+    assert!(core.component_entry("invalid").is_err());
     assert!(matches!(
         handle.observed(),
         Err(GraphError::StaleGeneration)
@@ -1274,93 +504,44 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
 
 #[tokio::test]
 async fn query_validation_failures_remain_on_declared_nodes() {
-    use crate::state_stores::StateStoreRef;
-
-    let mut syntax = config(
-        drasi_core_types::ComponentName::try_new("syntax").expect("fixture component name"),
-        None,
-    );
-    syntax.query = "this is not a query".into();
-    let dependency = config(
-        drasi_core_types::ComponentName::try_new("dependency").expect("fixture component name"),
-        Some(
-            drasi_core_types::ComponentName::try_new("missing-source")
-                .expect("fixture component name"),
-        ),
-    );
-    let mut unknown_backend = config(
-        drasi_core_types::ComponentName::try_new("unknown-backend")
-            .expect("fixture component name"),
-        None,
-    );
-    unknown_backend.state_store = Some(StateStoreRef::Named("missing-backend".into()));
-    let invalid = [(syntax, ""), (unknown_backend, "missing-backend")];
-    let core = builder()
-        .build_with_queries(
-            [
-                config(
-                    drasi_core_types::ComponentName::try_new("valid")
-                        .expect("fixture component name"),
-                    None,
-                ),
-                dependency,
-            ]
-            .into_iter()
-            .chain(invalid.iter().map(|(query, _)| query.clone())),
-        )
+    let invalid = [("syntax", "this is not a query"), ("other", "missing-backend")];
+    let scripts = Scripts::new();
+    let mut builder = scripted::builder(&scripts)
+        .with_continuous_model("valid", scripted::model(&[], false))
+        .with_continuous_model("dependency", scripted::model(&["missing-source"], false));
+    for (name, message) in invalid {
+        let error = scripted::failure(message);
+        scripts.script(name).fail_next(Hook::Initialize, error);
+        builder = builder.with_continuous_model(name, scripted::model(&[], false));
+    }
+    let core = builder
+        .build()
         .await
-        .expect("query-specific validation must happen after graph addition");
-    let dependency = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(&ComponentName::try_new("dependency").unwrap())
-        .unwrap();
+        .expect("a failed creation does not fail the build of the instance");
     assert_waiting_for(
         &core,
-        &dependency,
+        &handle(&core, "dependency"),
         &ComponentName::try_new("missing-source").unwrap(),
     )
     .await;
-    for (query, message) in invalid {
-        let handle = core
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(&query.name)
+    for (name, message) in invalid {
+        let component = handle(&core, name);
+        assert_creation_failed(&core, &component, message).await;
+        let (_, entry) = core.component_entry(name).unwrap();
+        assert_eq!(entry.kind, scripted::MODEL);
+        assert_eq!(entry.id.as_ref(), Some(component.id()));
+        tokio::time::timeout(Duration::from_secs(3), core.remove_settled(name))
+            .await
+            .unwrap_or_else(|error| {
+                panic!(
+                    "removing {name} stalled: {error}; node={:?}",
+                    component.observed()
+                )
+            })
             .unwrap();
-        let query = query.with_assigned_id(handle.id().clone());
-        assert_creation_failed(&core, &handle, message).await;
-        assert_eq!(
-            serde_json::to_value(
-                core.get_continuous_model_config_by_name(&query.name)
-                    .await
-                    .unwrap()
-                    .into_query()
-                    .expect("query form")
-            )
-            .unwrap(),
-            serde_json::to_value(&query).unwrap(),
-        );
-        tokio::time::timeout(
-            Duration::from_secs(3),
-            core.remove_component(query.name.as_str()),
-        )
-        .await
-        .unwrap_or_else(|error| {
-            panic!(
-                "removing {} stalled: {error}; node={:?}",
-                query.name,
-                handle.observed()
-            )
-        })
-        .unwrap();
     }
-    let valid = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("valid").expect("fixture component name"),
-        )
-        .unwrap();
+    let valid = handle(&core, "valid");
+    core.start().await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         valid.wait_created().await.unwrap();
         core.start_component("valid").await.unwrap();
@@ -1378,74 +559,52 @@ async fn query_validation_failures_remain_on_declared_nodes() {
 
 #[tokio::test]
 async fn query_constructor_validation_happens_after_declaration() {
-    let core = builder().build().await.unwrap();
-    let mut invalid = config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        None,
-    );
-    invalid.query = "this is not a query".into();
-    let handle = core.declare_query(invalid).await.unwrap();
-    assert_creation_failed(&core, &handle, "").await;
+    let scripts = Scripts::new();
+    scripts
+        .script("query")
+        .fail_next(Hook::Initialize, scripted::failure("this is not a query"));
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let handle = scripted::add_model(&core, "query", &[], false)
+        .await
+        .unwrap();
+    assert_creation_failed(&core, &handle, "this is not a query").await;
     assert_eq!(
         core.component("query").await.unwrap().state,
         crate::graph::LifecycleState::CreationFailed
     );
-    let corrected = config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        None,
-    );
     core.remove_settled("query").await.unwrap();
-    let replacement = core.declare_query(corrected).await.unwrap();
+    let replacement = scripted::add_model(&core, "query", &[], false)
+        .await
+        .unwrap();
     replacement.wait_created().await.unwrap();
     assert_ne!(handle.id(), replacement.id());
     assert!(matches!(
         handle.wait_created().await,
         Err(GraphError::StaleGeneration)
     ));
+    core.start().await.unwrap();
     core.start_component("query").await.unwrap();
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn missing_dependencies_wait_and_are_created_when_available() {
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .build()
+    let core = scripted::builder(&Scripts::new()).build().await.unwrap();
+    let source_name = ComponentName::try_new("source").unwrap();
+    let query = scripted::add_model(&core, "query", &["source"], false)
         .await
         .unwrap();
-    core.declare_query(config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
-    ))
-    .await
-    .unwrap();
-    let query = component_handle(
-        &core,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        "continuousModel",
-    )
-    .await;
-    assert_waiting_for(
-        &core,
-        &query,
-        &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    )
-    .await;
-    assert!(!core
-        .graph()
-        .await
-        .expect("graph snapshot")
-        .contains_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        ));
+    assert_waiting_for(&core, &query, &source_name).await;
+    let graph = core.graph().await.expect("the graph");
+    assert!(graph.components.iter().all(|it| it.name != "source"));
 
-    core.add_graph_source("source")
+    scripted::add_source(&core, "source", false)
         .await
         .unwrap()
         .wait_created()
         .await
         .unwrap();
-    let status = core.reconcile_desired_state().await.unwrap();
+    let status = core.management().unwrap().reconcile().await.unwrap();
     assert!(status.error.is_none(), "{status:?}");
     let query = core
         .graph_control()
@@ -1460,48 +619,57 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
         query.observed().unwrap().lifecycle,
         ComponentLifecycle::Stopped
     );
-    core.declare_query(config(
-        drasi_core_types::ComponentName::try_new("missing-query").expect("fixture component name"),
-        None,
-    ))
-    .await
-    .unwrap()
-    .wait_created()
-    .await
-    .unwrap();
+    scripted::add_model(&core, "missing-query", &[], false)
+        .await
+        .unwrap()
+        .wait_created()
+        .await
+        .unwrap();
+    core.start().await.unwrap();
     core.start_component("missing-query").await.unwrap();
-    let status = core.reconcile_desired_state().await.unwrap();
+    let status = core.management().unwrap().reconcile().await.unwrap();
     assert!(status.error.is_none(), "{status:?}");
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn failed_initialization_requires_a_new_object_and_never_retries_in_a_loop() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.fail_initialize.store(true, Ordering::Release);
-    let handle = core.add_component_fixture(source).await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    for call in 1..=2 {
+        let error = scripted::failure("injected initialization failure");
+        control.nth(Hook::Initialize, call, Outcome::Fail(error));
+    }
+    let handle = scripted::add_source(&core, "source", false).await.unwrap();
     assert_creation_failed(&core, &handle, "injected initialization failure").await;
     for _ in 0..4 {
         tokio::task::yield_now().await;
     }
-    assert_eq!(control.initializations.load(Ordering::Acquire), 1);
-    control.fail_initialize.store(false, Ordering::Release);
-    let error = core.start_component("source").await.unwrap_err();
+    assert_eq!(control.count(Hook::Initialize), 1);
+    // A start is refused after a failed creation (P9).
+    assert!(matches!(
+        core.start_component("source").await,
+        Err(crate::DrasiError::RequestRefused {
+            state: crate::graph::LifecycleState::CreationFailed,
+            ..
+        })
+    ));
+    assert_eq!(control.count(Hook::Initialize), 1);
+    // A retry request builds a new object: the failed one is not initialized again.
+    let error = core.retry_component("source").await.unwrap_err();
     assert!(format!("{error:#}").contains("injected initialization failure"));
-    assert_eq!(control.initializations.load(Ordering::Acquire), 1);
-    assert_eq!(control.starts.load(Ordering::Acquire), 0);
+    assert_eq!(control.count(Hook::Initialize), 2);
+    assert_eq!(control.objects().len(), 2);
+    assert_eq!(control.count(Hook::Start), 0);
     core.remove_settled("source").await.unwrap();
-    let (fresh, fresh_control) =
-        ControlledSource::fixture(ComponentName::try_new("source").unwrap());
-    let fresh = core.add_component_fixture(fresh).await.unwrap();
+    let fresh = scripted::add_source(&core, "source", false).await.unwrap();
     fresh.wait_created().await.unwrap();
+    core.start().await.unwrap();
     fresh.start().await.unwrap();
     fresh.wait_started().await.unwrap();
     assert_ne!(handle.id(), fresh.id());
-    assert_eq!(fresh_control.initializations.load(Ordering::Acquire), 1);
+    assert_eq!(control.count(Hook::Initialize), 3);
     assert!(matches!(
         handle.wait_started().await,
         Err(GraphError::StaleGeneration)
@@ -1511,35 +679,40 @@ async fn failed_initialization_requires_a_new_object_and_never_retries_in_a_loop
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pending_initialization_does_not_block_addition_or_removal() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
-    );
-    control.pending_initialize.store(true, Ordering::Release);
-    let handle = tokio::time::timeout(Duration::from_secs(3), core.add_component_fixture(source))
-        .await
-        .expect("addition must not wait for initialization")
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), control.entered.notified())
-        .await
-        .unwrap();
-    let invalid = crate::builder::QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("invalid-dependency")
-            .expect("fixture component name"),
+    let scripts = Scripts::new();
+    let control = scripts.script("pending");
+    let gate = control.hold(Hook::Initialize);
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let handle = tokio::time::timeout(
+        Duration::from_secs(3),
+        scripted::add_source(&core, "pending", false),
     )
-    .query("MATCH (n) RETURN n")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
+    .await
+    .expect("addition must not wait for initialization")
+    .unwrap();
+    gate.entered().await.unwrap();
+    let invalid = tokio::time::timeout(
+        Duration::from_secs(3),
+        scripted::declared(
+            &core,
+            "invalid-dependency",
+            core.add_continuous_model(
+                "invalid-dependency",
+                scripted::model(&[], false)
+                    .setting("inputs", ["a", "b"])
+                    .edit(|entry| {
+                        entry.inputs = serde_json::from_value(serde_json::json!([
+                            { "from": "pending", "toPort": "a" },
+                            { "from": "missing", "toPort": "b" },
+                        ]))
+                        .unwrap();
+                    }),
+            ),
+        ),
     )
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-    let invalid = tokio::time::timeout(Duration::from_secs(3), core.declare_query(invalid))
-        .await
-        .expect("a pending initializer must not block accepting another definition")
-        .unwrap();
+    .await
+    .expect("a pending initializer must not block accepting another definition")
+    .unwrap();
     assert_waiting_for(
         &core,
         &invalid,
@@ -1549,21 +722,15 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
     // The pending initializer keeps the graph from settling: wait for the
     // removed component only.
     core.remove_gone("invalid-dependency").await.unwrap();
-    let (independent, independent_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("independent").expect("fixture component name"),
-    );
     let independent = tokio::time::timeout(
         Duration::from_secs(3),
-        core.add_component_fixture(independent),
+        scripted::add_source(&core, "independent", false),
     )
     .await
     .expect("one initializer must not hold a global addition lock")
     .unwrap();
     independent.wait_created().await.unwrap();
-    assert_eq!(
-        independent_control.initializations.load(Ordering::Acquire),
-        1
-    );
+    assert_eq!(scripts.script("independent").count(Hook::Initialize), 1);
     tokio::time::timeout(Duration::from_secs(3), core.remove_gone("pending"))
         .await
         .expect("removal must cancel the pending initializer")
@@ -1572,69 +739,66 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
         handle.wait_created().await,
         Err(GraphError::StaleGeneration)
     ));
-    assert_eq!(control.stops.load(Ordering::Acquire), 0);
-    assert_eq!(control.deprovisions.load(Ordering::Acquire), 1);
+    assert_eq!(control.count(Hook::Stop), 0);
+    assert_eq!(scripted::erased(&control), 1);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelled_wait_does_not_cancel_controller_owned_creation() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.pending_initialize.store(true, Ordering::Release);
-    let handle = core.add_component_fixture(source).await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let gate = control.hold(Hook::Initialize);
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let handle = scripted::add_source(&core, "source", false).await.unwrap();
     let wait = tokio::spawn({
         let handle = handle.clone();
         async move { handle.wait_created().await }
     });
-    tokio::time::timeout(Duration::from_secs(3), control.entered.notified())
-        .await
-        .unwrap();
+    gate.entered().await.unwrap();
     wait.abort();
     assert!(wait.await.unwrap_err().is_cancelled());
-    control.release.notify_one();
+    gate.release();
     handle.wait_created().await.unwrap();
+    core.start().await.unwrap();
     handle.start().await.unwrap();
     handle.wait_started().await.unwrap();
-    assert_eq!(control.initializations.load(Ordering::Acquire), 1);
-    assert_eq!(control.starts.load(Ordering::Acquire), 1);
+    assert_eq!(control.count(Hook::Initialize), 1);
+    assert_eq!(control.count(Hook::Start), 1);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn instance_stop_cancels_pending_auto_start_and_a_new_object_can_restart() {
-    let core = builder().build().await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let gate = control.hold(Hook::Initialize);
+    let core = scripted::builder(&scripts).build().await.unwrap();
     core.start().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.auto_start.store(true, Ordering::Release);
-    control.pending_initialize.store(true, Ordering::Release);
-    let handle = core.add_component_fixture(source).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(3), control.entered.notified())
-        .await
-        .unwrap();
+    let handle = scripted::add_source(&core, "source", true).await.unwrap();
+    gate.entered().await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), core.stop())
         .await
         .expect("instance stop must cancel a pending initializer")
         .unwrap();
     assert!(handle.wait_created().await.is_err());
     assert!(!handle.observed().unwrap().started);
-    assert_eq!(control.starts.load(Ordering::Acquire), 0);
-    assert_eq!(control.initializations.load(Ordering::Acquire), 1);
+    assert_eq!(control.count(Hook::Start), 0);
+    assert_eq!(control.count(Hook::Initialize), 1);
     core.remove_settled("source").await.unwrap();
-    let (fresh, fresh_control) =
-        ControlledSource::fixture(ComponentName::try_new("source").unwrap());
-    fresh_control.auto_start.store(true, Ordering::Release);
-    let fresh = core.add_component_fixture(fresh).await.unwrap();
+    let fresh = scripted::add_source(&core, "source", true).await.unwrap();
     fresh.wait_created().await.unwrap();
     core.start().await.unwrap();
     fresh.wait_started().await.unwrap();
     assert_ne!(fresh.id(), handle.id());
-    assert_eq!(fresh_control.starts.load(Ordering::Acquire), 1);
-    assert_eq!(control.starts.load(Ordering::Acquire), 0);
+    // The one start is of the new object.
+    let objects = control.objects();
+    let starts: Vec<_> = control
+        .hooks()
+        .into_iter()
+        .filter(|(hook, _)| *hook == Hook::Start)
+        .collect();
+    assert_eq!(starts, [(Hook::Start, objects[1])]);
     assert!(matches!(
         handle.wait_started().await,
         Err(GraphError::StaleGeneration)
@@ -1644,32 +808,22 @@ async fn instance_stop_cancels_pending_auto_start_and_a_new_object_can_restart()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.auto_start.store(true, Ordering::Release);
-    control.pending_initialize.store(true, Ordering::Release);
-    let old = core.add_component_fixture(source).await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let gate = control.hold(Hook::Initialize);
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let old = scripted::add_source(&core, "source", true).await.unwrap();
     let old_owned = core
         .graph_control()
         .unwrap()
         .management_control()
         .component_handle_by_id(old.id())
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), control.entered.notified())
-        .await
-        .unwrap();
+    gate.entered().await.unwrap();
     let wait = tokio::spawn({
         let old = old.clone();
         async move { old.wait_created().await }
     });
-    let (replacement, replacement_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    replacement_control
-        .auto_start
-        .store(true, Ordering::Release);
     tokio::time::timeout(Duration::from_secs(3), core.remove_component("source"))
         .await
         .unwrap_or_else(|error| {
@@ -1680,11 +834,11 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
         )
         })
         .unwrap();
-    let replacement = core.add_component_fixture(replacement).await.unwrap();
+    let replacement = scripted::add_source(&core, "source", true).await.unwrap();
     let wait_error = wait.await.unwrap().unwrap_err();
     assert!(matches!(
         wait_error.underlying(),
-        GraphError::Cancelled | GraphError::CreationStopped { .. } | GraphError::StaleGeneration
+        GraphError::Cancelled | GraphError::StaleGeneration
     ));
     assert!(matches!(
         old.start().await,
@@ -1692,7 +846,7 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     ));
     assert!(matches!(
         old_owned
-            .set_control_handler(Arc::new(PeerControl::default()))
+            .rename(ComponentName::try_new("another").unwrap())
             .await,
         Err(GraphError::StaleGeneration)
     ));
@@ -1705,58 +859,56 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     assert_eq!(current.id(), replacement.id());
     assert_ne!(old.id(), current.id());
     current.wait_created().await.unwrap();
-    assert_eq!(replacement_control.starts.load(Ordering::Acquire), 0);
+    assert_eq!(control.count(Hook::Start), 0);
+    core.start().await.unwrap();
     current.start().await.unwrap();
-    assert_eq!(control.starts.load(Ordering::Acquire), 0);
-    assert_eq!(replacement_control.starts.load(Ordering::Acquire), 1);
-    let retired_control = current.control().unwrap();
+    // The one start is of the new object.
+    let objects = control.objects();
+    assert_eq!(objects.len(), 2);
+    assert_eq!(control.count(Hook::Start), 1);
+    assert!(control.hooks().contains(&(Hook::Start, objects[1])));
     core.remove_settled("source").await.unwrap();
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    let readded = core.add_component_fixture(source).await.unwrap();
+    let readded = scripted::add_source(&core, "source", false).await.unwrap();
     readded.wait_created().await.unwrap();
     assert_ne!(current.id(), readded.id());
     assert!(matches!(
         current.observed(),
         Err(GraphError::StaleGeneration)
     ));
-    assert!(matches!(
-        retired_control.ready(),
-        Err(ControlError::StaleComponent { .. })
-    ));
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() {
-    let core = builder().build().await.unwrap();
-    let query = core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None,
-        ))
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let query = scripted::add_model(&core, "query", &[], false)
         .await
         .unwrap();
+    query.wait_created().await.unwrap();
     let runtime = core.graph_runtime.as_ref();
-    let revision = runtime.inspector().unwrap().snapshot().desired.revision;
-    assert!(core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None
-        ))
+    let revision = runtime
+        .control()
+        .unwrap()
+        .inspector()
+        .snapshot()
+        .desired
+        .revision;
+    assert!(scripted::add_model(&core, "query", &[], false)
         .await
         .is_err());
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    );
-    assert!(core.add_component_fixture(source).await.is_err());
-    assert_eq!(control.initializations.load(Ordering::Acquire), 0);
+    assert!(scripted::add_source(&core, "query", false).await.is_err());
+    assert_eq!(scripts.script("query").count(Hook::Initialize), 1);
     assert_eq!(
-        runtime.inspector().unwrap().snapshot().desired.revision,
+        runtime
+            .control()
+            .unwrap()
+            .inspector()
+            .snapshot()
+            .desired
+            .revision,
         revision
     );
-    query.wait_created().await.unwrap();
     assert_eq!(
         component_handle(
             &core,
@@ -1772,27 +924,17 @@ async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() 
 
 #[tokio::test]
 async fn rejected_query_errors_retain_graph_owned_cleanup() {
-    // This case deliberately supplies an existing object to exercise rejection cleanup.
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("taken").expect("fixture component name"),
-    );
-    let existing = core.add_component_fixture(source).await.unwrap();
+    let core = scripted::builder(&Scripts::new()).build().await.unwrap();
+    let existing = scripted::add_source(&core, "taken", false).await.unwrap();
     existing.wait_created().await.unwrap();
-    let query = core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("taken").expect("fixture component name"),
-            None,
-        ))
+    let query = scripted::add_model(&core, "taken", &[], false)
         .await
         .unwrap_err();
     assert!(
-        matches!(query.downcast_ref::<GraphError>(), Some(GraphError::DuplicateComponentName { existing: conflict }) if &conflict.id == existing.id())
+        matches!(&query, crate::DrasiError::NameTaken { name } if name == "taken"),
+        "{query:#}"
     );
+    assert_eq!(&component_id_by_name(&core, "taken"), existing.id());
     assert!(core
         .components(crate::status::ComponentFilter::role(
             crate::ComponentRole::ContinuousModel
@@ -1808,16 +950,15 @@ async fn configured_state_stores_are_borrowed_resources_with_the_original_handle
     let primary: Arc<dyn drasi_core::graph::StateStore> = Arc::new(DeferredPersistentProvider);
     let secondary: Arc<dyn drasi_core::graph::StateStore> = Arc::new(DeferredPersistentProvider);
     let core = builder()
-        .with_allow_external_component_ids(true)
-        .with_default_state_store("primary", primary.clone())
+        .with_state_store("primary", primary.clone())
         .with_state_store("archive / secondary", secondary.clone())
         .build()
         .await
         .unwrap();
     let control = core.graph_control().unwrap();
     let snapshot = control.inspector().snapshot();
-    let mut resources = Vec::new();
-    for name in ["primary", "archive / secondary"] {
+    let publication = control.registry_snapshot();
+    for (name, given) in [("primary", primary), ("archive / secondary", secondary)] {
         let encoded: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
         let id = ResourceId::try_new(format!("instance.index/{encoded}")).unwrap();
         let declaration = &snapshot.desired.resources[&id];
@@ -1828,7 +969,11 @@ async fn configured_state_stores_are_borrowed_resources_with_the_original_handle
             snapshot.observed.resources[&id].realization,
             ResourceRealization::Created
         );
-        resources.push(id);
+        let bound = publication.resource(&id).unwrap();
+        let bound = bound
+            .get::<crate::graph::QueryStateStoreResource>()
+            .unwrap();
+        assert!(Arc::ptr_eq(&bound.0, &given));
     }
     assert_eq!(
         snapshot
@@ -1840,84 +985,35 @@ async fn configured_state_stores_are_borrowed_resources_with_the_original_handle
             .count(),
         2
     );
-    let factory = Arc::new(PluginServiceFactory {
-        descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test.service/index-inventory", "1")
-                .unwrap(),
-            role: ComponentRole::Service,
-            configuration_version: 1,
-            configuration: ConfigurationSchema {
-                fields: BTreeMap::new(),
-                allow_additional: false,
-            },
-            dependencies: BTreeMap::from([(
-                Arc::from("indexes"),
-                ResourceRequirement {
-                    minimum: 2,
-                    maximum: Some(2),
-                    ..ResourceRequirement::exactly_one::<crate::graph::QueryStateStoreResource>(
-                        ResourcePurpose::StateStore,
-                    )
-                },
-            )]),
-        },
-        starts: Arc::new(AtomicUsize::new(0)),
-        stops: Arc::new(AtomicUsize::new(0)),
-        state_stores: vec![primary, secondary],
-    });
-    let spec = ComponentSpecification {
-        descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(779), vec![])
-            .unwrap(),
-        role: ComponentRole::Service,
-        completion: None,
-        implementation: factory.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::from([(Arc::from("indexes"), resources)]),
-    };
-    core.add_addition(
-        ComponentAddition::from_specification(
-            ComponentName::try_new("inventory-probe").unwrap(),
-            spec,
-            factory,
-        )
-        .auto_start(false),
-    )
-    .await
-    .unwrap()
-    .wait_created()
-    .await
-    .unwrap();
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfiguration() {
-    let primary: Arc<dyn drasi_core::graph::StateStore> =
-        Arc::new(drasi_core::graph::InMemoryStateStore);
-    let secondary: Arc<dyn drasi_core::graph::StateStore> =
-        Arc::new(drasi_core::graph::InMemoryStateStore);
-    let core = builder()
-        .with_default_state_store("primary", primary.clone())
+    let files = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let [primary, secondary] =
+        files
+            .each_ref()
+            .map(|files| -> Arc<dyn drasi_core::graph::StateStore> {
+                crate::test_fixtures::rocks_provider(files.path())
+            });
+    let core = scripted::builder(&Scripts::new())
+        .with_component::<ContinuousQuery>()
+        .with_source("source", scripted::source(true))
+        .with_definition_yaml(DECLARED_STORES)
+        .with_state_store("primary", primary.clone())
         .with_state_store("alias", primary.clone())
         .with_state_store("secondary", secondary)
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None,
-        )])
+        .with_continuous_model("query", query("source").state_store("primary"))
+        .build()
         .await
         .unwrap();
-    let query = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .unwrap();
-    query.wait_created().await.unwrap();
+    let query_id = handle(&core, "query").id().clone();
+    handle(&core, "query").wait_created().await.unwrap();
     let control = core.graph_control().unwrap();
-    let primary_id = index_resource_id("alias").unwrap();
-    let secondary_id = index_resource_id("secondary").unwrap();
+    let alias_id = index_resource_id("alias").unwrap();
+    let [primary_id, secondary_id] = ["primary", "secondary"]
+        .map(|name| ResourceId::try_new(format!("state-store/{name}")).unwrap());
     let publication = control.registry_snapshot();
     assert_eq!(
         publication
@@ -1930,13 +1026,13 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         2
     );
     let bound = publication
-        .resource(&primary_id)
+        .resource(&alias_id)
         .unwrap()
         .get::<crate::graph::QueryStateStoreResource>()
         .unwrap();
     assert!(Arc::ptr_eq(&bound.0, &primary));
     assert_eq!(
-        publication.desired.specifications[query.id()].dependencies["backend"],
+        publication.desired.specifications[&query_id].dependencies["state"],
         vec![primary_id.clone()]
     );
     assert!(control
@@ -1949,36 +1045,24 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         )
         .await
         .is_err());
-    let mut replacement = config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        None,
-    );
-    replacement.state_store = Some(crate::state_stores::StateStoreRef::Named(
-        "secondary".into(),
-    ));
-    // Moving the query to another index store is a state change: the query
-    // is built again over the new store, with its data reset (7.3).
-    core.update_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        replacement,
-    )
-    .await
-    .unwrap();
-    let desired = control.desired_snapshot();
-    assert_eq!(
-        desired.specifications[query.id()].dependencies["backend"],
-        vec![secondary_id]
-    );
-    control
-        .preview(
-            desired.revision,
-            vec![DesiredMutation::RemoveResource {
-                resource: primary_id,
-                policy: RemovalPolicy::Reject,
-            }],
-        )
+    // Moving the query to another store is a state change: the query is
+    // built again over the new store, with its data reset (7.3).
+    let replacement = query("source").state_store("secondary");
+    let accepted = core
+        .update_component("query", |_| replacement.into())
         .await
         .unwrap();
+    core.settled(accepted.revision).await.unwrap();
+    let desired = control.desired_snapshot();
+    assert_eq!(
+        desired.specifications[&query_id].dependencies["state"],
+        vec![secondary_id]
+    );
+    // Nothing uses the first store, so the graph does not have it any more.
+    assert!(!desired
+        .resources
+        .values()
+        .any(|resource| resource.id == primary_id));
     core.shutdown().await.result.unwrap();
 }
 
@@ -1986,29 +1070,17 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
 async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_removed_queries() {
     let independent_query_id = crate::test_fixtures::component_id(46);
     let extra_id = "lib-query/7175657279";
-    let extra = ComponentBatch::builder()
-        .service(
-            ComponentName::try_new("query").unwrap(),
-            Box::new(PluginService {
-                descriptor: ComponentDescriptor::try_new(independent_query_id.clone(), vec![])
-                    .unwrap(),
-                starts: Arc::new(AtomicUsize::new(0)),
-                stops: Arc::new(AtomicUsize::new(0)),
-            }),
-        )
-        .build()
-        .unwrap();
     let plugin = PluginIdentity {
         id: "known-source-plugin".into(),
         version: "1.2.3".into(),
     };
-    let independent_core = builder()
-        .with_allow_external_component_ids(true)
-        .with_id(extra_id)
-        .with_components(extra.auto_start(false))
+    let independent_core = scripted::builder(&Scripts::of(extra_id))
+        .with_external_ids()
         .build()
         .await
         .unwrap();
+    let extra = scripted::source(false).edit(|entry| entry.id = Some(independent_query_id.clone()));
+    independent_core.add_source("query", extra).await.unwrap();
     independent_core
         .graph_control()
         .unwrap()
@@ -2019,40 +1091,29 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
         .wait_created()
         .await
         .unwrap();
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    // The plugin-backed source stays standalone; the query reads a graph input.
-    let core = builder()
-        .with_graph_source("input")
-        .with_component_fixture(source.with_plugin(plugin.clone()))
-        .with_default_state_store("primary", Arc::new(drasi_core::graph::InMemoryStateStore))
-        .build_with_queries([
-            config(
-                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-                Some(
-                    drasi_core_types::ComponentName::try_new("input")
-                        .expect("fixture component name"),
-                ),
-            ),
-            config(
-                drasi_core_types::ComponentName::try_new("unresolved")
-                    .expect("fixture component name"),
-                Some(
-                    drasi_core_types::ComponentName::try_new("missing")
-                        .expect("fixture component name"),
-                ),
-            ),
-        ])
+    let files = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    // The source of the plugin stays alone; the query reads a scripted one.
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts)
+        .with_external_ids()
+        .with_component::<ContinuousQuery>()
+        .with_definition_yaml(DECLARED_STORES)
+        .with_state_store(
+            "primary",
+            crate::test_fixtures::rocks_provider(files[0].path()),
+        )
+        .with_state_store(
+            "secondary",
+            crate::test_fixtures::rocks_provider(files[1].path()),
+        )
+        .with_source("input", scripted::source(true))
+        .with_continuous_model("query", query("input").state_store("primary"))
+        .with_continuous_model("unresolved", query("missing").state_store("primary"))
+        .with_source("source", scripted::source(false))
+        .build()
         .await
         .unwrap();
-    let handle = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .unwrap();
+    let handle = handle(&core, "query");
     handle.wait_created().await.unwrap();
     let query_id = handle.id().clone();
     assert_waiting_for(
@@ -2068,22 +1129,32 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
         &drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .await;
-    let inventory = core.inspect_inventory().await.unwrap();
-    let root = GraphScope::root("__drasi_lib_runtime__");
-    let independent = independent_core.inspect_inventory().await.unwrap();
-    assert_ne!(inventory.instance_id, independent.instance_id);
-    assert_eq!(inventory.scopes.len(), 1);
-    assert_eq!(independent.scopes.len(), 1);
-    assert_eq!(
-        inventory.scopes[&root].topology.graph_id.as_ref(),
-        "__drasi_lib_runtime__"
-    );
-    assert!(independent.scopes[&root].owner.is_none());
-    assert!(independent.scopes[&root]
-        .topology
+    let control = core.graph_control().unwrap();
+    let source = scripted::handle(&core, "source");
+    let mut observed = control.inspector().subscribe();
+    let before = observed.borrow_and_update().desired.revision;
+    control
+        .observe_plugin(source.id(), source.generation(), plugin.clone())
+        .unwrap();
+    observed
+        .wait_for(|graph| graph.desired.revision > before)
+        .await
+        .unwrap();
+    let inventory = control.inspector().topology();
+    let independent = independent_core
+        .graph_control()
+        .unwrap()
+        .inspector()
+        .topology();
+    assert_ne!(core.settings().id, independent_core.settings().id);
+    assert_eq!(inventory.graph_id.as_ref(), "__drasi_lib_runtime__");
+    assert_eq!(independent.graph_id.as_ref(), "__drasi_lib_runtime__");
+    assert!(independent
         .nodes
         .contains_key(&GraphEntityId::Component(independent_query_id.clone())));
-    assert!(inventory.scopes[&root].owner.is_none());
+    assert!(!inventory
+        .nodes
+        .contains_key(&GraphEntityId::Component(independent_query_id.clone())));
     assert_eq!(
         core.graph_control()
             .unwrap()
@@ -2094,44 +1165,38 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
             .generation(),
         handle.generation()
     );
-    assert!(inventory.scopes[&root]
-        .topology
+    assert!(inventory
         .nodes
         .contains_key(&GraphEntityId::Component(query_id.clone())));
     assert!(inventory
-        .entities()
-        .any(|(id, entity)| id.scope == root && matches!(entity, GraphEntity::Pipe(_))));
-    assert!(inventory.scopes[&root]
-        .topology
+        .links
+        .iter()
+        .any(|link| link.kind == GraphEntityLinkKind::DependsOnData));
+    assert!(inventory
         .nodes
         .contains_key(&GraphEntityId::Component(component_id_by_name(
             &core,
             "unresolved"
         ))));
+    let GraphEntity::Plugin(from_plugin) = &inventory.nodes[&GraphEntityId::Plugin(plugin)] else {
+        panic!("expected the plugin");
+    };
     assert_eq!(
-        inventory.plugin_dependents(&plugin),
-        BTreeSet::from([root.entity(GraphEntityId::Component(component_id_by_name(
-            &core, "source"
-        )))])
+        from_plugin.dependent_components,
+        std::collections::BTreeSet::from([component_id_by_name(&core, "source")])
     );
-    let provider = root.entity(GraphEntityId::Resource(
-        index_resource_id("primary").unwrap(),
-    ));
-    let nested_provider = root.entity(GraphEntityId::Resource(
-        PipelineBuilder::index_resource_id(&query_id).unwrap(),
-    ));
-    assert!(inventory
-        .dependencies(&nested_provider)
-        .any(|link| link.to == provider));
+    assert_eq!(
+        control.desired_snapshot().specifications[&query_id].dependencies["state"],
+        vec![ResourceId::try_new("state-store/primary").unwrap()]
+    );
     assert!(inventory.links.iter().all(|link| link.from != link.to));
     // This inventory fixture retains processing state when withdrawing its definition.
     core.remove_settled(&crate::test_fixtures::name_of(&core, &query_id).await)
         .await
         .unwrap();
-    let after = core.inspect_inventory().await.unwrap();
-    assert_eq!(after.scopes.len(), 1);
-    assert!(!after.scopes[&root]
-        .topology
+    let after = control.inspector().topology();
+    assert_eq!(after.graph_id, inventory.graph_id);
+    assert!(!after
         .nodes
         .contains_key(&GraphEntityId::Component(query_id.clone())));
     assert!(independent_core
@@ -2143,13 +1208,13 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
         .unwrap()
         .observed()
         .is_ok());
+    let gone = GraphEntityId::Component(query_id.clone());
     assert!(!after
         .links
         .iter()
-        .any(|link| link.from == nested_provider || link.to == nested_provider));
+        .any(|link| link.from == gone || link.to == gone));
     assert!(
-        inventory.scopes[&root]
-            .topology
+        inventory
             .nodes
             .contains_key(&GraphEntityId::Component(query_id)),
         "earlier snapshots remain immutable"
@@ -2161,23 +1226,18 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
 #[tokio::test]
 async fn instance_root_identity_is_rejected_by_admission_with_cleanup_ownership() {
     let id = ComponentId::generate();
-    // Explicit object injection isolates the independent instance-identity reservation.
-    let core = builder()
-        .with_id(id.to_string())
-        .with_allow_external_component_ids(true)
+    let scripts = Scripts::of(id.as_str());
+    let core = scripted::builder(&scripts)
+        .with_external_ids()
         .build()
         .await
         .unwrap();
-    let (source, source_control) = ControlledSource::fixture_with_id(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        id.clone(),
-    );
-    let error = core.add_component_fixture(source).await.unwrap_err();
+    let entry = scripted::source(false).edit(|entry| entry.id = Some(id.clone()));
+    let error = core.add_source("source", entry).await.unwrap_err();
     assert!(
-        error.to_string().contains("instance identity is reserved"),
+        format!("{error:#}").contains("instance identity is reserved"),
         "{error:#}"
     );
-    assert_eq!(source_control.initializations.load(Ordering::Acquire), 0);
     assert!(core.component("source").await.is_err());
     assert!(core
         .graph_control()
@@ -2189,35 +1249,32 @@ async fn instance_root_identity_is_rejected_by_admission_with_cleanup_ownership(
         .values()
         .all(|component| component.failure.is_none()));
     core.shutdown().await.result.unwrap();
-    assert_eq!(source_control.drops.load(Ordering::Acquire), 1);
+    // No object was made of it.
+    assert!(scripts.script("source").calls().is_empty());
 }
 
 #[tokio::test]
 async fn auto_start_is_requested_only_for_a_running_instance_and_failures_stay_on_nodes() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.auto_start.store(true, Ordering::Release);
-    let source = core.add_component_fixture(source).await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    let source = scripted::add_source(&core, "source", true).await.unwrap();
     source.wait_created().await.unwrap();
-    assert_eq!(control.starts.load(Ordering::Acquire), 0);
+    assert_eq!(control.count(Hook::Start), 0);
     let runtime = core.graph_runtime.as_ref();
     assert_eq!(
         core.component("source").await.unwrap().state,
         crate::graph::LifecycleState::Stopped
     );
-    let snapshot = runtime.inspector().unwrap().snapshot();
+    let snapshot = runtime.control().unwrap().inspector().snapshot();
     assert!(snapshot.desired.lifecycle_policies[source.id()].auto_start);
     core.start().await.unwrap();
     source.wait_started().await.unwrap();
-    assert_eq!(control.starts.load(Ordering::Acquire), 1);
-    let (bad, bad_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
-    );
-    bad_control.auto_start.store(true, Ordering::Release);
-    bad_control.fail_starts.store(1, Ordering::Release);
-    core.add_component_fixture(bad).await.unwrap();
+    assert_eq!(control.count(Hook::Start), 1);
+    scripts
+        .script("bad")
+        .fail_next(Hook::Start, scripted::failure("injected start failure"));
+    scripted::add_source(&core, "bad", true).await.unwrap();
     let bad = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
@@ -2226,130 +1283,51 @@ async fn auto_start_is_requested_only_for_a_running_instance_and_failures_stay_o
     .await;
     bad.wait_created().await.unwrap();
     assert!(bad.wait_started().await.is_err());
-    assert_eq!(
-        core.component("bad").await.unwrap().state,
-        crate::graph::LifecycleState::Failed
-    );
+    scripted::wait_state(&core, "bad", crate::graph::LifecycleState::Failed).await;
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn components_share_instance_lifecycle_without_starting_manual_components() {
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts).build().await.unwrap();
     let mut counts = Vec::new();
-    for (id, component_id, auto_start) in [
-        ("automatic", crate::test_fixtures::component_id(1), true),
-        ("manual", crate::test_fixtures::component_id(2), false),
-    ] {
-        let starts = Arc::new(AtomicUsize::new(0));
-        let stops = Arc::new(AtomicUsize::new(0));
-        let handle = core
-            .add_addition(
-                ComponentAddition::new(
-                    ComponentName::try_new(id).unwrap(),
-                    ConstructedComponent::service(Box::new(PluginService {
-                        descriptor: ComponentDescriptor::try_new(component_id, vec![]).unwrap(),
-                        starts: starts.clone(),
-                        stops: stops.clone(),
-                    })),
-                )
-                .auto_start(auto_start),
-            )
-            .await
-            .unwrap();
+    for (name, auto_start) in [("automatic", true), ("manual", false)] {
+        let handle = scripted::add_source(&core, name, auto_start).await.unwrap();
         handle.wait_created().await.unwrap();
-        assert_eq!(starts.load(Ordering::Acquire), 0);
-        counts.push((handle, starts, stops));
+        let calls = scripts.script(name);
+        assert_eq!(calls.count(Hook::Start), 0);
+        counts.push((handle, calls));
     }
     for expected in 1..=2 {
         core.start().await.unwrap();
         counts[0].0.wait_started().await.unwrap();
-        assert_eq!(counts[0].1.load(Ordering::Acquire), expected);
-        assert_eq!(counts[1].1.load(Ordering::Acquire), 0);
+        assert_eq!(counts[0].1.count(Hook::Start), expected);
+        assert_eq!(counts[1].1.count(Hook::Start), 0);
         core.stop().await.unwrap();
-        assert_eq!(counts[0].2.load(Ordering::Acquire), expected);
-        assert_eq!(counts[1].2.load(Ordering::Acquire), 0);
+        assert_eq!(counts[0].1.count(Hook::Stop), expected);
+        assert_eq!(counts[1].1.count(Hook::Stop), 0);
     }
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
-    let (source, source_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("unstarted").expect("fixture component name"),
-    );
-    let core = builder()
-        .with_component_fixture(source)
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts)
+        .with_source("unstarted", scripted::source(false))
         .build()
         .await
         .unwrap();
     let runtime = core.graph_runtime.as_ref();
-    let starts = Arc::new(AtomicUsize::new(0));
-    let factory = Arc::new(PluginServiceFactory {
-        descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test.service/plugin", "1").unwrap(),
-            role: ComponentRole::Service,
-            configuration_version: 1,
-            configuration: ConfigurationSchema {
-                fields: BTreeMap::new(),
-                allow_additional: true,
-            },
-            dependencies: BTreeMap::new(),
-        },
-        starts: starts.clone(),
-        stops: Arc::new(AtomicUsize::new(0)),
-        state_stores: Vec::new(),
-    });
-    for (id, component_id, fail) in [
-        ("plugin-ready", crate::test_fixtures::component_id(1), false),
-        ("plugin-failed", crate::test_fixtures::component_id(2), true),
-    ] {
-        let spec = ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(component_id, vec![]).unwrap(),
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: factory.descriptor().implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::from([(
-                Arc::from("fail"),
-                ConfigurationValue::Literal(fail.into()),
-            )]),
-            dependencies: BTreeMap::new(),
-        };
-        core.add_addition(
-            ComponentAddition::from_specification(
-                ComponentName::try_new(id).unwrap(),
-                spec,
-                factory.clone(),
-            )
-            .auto_start(true),
-        )
-        .await
-        .unwrap();
+    scripts.script("plugin-failed").fail_next(
+        Hook::Initialize,
+        scripted::failure("injected creation failure"),
+    );
+    for name in ["plugin-ready", "plugin-failed"] {
+        scripted::add_source(&core, name, true).await.unwrap();
     }
-    let unconnected = core
-        .add_addition(
-            ComponentAddition::new(
-                ComponentName::try_new("plugin-unconnected").unwrap(),
-                ConstructedComponent::source(Box::new(UnboundPluginSource {
-                    descriptor: ComponentDescriptor::try_new(
-                        crate::test_fixtures::component_id(780),
-                        vec![PortDescriptor::new(
-                            PortId::try_new("out").unwrap(),
-                            PortDirection::Output,
-                            GraphChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        )],
-                    )
-                    .unwrap(),
-                })),
-            )
-            .auto_start(true),
-        )
+    let unconnected = scripted::add_source(&core, "plugin-unconnected", true)
         .await
         .unwrap();
     let error = tokio::time::timeout(
@@ -2368,62 +1346,49 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     assert_eq!(failures.failures().len(), 1);
     assert!(failures.failures().iter().any(|error| error
         .chain()
-        .any(|cause| { cause.downcast_ref::<PluginCreationFailure>().is_some() })));
+        .any(|cause| cause.downcast_ref::<LifecycleError>().is_some())));
     let observed = unconnected.observed().unwrap();
     assert_eq!(observed.realization, RealizationState::Created);
     assert!(
         observed.started && observed.waiting_for.is_empty(),
         "{observed:?}"
     );
-    assert_eq!(starts.load(Ordering::Acquire), 1);
-    assert_eq!(source_control.starts.load(Ordering::Acquire), 0);
+    assert_eq!(scripts.script("plugin-ready").count(Hook::Start), 1);
+    assert_eq!(scripts.script("unstarted").count(Hook::Start), 0);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn default_builder_is_and_preserves_public_result_signatures() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("added-by-default")
-            .expect("fixture component name"),
-    );
-    core.add_component_fixture(source)
+    let scripts = Scripts::new();
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    scripted::add_source(&core, "added-by-default", false)
         .await
         .unwrap()
         .wait_created()
         .await
         .unwrap();
-    assert_eq!(control.initializations.load(Ordering::Acquire), 1);
-    let mut invalid = config(
-        drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
-        None,
+    assert_eq!(
+        scripts.script("added-by-default").count(Hook::Initialize),
+        1
     );
-    invalid.query = "this is not a query".into();
-    let result = core.declare_query(invalid).await.map(|_| ());
+    for call in 1..=2 {
+        let error = scripted::failure("this is not a query");
+        let invalid = scripts.script("invalid");
+        invalid.nth(Hook::Initialize, call, Outcome::Fail(error));
+    }
+    let result = scripted::add_model(&core, "invalid", &[], false)
+        .await
+        .map(|_| ());
     result.unwrap();
     assert!(core.start_component("invalid").await.is_err());
     core.remove_settled("invalid").await.unwrap();
-    core.declare_query(config(
-        drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
-    ))
-    .await
-    .unwrap();
+    let missing = scripted::add_model(&core, "missing", &["source"], false)
+        .await
+        .unwrap();
     assert_waiting_for(
         &core,
-        &core
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("missing")
-                    .expect("fixture component name"),
-            )
-            .unwrap(),
+        &missing,
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
     .await;
@@ -2435,39 +1400,37 @@ async fn default_builder_is_and_preserves_public_result_signatures() {
         .await
         .unwrap()
         .is_empty());
-    core.add_graph_source("source")
+    scripted::add_source(&core, "source", false)
         .await
         .unwrap()
         .wait_created()
         .await
         .unwrap();
-    core.declare_query(config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
-    ))
-    .await
-    .unwrap();
+    scripted::add_model(&core, "query", &["source"], false)
+        .await
+        .unwrap();
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn transient_start_failure_can_be_retried_without_replacing_the_source() {
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.fail_starts.store(1, Ordering::Release);
-    let core = builder()
-        .with_component_fixture(source)
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    control.fail_next(Hook::Start, scripted::failure("injected start failure"));
+    let core = scripted::builder(&scripts)
+        .with_source("source", scripted::source(false))
         .build()
         .await
         .unwrap();
+    core.start().await.unwrap();
     assert!(core.start_component("source").await.is_err());
     assert_eq!(
         core.component("source").await.unwrap().state,
         crate::graph::LifecycleState::Failed
     );
     core.start_component("source").await.unwrap();
-    assert_eq!(control.starts.load(Ordering::Acquire), 2);
+    assert_eq!(control.count(Hook::Start), 2);
+    assert_eq!(control.objects().len(), 1);
     assert_eq!(
         core.component("source").await.unwrap().state,
         crate::graph::LifecycleState::Running
@@ -2477,22 +1440,21 @@ async fn transient_start_failure_can_be_retried_without_replacing_the_source() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_interrupts_a_pending_component_start() {
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    control.pending_start.store(true, Ordering::Release);
+    let scripts = Scripts::new();
+    let gate = scripts.script("source").hold(Hook::Start);
     let core = Arc::new(
-        builder()
-            .with_component_fixture(source)
+        scripted::builder(&scripts)
+            .with_source("source", scripted::source(false))
             .build()
             .await
             .unwrap(),
     );
+    core.start().await.unwrap();
     let start = tokio::spawn({
         let core = core.clone();
         async move { core.start_component("source").await }
     });
-    control.entered.notified().await;
+    gate.entered().await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), core.stop_component("source"))
         .await
         .expect("stop must reach the controller while start is pending")
@@ -2507,42 +1469,31 @@ async fn stop_interrupts_a_pending_component_start() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_component_stops_queue_behind_an_in_flight_stop() {
-    let (first, first_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("first").expect("fixture component name"),
-    );
-    let (second, second_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("second").expect("fixture component name"),
-    );
-    let (third, third_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("third").expect("fixture component name"),
-    );
+    let scripts = Scripts::new();
+    let [first_control, second_control, third_control] =
+        ["first", "second", "third"].map(|name| scripts.script(name));
     let core = Arc::new(
-        builder()
-            .with_component_fixture(first)
-            .with_component_fixture(second)
-            .with_component_fixture(third)
+        scripted::builder(&scripts)
+            .with_source("first", scripted::source(false))
+            .with_source("second", scripted::source(false))
+            .with_source("third", scripted::source(false))
             .build()
             .await
             .unwrap(),
     );
+    core.start().await.unwrap();
     for id in ["first", "second", "third"] {
         core.start_component(id).await.unwrap();
     }
-    first_control.pending_stop.store(true, Ordering::Release);
+    let gate = first_control.hold(Hook::Stop);
     let first_stop = tokio::spawn({
         let core = core.clone();
         async move { core.stop_component("first").await }
     });
-    first_control.stop_entered.notified().await;
+    gate.entered().await.unwrap();
 
     // Only overlapping requests queue; unrelated components remain serviceable.
-    let first_handle = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("first").expect("fixture component name"),
-        )
-        .unwrap();
+    let first_handle = handle(&core, "first");
     assert!(
         tokio::time::timeout(Duration::from_millis(100), first_handle.stop())
             .await
@@ -2564,14 +1515,14 @@ async fn concurrent_component_stops_queue_behind_an_in_flight_stop() {
         !second_stop.is_finished(),
         "the second stop must queue, not fail"
     );
-    assert_eq!(second_control.stops.load(Ordering::Acquire), 0);
-    assert_eq!(first_control.stops.load(Ordering::Acquire), 1);
+    assert_eq!(second_control.count(Hook::Stop), 0);
+    assert_eq!(first_control.count(Hook::Stop), 1);
     tokio::time::timeout(Duration::from_secs(2), core.stop_component("second"))
         .await
         .expect("an unrelated component must stop while the first cleanup is pending")
         .unwrap();
 
-    first_control.stop_release.notify_one();
+    gate.release();
     first_stop.await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(5), second_stop)
         .await
@@ -2585,47 +1536,36 @@ async fn concurrent_component_stops_queue_behind_an_in_flight_stop() {
     ] {
         assert_eq!(core.component(id).await.unwrap().state, status, "{id}");
     }
-    assert_eq!(first_control.starts.load(Ordering::Acquire), 1);
-    assert_eq!(first_control.stops.load(Ordering::Acquire), 1);
-    assert_eq!(second_control.stops.load(Ordering::Acquire), 1);
-    assert_eq!(third_control.stops.load(Ordering::Acquire), 0);
+    assert_eq!(first_control.count(Hook::Start), 1);
+    assert_eq!(first_control.count(Hook::Stop), 1);
+    assert_eq!(second_control.count(Hook::Stop), 1);
+    assert_eq!(third_control.count(Hook::Stop), 0);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn component_starts_queue_and_a_later_stop_supersedes_a_queued_start() {
-    let (hung, hung_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("hung").expect("fixture component name"),
-    );
-    let (superseded, superseded_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("superseded").expect("fixture component name"),
-    );
-    let (queued, queued_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("queued").expect("fixture component name"),
-    );
+    let scripts = Scripts::new();
+    let [hung_control, superseded_control, queued_control] =
+        ["hung", "superseded", "queued"].map(|name| scripts.script(name));
+    let gate = hung_control.hold(Hook::Start);
     let core = Arc::new(
-        builder()
-            .with_component_fixture(hung)
-            .with_component_fixture(superseded)
-            .with_component_fixture(queued)
+        scripted::builder(&scripts)
+            .with_source("hung", scripted::source(false))
+            .with_source("superseded", scripted::source(false))
+            .with_source("queued", scripted::source(false))
             .build()
             .await
             .unwrap(),
     );
-    hung_control.pending_start.store(true, Ordering::Release);
+    core.start().await.unwrap();
     let start = |id: &'static str| {
         let core = core.clone();
         tokio::spawn(async move { core.start_component(id).await })
     };
     let hung_start = start("hung");
-    hung_control.entered.notified().await;
-    let hung_handle = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("hung").expect("fixture component name"),
-        )
-        .unwrap();
+    gate.entered().await.unwrap();
+    let hung_handle = handle(&core, "hung");
     let superseded_start = tokio::spawn({
         let hung_handle = hung_handle.clone();
         async move { hung_handle.start().await }
@@ -2642,22 +1582,19 @@ async fn component_starts_queue_and_a_later_stop_supersedes_a_queued_start() {
         .unwrap()
         .unwrap();
 
-    // An untouched component still retains the ordinary API's stopped check.
-    let error = core.stop_component("superseded").await.unwrap_err();
+    // A stop of a component that rests in Stopped is refused.
+    let refused = core.stop_component("superseded").await;
     assert!(
-        format!("{error:#}").contains("already stopped"),
-        "{error:#}"
+        matches!(
+            refused,
+            Err(crate::DrasiError::RequestRefused {
+                state: crate::graph::LifecycleState::Stopped,
+                ..
+            })
+        ),
+        "{refused:?}"
     );
-    core.graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("superseded")
-                .expect("fixture component name"),
-        )
-        .unwrap()
-        .stop()
-        .await
-        .unwrap();
+    handle(&core, "superseded").stop().await.unwrap();
     // A stop that reaches the controller supersedes the queued start without
     // waiting for the hung one.
     tokio::time::timeout(Duration::from_secs(2), hung_handle.stop())
@@ -2669,9 +1606,9 @@ async fn component_starts_queue_and_a_later_stop_supersedes_a_queued_start() {
         format!("{error:#}").contains("superseded by a later stop"),
         "{error:#}"
     );
-    assert_eq!(superseded_control.starts.load(Ordering::Acquire), 0);
-    assert_eq!(hung_control.starts.load(Ordering::Acquire), 1);
-    assert_eq!(hung_control.stops.load(Ordering::Acquire), 1);
+    assert_eq!(superseded_control.count(Hook::Start), 0);
+    assert_eq!(hung_control.count(Hook::Start), 1);
+    assert_eq!(hung_control.count(Hook::Stop), 1);
     assert!(hung_start.await.unwrap().is_err());
     for (id, status) in [
         ("hung", crate::graph::LifecycleState::Stopped),
@@ -2680,74 +1617,54 @@ async fn component_starts_queue_and_a_later_stop_supersedes_a_queued_start() {
     ] {
         assert_eq!(core.component(id).await.unwrap().state, status, "{id}");
     }
-    assert_eq!(queued_control.starts.load(Ordering::Acquire), 1);
+    assert_eq!(queued_control.count(Hook::Start), 1);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn recreated_subscribers_release_the_retired_source_and_query_dependencies() {
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .with_graph_source("a")
-        .with_graph_source("b")
-        .build_with_queries([
-            config(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                Some(
-                    drasi_core_types::ComponentName::try_new("a").expect("fixture component name"),
-                ),
-            ),
-            config(
-                drasi_core_types::ComponentName::try_new("q2").expect("fixture component name"),
-                Some(
-                    drasi_core_types::ComponentName::try_new("b").expect("fixture component name"),
-                ),
-            ),
-        ])
-        .await
-        .unwrap();
-    core.add_application_reaction("reaction", &["q1"], false)
+    let core = scripted::builder(&Scripts::new())
+        .with_source("a", scripted::source(false))
+        .with_source("b", scripted::source(false))
+        .with_continuous_model("q1", scripted::model(&["a"], false))
+        .with_continuous_model("q2", scripted::model(&["b"], false))
+        .with_reaction("reaction", scripted::reaction(&["q1"], false))
+        .build()
         .await
         .unwrap();
     let old_reaction = component_id_by_name(&core, "reaction");
     let old_q1 = component_id_by_name(&core, "q1");
     core.remove_settled("reaction").await.unwrap();
     core.remove_settled("q1").await.unwrap();
-    let q1 = core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            Some(drasi_core_types::ComponentName::try_new("b").expect("fixture component name")),
-        ))
+    let q1 = scripted::add_model(&core, "q1", &["b"], false)
         .await
         .unwrap();
     q1.wait_created().await.unwrap();
     assert_ne!(q1.id(), &old_q1);
     core.remove_settled("a").await.unwrap();
-    let (reaction, _) = core
-        .add_application_reaction("reaction", &["q2"], false)
+    let reaction = scripted::add_reaction(&core, "reaction", &["q2"], false)
         .await
         .unwrap();
     reaction.wait_created().await.unwrap();
     assert_ne!(reaction.id(), &old_reaction);
     core.remove_settled("q1").await.unwrap();
-    core.add_graph_source("a").await.unwrap();
-    core.declare_query(config(
-        drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("a").expect("fixture component name")),
-    ))
-    .await
-    .unwrap();
+    scripted::add_source(&core, "a", false).await.unwrap();
+    scripted::add_model(&core, "q1", &["a"], false)
+        .await
+        .unwrap();
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn committed_creation_failure_remains_addressable_for_awaited_cleanup() {
-    let core = builder().build().await.unwrap();
-    let (source, control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    control.fail_next(
+        Hook::Initialize,
+        scripted::failure("injected initialization failure"),
     );
-    control.fail_initialize.store(true, Ordering::Release);
-    core.add_component_fixture(source).await.unwrap();
+    let core = scripted::builder(&scripts).build().await.unwrap();
+    scripted::add_source(&core, "source", false).await.unwrap();
     let handle = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
@@ -2762,75 +1679,98 @@ async fn committed_creation_failure_remains_addressable_for_awaited_cleanup() {
     // A disposed failed object cannot erase owned state; removal releases it.
     core.remove_settled("source").await.unwrap();
     assert!(handle.observed().is_err());
-    assert_eq!(control.stops.load(Ordering::Acquire), 0);
-    assert_eq!(control.deprovisions.load(Ordering::Acquire), 0);
+    assert_eq!(control.count(Hook::Stop), 0);
+    assert_eq!(scripted::erased(&control), 0);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn failed_retirement_retains_the_actual_owner_for_deprovisioning() {
-    let (old, old_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    old_control.fail_starts.store(1, Ordering::Release);
-    old_control.fail_stop.store(true, Ordering::Release);
-    let core = builder().with_component_fixture(old).build().await.unwrap();
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    control.fail_next(Hook::Start, scripted::failure("injected start failure"));
+    // The stop after the failure of the start, and the stop of the removal.
+    for call in 1..=2 {
+        let error = scripted::failure("injected stop failure");
+        control.nth(Hook::Stop, call, Outcome::Fail(error));
+    }
+    let core = scripted::builder(&scripts)
+        .with_source("source", scripted::source(false))
+        .build()
+        .await
+        .unwrap();
+    core.start().await.unwrap();
     assert!(core.start_component("source").await.is_err());
-    // The removal is accepted; the failed stop is the answer of waiting for it.
+    // The removal waits for a `stop` that only a request calls again, and that is told at the
+    // component: it is no error of the change (P12, P13).
     let removed = core.remove_component("source").await.unwrap();
-    let error = core.settled(removed.revision()).await.unwrap_err();
+    let settled = core.settled(removed.revision).await.unwrap();
+    assert!(
+        format!("{:?}", settled.needs_fixing).contains("injected stop failure"),
+        "{settled:?}"
+    );
+    assert_eq!(control.count(Hook::Stop), 1);
+    assert_eq!(scripted::erased(&control), 0);
+    // A new component with its name is accepted, and waits until this one has left (T3).
+    let added = core.add_source("source", scripted::source(false)).await;
+    let added = added.unwrap();
+    let settled = core.settled(added.revision).await.unwrap();
+    assert!(
+        format!("{:?}", settled.needs_fixing).contains("injected stop failure"),
+        "{settled:?}"
+    );
+    assert_eq!(control.objects().len(), 1);
+    assert_eq!(control.count(Hook::Initialize), 1);
+    let error = core.retry_component("source").await.unwrap_err();
     assert!(
         format!("{error:#}").contains("injected stop failure"),
         "{error:#}"
     );
-    assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 0);
-    let (new, new_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+    assert_eq!(control.count(Hook::Stop), 2);
+    assert_eq!(scripted::erased(&control), 0);
+    assert_eq!(control.objects().len(), 1);
+    core.retry_component("source").await.unwrap();
+    assert_eq!(scripted::erased(&control), 1);
+    core.settled(added.revision).await.unwrap();
+    assert_eq!(control.objects().len(), 2);
+    assert_eq!(control.count(Hook::Initialize), 2);
+    assert_eq!(
+        core.component("source").await.unwrap().state,
+        crate::graph::LifecycleState::Stopped
     );
-    assert!(core.add_component_fixture(new).await.is_err());
-    assert_eq!(new_control.initializations.load(Ordering::Acquire), 0);
-    old_control.fail_stop.store(false, Ordering::Release);
-    let status = core.reconcile_desired_state().await.unwrap();
-    assert!(status.applied && status.error.is_none(), "{status:?}");
-    assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 1);
-    assert_eq!(new_control.deprovisions.load(Ordering::Acquire), 0);
+    assert_eq!(scripted::erased(&control), 1);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn cancelled_replacement_caller_still_selects_the_committed_instance() {
-    let (old, old_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+    let scripts = Scripts::new();
+    let control = scripts.script("source");
+    let core = Arc::new(
+        scripted::builder(&scripts)
+            .with_source("source", scripted::source(false))
+            .build()
+            .await
+            .unwrap(),
     );
-    let core = Arc::new(builder().with_component_fixture(old).build().await.unwrap());
     let old_handle = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
         "source",
     )
     .await;
-    let (new, new_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    new_control
-        .pending_initialize
-        .store(true, Ordering::Release);
+    old_handle.wait_created().await.unwrap();
+    let gate = control.hold(Hook::Initialize);
     let update = tokio::spawn({
         let core = core.clone();
         async move {
-            core.replace_component_fixture(
-                crate::config::ComponentReference::by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                ),
-                new,
-            )
-            .await
+            core.remove_settled("source").await?;
+            let added = scripted::add_source(&core, "source", false).await?;
+            added.wait_created().await.map_err(anyhow::Error::from)?;
+            crate::Result::Ok(())
         }
     });
-    tokio::time::timeout(Duration::from_secs(2), new_control.entered.notified())
-        .await
-        .unwrap();
+    gate.entered().await.unwrap();
     let replacement = component_handle(
         &core,
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
@@ -2842,99 +1782,13 @@ async fn cancelled_replacement_caller_still_selects_the_committed_instance() {
     if let Err(error) = update.await {
         assert!(error.is_cancelled());
     }
-    new_control.release.notify_one();
+    gate.release();
     assert!(old_handle.observed().is_err());
     replacement.wait_created().await.unwrap();
-    assert_eq!(new_control.initializations.load(Ordering::Acquire), 1);
+    assert_eq!(control.count(Hook::Initialize), 2);
     core.remove_settled("source").await.unwrap();
-    // The fixture replacement is a removal and an addition: both erase.
-    assert_eq!(new_control.deprovisions.load(Ordering::Acquire), 1);
-    assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 1);
-    core.shutdown().await.result.unwrap();
-}
-
-#[tokio::test]
-async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_queries_stay_live() {
-    let core = builder()
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None,
-        )])
-        .await
-        .unwrap();
-    let old = crate::test_fixtures::instance::query_instance(
-        &core,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
-    let old_id = component_id_by_name(&core, "query");
-    core.remove_settled("query").await.unwrap();
-    let replacement = core
-        .declare_query(config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            None,
-        ))
-        .await
-        .unwrap();
-    replacement.wait_created().await.unwrap();
-    assert_ne!(replacement.id(), &old_id);
-    assert!(old.start().await.is_err());
-    let mut events = core.component_graph().subscribe().unwrap();
-    core.start_component("query").await.unwrap();
-    crate::test_fixtures::wait_for_component_status_by_name(
-        &mut events,
-        &core.component_graph(),
-        &crate::ComponentName::try_new("query").expect("fixture component name"),
-        ComponentStatus::Running,
-        Duration::from_secs(2),
-    )
-    .await;
-    assert!(old.stop().await.is_err());
-    // The replacement serves its (empty) current results as a starting state.
-    let view = crate::test_support::results::add(&core, "view", &["query"])
-        .await
-        .unwrap();
-    let query_id = component_id_by_name(&core, "query");
-    assert!(view.events().iter().any(|event| matches!(
-        event,
-        crate::application::ViewEvent::Replaced { input, results }
-            if input.starts_with(query_id.as_str()) && results.is_empty()
-    )));
-    assert_eq!(
-        core.component("query").await.unwrap().state,
-        crate::graph::LifecycleState::Running
-    );
-    core.shutdown().await.result.unwrap();
-}
-
-#[tokio::test]
-async fn service_logs_use_the_standard_instance_and_component_keys() {
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    let core = builder()
-        .with_id("plugin-log-parity")
-        .with_component_fixture(source)
-        .build()
-        .await
-        .unwrap();
-    let mut logs = Box::pin(
-        core.logs(crate::status::LogSelector::Component("source".into()))
-            .await
-            .unwrap(),
-    );
-    core.start_component("source").await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let message = futures::StreamExt::next(&mut logs).await.unwrap();
-            if message.message.contains("controlled-source-start") {
-                break;
-            }
-        }
-    })
-    .await
-    .expect("source logs must use the normal source log subscription");
+    // The replacement is a removal and an addition: both erase.
+    assert_eq!(scripted::erased(&control), 2);
     core.shutdown().await.result.unwrap();
 }
 
@@ -2959,17 +1813,16 @@ impl drasi_core::graph::StateStore for DeferredPersistentProvider {
 
 #[tokio::test]
 async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_attempt() {
-    let mut query_config = config(
-        drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
-    );
-    query_config.auto_start = true;
-    // A restartable source: a persistent query refuses an application
-    // source without admission at binding (M1.a).
-    let core = builder()
-        .with_component_fixture(graph_source_fixture("source", true))
-        .with_default_state_store("persistent", Arc::new(DeferredPersistentProvider))
-        .build_with_queries([query_config])
+    let scripts = Scripts::new();
+    for start in 1..=2 {
+        let error = scripted::failure("does not support complete atomic output");
+        let query = scripts.script("query");
+        query.nth(Hook::Start, start, Outcome::Fail(error));
+    }
+    let core = scripted::builder(&scripts)
+        .with_source("source", scripted::source(true))
+        .with_continuous_model("query", scripted::model(&["source"], true))
+        .build()
         .await
         .unwrap();
     let error = core
@@ -2980,28 +1833,11 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
         .downcast_ref::<crate::error::PartialStartError>()
         .is_some());
     assert!(core.status().await.expect("status").running);
-    let query = crate::test_fixtures::instance::query_instance(
-        &core,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(query.status().await, ComponentStatus::Error);
-    assert!(crate::test_support::results::query_snapshot(
-        &core.graph_control().unwrap(),
-        &component_id_by_name(&core, "query"),
-        Duration::from_millis(100),
-    )
-    .await
-    .is_err());
-    let _runtime = core.graph_runtime.as_ref();
-    let handle = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .unwrap();
+    assert_eq!(
+        core.component("query").await.unwrap().state,
+        crate::graph::LifecycleState::Failed
+    );
+    let handle = handle(&core, "query");
     let first = handle.observed().unwrap();
     assert!(
         format!("{:#}", first.failure.as_ref().unwrap().cause)
@@ -3009,14 +1845,24 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
         "{:#}",
         first.failure.as_ref().unwrap().cause
     );
+    // The stop and the next start of the instance leave the failure as it is.
     core.stop().await.unwrap();
+    assert_eq!(handle.observed().unwrap().failure, first.failure);
     let error = core
         .start()
         .await
-        .expect_err("retry still reports the unsupported persistent recovery");
+        .expect_err("the second start still reports the failure");
     assert!(error
         .downcast_ref::<crate::error::PartialStartError>()
         .is_some());
+    assert_eq!(handle.observed().unwrap().failure, first.failure);
+    assert_eq!(scripts.script("query").count(Hook::Start), 1);
+    // A stop of the one component ends it, and allows another attempt.
+    core.stop_component("query").await.unwrap();
+    assert!(handle.observed().unwrap().failure.is_none());
+    core.start_component("query")
+        .await
+        .expect_err("the second attempt fails too");
     let second = handle.observed().unwrap();
     assert!(second.operation.0 > first.operation.0);
     assert!(format!("{:#}", second.failure.as_ref().unwrap().cause)
@@ -3024,100 +1870,10 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     core.shutdown().await.result.unwrap();
 }
 
-async fn quiescing_a_query_pauses_its_independently_driven_graph() {
-    let core = builder()
-        .with_graph_source("source")
-        .build_with_queries([config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-            ),
-        )])
-        .await
-        .unwrap();
-    let (reaction, mut output) = core
-        .add_application_reaction("reaction", &["query"], false)
-        .await
-        .unwrap();
-    core.start().await.unwrap();
-    core.start_component("query").await.unwrap();
-    core.start_component("reaction").await.unwrap();
-    insert(&core, &component_id_by_name(&core, "source")).await;
-    let first = tokio::time::timeout(Duration::from_secs(2), output.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(first.envelope.changes().operations().len(), 1);
-
-    let runtime = core.graph_runtime.as_ref();
-    let control = runtime.control().unwrap();
-    let query = component_handle(
-        &core,
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        "continuousModel",
-    )
-    .await;
-    let selected = GraphSelection::Exact(vec![query.id().clone()]);
-    control
-        .quiesce_components(control.desired_snapshot().revision, selected)
-        .await
-        .unwrap();
-    assert_eq!(
-        query.observed().unwrap().lifecycle,
-        ComponentLifecycle::Quiesced
-    );
-    insert_person(&core, &component_id_by_name(&core, "source"), "two", "Bob").await;
-    assert!(
-        tokio::time::timeout(Duration::from_millis(30), output.recv())
-            .await
-            .is_err(),
-        "a quiesced configured query must not keep evaluating on its nested driver"
-    );
-    query.start().await.unwrap();
-    let instance = core.graph_runtime.query(query.id()).await.unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(2), output.recv())
-        .await
-        .unwrap_or_else(|error| {
-            panic!(
-                "query did not resume: {error}; parent: {:?}; nested: {:?}",
-                query.observed().unwrap(),
-                instance.inspector().snapshot().observed.components
-            )
-        })
-        .unwrap();
-    assert_eq!(added_rows(&result), [serde_json::json!({"name":"Bob"})]);
-    assert!(reaction.observed().unwrap().started);
-    core.shutdown().await.result.unwrap();
-}
-
-#[tokio::test]
-async fn query_quiescence_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        quiescing_a_query_pauses_its_independently_driven_graph(),
-    )
-    .await
-    .expect("query quiescence and resume must complete on current_thread");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn query_quiescence_multi_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        quiescing_a_query_pauses_its_independently_driven_graph(),
-    )
-    .await
-    .expect("query quiescence and resume must complete on multi_thread");
-}
-
 struct NoCreationCheck;
 
 impl crate::graph::CreationCheck for NoCreationCheck {
-    fn check(
-        &self,
-        _component: &ComponentId,
-        _declared: &drasi_contracts::InstanceDeclaration,
-    ) -> anyhow::Result<()> {
+    fn check(&self, _component: &ComponentId, _of_the_change: bool) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -3125,11 +1881,7 @@ impl crate::graph::CreationCheck for NoCreationCheck {
 #[test]
 fn installing_a_creation_check_in_a_poisoned_slot_fails() {
     let runtime = Runtime::new(
-        Arc::new(RuntimeConfig::new(
-            crate::config::DrasiLibConfig::default(),
-            Default::default(),
-        )),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        crate::test_fixtures::instance::settings("drasi-lib"),
         Arc::new(crate::observability::ComponentLogRegistry::default()),
         Default::default(),
     );

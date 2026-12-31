@@ -236,7 +236,7 @@ Added on 2026-12-26, as a correction of Claude's A7:
 62. A logged graph refuses a component that the host hands over as an object. A logged graph takes components only by definition. Objects are for the memory graph. (2026-12-26)
     > "Refuse it" (his answer to the choice, with the host handing over `audit` as an object it built itself in a logged graph: A. refused in a logged graph, a logged graph takes components only by definition, objects are only for the memory graph; B. allowed, and the host hands the object over again under the same name after a restart)
 
-51. There is a code change plan, started now, for the code changes that the final model brings. It includes the clean-up of the query: the several paths that create or define a query, the separate query type in the unit tests, and the host settings. (2026-12-26) The plan is `../background/code-change-plan.md`.
+51. There is a code change plan, started now, for the code changes that the final model brings. It includes the clean-up of the query: the several paths that create or define a query, the separate query type in the unit tests, and the host settings. (2026-12-26) The plan is now `../overhaul/plan.md` (line 101).
     > "based on the final model, there will be code changes to make, I want you to start the code change plan and include these issues about cleaning up all the variosu query creation/defintions paths, the separate query type in the unit tests and the host settings"
 
 ### A fresh approach to how components work (2026-12-28)
@@ -456,6 +456,60 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
 
     The question said that a yes to A or to B also puts the rule on the rules page. It is rule G9 there.
 
+### The overhaul of the code (2026-12-30)
+
+101. DrasiLib's code is overhauled to follow the models and to have one way to do each thing: one way to write a component, one way to declare and control a query, no duplicate component, no outdated duplicate code and no dead code. One primary agent gives the work to subagents. Before any of the plugins is changed, the Computation Graph works with mock and test components, and the API is easy to use. The work watches the speed of the machine and reports a slow machine at once. (2026-12-30) The plan is `../overhaul/plan.md`.
+    > "we need to do an overhaul of drasi-lib to bring it fully in line with the new models as well as resolve many of the fucked up things that still exist, like the api design to make component development make sense and be easy, the existence of multiple query controls / creation paths, ensuring we dont have outdated duplicate code, making sure we have consistency and not old dead code left after the updates."
+    > "before we start messing with dozens of plugins, i want to make sure we have the computation graph working with mock / test components and to make sure the API is awesoem and easy to use, and that there are not duplicate components or multiple ways to configure queries."
+    > "there will be one primary agent that should dispatch subagenets to do work. also built into the instructions must be guidance on observing the ongoing performance of the work on the machine. i do not want a replay of me complaining about performance and being ignored and allowing everything to take 5 times as long to run as it should."
+
+102. In the overhaul, a question that the rules do not settle is decided by the agent from the models and from the owner's rules and answers, and the work goes on. The plugins are not moved before a thorough review that DrasiLib works correctly and that the API and the form of the configuration are right. (2026-12-30) Each such choice is a line of `../overhaul/choices.md`, for his review.
+    > "be guided by the model. if there are questions, make the best judgement based on the model and my rules/responses. we need to get the code update going and get drasi-lib functioning as needed as quickly as possible. dont start on the migraiton of all the componenents until we have had a thorough review that DrasiLib is working correctly and the API and config syntax is correct."
+
+103. A stop of the switch is accepted while a component drains. The drain ends at once: the component gives back what it read and has not processed, and its switch is off. (2026-12-30)
+    > Claude's question: "Should a stop be accepted while a component drains?" Before it, the facts: two of the joined models refused a stop command for a component that drains, the model of the memory graph accepted it, and the code refused it.
+    > The choice he took: "A. Accept the stop. The drain ends at once as an abort, and what was read and not processed is given back." Claude said with it that the two joined models are changed to match the model of the memory graph.
+    > His answer: "accept a stop while a component drains"
+
+    It is in rule F2 of the rules page. The two joined models of the flow are changed to it; the code follows.
+
+104. A component that does not load its starting data from its inputs takes its place on its inputs only when each of its senders has an object. Until then it reads nothing, also from a sender that runs, and the graph names the cause of the wait. Nothing else changes: a later new object of a component that lost its data still begins again, and its readers restart. (2026-12-30)
+    > The question had three choices. His first answer: "answer is A" (the first object of a sender restarts no reader, and the reader keeps its place). Then: "stop the rule change i will reconsider" and "i dont want the rules to change so suddenly. why should this be an exception to the current rules that have been tested and validated already."
+    > The choice he took, the form without an exception: "i think the real answer is C, audit hasnt started doing anything so shouldnt need to restart, it has no place"
+    > His answer: "take c."
+
+    It replaces the complete restart of a reader at the first object of its sender: that cannot happen any more. The price, which he knows: a reader of two senders waits until both have an object. It is rule G10 of the rules page. The three joined models are changed to it; the code follows.
+
+105. When another sender lags, a record waits in the join at most one window, counted from when the record arrived. Time in which the reader itself did not work does not count: the window then counts from when the reader works again. (2026-12-31)
+    > Claude's question: "`left` and `right` feed `joined`, with a window. `left` is quiet and `right` sends steadily. Today each record of `right` waits one full window, so `joined` falls behind and loses its place. Which rule?"
+    > The choices: "A. Keep today's rule. B. A record waits at most one window from its arrival. C. As B, but only time in which `joined` works counts. I recommend C. D. A quiet sender is not waited for."
+    > His answer: "Take C"
+
+    Lines 27 (folded into 63) and 57 speak of a window for a sender that lags and do not say from when it counts. This line says it and replaces no line. It is in rule C5 of the rules page. The two models of the flow are changed to it; the code follows. A note of Claude, from the trial runs of the choices: after a stop of `left`, `joined` works through what `right` sent in the meantime faster than before, so more records of `left` can come late; this form of the rule makes that smaller and does not end it.
+
+106. A component that is at rest, Stopped or Blocked, can become Failed directly. The table of the changes of state gets "Stopped to Failed" and "Blocked to Failed", and both cases use them: a stopped component whose object refuses a new setting, and a put-back that brings a damaged object back. (2026-12-31)
+    > Claude's question: "A stopped `big-orders` refuses a new setting, or its damaged object is put back. It becomes Failed while at rest, which the table of state changes does not have. Which way?"
+    > The choices: "A. The table stays, and the direct change is accepted only at a put-back. B. The table gets "Stopped to Failed" and "Blocked to Failed", and both cases use them. I recommend B."
+    > His answer: "2 is B"
+
+    Before it the table reached Failed only from Stopping, and the code published Starting, Stopping and Failed for a component at rest, with no hook. Line 95 (after a put-back the damaged object comes back, and the component is Failed) stands, and so does rule 17 of DrasiLib as a unit (a refused setting is an error). The table is in the model of the states, which rule P2 of the rules page points at. The models are changed to it; the code follows.
+
+107. Four answers on requests for one component and on a put-back. (2026-12-31)
+    - After a failed creation, a start request is refused, and the answer tells the program to ask for a retry.
+    - A request for what is already so is answered with success, and nothing happens: a start for a component that runs, a stop for a component that is stopped and is not to run. No function of the component is called.
+    - When an all-or-nothing change is put back, a component that could not be built before that change is as it was: still failed, and a retry is the way out.
+    - While the removal of a sender waits for a retry, because its `stop` failed for good, its reader is Blocked, and the cause names the clean-up of the sender.
+
+    > Claude first asked with the numbers only ("Do you accept my picks (A, B, A, A) on questions 40 to 43?"). He answered: "i dont know what questions 40 to 43 are." Claude then wrote them out, numbered 1 to 4:
+    > "1. `email` could not be built, and the program asks to start it. A. Refuse, and tell the program to ask for a retry. This is what happens today. B. The start builds `email` again and starts it. My pick: A. You decided earlier that only a retry is valid after a failed creation."
+    > "2. The program asks for what is already so, for example to start `orders`, which runs. A. Refuse. This is what happens today. B. Answer OK, and nothing happens. My pick: B. A program need not read the state first, and no function of the component is called."
+    > "3. An all-or-nothing change is put back, and `email` could not be built before that change. A. `email` is as it was: still failed, and a retry is the way out. This is what happens today. B. The put-back builds `email` again. My pick: A. A put-back leaves things as they were."
+    > "4. `orders` is being removed, its `stop` fails for good, and the removal waits for a retry. What state does its reader `big-orders` show meanwhile? A. Blocked, with the cause "the clean-up of `orders`". This is what happens today. B. Running until `orders` has left, then Blocked. My pick: A. No data flows either way, and Blocked says so."
+    > Claude said with them: "If you accept, only number 2 changes code. In all four I correct the part of the design that says otherwise."
+    > His answer: "Accept all four"
+
+    These were questions 40 to 43 of `../overhaul/call-sites.md`, section 9. In each, two of the accepted models said different things. This line replaces no line: line 34 (the dependants of a removed component finish what they can and are then Blocked) stands, and the fourth answer says from when, which is from the moment the removal begins. The first, second and fourth answers are in rules P9, P5 and P13 of the rules page, and the third is in rule 21 of DrasiLib as a unit, with the first two in its rule 6. The models are changed to them: the model of DrasiLib as a unit for the first and the third, the model of the states for the second and the fourth. The code follows for the second; for the other three the code already does it.
+
 ## Part 2. Replaced. Do not bring back
 
 - A buffer for each pipe. Replaced by the log of the port (18).
@@ -578,7 +632,7 @@ None of this is the owner's decision. A problem in one of them is Claude's to fi
 - Line 92, how the model of a host's change holds it. While DrasiLib prepares the change, the graph builds a component from the settings from before the change. That object then has its update to take, like every other object of the change. DrasiLib begins to apply the change only when no such build is in progress. A component that the change adds is not in the running graph yet: it waits for the change with its staged object, as before.
 - Line 92 in the model of DrasiLib as a unit. That model held back the build of a component that was not built yet while a change of it was open, and gave it a staged object. Now the acceptance of an all-or-nothing change changes nothing in such a component, and the graph builds it from the settings from before the change while the change is prepared. A component that still has no object when DrasiLib begins to apply the change is built with the settings of the change, and a build that then fails puts the change back.
 - Line 92, the checks. Two new checks: no object has the settings of a change that is still prepared, and DrasiLib does not begin to apply a change during a build. Three broken-rule tests show that the leak comes back without the rule.
-- Line 95 gives the states one change that the table of the state model does not have: from Stopped or Blocked to Failed, when a damaged object comes back at a put-back. It is in the model of a host's change only, as the switch is. The state model is not changed.
+- Since line 106 the table of the state model has the change from Stopped or Blocked to Failed. Each model that has no change of a host checks that none of its steps makes that change, so the table is as strict for those models as it was.
 - Line 95, the rest. Outside an open change a damaged object is still disposed at the switch, because no put-back can ask for it. A damaged object that came back is replaced by a start request, as before the change.
 - Line 94: one new example in the model of a host's change. A change that adds only `big-orders` ends as applied with `big-orders` Blocked.
 - Lines 96 and 97 together, Claude's reading: a component that keeps its data goes on like after a stop and a start. Its epoch, its numbers and its positions stay, and no reader loses its place. Any other component begins again with a new epoch. The answer holds for the whole change, so a switch back follows it too.
@@ -587,6 +641,25 @@ None of this is the owner's decision. A problem in one of them is Claude's to fi
 - Line 96 with lines 83 and 85: a component that keeps its data can lose its place while it is stopped for its switch, as in any stop. Its new object is then Failed for the error. In an all-or-nothing change that is a failure of a part, so the change is put back, and the component is Failed with its old object too.
 - Line 99: the rules that Claude wrote for the two other joins are on the rules page now, marked † (LG1 to LG6, UF1 to UF5). The headers of the five models no longer say that a rule waits for a decision.
 - Line 100 is rule G9 on the rules page. The checks of the three joins that test it name it.
+
+### What Claude added when the models took line 103 (2026-12-30)
+
+None of this is the owner's decision. A problem in one of them is Claude's to fix. None of these points is a rule on the page of rules.
+
+- Claude's reading of the line: it is about a drain that the user asked for on a component that is Running. A stop of the switch that comes while the graph stops the component, and the component drains for that stop, is accepted too and the switch is off for later, but that drain goes on to its end: a stop of a component returns only when its drain is over (G4), and a command has its effect only while the component is Running (G3). The owner can object.
+- A field for the checks only in the two joined models (`stopped`: the components whose last command was a stop), and one check with it: a component that is Running and whose last command was a stop has its switch off, also after a crash in the logged graph. It is a check of F2.
+- One new example in each joined model, because no example that was checked reached a stop during a drain: the pair `orders` and `big-orders` in the memory graph, and the pair with the reaction `email` in the logged graph, each with the switches on at first and up to two commands of the user (a drain, a stop). Each has a witness: a drain is cut by a stop, and a record from before the drain is still to process.
+- The comment of one check in the two models of the flow now says what it covers: a drain that ends by itself has processed all that was logged before it was asked for; the check says nothing about a drain that a stop, a start or a failure ends earlier.
+
+### What Claude added when the models took line 104 (2026-12-30)
+
+None of this is the owner's decision. A problem in one of them is Claude's to fix. None of these points is a rule on the page of rules.
+
+- Claude's reading of "has an object": an object now, not an object at some time before. When the object of `orders` is gone and `audit` has no place yet, `audit` waits until `orders` is built again. A component that has its place when the object of a sender goes keeps the place (G5).
+- A component that starts from a bootstrap provider loads from the provider while it waits. It only takes its place later.
+- In the model of a host's change a sender that has only a staged object has no object yet.
+- A field for the checks only in the three joined models (`early`: the components that took their place while a sender had no object), and four checks: no component takes its place early; the first object of a sender restarts no reader; the cause of the wait is the sender without an object; and the notice of the single rule goes on down the graph during such a wait too. The check of the flow models for that notice says nothing during such a wait, because a component that can begin counts there as busy.
+- Four new examples. In the memory graph: `orders` with two readers that start empty, and `left` and `right` with `joined`, which starts empty. In the logged graph: `orders` with a reader that starts empty and a reaction with a provider, and a crash. In the model of a host's change: `orders` with a reader that starts empty.
 
 ### The additions that the two accepted models of the flow carry
 
@@ -656,7 +729,7 @@ From line 55 (2026-12-26):
 - The merge makes no records of its own. So it adds no link to a record's name: `big-orders` still outputs `orders.7.big-orders.7`.
 
 - After a restart of the process an mcg holds no logs and no positions. Every reader starts by line 37, and every component begins a new epoch, with a number it has not used before (24, 37, 41, 42). Without a new number two records would get the same id, one from before the restart and one from after. Where an mcg gets that number when nothing is stored, for example the time the process started, is not said.
-- A sender that gives nothing at a merge: the merge waits the window and then goes on, and what comes later is a late change (27, 28).
+- A sender that gives nothing at a merge: a record waits at most one window from its arrival, in which the reader works, and then the merge goes on, and what comes later is a late change (27, 28, 105).
 - The two records of one order at a merge come in plain time order (27).
 - A component in the middle that tells an outside system is at an edge and waits for the store like a reaction (26).
 - A component that fails while the process lives goes on from its place, as the accepted restart rules say.

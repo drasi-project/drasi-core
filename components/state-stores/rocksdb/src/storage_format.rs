@@ -90,11 +90,25 @@ pub(crate) fn verify_database(
     columns: &[String],
 ) -> Result<(), IndexError> {
     let expected = serde_json::to_vec(&(VERSION, scope, component)).map_err(IndexError::other)?;
+    verify_identity(db, expected, columns)
+}
+
+/// Checks that the database is the log of this graph, and marks an empty one.
+pub(crate) fn verify_graph_log(
+    db: &IndexDb,
+    graph: &str,
+    columns: &[String],
+) -> Result<(), IndexError> {
+    let expected = serde_json::to_vec(&(VERSION, "graph-log", graph)).map_err(IndexError::other)?;
+    verify_identity(db, expected, columns)
+}
+
+fn verify_identity(db: &IndexDb, expected: Vec<u8>, columns: &[String]) -> Result<(), IndexError> {
     match db.get(DATABASE_MARKER).map_err(IndexError::other)? {
         Some(stored) if stored == expected => return Ok(()),
         Some(_) => {
             return Err(IndexError::other(incompatible(
-                "RocksDB identity format or owner does not match the requested scope and component",
+                "RocksDB identity format or owner does not match the requested one",
             )))
         }
         None => {}

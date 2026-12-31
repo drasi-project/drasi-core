@@ -1,0 +1,601 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! What a logged graph adds to the [`World`]: which call has to wait for the store (L2), the
+//! rest of a call that needs more than one write, and what the line of writes takes and
+//! answers (L1). In a memory graph nothing waits, and nothing here is kept.
+//!
+//! # A call is asked, taken, and done to its end
+//!
+//! Before a call changes anything it asks [`World::has_room`]. When the answer is no, nothing
+//! of it has happened, and whoever called waits for the store and asks again.
+//!
+//! A call that was taken can need several writes, such as a start: the switch, and then the
+//! beginning. When the line has no room for the next one, the [`Rest`] stays here. The answer
+//! of the store goes on with it in the same moment: until nothing is left, every other call,
+//! push and step waits. So nobody sees a half of a call, and a reader that begins misses no
+//! record that is pushed after its start (B1).
+//!
+//! A reaction can have to wait longer to begin: until the store has every step of its senders
+//! (A15). That is no rest of a call, and the other components go on. Its senders put nothing
+//! new on the line in that time, so this reader misses no record either ([`super::edges`]).
+
+use std::{
+    collections::{BTreeMap, VecDeque},
+    error::Error,
+    sync::Arc,
+    time::Duration,
+};
+
+use drasi_contracts::contract::{
+    graph_side::{ReadOutPort, StepWrites},
+    ComponentId,
+};
+use drasi_core_types::interface::{GraphLog, GraphLogError};
+use drasi_graph_flow::{Action, Command, ComponentId as Place, FlowError, Reason, Report};
+
+use super::{
+    commit::{self, PutOff},
+    edges::Made,
+    epochs::StoredEpochs,
+    replan::Replan,
+    sender_back::Moved,
+    without_a_plan::BeginsWith,
+    Owner, World,
+};
+use crate::{
+    index::Indexes,
+    session::{Erasure, Session},
+    stored_form::{ComponentData, FlowWrite, Member, Names},
+    LineNow, Moment, Observed, RunnerError,
+};
+
+/// A part of a call that was taken. The line had no room for it.
+pub(super) enum Rest {
+    /// The flow follows a component with this state and this object (LG1).
+    Report(Place, Report),
+    /// The switch of a component.
+    Command(Place, Command),
+    /// The readers that a push, a step or a resize of this component took the place of.
+    Sent(Place),
+    /// What was asked during a commit.
+    PutOff(Place, PutOff),
+    /// LG3: a reader that holds nothing any more reads from the sender that is there again.
+    Moved(Moved),
+    /// LG3: a component that the graph keeps nothing of gets another plan.
+    Replan(Box<Replan>),
+    /// G6, LG3: a place holder that the graph keeps nothing of begins again with its plan.
+    BeginsWith(Box<BeginsWith>),
+    /// LG3: a place holder that the graph keeps nothing of is forgotten.
+    Removes(Place),
+    /// Each component that can begin does so.
+    Settle,
+}
+
+/// The cause for which a store failed.
+pub(crate) type Cause = Arc<dyn Error + Send + Sync>;
+
+/// What the world of a logged graph keeps beside its flow.
+pub(super) struct OnTheLine {
+    /// The log of the graph, from which the indexes come.
+    log: Arc<dyn GraphLog>,
+    /// The names of the graph as it is now. None: it has changed since they were made.
+    names: Option<Arc<Names>>,
+    /// The names at each write of the line that was put there before the graph changed.
+    named: VecDeque<(u64, Arc<Names>)>,
+    /// What goes with the writes of the line beside the rows of the flow, by their numbers.
+    with: BTreeMap<u64, With>,
+    /// L3: the pushes and the notices on the line, in their order.
+    pub(super) made: VecDeque<Made>,
+    /// A call of the controller was refused since the last answer of the store.
+    pub(super) controller_waits: bool,
+    /// Why the graph has ended.
+    failed: Option<RunnerError>,
+}
+
+impl OnTheLine {
+    pub(super) fn new(log: Arc<dyn GraphLog>) -> Self {
+        Self {
+            log,
+            names: None,
+            named: VecDeque::new(),
+            with: BTreeMap::new(),
+            made: VecDeque::new(),
+            controller_waits: false,
+            failed: None,
+        }
+    }
+
+    pub(super) fn indexes(&self, component: &ComponentId) -> Arc<Indexes> {
+        Indexes::of_the_log(self.log.clone(), component.clone())
+    }
+}
+
+/// L1, C6: what goes into a write beside the rows of the flow. All of it belongs to one
+/// component, but for [`ComponentData::logs_of_senders`].
+pub(crate) struct With {
+    /// Its session, after a step with an index.
+    pub(crate) session: Option<Session>,
+    /// It begins again or leaves, and an earlier life leaves nothing.
+    pub(crate) erasure: Option<Erasure>,
+    pub(crate) data: ComponentData,
+}
+
+impl With {
+    pub(super) fn of(component: ComponentId) -> Self {
+        Self {
+            session: None,
+            erasure: None,
+            data: ComponentData::of(component),
+        }
+    }
+}
+
+/// The next write of the line, with all that its rows are made of.
+pub(crate) struct ToStore {
+    pub(crate) write: Arc<FlowWrite>,
+    /// Those of the moment in which the flow put the write on the line.
+    pub(crate) names: Arc<Names>,
+    pub(crate) epochs: StoredEpochs,
+    pub(crate) with: Option<With>,
+}
+
+impl World {
+    #[inline]
+    pub(crate) fn is_logged(&self) -> bool {
+        self.line.is_some()
+    }
+
+    // ---- Who waits
+
+    /// Nothing is half done: no action of the flow, and no call.
+    #[inline]
+    pub(crate) fn is_free(&self) -> bool {
+        self.rest.is_empty() && self.flow.is_free() && !self.has_failed()
+    }
+
+    /// A step, a push or a call that goes onto the line can be taken now.
+    #[inline]
+    pub(crate) fn has_room(&self) -> bool {
+        self.rest.is_empty() && self.flow.has_room() && !self.has_failed()
+    }
+
+    /// The same for a step, a push or a notice of this component. A15: it waits too while a
+    /// reader of it can begin only when the store has every step of it.
+    #[inline]
+    pub(super) fn may_send(&self, at: Place) -> bool {
+        self.has_room() && (self.line.is_none() || !self.is_held(at))
+    }
+
+    /// The same for one that sends these records. L6: it waits too while it would drop a
+    /// record that the store does not have.
+    fn has_room_for(&self, at: Place, writes: &StepWrites) -> Result<bool, FlowError> {
+        let ports = writes.records.iter().filter(|(_, sent)| !sent.is_empty());
+        // One that is not there is refused later, by its name.
+        let ports = ports.filter_map(|(port, _)| Some(self.port(at, port).ok()?.port));
+        let ports: Vec<_> = ports.collect();
+        Ok(self.may_send(at) && !self.flow.push_waits(at, &ports)?)
+    }
+
+    /// The work of this component waits for the store. The next answer of it wakes the
+    /// component, which asks again.
+    pub(crate) fn waits_for_the_store(&mut self, at: Place) {
+        if let Ok(node) = self.node_mut(at) {
+            node.waits_for_the_store = true;
+        }
+    }
+
+    /// The error of a graph whose store has failed.
+    #[inline]
+    pub(crate) fn require_a_store(&self) -> Result<(), RunnerError> {
+        match self.line.as_ref().and_then(|line| line.failed.as_ref()) {
+            Some(failed) => Err(failed.clone()),
+            None => Ok(()),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has_failed(&self) -> bool {
+        self.line.as_ref().is_some_and(|line| line.failed.is_some())
+    }
+
+    /// A call of the controller that goes onto the line. Refused, it has changed nothing.
+    #[inline]
+    pub(super) fn takes_a_call(&mut self) -> Result<(), RunnerError> {
+        self.require_a_store()?;
+        if self.has_room() {
+            return Ok(());
+        }
+        if let Some(line) = &mut self.line {
+            line.controller_waits = true;
+        }
+        Err(RunnerError::WaitsForTheStore)
+    }
+
+    /// The store has everything, and nothing is left of a call.
+    pub(super) fn is_stored(&self) -> bool {
+        let flow = self.flow.as_logged();
+        self.rest.is_empty() && flow.is_none_or(|flow| flow.flow().log().line().len() == 0)
+    }
+
+    pub(crate) fn line_now(&self) -> Option<LineNow> {
+        let (flow, line) = (self.flow.as_logged()?, self.line.as_ref()?);
+        let log = flow.flow().log();
+        let waiting = self.nodes.iter().flatten();
+        let waiting =
+            waiting.filter(|node| node.waits_for_the_store || node.waits_for_stored_senders());
+        Some(LineNow {
+            steps_behind: log.logging().ahead,
+            not_stored: log.line().len(),
+            waiting: waiting.map(|node| node.id.clone()).collect(),
+            call_waits: line.controller_waits || !self.rest.is_empty(),
+        })
+    }
+
+    // ---- The rest of a call
+
+    /// Does this now, or in its order after what waits for the line already.
+    #[inline]
+    pub(super) fn follows(&mut self, what: Rest) -> Result<(), RunnerError> {
+        match self.rest.is_empty() {
+            true => self.does(what),
+            false => {
+                self.leaves_for_later(what);
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn leaves_for_later(&mut self, what: Rest) {
+        // One look at all components is enough for two reasons to look.
+        let again = matches!(what, Rest::Settle) && matches!(self.rest.back(), Some(Rest::Settle));
+        if !again {
+            self.rest.push_back(what);
+        }
+    }
+
+    fn does(&mut self, what: Rest) -> Result<(), RunnerError> {
+        match what {
+            Rest::Report(at, report) => self.reports(at, report),
+            Rest::Command(at, command) => self.commands(at, command),
+            Rest::Sent(sender) => self.follows_who_lost(sender),
+            Rest::PutOff(at, asked) => self.does_put_off(at, asked),
+            Rest::Moved(moved) => self.moves_the_input(moved),
+            Rest::Replan(replan) => self.replans(replan),
+            Rest::BeginsWith(begins) => self.begins_with_its_plan(begins),
+            Rest::Removes(at) => self.removes_what_is_erased(at),
+            Rest::Settle => self.settles(),
+        }
+    }
+
+    fn goes_on(&mut self) -> Result<(), RunnerError> {
+        let mut rest = std::mem::take(&mut self.rest);
+        // What one of them leaves comes before the others.
+        while self.is_free() {
+            let Some(next) = rest.pop_front() else {
+                break;
+            };
+            self.does(next)?;
+        }
+        self.rest.append(&mut rest);
+        Ok(())
+    }
+
+    // ---- The names
+
+    /// The definition of the graph is about to change: the writes that are on the line keep
+    /// the names of now. The names of a component and a connection are looked up here and not
+    /// at each write, because most writes have the same.
+    pub(super) fn definition_changes(&mut self) {
+        self.notes_the_names();
+        if let Some(line) = &mut self.line {
+            line.names = None;
+        }
+    }
+
+    fn notes_the_names(&mut self) {
+        let (Some(flow), Some(line)) = (self.flow.as_logged(), self.line.as_ref()) else {
+            return;
+        };
+        let noted = line.named.back().map_or(0, |(number, _)| *number);
+        let writes = flow.flow().log().line().map(|write| write.number);
+        let new: Vec<_> = writes.filter(|number| *number > noted).collect();
+        if new.is_empty() {
+            return;
+        }
+        let names = line.names.clone();
+        let names = names.unwrap_or_else(|| Arc::new(self.names()));
+        if let Some(line) = &mut self.line {
+            line.named
+                .extend(new.into_iter().map(|number| (number, names.clone())));
+            line.names = Some(names);
+        }
+    }
+
+    pub(super) fn names(&self) -> Names {
+        let mut names = Names::default();
+        for (at, node) in self.nodes.iter().enumerate() {
+            let (at, Some(node)) = (Place(at), node) else {
+                continue;
+            };
+            let member = Member {
+                component: node.id.clone(),
+                is_for_notices: self.is_a_sender_of_notices(at),
+            };
+            let ports = node.ports.out_ports().iter();
+            let ports = ports.map(|port| port.name().to_owned()).collect();
+            names.name_component(at, member, ports);
+            names.epochs_after(at, node.epochs_after);
+        }
+        for (connection, port) in &self.in_ports {
+            names.name_input(*connection, port.to_string());
+        }
+        names
+    }
+
+    // ---- The line
+
+    /// L1: the oldest write that the store does not have, when none is with the store.
+    pub(crate) fn next_write(&mut self) -> Option<ToStore> {
+        self.notes_the_names();
+        let write = self.flow.as_logged_mut()?.next_write()?;
+        let line = self.line.as_mut()?;
+        let with = line.with.remove(&write.number);
+        let named = &mut line.named;
+        while named.front()?.0 < write.number {
+            named.pop_front();
+        }
+        let (_, names) = named.pop_front()?;
+        Some(ToStore {
+            write,
+            names,
+            // C9: a load gets its number before its first write is on the line, so no write
+            // has an id of a load that the store does not count.
+            epochs: self.epochs.to_store(self.last_number),
+            with,
+        })
+    }
+
+    /// The line has something to do for its task, or its task can end.
+    #[inline]
+    pub(crate) fn wakes_the_line(&self) -> bool {
+        // The first look is all that a memory graph pays, at each unlock.
+        self.line.is_some() && self.has_a_write_or_the_end()
+    }
+
+    fn has_a_write_or_the_end(&self) -> bool {
+        self.flow.as_logged().is_some_and(|flow| {
+            let log = flow.flow().log();
+            (log.line().len() > 0 && !log.write_is_out()) || self.line_has_ended()
+        })
+    }
+
+    /// The runner is closed, and nothing comes onto the line any more.
+    pub(crate) fn line_has_ended(&self) -> bool {
+        let is_empty = |flow: &super::flow::LoggedFlow| flow.flow().log().line().len() == 0;
+        self.has_failed()
+            || (self.closed && self.rest.is_empty() && self.flow.as_logged().is_none_or(is_empty))
+    }
+
+    /// L1: the store has the write. What waited for it goes on: first the push whose write it is
+    /// (L3), then a reaction that waits to begin (A15), then the rest of a call, and then
+    /// everything else. Returns the push, which the line answers at last.
+    ///
+    /// The store took `took` for it, which is known when somebody hears the moments.
+    pub(crate) fn stored(&mut self, number: u64, took: Option<Duration>) -> Option<Made> {
+        let was_free = self.is_free();
+        let stored = self.flow.as_logged_mut()?.store(number);
+        let stored = stored.map_err(RunnerError::from);
+        if stored.is_ok() {
+            self.observe(|| Observed::Stored(number));
+            let not_stored = self.on_the_line();
+            self.tells(took.map(|took| Moment::Stored { not_stored, took }));
+        }
+        let made = stored.and_then(|()| self.accepts(number));
+        let gone_on = made.and_then(|made| {
+            self.begins_first()?;
+            self.goes_on()?;
+            Ok(made)
+        });
+        let made = match gone_on {
+            Ok(made) => made,
+            Err(error) => {
+                // A fault of the runner: a call was taken, and cannot be done to its end.
+                self.store_failed(number, Arc::new(error));
+                return None;
+            }
+        };
+        if let Some(line) = &mut self.line {
+            line.controller_waits = false;
+        }
+        for node in self.nodes.iter_mut().flatten() {
+            let waited = std::mem::take(&mut node.waits_for_the_store);
+            if waited || !was_free {
+                node.turn.send_replace(());
+            }
+        }
+        made
+    }
+
+    /// The store did not take the write. The graph has ended: nothing happens any more, every
+    /// call gets this one error, and every object goes back. No component has failed.
+    pub(crate) fn store_failed(&mut self, number: u64, cause: Cause) {
+        let Some(flow) = self.flow.as_logged_mut() else {
+            return;
+        };
+        // Refused after a fault of the runner only, when no write is out. The error that is
+        // kept here stops everything all the same.
+        let _ = flow.store_failed(number);
+        // A plan has code of the host.
+        let rest = std::mem::take(&mut self.rest);
+        self.thrown_away.push(Box::new(rest));
+        if let Some(line) = &mut self.line {
+            let failed = RunnerError::StoreFailed(cause);
+            for made in line.made.drain(..) {
+                made.answers(Err(failed.clone()));
+            }
+            line.failed = Some(failed);
+            (line.controller_waits, line.names) = (false, None);
+            line.named.clear();
+            // The sessions are code of the host.
+            let with = std::mem::take(&mut line.with);
+            self.thrown_away.push(Box::new(with));
+        }
+        for node in self.nodes.iter_mut().flatten() {
+            (node.leaving, node.run) = (true, None);
+            (node.waits_for_the_store, node.not_yet) = (false, None);
+            node.turn.send_replace(());
+        }
+    }
+
+    // ---- What goes with a write
+
+    /// How many writes are on the line. A memory graph has none.
+    pub(super) fn on_the_line(&self) -> usize {
+        let flow = self.flow.as_logged();
+        flow.map_or(0, |flow| flow.flow().log().line().len())
+    }
+
+    /// The number of the first write of the action that has just happened. There were `before`
+    /// writes on the line before it, and the lock was not open since.
+    pub(super) fn write_after(&self, before: usize) -> Result<u64, FlowError> {
+        let flow = self.flow.as_logged();
+        let write = flow.and_then(|flow| Some(flow.flow().log().line().nth(before)?.number));
+        // Every action of a logged flow that sends or erases something has a write.
+        write.ok_or(FlowError::Refused {
+            action: Action::Store,
+            reason: Reason::NothingToStore,
+        })
+    }
+
+    /// This goes with the first write of the action that has just happened. There were `before`
+    /// writes on the line before it, and the lock was not open since.
+    pub(super) fn goes_with(&mut self, before: usize, with: With) -> Result<(), FlowError> {
+        if with.session.is_none() && with.erasure.is_none() && with.data.is_empty() {
+            return Ok(());
+        }
+        let number = match self.write_after(before) {
+            Ok(number) => number,
+            Err(error) => {
+                self.thrown_away.push(Box::new(with));
+                return Err(error);
+            }
+        };
+        let Some(line) = self.line.as_mut() else {
+            return Ok(());
+        };
+        if let Some(session) = &with.session {
+            session.goes_onto_the_line();
+        }
+        line.with.insert(number, with);
+        Ok(())
+    }
+
+    /// LG3, A14: the component begins again, or leaves, with the action that has just happened.
+    /// The write of that action takes away its state, its indexes, its notices and what it said
+    /// of its log, so nothing of an earlier epoch comes back as valid.
+    ///
+    /// G9: an error that the runner keeps for it is no part of an earlier epoch. When it `stays`
+    /// in the graph, the same write has the error.
+    pub(super) fn is_erased(
+        &mut self,
+        at: Place,
+        before: usize,
+        stays: bool,
+    ) -> Result<(), FlowError> {
+        if self.line.is_none() || self.is_a_sender_of_notices(at) {
+            return Ok(());
+        }
+        let node = self.node(at)?;
+        let mut with = With::of(node.id.clone());
+        with.erasure = node.index.as_ref().map(commit::Index::erasure);
+        with.data.is_erased = true;
+        let lost = node.lost_at_the_load.iter().filter(|_| stays);
+        let lost: Vec<_> = lost.map(|input| self.in_port(*input)).collect();
+        with.data.in_error = lost.iter().map(|port| (port.clone(), true)).collect();
+        self.node_mut(at)?.stored_error = lost;
+        self.goes_with(before, with)
+    }
+
+    /// G9: the action that has just happened is the first with a write since a start request
+    /// ended the error that the store has. That write takes the error away.
+    pub(super) fn error_has_ended(&mut self, at: Place, before: usize) -> Result<(), FlowError> {
+        let node = self.node_mut(at)?;
+        if node.stored_error.is_empty() || !node.lost_at_the_load.is_empty() {
+            return Ok(());
+        }
+        let ended = std::mem::take(&mut node.stored_error);
+        let mut with = With::of(node.id.clone());
+        with.data.in_error = ended.into_iter().map(|port| (port, false)).collect();
+        self.goes_with(before, with)
+    }
+
+    /// The hidden sender of the notices of a component has the id of the component (C10).
+    pub(super) fn is_a_sender_of_notices(&self, at: Place) -> bool {
+        let node = self.node(at);
+        node.is_ok_and(|node| self.places.get(&node.id) != Some(&at))
+    }
+
+    /// A call of an index was refused because the log is closed. That is the end of the graph,
+    /// also when no write has met it. Returns whether that is so now: while a write is out, the
+    /// answer to it comes first and says the cause.
+    pub(crate) fn log_is_closed(&mut self, why: &str) -> bool {
+        let Some(flow) = self.flow.as_logged() else {
+            return true;
+        };
+        if self.has_failed() {
+            return true;
+        }
+        if flow.flow().log().write_is_out() {
+            return false;
+        }
+        self.store_failed(0, Arc::new(GraphLogError::Closed(why.to_owned())));
+        true
+    }
+
+    // ---- A push, and the end of a step
+
+    /// C6: a push of a source can be taken or refused now. It is asked before anything of it
+    /// has happened. One that is refused does not wait for the store to hear so. A memory graph always says yes, and pays for no more than that.
+    #[inline]
+    pub(crate) fn can_push(
+        &self,
+        at: Place,
+        owner: Owner,
+        run: Option<u64>,
+        writes: &StepWrites,
+    ) -> Result<bool, RunnerError> {
+        if self.line.is_none() {
+            return Ok(true);
+        }
+        self.require_a_store()?;
+        let its_run = self.is_there(at, owner) && self.node(at)?.run == run;
+        Ok(!its_run
+            || self.has_room_for(at, writes)?
+            || (self.is_followed(at) && self.require_right_push(at, owner, run, writes).is_err()))
+    }
+
+    /// Nothing is left of a call that changes the state or the switch of this component.
+    fn is_followed(&self, at: Place) -> bool {
+        !self.rest.iter().any(|rest| match rest {
+            Rest::Report(of, _) | Rest::Command(of, _) | Rest::PutOff(of, _) => *of == at,
+            // The reader is no source, and the others do not work.
+            Rest::Sent(_)
+            | Rest::Settle
+            | Rest::Moved(_)
+            | Rest::Replan(_)
+            | Rest::BeginsWith(_)
+            | Rest::Removes(_) => false,
+        })
+    }
+
+    /// The same for the end of a step.
+    #[inline]
+    pub(crate) fn can_take(&self, at: Place, writes: &StepWrites) -> Result<bool, RunnerError> {
+        if self.line.is_none() {
+            return Ok(true);
+        }
+        self.require_a_store()?;
+        Ok(self.has_room_for(at, writes)?)
+    }
+}

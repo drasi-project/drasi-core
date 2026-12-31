@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{interface::StorageScope, ComponentId};
@@ -26,7 +26,6 @@ use redis::{aio::MultiplexedConnection, AsyncCommands, ToRedisArgs};
 use crate::{
     session_state::{BufferReadResult, GarnetSessionState},
     storage_models::{StoredFutureElementRef, StoredFutureElementRefWithContext},
-    ClearByPattern,
 };
 
 /// Redis key structure (hash-tagged for cluster compatibility):
@@ -65,6 +64,65 @@ impl GarnetFutureQueue {
             self.storage_key, position_in_query, group_signature
         )
     }
+
+    /// Whether the open session has left an entry in this group.
+    async fn group_has_entries(&self, index_key: &str) -> Result<bool, IndexError> {
+        let deltas = self
+            .session_state
+            .with_active_buffer_required(|buffer| buffer.set_get_deltas(index_key))?;
+        let removed = match deltas {
+            BufferReadResult::Found(deltas) if !deltas.added.is_empty() => return Ok(true),
+            BufferReadResult::Found(deltas) if deltas.full_replace => return Ok(false),
+            BufferReadResult::KeyDeleted => return Ok(false),
+            BufferReadResult::Found(deltas) => deltas.removed,
+            BufferReadResult::NotInBuffer => HashSet::new(),
+        };
+        let mut con = self.connection.clone();
+        if removed.is_empty() {
+            return con.exists(index_key).await.map_err(crate::failure::redis);
+        }
+        let committed: Vec<Vec<u8>> = con
+            .smembers(index_key)
+            .await
+            .map_err(crate::failure::redis)?;
+        Ok(committed.iter().any(|member| !removed.contains(member)))
+    }
+
+    /// The member of the queue with the earliest due time, as the open session has left
+    /// the queue. With no session open, as it was committed.
+    async fn head(&self) -> Result<Option<Vec<u8>>, IndexError> {
+        let queue_key = self.queue_key();
+        let deltas = self
+            .session_state
+            .with_active_buffer(|buffer| buffer.zset_get_deltas(&queue_key))?;
+        let (added, removed, is_replaced) = match deltas {
+            Some(BufferReadResult::Found(deltas)) => {
+                (deltas.added, deltas.removed, deltas.full_replace)
+            }
+            Some(BufferReadResult::KeyDeleted) => return Ok(None),
+            Some(BufferReadResult::NotInBuffer) | None => Default::default(),
+        };
+
+        let committed: Vec<(Vec<u8>, f64)> = if is_replaced {
+            Vec::new()
+        } else {
+            // A removed member hides one committed member at most, so among this many
+            // is the first one that is left.
+            let most = isize::try_from(removed.len() + 1).unwrap_or(isize::MAX);
+            let mut con = self.connection.clone();
+            con.zrangebyscore_limit_withscores(&queue_key, 0, "+inf", 0, most)
+                .await
+                .map_err(crate::failure::redis)?
+        };
+        let committed = committed
+            .into_iter()
+            .find(|(member, _)| !removed.contains(member));
+        let first = committed
+            .into_iter()
+            .chain(added)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        Ok(first.map(|(member, _)| member))
+    }
 }
 
 #[async_trait]
@@ -89,48 +147,7 @@ impl FutureQueue for GarnetFutureQueue {
 
         let should_push = match push_type {
             PushType::Always => true,
-            PushType::IfNotExists => {
-                // Check buffer for the index key, then fall through to Redis
-                let buffer_result = {
-                    let guard = self.session_state.lock()?;
-                    let buffer = guard.as_ref().ok_or_else(|| {
-                        crate::failure::permanent(std::io::Error::other(
-                            "write operation requires an active session",
-                        ))
-                    })?;
-                    match buffer.set_get_deltas(&index_key) {
-                        BufferReadResult::Found(deltas) => {
-                            if !deltas.added.is_empty() {
-                                Some(true) // has members added in-session, exists
-                            } else if deltas.full_replace {
-                                // Key was DEL'd then re-added as empty — non-existing.
-                                Some(false)
-                            } else {
-                                // Removals exist but Redis may still have other
-                                // members — fall through to check Redis.
-                                None
-                            }
-                        }
-                        BufferReadResult::KeyDeleted => Some(false), // deleted, doesn't exist
-                        BufferReadResult::NotInBuffer => None,       // check Redis
-                    }
-                };
-
-                match buffer_result {
-                    Some(exists) => !exists,
-                    None => {
-                        // Safety: ContinuousQuery::change_lock serializes all
-                        // process_source_change calls, so no concurrent buffer
-                        // mutations can occur between drop and re-lock.
-                        let mut con = self.connection.clone();
-                        let exists: bool = match con.exists(&index_key).await {
-                            Ok(v) => v,
-                            Err(e) => return Err(crate::failure::redis(e)),
-                        };
-                        !exists
-                    }
-                }
-            }
+            PushType::IfNotExists => !self.group_has_entries(&index_key).await?,
             PushType::Overwrite => {
                 self.remove(position_in_query, group_signature).await?;
                 true
@@ -274,128 +291,35 @@ impl FutureQueue for GarnetFutureQueue {
     }
 
     async fn pop(&self) -> Result<Option<FutureElementRef>, IndexError> {
-        // Two-phase pop: build candidate list, then sort + select head + buffer removal.
-        let mut con = self.connection.clone();
-        let queue_key = self.queue_key();
-
-        // Fetch all queue members with scores from Redis
-        let redis_members: Vec<(StoredFutureElementRefWithContext, f64)> =
-            match con.zrangebyscore_withscores(&queue_key, 0, "+inf").await {
-                Ok(v) => v,
-                Err(e) => return Err(crate::failure::redis(e)),
-            };
-
-        let head = {
-            let mut guard = self.session_state.lock()?;
-            let buffer = guard.as_mut().ok_or_else(|| {
-                crate::failure::permanent(std::io::Error::other(
-                    "write operation requires an active session",
-                ))
-            })?;
-
-            // Phase 1: Build candidate list
-            let mut entries: Vec<(StoredFutureElementRefWithContext, f64)> = match buffer
-                .zset_get_deltas(&queue_key)
-            {
-                BufferReadResult::Found(deltas) if deltas.full_replace => {
-                    // Key was DEL'd then re-added — only buffer additions
-                    let mut v = Vec::new();
-                    for (member_bytes, score) in &deltas.added {
-                        let member =
-                            StoredFutureElementRefWithContext::decode(member_bytes.as_slice())
-                                .map_err(crate::failure::permanent)?;
-                        v.push((member, *score));
-                    }
-                    v
-                }
-                BufferReadResult::Found(deltas) => {
-                    // Merge Redis + buffer deltas
-                    let mut v: Vec<(StoredFutureElementRefWithContext, f64)> = Vec::new();
-                    for (member, score) in redis_members {
-                        let member_bytes = member.to_redis_args();
-                        let mb = member_bytes.into_iter().next().ok_or_else(|| {
-                            crate::failure::permanent(std::io::Error::other("empty redis args"))
-                        })?;
-                        if !deltas.removed.contains(&mb) {
-                            if let Some(&new_score) = deltas.added.get(&mb) {
-                                v.push((member, new_score));
-                            } else {
-                                v.push((member, score));
-                            }
-                        }
-                    }
-                    let seen: std::collections::HashSet<Vec<u8>> = v
-                        .iter()
-                        .filter_map(|(m, _)| m.to_redis_args().into_iter().next())
-                        .collect();
-                    for (member_bytes, score) in &deltas.added {
-                        if !seen.contains(member_bytes) {
-                            let member =
-                                StoredFutureElementRefWithContext::decode(member_bytes.as_slice())
-                                    .map_err(crate::failure::permanent)?;
-                            v.push((member, *score));
-                        }
-                    }
-                    v
-                }
-                BufferReadResult::KeyDeleted => Vec::new(),
-                BufferReadResult::NotInBuffer => redis_members,
-            };
-
-            // Phase 2: Sort, select head, buffer removal
-            entries.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-
-            match entries.into_iter().next() {
-                None => None,
-                Some((head, _)) => {
-                    let index_key =
-                        self.get_index_key(head.position_in_query as usize, head.group_signature);
-                    let ctx_bytes = head.to_redis_args();
-                    let ctx_flat = ctx_bytes.into_iter().next().ok_or_else(|| {
-                        crate::failure::permanent(std::io::Error::other("empty redis args"))
-                    })?;
-                    let ref_bytes = (&head.future_ref).to_redis_args();
-                    let ref_flat = ref_bytes.into_iter().next().ok_or_else(|| {
-                        crate::failure::permanent(std::io::Error::other("empty redis args"))
-                    })?;
-                    buffer.zset_remove(queue_key, ctx_flat);
-                    buffer.set_remove(index_key, ref_flat);
-                    Some(head)
-                }
-            }
+        self.session_state.with_active_buffer_required(|_| ())?;
+        let Some(member) = self.head().await? else {
+            return Ok(None);
         };
-
-        Ok(head.map(|h| (&h).into()))
+        let head = StoredFutureElementRefWithContext::decode(member.as_slice())
+            .map_err(crate::failure::permanent)?;
+        let index_key = self.get_index_key(head.position_in_query as usize, head.group_signature);
+        let future_ref = head.future_ref.encode_to_vec();
+        self.session_state.with_active_buffer_required(|buffer| {
+            buffer.zset_remove(self.queue_key(), member);
+            buffer.set_remove(index_key, future_ref);
+        })?;
+        Ok(Some((&head).into()))
     }
 
-    /// peek_due_time runs outside the session. No buffer awareness needed.
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError> {
-        let mut con = self.connection.clone();
-        let result: Vec<(StoredFutureElementRefWithContext, f64)> = match con
-            .zrangebyscore_limit_withscores(self.queue_key(), 0, "+inf", 0, 1)
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return Err(crate::failure::redis(e)),
+        let Some(member) = self.head().await? else {
+            return Ok(None);
         };
-
-        if result.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(result[0].1 as u64))
-        }
+        let head = StoredFutureElementRefWithContext::decode(member.as_slice())
+            .map_err(crate::failure::permanent)?;
+        Ok(Some(head.future_ref.due_time))
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        // Delete the main queue sorted set key (not matched by the :* pattern below)
-        let mut con = self.connection.clone();
-        let _: () = con
-            .del(self.queue_key())
-            .await
-            .map_err(crate::failure::redis)?;
-        // Delete secondary index keys
-        self.connection
-            .clear(format!("fqi:{{{}}}:*", self.storage_key))
-            .await
+        // The key of the queue is where the keys of its groups begin.
+        self.session_state.clear(&self.queue_key()).await
     }
 }
+
+#[cfg(test)]
+mod tests;

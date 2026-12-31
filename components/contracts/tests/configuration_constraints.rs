@@ -141,3 +141,68 @@ fn uuid_schema_and_canonical_decoder_agree() {
         );
     }
 }
+
+/// A setting that can be left out has the type of its value, in each form that a schema
+/// has for it, and a secret in it is still a secret.
+#[test]
+fn a_value_that_can_be_left_out_has_the_type_of_the_value() {
+    for (schema, json_type) in [
+        (json!({"type": "integer"}), Some("integer")),
+        (json!({"type": ["integer", "null"]}), Some("integer")),
+        (json!({"type": ["null", "boolean"]}), Some("boolean")),
+        (json!({"type": ["integer", "string"]}), None),
+        (json!({"type": ["integer", "string", "null"]}), None),
+        (
+            json!({"anyOf": [{"type": "number"}, {"type": "null"}]}),
+            Some("number"),
+        ),
+        (
+            json!({"oneOf": [{"type": "null"}, {"type": "array"}]}),
+            Some("array"),
+        ),
+        (
+            json!({"anyOf": [{"type": "number"}, {"type": "string"}]}),
+            None,
+        ),
+        (json!({"type": "null"}), None),
+        (json!({}), None),
+    ] {
+        let constraint = ConfigurationConstraint::try_new(schema.clone()).unwrap();
+        assert_eq!(constraint.position().json_type(), json_type, "{schema}");
+    }
+    let optional = ConfigurationConstraint::try_new(json!({"anyOf": [
+        {"type": "object", "properties": {"most": {"type": "integer"}}},
+        {"type": "null"},
+    ]}))
+    .unwrap();
+    assert_eq!(
+        optional.position().member("most").json_type(),
+        Some("integer")
+    );
+}
+
+/// What stands for a value that is not known fits the schema.
+#[test]
+fn a_stand_in_fits_its_schema() {
+    for schema in [
+        json!({"type": "integer"}),
+        json!({"type": "integer", "minimum": 1024}),
+        json!({"type": "integer", "maximum": 0}),
+        json!({"type": "number", "minimum": 0.0, "maximum": 0.5}),
+        json!({"type": "boolean"}),
+        json!({"type": "boolean", "default": true}),
+        json!({"type": ["integer", "null"], "minimum": 3}),
+        json!({"type": "array", "items": {"type": "integer"}}),
+        json!({"type": "string", "enum": ["fast", "slow"]}),
+        json!({"oneOf": [{"type": "object", "required": ["a"], "properties": {"a": {"type": "boolean"}}}, {"type": "string"}]}),
+        json!({"type": "object", "required": ["n", "s"], "properties": {"n": {"type": "integer"}, "s": {"type": "string"}}}),
+    ] {
+        let constraint = ConfigurationConstraint::try_new(schema.clone()).unwrap();
+        let value = constraint.position().stand_in().expect("a value");
+        assert!(constraint.accepts(&value), "{schema}: {value}");
+    }
+    for schema in [json!({"type": "string"}), json!({})] {
+        let constraint = ConfigurationConstraint::try_new(schema).unwrap();
+        assert_eq!(constraint.position().stand_in(), None);
+    }
+}

@@ -21,7 +21,7 @@ use super::{
 
 /// The most journal entries the memory store keeps. An entry with an
 /// incomplete component update is kept beyond it until the update
-/// completes.
+/// completes, and a change that was put back until its reversal goes too.
 pub(crate) const MEMORY_JOURNAL_RETENTION: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
 
 /// One private storage owner per DrasiLib. This holds records, not runtime objects.
@@ -35,7 +35,6 @@ impl Default for MemoryConfigStore {
             state: Arc::new(Mutex::new(State {
                 stored: StoredConfiguration::new(Some(MEMORY_JOURNAL_RETENTION), false),
                 snapshots: BTreeMap::new(),
-                journal_incarnation: None,
                 owner: None,
                 next_owner: 0,
             })),
@@ -43,10 +42,28 @@ impl Default for MemoryConfigStore {
     }
 }
 
+impl MemoryConfigStore {
+    /// A store that goes on in memory after `committed`, which another store has.
+    ///
+    /// # Errors
+    ///
+    /// As for [`StoredConfiguration::after`].
+    pub(crate) fn after(committed: &CommittedConfiguration) -> anyhow::Result<Self> {
+        let stored = StoredConfiguration::after(committed, MEMORY_JOURNAL_RETENTION)?;
+        Ok(Self {
+            state: Arc::new(Mutex::new(State {
+                stored,
+                snapshots: BTreeMap::new(),
+                owner: None,
+                next_owner: 0,
+            })),
+        })
+    }
+}
+
 struct State {
     stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
-    journal_incarnation: Option<u64>,
     owner: Option<u64>,
     next_owner: u64,
 }
@@ -68,10 +85,8 @@ impl Session {
 
 #[async_trait]
 impl ConfigurationStore for MemoryConfigStore {
-    /// Memory configuration does not survive the process: the store claims
-    /// nothing.
-    fn capabilities(&self) -> drasi_contracts::InstanceClaims {
-        drasi_contracts::InstanceClaims::new()
+    fn is_persistent(&self) -> bool {
+        false
     }
 
     async fn open(&self, instance_id: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
@@ -153,6 +168,10 @@ impl ConfigurationSession for Session {
             .complete_updates(expected_revision, updates)
     }
 
+    async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
+        self.state()?.stored.end_change(revision)
+    }
+
     async fn receipt(&self, request_id: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         Ok(self.state()?.stored.receipt(request_id))
     }
@@ -163,7 +182,7 @@ impl ConfigurationSession for Session {
             !state.snapshots.contains_key(name),
             ManagementError::SnapshotExists(name.into())
         );
-        let current = state.stored.load()?;
+        let current = state.stored.snapshot()?;
         state.snapshots.insert(name.into(), current.clone());
         Ok(current)
     }
@@ -204,14 +223,6 @@ impl ConfigurationSession for Session {
         );
         state.snapshots.remove(name);
         Ok(true)
-    }
-
-    async fn journal_incarnation(&self) -> anyhow::Result<Option<u64>> {
-        Ok(self.state()?.journal_incarnation)
-    }
-
-    async fn keep_journal_incarnation(&self, incarnation: u64) -> anyhow::Result<u64> {
-        Ok(*self.state()?.journal_incarnation.get_or_insert(incarnation))
     }
 
     async fn close(&self) -> anyhow::Result<()> {

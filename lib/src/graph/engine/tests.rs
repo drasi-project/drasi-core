@@ -1,529 +1,216 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Durable pipes take their subscribers from edges: subscribing or
-//! unsubscribing on a running producer adds or retires one read position and
-//! leaves the producer, every other subscriber's pipe, position and delivery
-//! untouched.
+//! What a graph checks before it builds a component, and the coupling of a connection,
+//! on graphs of scripted components that a test builds without DrasiLib.
 
 use super::*;
-use crate::graph::{
-    ComponentAddition, ComponentDescriptor, ComponentGeneration, ConstructedComponent,
-    EdgeDefinition, Endpoint, Graph, GraphChangeCodec, GraphControl, GraphSelection, InputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, QosChannel, QosChannelDefinition,
-    Reaction, ReactionCompletion, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
-    StreamId, SubscriptionStart,
+use crate::{
+    graph::{
+        GraphSelection, LifecycleState, OperationSummary, SchemaDescriptor, SchemaId,
+        SchemaVersion, StartOutcome,
+    },
+    test_fixtures::{
+        component_id as id,
+        scripted::{
+            failure, graph_component, graph_edge, graph_model, graph_reaction, graph_source,
+            GraphComponent,
+        },
+    },
 };
-use crate::test_fixtures::eventually;
-use crate::test_fixtures::replayable_source::{position_value, ReplayLog, ReplayableSource};
-use std::time::Duration;
+use bytes::Bytes;
+use drasi_scripted_components::{Hook, ScriptedReaction, Scripts};
 
-const GRAPH: &str = "qos-subscription";
-const SOURCE: u128 = 0x5401;
-const FIRST: u128 = 0x5402;
-const LATE: u128 = 0x5403;
+mod connection_nodes;
 
-fn id(value: u128) -> ComponentId {
-    ComponentId::from_uuid(uuid::Uuid::from_u128(value))
+const SOURCE: u128 = 1;
+const REACTION: u128 = 2;
+const MODEL: u128 = 3;
+const SECOND: u128 = 4;
+
+fn name(name: &str) -> ComponentName {
+    ComponentName::try_new(name).unwrap()
 }
 
-fn port(name: &str) -> PortId {
-    PortId::try_new(name).expect("fixture port")
+fn end(component: u128, port: &str) -> Endpoint {
+    Endpoint::new(id(component), PortId::try_new(port).unwrap())
 }
 
-fn name(value: &str) -> crate::graph::ComponentName {
-    crate::graph::ComponentName::try_new(value).expect("fixture name")
+fn stream(name: &str) -> StreamId {
+    StreamId::try_new(name).unwrap()
 }
 
-fn edge(from: u128, to: u128) -> EdgeDefinition {
-    EdgeDefinition::new(
-        Endpoint::new(id(from), port("out")),
-        Endpoint::new(id(to), port("in")),
-    )
-}
-
-fn journal_id() -> ResourceId {
-    ResourceId::try_new("journal").expect("fixture resource")
-}
-
-/// The subscriber name an edge into `component` uses.
-fn subscriber(component: u128) -> String {
-    format!("{}/in", id(component))
-}
-
-fn journal(capacity: usize) -> Arc<QosChannel> {
-    QosChannel::volatile(QosChannelDefinition {
-        stream: StreamId::try_new("source/out").expect("fixture stream"),
-        capacity: std::num::NonZeroUsize::new(capacity).expect("capacity"),
-        durable: false,
-        retention: crate::graph::RetentionPolicy::Backpressure,
+/// The builder of a graph with these components.
+fn graph(
+    id: &str,
+    components: impl IntoIterator<Item = (&'static str, GraphComponent)>,
+) -> GraphBuilder {
+    let components = components.into_iter();
+    components.fold(Graph::builder(id), |builder, (called, component)| {
+        let (specification, component_type) = component;
+        builder.component(name(called), specification, component_type)
     })
-    .expect("journal")
 }
 
-fn qos(
-    channel: &QosChannel,
-    component: u128,
-    start: SubscriptionStart,
-) -> Box<crate::graph::QosPipeConfig> {
-    Box::new(
-        channel
-            .definition()
-            .pipe(journal_id(), subscriber(component), start),
+/// The ports of the component carry what no other component understands.
+fn of_another_schema(mut component: GraphComponent) -> GraphComponent {
+    let schema = SchemaDescriptor::try_new(
+        SchemaId::try_new("test.empty").unwrap(),
+        SchemaVersion::try_new(1).unwrap(),
+        "empty",
+        Bytes::from_static(b"different full definition"),
     )
-}
-
-#[derive(Clone, Default)]
-struct Received(Arc<std::sync::Mutex<Vec<u64>>>);
-
-impl Received {
-    fn positions(&self) -> Vec<u64> {
-        self.0.lock().expect("received").clone()
-    }
-}
-
-struct Collect {
-    descriptor: ComponentDescriptor,
-    received: Received,
-}
-
-impl Collect {
-    fn new(component: u128, received: &Received) -> Self {
-        Self {
-            descriptor: ComponentDescriptor::try_new(
-                id(component),
-                vec![PortDescriptor::new(
-                    port("in"),
-                    PortDirection::Input,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("reaction descriptor"),
-            received: received.clone(),
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::graph::Component for Collect {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook start, StartContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    crate::passive_component_lifecycle!(@hook stop, StopContext);
-    /// It keeps nothing, so erasing its state has nothing to remove.
-    async fn dispose(&mut self, _context: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl Reaction for Collect {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        let at = input
-            .envelope
-            .system()
-            .source_position()
-            .ok_or_else(|| anyhow::anyhow!("unpositioned"))?;
-        self.received
-            .0
-            .lock()
-            .expect("received")
-            .push(position_value(at)?);
-        Ok(())
-    }
-}
-
-async fn started(control: &GraphControl) {
-    eventually("every component running", || {
-        control
-            .observed()
-            .components
-            .values()
-            .all(|node| node.lifecycle == crate::graph::ComponentLifecycle::Running)
-    })
-    .await;
-}
-
-/// A source fanned out through one QoS journal to the `first` subscriber.
-fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> Graph {
-    Graph::builder(GRAPH)
-        .declare_resource(ResourceSpecification {
-            id: journal_id(),
-            purpose: ResourcePurpose::State,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "journal".into(),
-        })
-        .expect("journal declaration")
-        .provide_resource(journal_id(), channel.resource())
-        .expect("journal binding")
-        .source(
-            name("source"),
-            Box::new(ReplayableSource::new(
-                id(SOURCE),
-                StreamId::try_new("source/out").expect("stream"),
-                log.clone(),
-            )),
+    .unwrap();
+    let descriptor = &component.0.descriptor;
+    let ports = descriptor.ports().iter().map(|port| {
+        let (id, direction) = (port.id().clone(), port.direction());
+        PortDescriptor::new(
+            id,
+            direction,
+            schema.clone(),
+            drasi_contracts::PipeRequirements::default(),
         )
-        .bind_stream(
-            Endpoint::new(id(SOURCE), port("out")),
-            StreamId::try_new("source/out").expect("stream"),
-        )
-        .reaction(name("first"), Box::new(Collect::new(FIRST, first)))
-        .connect(
-            edge(SOURCE, FIRST),
-            qos(channel, FIRST, SubscriptionStart::Earliest),
-        )
-        .build()
-        .expect("graph")
-}
-
-/// What a subscription change must leave alone: the producer's construction
-/// generation and start count, and the sibling edge's binding generation.
-#[derive(Debug, PartialEq, Eq)]
-struct Untouched {
-    producer: ComponentGeneration,
-    starts: u64,
-    sibling: u64,
-}
-
-fn untouched(control: &GraphControl, log: &ReplayLog) -> Untouched {
-    let observed = control.observed();
-    Untouched {
-        producer: observed.components[&id(SOURCE)].generation,
-        starts: log.starts(),
-        sibling: observed.relationships[&edge(SOURCE, FIRST)].generation,
-    }
-}
-
-async fn add_subscriber(
-    control: &GraphControl,
-    channel: &QosChannel,
-    received: &Received,
-    start: SubscriptionStart,
-) {
-    let handle = control
-        .add_component(ComponentAddition::new(
-            name("late"),
-            ConstructedComponent::reaction(Box::new(Collect::new(LATE, received))),
-        ))
-        .await
-        .expect("add subscriber");
-    // The running graph auto-starts the addition. Connecting pauses the
-    // subscriber, which the graph refuses with `OperationInProgress` while
-    // that Start is still running, so wait for it to settle first.
-    handle.wait_started().await.expect("auto-started");
-    let report = loop {
-        match control
-            .connect(
-                edge(SOURCE, LATE),
-                qos(channel, LATE, start),
-                RelationshipPolicy::default(),
-            )
-            .await
-        {
-            Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
-            result => break result.expect("connect"),
-        }
-    };
-    report.ensure_committed().expect("committed");
-    handle.start().await.expect("start subscriber");
-}
-
-/// Removes the late subscriber; `erase` deletes its data as a deprovision does.
-async fn remove_subscriber(control: &GraphControl, erase: bool) {
-    let previous = control
-        .desired_snapshot()
-        .select(GraphSelection::All)
-        .expect("topology");
-    let mut desired = previous.clone();
-    desired
-        .components
-        .retain(|component| component.descriptor.id() != &id(LATE));
-    desired
-        .relationships
-        .retain(|relationship| relationship.definition.to.component != id(LATE));
-    desired
-        .boundary_relationships
-        .retain(|relationship| relationship.definition.to.component != id(LATE));
-    desired
-        .subscriptions
-        .retain(|(_, subscriber)| subscriber != &id(LATE));
-    desired.readiness_required.remove(&id(LATE));
-    desired.component_resources.remove(&id(LATE));
-    desired.component_plugins.remove(&id(LATE));
-    control
-        .management_control()
-        .reconcile_components(
-            previous,
-            desired,
-            Default::default(),
-            BTreeMap::new(),
-            if erase {
-                BTreeSet::from([id(LATE)])
-            } else {
-                BTreeSet::new()
-            },
-            BTreeMap::new(),
-        )
-        .await
-        .expect("remove subscriber")
-        .ensure_committed()
-        .expect("removal committed");
-}
-
-async fn subscribing_and_erasing_a_subscriber_leaves_the_producer_and_its_siblings_untouched() {
-    let log = Arc::new(ReplayLog::default());
-    // Two retained changes: an unread unretired position would stall the
-    // producer quickly.
-    let channel = journal(2);
-    let first = Received::default();
-    let mut graph = graph(&log, &channel, &first);
-    let run = graph.start().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        started(&control).await;
-        log.append(3);
-        eventually("the first subscriber", || first.positions().len() == 3).await;
-        let before = untouched(&control, &log);
-        assert_eq!(before.starts, 1);
-        let sibling = channel.progress().await.expect("progress").processed[&subscriber(FIRST)];
-
-        let late = Received::default();
-        add_subscriber(&control, &channel, &late, SubscriptionStart::Latest).await;
-        assert_eq!(
-            untouched(&control, &log),
-            before,
-            "subscribing touched others"
-        );
-        let progress = channel.progress().await.expect("progress");
-        assert_eq!(progress.processed[&subscriber(FIRST)], sibling);
-        assert_eq!(progress.processed[&subscriber(LATE)], progress.accepted);
-        assert_eq!(channel.definition().capacity.get(), 2);
-
-        let last = log.append(4);
-        eventually("both subscribers", || {
-            first.positions().len() == last as usize && late.positions().len() == 4
-        })
-        .await;
-        assert_eq!(first.positions(), (1..=last).collect::<Vec<_>>());
-        assert_eq!(late.positions(), (4..=last).collect::<Vec<_>>());
-
-        remove_subscriber(&control, true).await;
-        assert_eq!(
-            untouched(&control, &log),
-            before,
-            "unsubscribing touched others"
-        );
-        let progress = channel.progress().await.expect("progress");
-        assert_eq!(progress.retired, [subscriber(LATE)]);
-        // The retired position no longer holds history: the producer and the
-        // sibling move on well past the journal's capacity.
-        let last = log.append(6);
-        eventually("the sibling after the removal", || {
-            first.positions().len() == last as usize
-        })
-        .await;
-        assert_eq!(first.positions(), (1..=last).collect::<Vec<_>>());
-        assert_eq!(late.positions(), (4..=7).collect::<Vec<_>>());
-        assert_eq!(untouched(&control, &log), before);
-        control.cancel();
+        .with_kind(port.kind())
     });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-    graph.shutdown().await.expect("shutdown");
+    let ports = ports.collect();
+    component.0.descriptor = ComponentDescriptor::try_new(descriptor.id().clone(), ports).unwrap();
+    component
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn subscribing_and_erasing_a_subscriber_leaves_others_untouched_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(60),
-        subscribing_and_erasing_a_subscriber_leaves_the_producer_and_its_siblings_untouched(),
-    )
-    .await
-    .expect("scenario");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn subscribing_and_erasing_a_subscriber_leaves_others_untouched_multi_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(60),
-        subscribing_and_erasing_a_subscriber_leaves_the_producer_and_its_siblings_untouched(),
-    )
-    .await
-    .expect("scenario");
-}
-
-/// A subscriber removed without erasing its data keeps its read position, and
-/// returning with the same identity reads on exactly from it.
-#[tokio::test(flavor = "current_thread")]
-async fn a_preserved_subscriber_returns_to_its_read_position() {
-    let log = Arc::new(ReplayLog::default());
-    let channel = journal(16);
-    let first = Received::default();
-    let mut graph = graph(&log, &channel, &first);
-    let run = graph.start().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        started(&control).await;
-        let late = Received::default();
-        add_subscriber(&control, &channel, &late, SubscriptionStart::Earliest).await;
-        log.append(2);
-        eventually("the late subscriber", || late.positions().len() == 2).await;
-        let before = untouched(&control, &log);
-
-        remove_subscriber(&control, false).await;
-        let progress = channel.progress().await.expect("progress");
-        assert!(progress.retired.is_empty());
-        assert_eq!(progress.processed[&subscriber(LATE)], 2);
-        let last = log.append(3);
-        eventually("the sibling", || first.positions().len() == last as usize).await;
-        assert_eq!(
-            channel.progress().await.expect("progress").processed[&subscriber(LATE)],
-            2,
-            "a preserved position waits for its subscriber"
-        );
-
-        let returned = Received::default();
-        // The edge's start applies only to a new position.
-        add_subscriber(&control, &channel, &returned, SubscriptionStart::Latest).await;
-        eventually("the returning subscriber", || {
-            returned.positions().len() == 3
-        })
-        .await;
-        assert_eq!(returned.positions(), (3..=last).collect::<Vec<_>>());
-        assert_eq!(late.positions(), [1, 2]);
-        assert_eq!(first.positions(), (1..=last).collect::<Vec<_>>());
-        assert_eq!(untouched(&control, &log), before);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-    graph.shutdown().await.expect("shutdown");
-}
-
-/// Removing only the edge unsubscribes it: its read position is retired and
-/// the history held for it released, while the subscriber component keeps
-/// running. Subscribing the same edge again later is a fresh start from the
-/// new edge's start.
-async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh() {
-    let log = Arc::new(ReplayLog::default());
-    let channel = journal(2);
-    let first = Received::default();
-    let mut graph = graph(&log, &channel, &first);
-    let run = graph.start().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        started(&control).await;
-        let late = Received::default();
-        add_subscriber(&control, &channel, &late, SubscriptionStart::Earliest).await;
-        let last = log.append(2);
-        eventually("the late subscriber", || late.positions().len() == 2).await;
-        let before = untouched(&control, &log);
-
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![crate::graph::DesiredMutation::Unbind {
-                    edge: edge(SOURCE, LATE),
-                    policy: crate::graph::RemovalPolicy::Reject,
-                }],
-            )
-            .await
-            .expect("preview");
-        control
-            .reconcile(preview, crate::graph::TopologyBindings::default())
-            .await
-            .expect("unsubscribe")
-            .ensure_committed()
-            .expect("committed");
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while !channel
-                .progress()
-                .await
-                .expect("progress")
-                .retired
-                .contains(&subscriber(LATE))
-            {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the position to be retired");
-        assert_eq!(
-            untouched(&control, &log),
-            before,
-            "unsubscribing touched others"
-        );
-        // The retired position no longer holds history: the producer and the
-        // sibling move on well past the journal's capacity.
-        let unsubscribed = log.append(6);
-        eventually("the sibling", || {
-            first.positions().len() == unsubscribed as usize
-        })
-        .await;
-        assert_eq!(late.positions(), (1..=last).collect::<Vec<_>>());
-
-        // The same edge again, from the head: a new position, not the old one.
-        let report = loop {
-            match control
-                .connect(
-                    edge(SOURCE, LATE),
-                    qos(&channel, LATE, SubscriptionStart::Latest),
-                    RelationshipPolicy::default(),
-                )
-                .await
-            {
-                Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
-                result => break result.expect("connect"),
-            }
+#[test]
+fn an_invalid_structure_is_refused_before_a_component_is_built() {
+    for case in [
+        "valid",
+        "duplicate-node",
+        "unknown-node",
+        "unknown-port",
+        "wrong-direction",
+        "wrong-schema",
+        "role",
+        "duplicate-edge",
+        "missing-stream",
+        "duplicate-stream",
+        "input-binding",
+        "cycle",
+        "self-loop",
+        "graph-id",
+    ] {
+        let scripts = Scripts::new();
+        let mut reaction = graph_reaction(id(REACTION));
+        if case == "wrong-schema" {
+            reaction = of_another_schema(reaction);
+        }
+        if case == "role" {
+            reaction.0.role = ComponentRole::Source;
+        }
+        let graph_id = match case {
+            "graph-id" => "invalid id",
+            _ => scripts.instance().as_str(),
         };
-        report.ensure_committed().expect("committed");
-        let progress = channel.progress().await.expect("progress");
-        assert!(progress.retired.is_empty());
-        assert_eq!(progress.processed[&subscriber(LATE)], progress.accepted);
-        let resubscribed = log.append(2);
-        eventually("the resubscribed subscriber", || {
-            late.positions().len() == 4
-        })
-        .await;
-        assert_eq!(
-            late.positions(),
-            [1, 2, resubscribed - 1, resubscribed],
-            "it reads on from the head, not the retired position"
+        let source = ("source", graph_source(id(SOURCE)));
+        let mut builder = graph(graph_id, [source, ("reaction", reaction)]);
+        if case == "duplicate-node" {
+            let (specification, component_type) = graph_source(id(SOURCE));
+            builder = builder.component(name("another"), specification, component_type);
+        }
+        if case != "missing-stream" {
+            let bound = match case {
+                "input-binding" => end(REACTION, "in"),
+                _ => end(SOURCE, "out"),
+            };
+            builder = builder.bind_stream(bound, stream("source/out"));
+        }
+        if case == "duplicate-stream" {
+            builder = builder.bind_stream(end(SOURCE, "out"), stream("source/out"));
+        }
+        let edge = match case {
+            "unknown-node" => EdgeDefinition::new(end(9, "out"), end(REACTION, "in")),
+            "unknown-port" => EdgeDefinition::new(end(SOURCE, "unknown"), end(REACTION, "in")),
+            "wrong-direction" => EdgeDefinition::new(end(REACTION, "in"), end(SOURCE, "out")),
+            _ => graph_edge(&id(SOURCE), &id(REACTION)),
+        };
+        builder = builder.connect(edge.clone());
+        if case == "duplicate-edge" {
+            builder = builder.connect(edge);
+        }
+        if matches!(case, "cycle" | "self-loop") {
+            for (called, number) in [("model", MODEL), ("second", SECOND)] {
+                let (specification, component_type) = graph_model(id(number));
+                builder = builder
+                    .component(name(called), specification, component_type)
+                    .bind_stream(end(number, "out"), stream(&format!("{called}/out")));
+            }
+            let edges = match case {
+                "cycle" => [(MODEL, SECOND), (SECOND, MODEL)],
+                _ => [(MODEL, MODEL), (SECOND, SECOND)],
+            };
+            for (from, to) in edges {
+                builder = builder.connect(graph_edge(&id(from), &id(to)));
+            }
+        }
+        let built = builder.build();
+        // A connection to a component that is not declared waits for it.
+        let is_valid = matches!(case, "valid" | "unknown-node");
+        assert_eq!(built.is_ok(), is_valid, "{case}: {:?}", built.err());
+        for component in ["source", "reaction", "model", "second"] {
+            assert!(scripts.script(component).calls().is_empty(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn one_output_cannot_feed_two_inputs_of_one_component() {
+    let scripts = Scripts::new();
+    let inputs = serde_json::json!({ "inputs": ["left", "right"] });
+    let reaction = graph_component::<ScriptedReaction>(id(REACTION), inputs);
+    let source = ("source", graph_source(id(SOURCE)));
+    let id = scripts.instance().as_str();
+    let mut builder = graph(id, [source, ("reaction", reaction)])
+        .bind_stream(end(SOURCE, "out"), stream("source/out"));
+    for input in ["left", "right"] {
+        let edge = EdgeDefinition::new(end(SOURCE, "out"), end(REACTION, input));
+        builder = builder.connect(edge);
+    }
+    assert!(matches!(builder.build(), Err(GraphError::Topology { .. })));
+    assert!(scripts.script("source").calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_start_of_a_producer_does_not_block_its_reader() {
+    let scripts = Scripts::new();
+    let failed = failure("the source does not start");
+    scripts.script("source").fail_next(Hook::Start, failed);
+    let source = ("source", graph_source(id(SOURCE)));
+    let reaction = ("reaction", graph_reaction(id(REACTION)));
+    let edge = graph_edge(&id(SOURCE), &id(REACTION));
+    let mut graph = graph(scripts.instance().as_str(), [source, reaction])
+        .bind_stream(edge.from.clone(), stream("source/out"))
+        .connect(edge)
+        .build()
+        .unwrap();
+    let run = graph.run().unwrap();
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.unwrap();
+        let started = control
+            .start_components(GraphRevision(1), GraphSelection::All)
+            .await
+            .unwrap();
+        assert_eq!(started.summary, OperationSummary::CompletedWithFailures);
+        let reaction = &started.components[&id(REACTION)];
+        assert!(
+            !matches!(reaction, StartOutcome::Blocked { .. }),
+            "{reaction:?}"
         );
-        assert_eq!(first.positions(), (1..=resubscribed).collect::<Vec<_>>());
-        assert_eq!(untouched(&control, &log), before);
+        assert_eq!(scripts.script("reaction").count(Hook::Start), 1);
+        let mut observed = control.inspector().subscribe();
+        let failed = LifecycleState::Failed;
+        let observed = observed.wait_for(|graph| {
+            let source = &graph.observed.components[&id(SOURCE)];
+            source.state() == failed
+        });
+        observed.await.unwrap();
         control.cancel();
     });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-    graph.shutdown().await.expect("shutdown");
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(60),
-        unsubscribing_releases_the_position_and_subscribing_again_starts_afresh(),
-    )
-    .await
-    .expect("scenario");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_multi_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(60),
-        unsubscribing_releases_the_position_and_subscribing_again_starts_afresh(),
-    )
-    .await
-    .expect("scenario");
+    assert!(matches!(result, Err(GraphError::Cancelled)));
 }

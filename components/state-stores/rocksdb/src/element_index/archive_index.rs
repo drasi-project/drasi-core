@@ -20,11 +20,12 @@ use drasi_core::{
     models::{Element, ElementReference, ElementTimestamp, TimestampBound, TimestampRange},
 };
 use prost::{bytes::Bytes, Message};
-use rocksdb::{Cache, Options, SliceTransform, Transaction, TransactionDB};
+use rocksdb::{AsColumnFamilyRef, Cache, Direction, Options, SliceTransform};
 use tokio::task;
 
 use crate::{
     element_index::RocksDbElementIndex,
+    index_session::ComponentRows,
     storage_models::{StoredElement, StoredElementContainer},
 };
 
@@ -44,29 +45,15 @@ impl ElementArchiveIndex for RocksDbElementIndex {
         }
         let context = self.context.clone();
         let element_key = super::hash_element_ref(element_ref);
-        let mut key = element_key.to_vec();
-        key.extend_from_slice(&time.to_be_bytes());
 
         let task = task::spawn_blocking(move || {
             let archive_cf = match context.db.cf_handle(ARCHIVE_CF) {
                 Some(cf) => cf,
                 None => return Err(IndexError::ArchiveNotEnabled),
             };
-            context.session_state.with_txn(|txn| {
-                let mut iter = txn
-                    .iterator_cf(
-                        &archive_cf,
-                        rocksdb::IteratorMode::From(&key, rocksdb::Direction::Reverse),
-                    )
-                    .take(1);
-                if let Some(item) = iter.next() {
-                    match item {
-                        Ok((_, value)) => Ok(Some(value)),
-                        Err(err) => Err(IndexError::other(err)),
-                    }
-                } else {
-                    Ok(None)
-                }
+            context.session_state.read(|txn| {
+                let version = version_as_at(txn, &archive_cf, &element_key, time)?;
+                Ok(version.map(|(_, data)| data))
             })
         });
 
@@ -111,34 +98,9 @@ impl ElementArchiveIndex for RocksDbElementIndex {
                         Some(cf) => cf,
                         None => return Err(IndexError::ArchiveNotEnabled),
                     };
-                    let mut start_key = element_key.clone().to_vec();
-                    start_key.extend_from_slice(&from.to_be_bytes());
-                    context.session_state.with_txn(|txn| {
-                        let mut iter = txn
-                            .iterator_cf(
-                                &archive_cf,
-                                rocksdb::IteratorMode::From(
-                                    &start_key,
-                                    rocksdb::Direction::Reverse,
-                                ),
-                            )
-                            .take(1);
-                        if let Some(item) = iter.next() {
-                            match item {
-                                Ok((key, _)) => {
-                                    let ts = match key.get(16..).and_then(<[u8]>::first_chunk::<8>)
-                                    {
-                                        // last 8 bytes is the timestamp
-                                        Some(v) => u64::from_be_bytes(*v),
-                                        None => 0,
-                                    };
-                                    Ok(ts)
-                                }
-                                Err(err) => Err(IndexError::other(err)),
-                            }
-                        } else {
-                            Ok(0)
-                        }
+                    context.session_state.read(|txn| {
+                        let version = version_as_at(txn, &archive_cf, &element_key, from)?;
+                        Ok(version.map_or(0, |(time, _)| time))
                     })
                 });
 
@@ -158,12 +120,9 @@ impl ElementArchiveIndex for RocksDbElementIndex {
                 Some(cf) => cf,
                 None => return Err(IndexError::ArchiveNotEnabled),
             };
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let mut results: Vec<Result<Arc<Element>, IndexError>> = Vec::new();
-                for item in txn.iterator_cf(
-                    &archive_cf,
-                    rocksdb::IteratorMode::From(&start_key, rocksdb::Direction::Forward),
-                ) {
+                for item in txn.iterator_cf(&archive_cf, &start_key, Direction::Forward) {
                     match item {
                         Ok((key, data)) => {
                             if !key.starts_with(&element_key) {
@@ -218,23 +177,44 @@ impl ElementArchiveIndex for RocksDbElementIndex {
 
     async fn clear(&self) -> Result<(), IndexError> {
         let context = self.context.clone();
-        let require_session = context.session_state.has_active_session()?;
+        let require_session = context.session_state.clears_in_a_session()?;
         let task = task::spawn_blocking(move || {
             if context.db.cf_handle(ARCHIVE_CF).is_none() {
                 return Ok(());
             }
-            context
-                .session_state
-                .clear_column_families(&[ARCHIVE_CF], require_session)
+            context.session_state.clear(&[ARCHIVE_CF], require_session)
         });
 
         task.await.map_err(IndexError::other)?
     }
 }
 
+/// The version of an element that was current at `time`: its own time, and what is
+/// stored.
+fn version_as_at(
+    txn: &ComponentRows<'_>,
+    archive_cf: &impl AsColumnFamilyRef,
+    element_key: &ReferenceHash,
+    time: ElementTimestamp,
+) -> Result<Option<(ElementTimestamp, Box<[u8]>)>, IndexError> {
+    let mut key = element_key.to_vec();
+    key.extend_from_slice(&time.to_be_bytes());
+    let mut before = txn.iterator_cf(archive_cf, &key, Direction::Reverse);
+    let Some(item) = before.next() else {
+        return Ok(None);
+    };
+    let (key, data) = item.map_err(IndexError::other)?;
+    // The key before the first version of an element belongs to another element.
+    let Some(time) = key.strip_prefix(element_key) else {
+        return Ok(None);
+    };
+    let time = time.try_into().map_err(|_| IndexError::CorruptedData)?;
+    Ok(Some((u64::from_be_bytes(time), data)))
+}
+
 pub(super) fn insert_archive(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     element_key: ReferenceHash,
     element: &Bytes,
     effective_from: u64,
@@ -248,8 +228,8 @@ pub(super) fn insert_archive(
     }
 }
 
-pub(crate) fn get_archive_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_archive_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut opts = crate::cf_options::base_cf_options(block_cache);
-    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(16));
+    opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 16));
     opts
 }

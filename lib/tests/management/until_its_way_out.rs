@@ -1,0 +1,770 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! A failure stays until its own way out, and a component runs only while the instance runs.
+//!
+//! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
+
+use std::{future::IntoFuture as _, pin::pin, time::Duration};
+
+use drasi_contracts::contract::prelude::Error;
+use drasi_lib::{
+    definition::{GraphDefinition, GraphDefinitionExt as _},
+    graph::LifecycleState,
+    management::Request,
+    status::{Cause, ChangeEnd, ChangeStatus, Problem, Settled, Started},
+    Bootstrap, DrasiLib, Entry,
+};
+use drasi_scripted_components::{Hook, Outcome, Scripts};
+use futures::poll;
+
+use super::new_data_path::{builder, in_time, push, running, settle, ALL, DEFINITION};
+use crate::support::{scripted_instance::entered, wait_status};
+
+fn merge(yaml: &str) -> anyhow::Result<Request> {
+    let yaml = format!("version: 1\n{yaml}");
+    Ok(Request::merge(GraphDefinition::from_yaml(&yaml)?))
+}
+
+/// The change, when the graph has settled on it.
+async fn changes(core: &DrasiLib, request: Request) -> anyhow::Result<Settled> {
+    let change = in_time("the change", core.apply(request).into_future()).await?;
+    Ok(in_time("the graph", core.settled(change.revision)).await?)
+}
+
+async fn is_in(core: &DrasiLib, name: &str, state: LifecycleState) -> anyhow::Result<()> {
+    assert_eq!(core.component(name).await?.state, state, "{name}");
+    Ok(())
+}
+
+async fn ends(core: &DrasiLib) -> anyhow::Result<()> {
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
+
+fn is_clean_up(cause: &Cause, of: &str) -> bool {
+    cause.component == of && matches!(cause.problem, Problem::CleanUpFailed { .. })
+}
+
+#[tokio::test]
+async fn t3_a_removal_calls_no_clean_up_that_failed_for_good() -> anyhow::Result<()> {
+    for (name, hook) in
+        [("email", Hook::Stop), ("big-orders", Hook::Stop), ("email", Hook::Dispose)]
+    {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let script = scripts.script(name);
+        script.fail_next(hook, Error::permanent("no answer"));
+        // The rest of the change is done: `audit` is there.
+        let audit = merge("sources:\n  audit: { kind: test.source/scripted }")?;
+        let settled = changes(&core, audit.remove(name)).await?;
+        assert_eq!(settled.ended, ChangeEnd::Applied);
+        let of_it = |settled: &Settled| {
+            let mut causes = settled.needs_fixing.iter();
+            causes.any(|cause| is_clean_up(cause, name))
+        };
+        assert!(of_it(&settled), "{settled:?}");
+        is_in(&core, "audit", LifecycleState::Running).await?;
+        assert_eq!(script.count(hook), 1);
+
+        // A reader of it is Blocked with the object that it has (P5).
+        assert_eq!(scripts.script("email").objects().len(), 1);
+
+        // Another change calls it no more.
+        let more = merge("sources:\n  returns: { kind: test.source/scripted }")?;
+        let settled = changes(&core, more).await?;
+        assert!(of_it(&settled), "{settled:?}");
+        is_in(&core, "returns", LifecycleState::Running).await?;
+        assert_eq!(script.count(hook), 1);
+
+        // A retry that fails keeps it, and one that passes ends the removal.
+        script.fail_next(hook, Error::permanent("no answer yet"));
+        let failed = in_time("the retry", core.retry_component(name)).await;
+        assert!(failed.is_err());
+        settle(&core).await?;
+        assert_eq!(script.count(hook), 2);
+        assert!(core.component(name).await.is_ok());
+        in_time("the retry", core.retry_component(name)).await?;
+        settle(&core).await?;
+        assert_eq!(script.count(hook), 3);
+        assert!(core.component(name).await.is_err());
+        assert!(!core
+            .needs_fixing()
+            .await?
+            .iter()
+            .any(|it| is_clean_up(it, name)));
+        // The name is free again.
+        changes(
+            &core,
+            merge(DEFINITION.trim_start().trim_start_matches("version: 1"))?,
+        )
+        .await?;
+        is_in(&core, name, LifecycleState::Running).await?;
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// A new component waits for the name of one that cannot leave.
+#[tokio::test]
+async fn t3_a_name_is_free_when_the_component_has_left() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let email = scripts.script("email");
+    email.fail_next(Hook::Stop, Error::permanent("no answer"));
+    // The new `email` is a continuous model.
+    let (before, _) = DEFINITION.split_once("reactions:").expect("the sections");
+    let big_orders =
+        "big-orders: { kind: test.continuous-model/scripted, bootstrap: none, inputs: [orders] }";
+    let other = before.replace(
+        big_orders,
+        &format!(
+            "{big_orders}\n  {}",
+            big_orders.replace("big-orders", "email")
+        ),
+    );
+    let whole = Request::replace(GraphDefinition::from_yaml(&other)?);
+    let settled = changes(&core, whole).await?;
+    assert!(settled
+        .needs_fixing
+        .iter()
+        .any(|it| is_clean_up(it, "email")));
+    assert_eq!((email.objects().len(), email.count(Hook::Stop)), (1, 1));
+    in_time("the retry", core.retry_component("email")).await?;
+    settle(&core).await?;
+    is_in(&core, "email", LifecycleState::Running).await?;
+    assert_eq!(email.objects().len(), 2);
+    ends(&core).await
+}
+
+/// The removal of `email` is kept, and a later request adds another `email`. It is accepted, and
+/// waits for the name.
+#[tokio::test]
+async fn t3_an_added_component_waits_for_the_name_of_a_kept_removal() -> anyhow::Result<()> {
+    for by_a_definition in [false, true] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        email.fail_next(Hook::Stop, Error::permanent("no answer"));
+        let settled = changes(&core, Request::removal("email")).await?;
+        let is_kept = |causes: &[Cause]| causes.iter().any(|it| is_clean_up(it, "email"));
+        assert!(is_kept(&settled.needs_fixing), "{settled:?}");
+        let old = core.component("email").await?.id;
+
+        let added = if by_a_definition {
+            let whole = Request::replace(GraphDefinition::from_yaml(DEFINITION)?);
+            in_time("the change", core.apply(whole).into_future()).await?
+        } else {
+            let entry = Entry::kind("test.reaction/scripted")
+                .input("big-orders")
+                .bootstrap(Bootstrap::None);
+            let added = core.add_reaction("email", entry);
+            in_time("the addition", added.into_future()).await?
+        };
+        let settled = in_time("the graph", core.settled(added.revision)).await?;
+        assert!(is_kept(&settled.needs_fixing), "{settled:?}");
+        // The graph has the old one still, and it calls nothing of it again.
+        assert_eq!(core.component("email").await?.id, old);
+        assert_eq!((email.objects().len(), email.count(Hook::Stop)), (1, 1));
+        let status = core.status().await?;
+        assert_eq!(status.accepted_revision, added.revision);
+        assert_eq!(status.applied_revision, None);
+        assert_eq!(status.error, None);
+
+        in_time("the retry", core.retry_component("email")).await?;
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Running).await?;
+        assert_ne!(core.component("email").await?.id, old);
+        assert_eq!((email.objects().len(), email.count(Hook::Stop)), (2, 2));
+        assert_eq!(core.needs_fixing().await?, []);
+        let status = core.status().await?;
+        assert_eq!(status.applied_revision, Some(added.revision));
+        push(&scripts.script("orders"), 1).await?;
+        let order = in_time("the order", email.wait_records(1)).await;
+        order.map_err(anyhow::Error::msg)?;
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// The whole change waits for the name, also the new settings of another component. The graph
+/// has nothing to do meanwhile (P12).
+#[tokio::test]
+async fn p12_a_change_that_waits_for_a_name_holds_an_update_back() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let [model, email] = ["big-orders", "email"].map(|name| scripts.script(name));
+    email.fail_next(Hook::Stop, Error::permanent("no answer"));
+    changes(&core, Request::removal("email")).await?;
+    let both = merge(
+        "continuousModels:
+  big-orders:
+    kind: test.continuous-model/scripted
+    bootstrap: none
+    inputs: [orders]
+    config: { setting: 2 }
+reactions:
+  email: { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders] }",
+    )?;
+    let settled = changes(&core, both).await?;
+    let mut causes = settled.needs_fixing.iter();
+    assert!(causes.any(|it| is_clean_up(it, "email")), "{settled:?}");
+    let status = core.status().await?;
+    assert_eq!(status.change, ChangeStatus::Settled);
+    assert_eq!(status.applied_revision, None);
+    assert_eq!((model.objects().len(), email.objects().len()), (1, 1));
+
+    in_time("the retry", core.retry_component("email")).await?;
+    settle(&core).await?;
+    for name in ALL {
+        is_in(&core, name, LifecycleState::Running).await?;
+    }
+    assert_eq!((model.objects().len(), email.objects().len()), (2, 2));
+    let status = core.status().await?;
+    assert_eq!(status.applied_revision, Some(status.accepted_revision));
+    ends(&core).await
+}
+
+/// The `stop` of a reader that stays holds the removal of its sender no more than another.
+#[tokio::test]
+async fn p5_a_sender_leaves_a_reader_whose_stop_failed() -> anyhow::Result<()> {
+    for by_a_stop in [false, true] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        email.fail_next(Hook::Stop, Error::permanent("no answer"));
+        let settled = changes(&core, Request::removal("big-orders")).await?;
+        assert!(settled
+            .needs_fixing
+            .iter()
+            .any(|it| is_clean_up(it, "email")));
+        assert!(core.component("big-orders").await.is_err());
+        is_in(&core, "email", LifecycleState::Stopping).await?;
+        if by_a_stop {
+            in_time("the stop", core.stop_component("email")).await?;
+        } else {
+            in_time("the retry", core.retry_component("email")).await?;
+        }
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Blocked).await?;
+        // It starts when the sender is there again.
+        changes(
+            &core,
+            merge(DEFINITION.trim_start().trim_start_matches("version: 1"))?,
+        )
+        .await?;
+        let ends_as = match by_a_stop {
+            true => LifecycleState::Stopped,
+            false => LifecycleState::Running,
+        };
+        is_in(&core, "email", ends_as).await?;
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn p12_a_removal_whose_stop_can_pass_is_changing() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let orders = scripts.script("orders");
+    orders.fail_next(Hook::Stop, Error::retryable("not yet"));
+    let again = orders.hold(Hook::Stop);
+    let change = in_time(
+        "the change",
+        core.apply(Request::removal("orders")).into_future(),
+    )
+    .await?;
+    again.entered().await.map_err(anyhow::Error::msg)?;
+    assert_eq!(core.status().await?.change, ChangeStatus::Changing);
+    assert!(!core
+        .needs_fixing()
+        .await?
+        .iter()
+        .any(|it| is_clean_up(it, "orders")));
+    again.release();
+    in_time("the graph", core.settled(change.revision)).await?;
+    assert!(core.component("orders").await.is_err());
+    is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+    ends(&core).await
+}
+
+/// The start that a request or the graph makes after a failure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn p9_a_start_after_a_failure_has_no_rest_between() -> anyhow::Result<()> {
+    for by_the_graph in [false, true] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        let error = match by_the_graph {
+            true => Error::retryable("no mail server"),
+            false => Error::permanent("no mail server"),
+        };
+        email.fail_next(Hook::Step, error);
+        let start = email.hold(Hook::Start);
+        push(&scripts.script("orders"), 1).await?;
+        let started = if by_the_graph {
+            None
+        } else {
+            wait_status(&core, "email", LifecycleState::Failed).await;
+            settle(&core).await?;
+            let core = core.clone();
+            Some(tokio::spawn(
+                async move { core.start_component("email").await },
+            ))
+        };
+        match by_the_graph {
+            true => email.wait_count(Hook::Stop, 1).await,
+            false => start.entered().await,
+        }
+        .map_err(anyhow::Error::msg)?;
+        let revision = core.configuration()?.revision;
+        let settled = core.settled(revision);
+        tokio::pin!(settled);
+        let early = tokio::time::timeout(Duration::from_millis(50), &mut settled).await;
+        assert!(early.is_err(), "{early:?}");
+        start.entered().await.map_err(anyhow::Error::msg)?;
+        start.release();
+        in_time("the graph", settled).await?;
+        if let Some(started) = started {
+            assert_eq!(in_time("the start", started).await??, Started::Running);
+        }
+        is_in(&core, "email", LifecycleState::Running).await?;
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn u1_a_start_of_a_component_waits_for_the_instance() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = builder(&scripts, DEFINITION).build().await?;
+    settle(&core).await?;
+    let mut starts = Vec::new();
+    for again in [false, true] {
+        for name in ALL {
+            let answer = in_time("the start", core.start_component(name)).await?;
+            assert_eq!(answer, Started::InstanceNotRunning, "{name}");
+        }
+        settle(&core).await?;
+        assert_eq!(core.needs_fixing().await?, []);
+        let now = ALL.map(|name| scripts.script(name).count(Hook::Start));
+        assert_eq!(now, [usize::from(again); 3]);
+        for name in ALL {
+            is_in(&core, name, LifecycleState::Stopped).await?;
+        }
+        in_time("the start", core.start()).await?;
+        settle(&core).await?;
+        for name in ALL {
+            is_in(&core, name, LifecycleState::Running).await?;
+        }
+        starts.push(ALL.map(|name| scripts.script(name).count(Hook::Start)));
+        in_time("the stop", core.stop()).await?;
+    }
+    assert_eq!(starts, [[1; 3], [2; 3]]);
+    ends(&core).await
+}
+
+/// A start and a retry of a failed component end its failure and start nothing there.
+#[tokio::test]
+async fn u1_a_failure_ends_in_a_stopped_instance_and_nothing_starts() -> anyhow::Result<()> {
+    for by_a_retry in [false, true] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        // The stop of the instance drains `email`, and its step fails then.
+        let gate = email.hold(Hook::Step);
+        let error = Error::permanent("no mail server");
+        email.nth(Hook::Step, 2, Outcome::Fail(error));
+        let orders = scripts.script("orders");
+        push(&orders, 1).await?;
+        gate.entered().await.map_err(anyhow::Error::msg)?;
+        push(&orders, 2).await?;
+        settle(&core).await?;
+        let stops = tokio::spawn({
+            let core = core.clone();
+            async move { core.stop().await }
+        });
+        wait_status(&core, "email", LifecycleState::Stopping).await;
+        gate.release();
+        assert!(in_time("the stop", stops).await?.is_err());
+        is_in(&core, "email", LifecycleState::Failed).await?;
+        let starts = email.count(Hook::Start);
+        if by_a_retry {
+            in_time("the retry", core.retry_component("email")).await?;
+        } else {
+            let answer = in_time("the start", core.start_component("email")).await?;
+            assert_eq!(answer, Started::InstanceNotRunning);
+        }
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Stopped).await?;
+        assert_eq!(email.count(Hook::Start), starts);
+        assert_eq!(core.needs_fixing().await?, []);
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn p9_a_change_does_not_start_what_the_user_stopped() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let big_orders = scripts.script("big-orders");
+    in_time("the stop", core.stop_component("big-orders")).await?;
+    let starts = big_orders.count(Hook::Start);
+    let entry = "continuousModels:\n  big-orders: { kind: test.continuous-model/scripted, \
+                 bootstrap: none, \
+                 config: { inputs: [orders, returns] }, inputs: [{ from: orders, toPort: orders }, \
+                 { from: returns, toPort: returns }] }";
+    // The part is not there yet, and then it comes.
+    changes(&core, merge(entry)?).await?;
+    is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+    changes(
+        &core,
+        merge("sources:\n  returns: { kind: test.source/scripted }")?,
+    )
+    .await?;
+    is_in(&core, "returns", LifecycleState::Running).await?;
+    is_in(&core, "big-orders", LifecycleState::Stopped).await?;
+    assert_eq!(big_orders.count(Hook::Start), starts);
+    ends(&core).await
+}
+
+#[tokio::test]
+async fn u1_a_new_auto_start_counts_at_the_next_start_of_the_instance() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let email = scripts.script("email");
+    let starts_by_itself = |auto_start: bool| {
+        merge(&format!(
+            "reactions:\n  email: {{ kind: test.reaction/scripted, bootstrap: none, \
+             inputs: [big-orders], autoStart: {auto_start} }}"
+        ))
+    };
+    let count = || (email.count(Hook::Start), email.count(Hook::Stop));
+    let before = count();
+    changes(&core, starts_by_itself(false)?).await?;
+    is_in(&core, "email", LifecycleState::Running).await?;
+    assert_eq!(count(), before);
+    in_time("the stop", core.stop()).await?;
+    in_time("the start", core.start()).await?;
+    settle(&core).await?;
+    is_in(&core, "email", LifecycleState::Stopped).await?;
+    let before = count();
+    changes(&core, starts_by_itself(true)?).await?;
+    is_in(&core, "email", LifecycleState::Stopped).await?;
+    assert_eq!(count(), before);
+    in_time("the stop", core.stop()).await?;
+    in_time("the start", core.start()).await?;
+    settle(&core).await?;
+    is_in(&core, "email", LifecycleState::Running).await?;
+    ends(&core).await
+}
+
+#[tokio::test]
+async fn u5_the_last_retry_of_a_stop_is_waited_for() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let definition = DEFINITION.replace("version: 1", "version: 1\ninstance: { retryLimit: 2 }");
+    let core = builder(&scripts, &definition).build().await?;
+    core.start().await?;
+    settle(&core).await?;
+    let big_orders = scripts.script("big-orders");
+    for call in 1..=2 {
+        let error = Error::retryable("not yet");
+        big_orders.nth(Hook::Stop, call, Outcome::Fail(error));
+    }
+    let last = big_orders.hold(Hook::Stop);
+    let entry = "continuousModels:\n  big-orders: { kind: test.continuous-model/scripted, \
+                 bootstrap: none, inputs: [orders], config: { keptSetting: 1 } }";
+    let change = core
+        .apply(merge(entry)?)
+        .all_or_nothing(Duration::from_secs(60));
+    let change = in_time("the change", change.into_future()).await?;
+    last.entered().await.map_err(anyhow::Error::msg)?;
+    assert_eq!(core.status().await?.change, ChangeStatus::Changing);
+    assert!(!core
+        .needs_fixing()
+        .await?
+        .iter()
+        .any(|it| is_clean_up(it, "big-orders")));
+    last.release();
+    let settled = in_time("the graph", core.settled(change.revision)).await?;
+    assert_eq!(settled.ended, ChangeEnd::Applied);
+    assert_eq!(settled.needs_fixing, []);
+    assert_eq!(big_orders.objects().len(), 2);
+    is_in(&core, "big-orders", LifecycleState::Running).await?;
+    ends(&core).await
+}
+
+#[tokio::test]
+async fn p9_a_stop_that_panicked_has_a_way_out() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let orders = scripts.script("orders");
+    orders.panic_next(Hook::Stop);
+    assert!(in_time("the stop", core.stop_component("orders"))
+        .await
+        .is_err());
+    settle(&core).await?;
+    is_in(&core, "orders", LifecycleState::Stopping).await?;
+    in_time("the retry", core.retry_component("orders")).await?;
+    settle(&core).await?;
+    // The panic damaged the object, so a start takes another one.
+    is_in(&core, "orders", LifecycleState::Failed).await?;
+    let started = in_time("the start", core.start_component("orders")).await?;
+    assert_eq!(started, Started::Running);
+    assert_eq!(orders.objects().len(), 2);
+    is_in(&core, "orders", LifecycleState::Running).await?;
+    ends(&core).await
+}
+
+/// A removal comes after the hook that goes on (`requestRemove` in `spec/unit_change.qnt`).
+#[tokio::test]
+async fn t3_a_removal_waits_for_a_start_that_goes_on() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    in_time("the stop", core.stop_component("orders")).await?;
+    let orders = scripts.script("orders");
+    let start = orders.hold(Hook::Start);
+    let mut started = pin!(core.start_component("orders"));
+    assert!(poll!(started.as_mut()).is_pending());
+    entered(&start).await?;
+    let removal = Request::merge(GraphDefinition::default()).remove("orders");
+    let change = in_time("the change", core.apply(removal).into_future()).await?;
+    is_in(&core, "orders", LifecycleState::Starting).await?;
+    start.release();
+    // The removal can take the start back before it has its answer.
+    let _ = in_time("the start", started).await;
+    let settled = in_time("the graph", core.settled(change.revision)).await?;
+    assert_eq!(settled.ended, ChangeEnd::Applied);
+    assert!(core.component("orders").await.is_err());
+    assert_eq!(
+        (orders.count(Hook::Start), orders.count(Hook::Stop)),
+        (2, 2)
+    );
+    is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+    ends(&core).await
+}
+
+/// The new object of `big-orders` is built beside the old one, whose sender leaves in the
+/// same change. The reader stops for its sender whether or not the build succeeds (P5).
+#[tokio::test]
+async fn p5_a_reader_built_beside_starts_when_its_sender_is_back() -> anyhow::Result<()> {
+    for is_built in [true, false] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let model = scripts.script("big-orders");
+        if !is_built {
+            model.fail_next(Hook::Initialize, Error::permanent("no"));
+        }
+        let kept = merge(
+            "continuousModels:
+  big-orders:
+    kind: test.continuous-model/scripted
+    bootstrap: none
+    inputs: [orders]
+    config: { keptSetting: 2 }",
+        )?;
+        let settled = changes(&core, kept.remove("orders")).await?;
+        assert_eq!(settled.ended, ChangeEnd::Applied);
+        is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+        assert_eq!(model.count(Hook::Stop), 1);
+        let back = merge("sources:\n  orders: { kind: test.source/scripted }")?;
+        changes(&core, back).await?;
+        is_in(&core, "big-orders", LifecycleState::Running).await?;
+        push(&scripts.script("orders"), 1).await?;
+        let order = in_time("the order", model.wait_records(1)).await;
+        order.map_err(anyhow::Error::msg)?;
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// A stop of the instance that meets the exchange of an object is for the new one too (P9).
+#[tokio::test]
+async fn p9_a_stop_of_the_instance_during_an_exchange_is_carried_out() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let model = scripts.script("big-orders");
+    let stop = model.hold(Hook::Stop);
+    let other = merge(
+        "continuousModels:
+  big-orders:
+    kind: test.continuous-model/scripted
+    bootstrap: none
+    inputs: [orders]
+    config: { setting: 2 }",
+    )?;
+    let change = in_time("the change", core.apply(other).into_future()).await?;
+    entered(&stop).await?;
+    let mut stopped = pin!(core.stop());
+    assert!(poll!(stopped.as_mut()).is_pending());
+    in_time("a read", core.status()).await?;
+    assert!(poll!(stopped.as_mut()).is_pending());
+    stop.release();
+    in_time("the stop of the instance", stopped).await?;
+    in_time("the graph", core.settled(change.revision)).await?;
+    for name in ALL {
+        is_in(&core, name, LifecycleState::Stopped).await?;
+        assert_eq!(scripts.script(name).count(Hook::Start), 1, "{name}");
+    }
+    assert_eq!(model.objects().len(), 2);
+    ends(&core).await
+}
+
+/// The `stop` for an exchange panicked, so it has failed for good. A removal waits for
+/// nothing then, and is kept with its cause (P12).
+#[tokio::test]
+async fn t3_a_removal_after_a_stop_that_panicked_in_a_switch() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let orders = scripts.script("orders");
+    orders.panic_next(Hook::Stop);
+    let other =
+        merge("sources:\n  orders: { kind: test.source/scripted, config: { setting: 2 } }")?;
+    changes(&core, other).await?;
+    // Only here: what comes after it waits for the thread of the component logs, and a paused
+    // clock does not wait for a thread.
+    tokio::time::pause();
+    let began = tokio::time::Instant::now();
+    let removal = Request::merge(GraphDefinition::default()).remove("orders");
+    let settled = changes(&core, removal).await?;
+    assert!(began.elapsed() < Duration::from_secs(1), "a limit was met");
+    tokio::time::resume();
+    assert_eq!(settled.ended, ChangeEnd::Applied);
+    let mut causes = settled.needs_fixing.iter();
+    assert!(
+        causes.any(|cause| is_clean_up(cause, "orders")),
+        "{settled:?}"
+    );
+    assert_eq!(orders.count(Hook::Stop), 1);
+    is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+    in_time("the retry", core.retry_component("orders")).await?;
+    settle(&core).await?;
+    assert!(core.component("orders").await.is_err());
+    ends(&core).await
+}
+
+/// The object of the reader is damaged by its `stop`, and its sender left meanwhile.
+#[tokio::test]
+async fn p3_a_damaged_reader_starts_when_its_sender_is_back() -> anyhow::Result<()> {
+    for sender_first in [false, true] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        email.panic_next(Hook::Stop);
+        changes(&core, Request::removal("big-orders")).await?;
+        is_in(&core, "email", LifecycleState::Stopping).await?;
+        let all = || merge(DEFINITION.trim_start().trim_start_matches("version: 1"));
+        if sender_first {
+            changes(&core, all()?).await?;
+            is_in(&core, "email", LifecycleState::Stopping).await?;
+        }
+        in_time("the retry", core.retry_component("email")).await?;
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Failed).await?;
+        if !sender_first {
+            changes(&core, all()?).await?;
+            is_in(&core, "email", LifecycleState::Failed).await?;
+        }
+        in_time("the retry", core.retry_component("email")).await?;
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Running).await?;
+        assert_eq!(email.objects().len(), 2);
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// The next object of a damaged reader waits for the sender that left.
+#[tokio::test]
+async fn p5_a_new_object_waits_for_the_sender_that_left() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let email = scripts.script("email");
+    email.panic_next(Hook::Stop);
+    changes(&core, Request::removal("big-orders")).await?;
+    in_time("the retry", core.retry_component("email")).await?;
+    settle(&core).await?;
+    in_time("the retry", core.retry_component("email")).await?;
+    settle(&core).await?;
+    is_in(&core, "email", LifecycleState::Blocked).await?;
+    changes(
+        &core,
+        merge(DEFINITION.trim_start().trim_start_matches("version: 1"))?,
+    )
+    .await?;
+    is_in(&core, "email", LifecycleState::Running).await?;
+    ends(&core).await
+}
+
+/// A new object waits for the `stop` of the old one, and the graph has nothing to do then.
+#[tokio::test]
+async fn p12_a_new_object_waits_for_a_stop_that_failed() -> anyhow::Result<()> {
+    for sender_leaves in [true, false] {
+        let scripts = Scripts::new();
+        let core = running(&scripts).await?;
+        let email = scripts.script("email");
+        email.fail_next(Hook::Stop, Error::permanent("no answer"));
+        let entry = |setting: u32| {
+            format!(
+                "reactions:\n  email: {{ kind: test.reaction/scripted, bootstrap: none, \
+                 inputs: [big-orders], config: {{ keptSetting: {setting} }} }}"
+            )
+        };
+        let mut next = merge(&entry(2))?;
+        if sender_leaves {
+            changes(&core, Request::removal("big-orders")).await?;
+            let all = DEFINITION.trim_start().trim_start_matches("version: 1");
+            let (all, _) = all.split_once("reactions:").expect("the sections");
+            next = merge(&format!("{all}{}", entry(2)))?;
+        } else {
+            changes(&core, merge(&entry(1))?).await?;
+        }
+        is_in(&core, "email", LifecycleState::Stopping).await?;
+        let settled = changes(&core, next).await?;
+        assert!(settled
+            .needs_fixing
+            .iter()
+            .any(|it| is_clean_up(it, "email")));
+        is_in(&core, "email", LifecycleState::Stopping).await?;
+        assert_eq!(email.count(Hook::Stop), 1);
+        // Its sender can leave and come back meanwhile.
+        changes(&core, Request::removal("big-orders")).await?;
+        assert!(core.component("big-orders").await.is_err());
+        let models = "continuousModels:\n  big-orders: { kind: test.continuous-model/scripted, \
+                      bootstrap: none, inputs: [orders] }";
+        changes(&core, merge(models)?).await?;
+        is_in(&core, "email", LifecycleState::Stopping).await?;
+        assert_eq!(email.count(Hook::Stop), 1);
+        in_time("the retry", core.retry_component("email")).await?;
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::Running).await?;
+        assert_eq!(core.needs_fixing().await?, []);
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// A start of a component whose object is damaged says that it is to run, also when the
+/// first build of the next object fails.
+#[tokio::test]
+async fn p9_a_start_of_a_damaged_component_outlives_a_build_that_failed() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let orders = scripts.script("orders");
+    orders.panic_next(Hook::Stop);
+    assert!(in_time("the stop", core.stop_component("orders"))
+        .await
+        .is_err());
+    in_time("the retry", core.retry_component("orders")).await?;
+    orders.fail_next(Hook::Initialize, Error::permanent("no database"));
+    assert!(in_time("the start", core.start_component("orders"))
+        .await
+        .is_err());
+    settle(&core).await?;
+    in_time("the retry", core.retry_component("orders")).await?;
+    settle(&core).await?;
+    is_in(&core, "orders", LifecycleState::Running).await?;
+    ends(&core).await
+}

@@ -20,15 +20,9 @@
 //!
 //! # Module Organization
 //!
-//! - `source_ops`: the source schema read the change API uses
-//! - `continuous_model_ops`: the declaration of a continuous model in the query form
-//! - `graph_ops`: the component graph snapshot
-//! - `metrics_ops`: continuous model progress and output metrics
+//! - `metrics_ops`: what the graph counts at the ports of a component
 
-mod continuous_model_ops;
-mod graph_ops;
 mod metrics_ops;
-mod source_ops;
 
 // These modules add impl blocks to DrasiLib, they don't export types
 // The modules are compiled but we don't need to re-export anything

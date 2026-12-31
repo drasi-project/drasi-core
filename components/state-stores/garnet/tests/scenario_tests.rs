@@ -19,13 +19,7 @@ use tokio::sync::OnceCell;
 
 use async_trait::async_trait;
 
-use drasi_core::{
-    index_cache::{
-        cached_element_index::CachedElementIndex, cached_result_index::CachedResultIndex,
-    },
-    interface::ElementIndex,
-    query::QueryBuilder,
-};
+use drasi_core::{interface::ElementIndex, query::QueryBuilder};
 use shared_tests::QueryTestConfig;
 
 use drasi_state_store_garnet::{
@@ -46,18 +40,16 @@ async fn shared_redis() -> &'static RedisGuard {
 
 struct GarnetQueryConfig {
     url: String,
-    use_cache: bool,
     element_index: Mutex<Option<Arc<dyn ElementIndex>>>,
 }
 
 #[allow(clippy::unwrap_used)]
 impl GarnetQueryConfig {
-    pub async fn new(use_cache: bool) -> Self {
+    pub async fn new() -> Self {
         let redis = shared_redis().await;
         let url = redis.url().to_string();
         GarnetQueryConfig {
             url,
-            use_cache,
             element_index: Mutex::new(None),
         }
     }
@@ -80,6 +72,42 @@ impl GarnetQueryConfig {
                 connection,
                 session_state,
             ),
+            session_control,
+        )
+    }
+
+    pub async fn build_element_index(
+        &self,
+        query_id: &drasi_core::ComponentId,
+    ) -> (
+        GarnetElementIndex,
+        Arc<dyn drasi_core::interface::SessionControl>,
+    ) {
+        let client = redis::Client::open(self.url.as_str()).unwrap();
+        let connection = client.get_multiplexed_async_connection().await.unwrap();
+        let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
+        let session_control = Arc::new(GarnetSessionControl::new(session_state.clone()));
+        let scope = drasi_core::interface::StorageScope::default();
+        (
+            GarnetElementIndex::new(&scope, query_id, connection, true, session_state),
+            session_control,
+        )
+    }
+
+    pub async fn build_result_index(
+        &self,
+        query_id: &drasi_core::ComponentId,
+    ) -> (
+        GarnetResultIndex,
+        Arc<dyn drasi_core::interface::SessionControl>,
+    ) {
+        let client = redis::Client::open(self.url.as_str()).unwrap();
+        let connection = client.get_multiplexed_async_connection().await.unwrap();
+        let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
+        let session_control = Arc::new(GarnetSessionControl::new(session_state.clone()));
+        let scope = drasi_core::interface::StorageScope::default();
+        (
+            GarnetResultIndex::new(&scope, query_id, connection, session_state),
             session_control,
         )
     }
@@ -127,24 +155,12 @@ impl QueryTestConfig for GarnetQueryConfig {
 
         *self.element_index.lock().unwrap() = Some(element_index.clone());
 
-        if self.use_cache {
-            let element_index = Arc::new(CachedElementIndex::new(element_index, 3));
-            let ari = CachedResultIndex::new(Arc::new(ari), 3);
-
-            builder
-                .with_element_index(element_index)
-                .with_archive_index(archive_index)
-                .with_result_index(Arc::new(ari))
-                .with_future_queue(Arc::new(fq))
-                .with_session_control(session_control)
-        } else {
-            builder
-                .with_element_index(element_index)
-                .with_archive_index(archive_index)
-                .with_result_index(Arc::new(ari))
-                .with_future_queue(Arc::new(fq))
-                .with_session_control(session_control)
-        }
+        builder
+            .with_element_index(element_index)
+            .with_archive_index(archive_index)
+            .with_result_index(Arc::new(ari))
+            .with_future_queue(Arc::new(fq))
+            .with_session_control(session_control)
     }
 }
 
@@ -154,34 +170,26 @@ mod optional_match {
 
     #[tokio::test]
     async fn optional_match() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            optional_match::optional_match(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        optional_match::optional_match(&config).await;
     }
 
     #[tokio::test]
     async fn optional_match_aggregating() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            optional_match::optional_match_aggregating(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        optional_match::optional_match_aggregating(&config).await;
     }
 
     #[tokio::test]
     async fn multi_optional_match() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            optional_match::multi_optional_match(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        optional_match::multi_optional_match(&config).await;
     }
 
     #[tokio::test]
     async fn optional_match_identity_and_join_key_changes() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            optional_match::optional_match_identity_and_join_key_changes(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        optional_match::optional_match_identity_and_join_key_changes(&config).await;
     }
 }
 
@@ -191,35 +199,26 @@ mod disconnected_match {
 
     #[tokio::test]
     async fn disconnected_optional_contexts_aggregate_coherently() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            disconnected_match::disconnected_optional_contexts_aggregate_coherently(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        disconnected_match::disconnected_optional_contexts_aggregate_coherently(&config).await;
     }
 
     #[tokio::test]
     async fn disconnected_optional_lifecycle() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            disconnected_match::disconnected_optional_lifecycle(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        disconnected_match::disconnected_optional_lifecycle(&config).await;
     }
 
     #[tokio::test]
     async fn disconnected_mandatory_lifecycle() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            disconnected_match::disconnected_mandatory_lifecycle(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        disconnected_match::disconnected_mandatory_lifecycle(&config).await;
     }
 
     #[tokio::test]
     async fn disconnected_matching_reads_current_transaction_writes() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            disconnected_match::disconnected_matching_reads_current_transaction_writes(&config)
-                .await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        disconnected_match::disconnected_matching_reads_current_transaction_writes(&config).await;
     }
 }
 
@@ -227,10 +226,8 @@ mod temporal_retractions {
     use super::GarnetQueryConfig;
     #[tokio::test]
     async fn shared_context_future_hints_retract_actual_contributions() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            shared_tests::use_cases::temporal_retractions::shared_context_future_hints_retract_actual_contributions(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        shared_tests::use_cases::temporal_retractions::shared_context_future_hints_retract_actual_contributions(&config).await;
     }
 }
 
@@ -240,18 +237,14 @@ mod held_conditions {
 
     #[tokio::test]
     async fn an_update_that_keeps_the_condition_true_keeps_its_clock() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            held_conditions::an_update_that_keeps_the_condition_true_keeps_its_clock(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        held_conditions::an_update_that_keeps_the_condition_true_keeps_its_clock(&config).await;
     }
 
     #[tokio::test]
     async fn a_false_evaluation_or_a_delete_resets_the_clock() {
-        for cached in [false, true] {
-            let config = GarnetQueryConfig::new(cached).await;
-            held_conditions::a_false_evaluation_or_a_delete_resets_the_clock(&config).await;
-        }
+        let config = GarnetQueryConfig::new().await;
+        held_conditions::a_false_evaluation_or_a_delete_resets_the_clock(&config).await;
     }
 }
 
@@ -261,7 +254,7 @@ mod building_comfort {
 
     #[tokio::test]
     async fn building_comfort_use_case() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::building_comfort_use_case(&test_config).await;
         let element_index = test_config.element_index();
         element_index.clear().await.unwrap();
@@ -270,7 +263,7 @@ mod building_comfort {
 
     #[tokio::test]
     async fn projected_floor_alert_snapshot_clears_after_reset() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::snapshots::projected_floor_alert_snapshot_clears_after_reset(
             &test_config,
         )
@@ -279,7 +272,7 @@ mod building_comfort {
 
     #[tokio::test]
     async fn projected_building_alert_snapshot_clears_after_reset() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::snapshots::projected_building_alert_snapshot_clears_after_reset(
             &test_config,
         )
@@ -288,34 +281,26 @@ mod building_comfort {
 
     #[tokio::test]
     async fn projected_alert_snapshots_track_room_deletion() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::snapshots::projected_alert_snapshots_track_room_deletion(&test_config)
             .await;
     }
 
     #[tokio::test]
     async fn projected_alert_snapshots_respect_boundaries() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::snapshots::projected_alert_snapshots_respect_boundaries(&test_config)
             .await;
     }
 
     #[tokio::test]
     async fn projected_floor_alert_snapshot_tracks_room_migration() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         building_comfort::snapshots::projected_floor_alert_snapshot_tracks_room_migration(
             &test_config,
         )
         .await;
     }
-
-    // #[tokio::test]
-    // async fn building_comfort_use_case_with_cache() {
-    //     let test_config = GarnetQueryConfig::new(true);
-    //     building_comfort::building_comfort_use_case(&test_config).await;
-    //     let element_index = test_config.element_index();
-    //     element_index.clear().await.unwrap();
-    // }
 }
 
 mod curbside_pickup {
@@ -324,47 +309,27 @@ mod curbside_pickup {
 
     #[tokio::test]
     async fn order_ready_then_vehicle_arrives() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         curbside_pickup::order_ready_then_vehicle_arrives(&test_config).await;
     }
 
     #[tokio::test]
     #[ignore = "requires Docker: Redis container"]
     async fn vehicle_arrives_then_order_ready() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         curbside_pickup::vehicle_arrives_then_order_ready(&test_config).await;
     }
 
     #[tokio::test]
     #[ignore = "requires Docker: Redis container"]
     async fn vehicle_arrives_then_order_ready_duplicate() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         curbside_pickup::vehicle_arrives_then_order_ready_duplicate(&test_config).await;
     }
 
     #[tokio::test]
-    async fn order_ready_then_vehicle_arrives_with_cache() {
-        let test_config = GarnetQueryConfig::new(true).await;
-        curbside_pickup::order_ready_then_vehicle_arrives(&test_config).await;
-    }
-
-    #[tokio::test]
-    #[ignore = "requires Docker: Redis container"]
-    async fn vehicle_arrives_then_order_ready_with_cache() {
-        let test_config = GarnetQueryConfig::new(true).await;
-        curbside_pickup::vehicle_arrives_then_order_ready(&test_config).await;
-    }
-
-    #[tokio::test]
     async fn join_property_removed_removes_joined_row() {
-        let test_config = GarnetQueryConfig::new(false).await;
-        curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
-    }
-
-    #[tokio::test]
-    #[ignore = "requires Docker: Redis container"]
-    async fn join_property_removed_removes_joined_row_with_cache() {
-        let test_config = GarnetQueryConfig::new(true).await;
+        let test_config = GarnetQueryConfig::new().await;
         curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
     }
 }
@@ -375,13 +340,7 @@ mod incident_alert {
 
     #[tokio::test]
     pub async fn incident_alert() {
-        let test_config = GarnetQueryConfig::new(false).await;
-        incident_alert::incident_alert(&test_config).await;
-    }
-
-    #[tokio::test]
-    pub async fn incident_alert_with_cache() {
-        let test_config = GarnetQueryConfig::new(true).await;
+        let test_config = GarnetQueryConfig::new().await;
         incident_alert::incident_alert(&test_config).await;
     }
 }
@@ -392,14 +351,14 @@ mod min_value {
 
     #[tokio::test]
     pub async fn min_value() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         min_value::min_value(&test_config).await;
     }
 
     #[tokio::test]
-    pub async fn min_value_with_cache() {
-        let test_config = GarnetQueryConfig::new(true).await;
-        min_value::min_value(&test_config).await;
+    pub async fn min_and_max_of_negative_fractions() {
+        let test_config = GarnetQueryConfig::new().await;
+        min_value::min_and_max_of_negative_fractions(&test_config).await;
     }
 }
 
@@ -409,13 +368,13 @@ mod overdue_invoice {
 
     #[tokio::test]
     pub async fn overdue_invoice() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         overdue_invoice::overdue_invoice(&test_config).await;
     }
 
     #[tokio::test]
     pub async fn overdue_count_persistent() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         overdue_invoice::overdue_count_persistent(&test_config).await;
     }
 }
@@ -426,13 +385,13 @@ mod sensor_heartbeat {
 
     #[tokio::test]
     pub async fn not_reported() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         sensor_heartbeat::not_reported(&test_config).await;
     }
 
     #[tokio::test]
     pub async fn percent_not_reported() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         sensor_heartbeat::percent_not_reported(&test_config).await;
     }
 }
@@ -444,19 +403,19 @@ mod temporal_retrieval {
 
     #[tokio::test]
     async fn get_version_by_timestamp() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         get_version_by_timestamp::get_version_by_timestamp(&test_config).await;
     }
 
     #[tokio::test]
     async fn get_versions_by_range() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         get_versions_by_timerange::get_versions_by_timerange(&test_config).await;
     }
 
     #[tokio::test]
     async fn get_versions_by_range_with_initial_value() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         get_versions_by_timerange::get_versions_by_timerange_with_initial_value_flag(&test_config)
             .await;
     }
@@ -468,13 +427,13 @@ mod greater_than_a_threshold {
 
     #[tokio::test]
     pub async fn greater_than_a_threshold() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         greater_than_a_threshold::greater_than_a_threshold(&test_config).await;
     }
 
     #[tokio::test]
     pub async fn greater_than_a_threshold_by_customer() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         greater_than_a_threshold::greater_than_a_threshold_by_customer(&test_config).await;
     }
 }
@@ -485,7 +444,7 @@ mod steps_happen_in_any_order {
 
     #[tokio::test]
     pub async fn steps_happen_in_any_order() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         steps_happen_in_any_order::steps_happen_in_any_order(&test_config).await;
     }
 }
@@ -496,7 +455,7 @@ mod linear_regression {
 
     #[tokio::test]
     async fn linear_gradient() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         linear_regression::linear_gradient(&test_config).await;
     }
 }
@@ -507,7 +466,7 @@ mod index {
 
     #[tokio::test]
     async fn future_queue_push_always() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         let (fqi, sc) = test_config
             .build_future_queue(&drasi_core::ComponentId::generate())
             .await;
@@ -517,7 +476,7 @@ mod index {
 
     #[tokio::test]
     async fn future_queue_push_not_exists() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         let (fqi, sc) = test_config
             .build_future_queue(&drasi_core::ComponentId::generate())
             .await;
@@ -527,7 +486,7 @@ mod index {
 
     #[tokio::test]
     async fn future_queue_clear_removes_all() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         let (fqi, sc) = test_config
             .build_future_queue(&drasi_core::ComponentId::generate())
             .await;
@@ -536,7 +495,7 @@ mod index {
 
     #[tokio::test]
     async fn future_queue_push_overwrite() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         let (fqi, sc) = test_config
             .build_future_queue(&drasi_core::ComponentId::generate())
             .await;
@@ -546,12 +505,193 @@ mod index {
 
     #[tokio::test]
     async fn future_queue_same_due_time_entries_are_tracked_separately() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         let (fqi, sc) = test_config
             .build_future_queue(&drasi_core::ComponentId::generate())
             .await;
         shared_tests::index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc)
             .await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_step_moves_a_node_between_joins() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (elements, sc) = test_config
+            .build_element_index(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::element_index::a_step_moves_a_node_between_joins(&elements, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_sees_what_it_pushed() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (fqi, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::a_step_sees_what_it_pushed(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_pops_only_what_is_due() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (fqi, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::a_step_pops_only_what_is_due(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_pushes_again_what_it_popped() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (fqi, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::a_step_pushes_again_what_it_popped(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_an_undone_step_leaves_the_queue_as_it_was() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (fqi, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::an_undone_step_leaves_the_queue_as_it_was(&fqi, &sc)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_step_clears_the_elements() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_element_index(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::element_index::a_step_clears_the_elements(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_an_archive_keeps_the_elements_apart() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_element_index(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::element_index::an_archive_keeps_the_elements_apart(&subject, &sc)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_a_step_clears_the_archive() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_element_index(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::element_index::a_step_clears_the_archive(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_ids_that_join_to_one_text_name_two_elements() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_element_index(&query_id).await;
+        shared_tests::index::element_index::ids_that_join_to_one_text_name_two_elements(
+            &subject, &sc,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn element_index_names_that_join_to_one_text_are_two_join_keys() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_element_index(&query_id).await;
+        shared_tests::index::element_index::names_that_join_to_one_text_are_two_join_keys(
+            &subject, &sc,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_join_compares_whole_values() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_element_index(&query_id).await;
+        shared_tests::index::element_index::a_join_compares_whole_values(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_ids_that_join_to_one_text_have_their_own_versions() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_element_index(&query_id).await;
+        shared_tests::index::element_index::ids_that_join_to_one_text_have_their_own_versions(
+            &subject, &sc,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_an_archive_has_one_version_for_each_time() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_element_index(&query_id).await;
+        shared_tests::index::element_index::an_archive_has_one_version_for_each_time(&subject, &sc)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn result_index_keys_that_join_to_one_text_have_their_own_values() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_result_index(&query_id).await;
+        shared_tests::index::result_index::keys_that_join_to_one_text_have_their_own_values(
+            &subject, &sc,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn result_index_a_set_has_its_numbers_in_order() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_result_index(&query_id).await;
+        shared_tests::index::result_index::a_set_has_its_numbers_in_order(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_parts_that_join_to_one_text_make_two_entries() {
+        let test_config = GarnetQueryConfig::new().await;
+        let query_id = drasi_core::ComponentId::generate();
+        let (subject, sc) = test_config.build_future_queue(&query_id).await;
+        shared_tests::index::future_queue::parts_that_join_to_one_text_make_two_entries(
+            &subject, &sc,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn result_index_a_step_clears_the_results() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_result_index(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::result_index::a_step_clears_the_results(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_clears_the_queue() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::a_step_clears_the_queue(&subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_an_undone_push_is_forgotten() {
+        let test_config = GarnetQueryConfig::new().await;
+        let (subject, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::an_undone_push_is_forgotten(&subject, &sc).await;
     }
 }
 
@@ -561,19 +701,19 @@ mod before {
 
     #[tokio::test]
     async fn before_value() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         before::before_value(&test_config).await;
     }
 
     #[tokio::test]
     async fn before_value_types() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         before::value_types(&test_config).await;
     }
 
     #[tokio::test]
     async fn before_sum() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         before::before_sum(&test_config).await;
     }
 }
@@ -584,7 +724,7 @@ mod prev_unique {
 
     #[tokio::test]
     async fn prev_unique() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         prev_distinct::prev_unique(&test_config).await;
     }
 }
@@ -595,37 +735,37 @@ mod collect_aggregation {
 
     #[tokio::test]
     async fn collect_based_aggregation_test() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::collect_based_aggregation_test(&test_config).await;
     }
 
     #[tokio::test]
     async fn simple_aggregation_test() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::simple_aggregation_test(&test_config).await;
     }
 
     #[tokio::test]
     async fn collect_with_filter() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::collect_with_filter_test(&test_config).await;
     }
 
     #[tokio::test]
     async fn collect_objects() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::collect_objects_test(&test_config).await;
     }
 
     #[tokio::test]
     async fn collect_mixed_types() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::collect_mixed_types_test(&test_config).await;
     }
 
     #[tokio::test]
     async fn multiple_collects() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         collect_aggregation::multiple_collects_test(&test_config).await;
     }
 }
@@ -727,7 +867,7 @@ mod session {
 
         session_control.rollback().unwrap();
 
-        // peek_due_time runs outside the session by design
+        // With no session open, a read sees what the last commit left.
         let due = future_queue.peek_due_time().await.unwrap();
         assert!(due.is_none(), "future queue should be empty after rollback");
     }
@@ -812,7 +952,7 @@ mod session {
 
         session_control.rollback().unwrap();
 
-        // peek_due_time runs outside the session by design
+        // With no session open, a read sees what the last commit left.
         let due = future_queue.peek_due_time().await.unwrap();
         assert_eq!(due, Some(20));
     }
@@ -1293,7 +1433,7 @@ mod session {
             .unwrap();
         session_control.rollback().unwrap();
 
-        // peek_due_time runs outside session
+        // With no session open, a read sees what the last commit left.
         let due = future_queue.peek_due_time().await.unwrap();
         assert!(due.is_none(), "nothing should persist after rollback");
 
@@ -1770,43 +1910,43 @@ mod source_update_upsert {
 
     #[tokio::test]
     async fn test_upsert_semantics() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_upsert_semantics(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_partial_updates() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_partial_updates(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_stateless_processing() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_stateless_processing(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_query_matching() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_query_matching(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_multiple_entities() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_multiple_entities(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_relationship_upsert() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_relationship_upsert(&test_config).await;
     }
 
     #[tokio::test]
     async fn test_aggregation_with_upserts() {
-        let test_config = GarnetQueryConfig::new(false).await;
+        let test_config = GarnetQueryConfig::new().await;
         source_update_upsert::test_aggregation_with_upserts(&test_config).await;
     }
 }

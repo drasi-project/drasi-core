@@ -131,7 +131,7 @@ impl ReactionBatching {
     ///
     /// Returns an error when the envelope cannot be sized or the size
     /// overflows.
-    pub fn input_size(input: &InputEnvelope) -> anyhow::Result<usize> {
+    fn input_size(input: &InputEnvelope) -> anyhow::Result<usize> {
         crate::BinaryEnvelopeCodec::encoded_size(&input.envelope)?
             .checked_add(input.port.as_str().len())
             .and_then(|size| size.checked_add(25))
@@ -141,7 +141,7 @@ impl ReactionBatching {
 
     /// Returns whether an input must travel alone: an empty, snapshot or
     /// progress-only envelope.
-    pub fn is_barrier(input: &InputEnvelope) -> bool {
+    fn is_barrier(input: &InputEnvelope) -> bool {
         input.envelope.changes().operations().is_empty()
             || crate::QueryChangeCodec::is_snapshot(&input.envelope)
             || crate::QueryChangeCodec::is_progress_only(&input.envelope)

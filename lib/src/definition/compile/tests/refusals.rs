@@ -18,7 +18,7 @@ sources:
   e: {kind: drasi.source/query-scheduled}
   f: {kind: test.source/versioned, version: "2"}
 continuousModels:
-  g: {kind: test.continuous-model/slotted}
+  g: {kind: test.continuous-model/stateful}
 "#,
     )
     .unwrap_err();
@@ -38,7 +38,11 @@ continuousModels:
         refused_at(&error, "sources.d.kind"),
         "kind `test.reaction/reaction` is a reaction kind; declare it under `reactions`"
     );
-    assert!(refused_at(&error, "sources.e.kind").contains("is internal"));
+    assert_eq!(
+        refused_at(&error, "sources.e.kind"),
+        "kind `drasi.source/query-scheduled` is not registered: take the entry out: a query \
+         does its delayed work itself"
+    );
     assert!(error.at("sources.f").is_none() && error.at("sources.f.kind").is_none());
     assert!(
         error.at("continuousModels.g").is_none() && error.at("continuousModels.g.kind").is_none()
@@ -82,55 +86,27 @@ sources:
   orders:
     kind: test.source/feed
     inputs: [orders]
-    streams: {late: x}
     bootstrap: none
-    admission: {stateStore: memory}
-    completion: handled
 continuousModels:
   late:
     kind: test.continuous-model/model
-    stateStore: missing
     identity: someone
-    inputs: [{from: orders, pipe: {kind: retained, stateStore: memory, capacity: 4}}]
-  tail:
-    kind: test.continuous-model/model
-    inputs: [{from: orders, pipe: {kind: bounded, stateStore: memory, capacity: 0}}]
-reactions:
-  log:
-    kind: test.reaction/plain
-    publication: atomic
-    delivery: {maxStreams: 1, receiptsPerStream: 1}
-    inputs: [{from: orders, pipe: {kind: qos, capacity: 4}}]
+    inputs: [orders]
+  kept: {kind: test.continuous-model/stateful, stateStore: missing}
 "#,
     )
     .unwrap_err();
     for (location, expected) in [
         ("instance.id", "the definition is for instance `elsewhere`"),
         ("sources.orders.inputs", "has no input port"),
-        ("sources.orders.streams.late", "is not a data output port"),
-        ("sources.orders.bootstrap", "a source has no inputs"),
         (
-            "sources.orders.admission",
-            "does not admit writes from outside the graph",
-        ),
-        ("sources.orders.completion", "declares its own"),
-        (
-            "continuousModels.tail.inputs[0].pipe.stateStore",
-            "does not apply to a bounded pipe",
-        ),
-        ("reactions.log.publication", "takes no `publication`"),
-        (
-            "reactions.log.inputs[0].pipe.stateStore",
-            "a qos pipe names its `stateStore`",
+            "sources.orders.bootstrap",
+            "a source gives its present state itself",
         ),
     ] {
         let message = refused_at(&error, location);
         assert!(message.contains(expected), "{location}: {message}");
     }
-    assert_eq!(
-        refused_at(&error, "reactions.log.delivery"),
-        "kind `test.reaction/plain` has no delivery tracking"
-    );
     // `identity` is still refused for a fault of its own.
     assert_eq!(
         refused_at(&error, "continuousModels.late.identity"),
@@ -141,7 +117,7 @@ reactions:
     for location in [
         "defaults.stateStore.reactions",
         "defaults.identity",
-        "continuousModels.late.stateStore",
+        "continuousModels.kept.stateStore",
     ] {
         assert!(error.at(location).is_none(), "{location}: {error}");
     }
@@ -172,83 +148,59 @@ secretStores:
     assert!(refused_at(&error, "secretStores.vault.version").contains("no registered version `9`"));
 }
 
+/// Each input that closes a cycle is refused, whatever else is wrong.
 #[test]
-fn application_components_take_no_version_and_need_a_constructor() {
-    let error = compile_against(
-        "version: 1\ncontinuousModels:\n  mine: {kind: drasi.continuous-model/application, version: \"1\"}\n",
-        None,
-        &["mine"],
-    )
-    .unwrap_err();
-    assert!(refused_at(&error, "continuousModels.mine.version").contains("takes no `version`"));
-
-    let error = compile_against(
-        "version: 1\nsources:\n  feed: {kind: drasi.source/application}\n",
-        None,
-        &["other"],
-    )
-    .unwrap_err();
-    assert!(refused_at(&error, "sources.feed.kind").contains("supplies no constructor for `feed`"));
-    assert!(
-        refused_at(&error, "").contains("the definition declares no application component `other`")
-    );
-
-    let error = compile_against(
-        "version: 1\nreactions:\n  mine: {kind: drasi.reaction/application}\n",
-        None,
-        &["mine"],
-    )
-    .unwrap_err();
-    assert!(refused_at(&error, "reactions.mine.completion").contains("`accepted` or `handled`"));
-}
-
-/// A setting keyed by input label (`x-drasi-keys`) is refused at a key that
-/// selects no input, fully or by its last dotted segment: a producer renamed
-/// under a subscriber whose routes still name it is refused before anything is
-/// committed.
-#[test]
-fn keys_that_select_no_input() {
-    const GRAPH: &str = r#"
+fn every_cycle_is_refused_at_the_input_that_closes_it() {
+    let error = compile_yaml(
+        r#"
 version: 1
-sources:
-  orders: {kind: test.source/feed}
-  returns: {kind: test.source/feed}
-reactions:
-  notify:
-    kind: test.reaction/reaction
-    inputs: [orders, {from: returns, as: east.returns}]
-    config:
-      routes: {orders: {}, returns: {}, east.returns: {}}
-"#;
-    compile_yaml(GRAPH).unwrap();
-    let renamed = GRAPH
-        .replace("  orders: {kind", "  sales: {kind")
-        .replace("inputs: [orders,", "inputs: [sales,");
-    assert_eq!(
-        refusal(&renamed, "reactions.notify.config.routes.orders"),
-        "`orders` selects no input of `notify`: a key is an input's label or the last dotted segment of one (labels: sales, east.returns)"
-    );
-}
-
-#[test]
-fn committed_processing_with_non_atomic_publication() {
-    let text = r#"
-version: 1
-stateStores:
-  main: {kind: drasi.state-store/application}
 sources:
   orders: {kind: test.source/feed}
 continuousModels:
-  late:
-    kind: test.continuous-model/model
-    stateStore: main
-    publication: nonAtomic
-    recovery: {guarantees: [committedProcessing]}
-    inputs: [orders]
-    config: {query: MATCH (o) RETURN o}
-"#;
+  a: {kind: test.continuous-model/join, inputs: [orders, a]}
+  b: {kind: test.continuous-model/join, inputs: [orders, {from: d, port: out}]}
+  c: {kind: test.continuous-model/join, inputs: [b, a]}
+  d: {kind: test.continuous-model/join, inputs: [orders, c]}
+  late: {kind: test.continuous-model/none}
+reactions:
+  email: {kind: test.reaction/reaction, inputs: [a, b, c, d]}
+"#,
+    )
+    .unwrap_err();
     assert_eq!(
-        refusal(text, "continuousModels.late.recovery.guarantees[0]"),
-        "`committedProcessing` requires `atomicCommit` of the component itself [M1.e]; with `publication: nonAtomic` it publishes its output outside the commit of its state"
+        refused_at(&error, "continuousModels.a.inputs[1]"),
+        "`a` reads itself. The connections of a graph make no cycle: it would wait for its own \
+         starting data. Remove this input"
     );
+    assert_eq!(
+        refused_at(&error, "continuousModels.d.inputs[1]"),
+        "`d` reads `c`, which reads `b`, which reads `d`. The connections of a graph make no \
+         cycle: each of these components would wait for the starting data of the next. Remove \
+         one of these inputs"
+    );
+    refused_at(&error, "continuousModels.late.kind");
+    assert_eq!(error.issues.len(), 3, "{error}");
+}
+
+/// A component with an IN port for each input has none without an input. One with an IN
+/// port of its own can go without.
+#[test]
+fn a_component_whose_inputs_are_its_ports_needs_one() {
+    let error = compile_yaml(
+        r#"
+version: 1
+continuousModels:
+  big-orders: {kind: test.continuous-model/join}
+  counts: {kind: test.continuous-model/model}
+reactions:
+  email: {kind: test.reaction/reaction}
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused_at(&error, "continuousModels.big-orders.inputs"),
+        "kind `test.continuous-model/join` needs an input: name the component that it reads"
+    );
+    refused_at(&error, "reactions.email.inputs");
+    assert_eq!(error.issues.len(), 2, "{error}");
 }

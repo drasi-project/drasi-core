@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Stop groups: stopping, force-cancelling and propagating stops to dependents.
+//! Stop groups: stopping and force-cancelling.
 
 use super::*;
 
@@ -21,7 +21,7 @@ use super::*;
 /// (`spec/component_state.qnt`: a failure goes through Stopping).
 ///
 /// A failure that a stop clears is acknowledged, which leaves the component
-/// stopped with idle outputs, and a start that waits is withdrawn. Returns
+/// stopped with idle outputs. One that waits stays Blocked with its cause (W3). Returns
 /// whether a failure was acknowledged.
 // INVARIANT: the observed state has an entry for every node of this graph.
 #[allow(clippy::expect_used)]
@@ -36,15 +36,15 @@ pub(super) fn acknowledge_stop(graph: &Graph, id: &ComponentId) -> bool {
         super::publish_stopping_if_started(graph, id);
     }
     let mut acknowledged = false;
+    let waiting = binding_waits(graph, id);
     update(graph, |state| {
         let node = state.components.get_mut(id).expect("component");
         acknowledged = node.acknowledge_stopped();
-        // A stop request withdraws a start that waits.
         if node.realization == RealizationState::Created
             && node.lifecycle == ComponentLifecycle::Stopped
             && node.failure.is_none()
         {
-            node.waiting_for.clear();
+            node.waiting_for = waiting;
         }
         if acknowledged {
             // The outputs of a stopped component are idle.
@@ -66,183 +66,47 @@ pub(super) fn acknowledge_stop(graph: &Graph, id: &ComponentId) -> bool {
     acknowledged
 }
 
+/// Whether the component is Stopping, so that its hook `stop` is due.
+pub(super) fn stops(graph: &Graph, id: &ComponentId) -> bool {
+    let observed = graph.observed();
+    let node = observed.components.get(id);
+    node.is_some_and(|node| {
+        node.realization == RealizationState::Created
+            && node.lifecycle == ComponentLifecycle::Stopping
+    })
+}
+
 impl Operations {
-    pub(super) fn begin_stop(
-        &mut self,
-        graph: &Graph,
-        selected: BTreeSet<usize>,
-        reply: oneshot::Sender<GraphResult<StopReport>>,
-    ) -> GraphResult<()> {
-        self.begin_stop_reply(graph, selected, StopReply::Graceful(reply))
-    }
-
-    // INVARIANT: selected resource user; nonempty conflicting scope
-    #[allow(clippy::expect_used)]
-    pub(super) fn force_scope(graph: &Graph, selected: &BTreeSet<usize>) -> GraphResult<()> {
-        let desired = graph.snapshot.select(GraphSelection::All)?;
-        let requested: BTreeSet<_> = selected
-            .iter()
-            .map(|index| graph.nodes[*index].descriptor.id().clone())
-            .collect();
-        let mut required = requested.clone();
-        for id in desired.resources.iter().map(|resource| &resource.id) {
-            let users = desired.component_resource_users(id);
-            if !users.is_disjoint(&requested)
-                && (graph.tasks.resources.contains(id)
-                    || graph.pending_resource_cleanup.contains_key(id)
-                    || graph.observed().resources.get(id).is_some_and(|resource| {
-                        resource.realization == crate::graph::ResourceRealization::CleanupRequired
-                    }))
-            {
-                return Err(GraphError::Validation {
-                    component: requested
-                        .iter()
-                        .next()
-                        .cloned()
-                        .expect("selected resource user"),
-                    source: crate::graph::ForceCancellationResourceUnavailable {
-                        resource: id.clone(),
-                    }
-                    .into(),
-                });
-            }
-        }
-        loop {
-            let before = required.len();
-            for (id, handle) in &graph.resource_handles {
-                let mut users = desired.component_resource_users(id);
-                let mut resources = BTreeSet::from([id.clone()]);
-                for (other, candidate) in &graph.resource_handles {
-                    if handle.same_instance(candidate)
-                        || super::super::resources::same_provider(handle, candidate)
-                    {
-                        users.extend(desired.component_resource_users(other));
-                        resources.insert(other.clone());
-                    }
+    /// A `stop` or a `dispose` that failed is called again, `retries` times by the graph
+    /// itself. From here on the component is not stalled (`requestCleanupAgain` in
+    /// `spec/component_state.qnt`): the failure on record is the one from before that hook,
+    /// if there was one, until the call has ended.
+    pub(super) fn calls_the_clean_up_again(&self, graph: &Graph, index: usize, retries: u32) {
+        let id = graph.nodes[index].descriptor.id();
+        let before = self.failed_before_stop.get(&index);
+        update(graph, |state| {
+            let node = state.components.get_mut(id);
+            let Some(node) = node.filter(|node| node.clean_up_failed()) else {
+                return;
+            };
+            node.retries = retries;
+            let Some(failed) = node.failure.take() else {
+                return;
+            };
+            let of = |phase, failed| Some(ComponentFailure { phase, ..failed });
+            node.failure = match node.realization {
+                RealizationState::Creating => of(
+                    FailurePhase::Creation,
+                    super::completion::creation_failure(failed),
+                ),
+                // A panic of the hook damaged the object, and that stays on record.
+                RealizationState::Created if failed.cause.damages_generation() => {
+                    of(FailurePhase::Processing, failed)
                 }
-                for edge in graph.snapshot.edges.iter() {
-                    if edge.resources.keys().any(|id| resources.contains(id)) {
-                        users.insert(edge.definition.from.component.clone());
-                        users.insert(edge.definition.to.component.clone());
-                    }
-                }
-                if !users.is_disjoint(&required) {
-                    required.extend(users);
-                }
-            }
-            for edge in graph.snapshot.edges.iter() {
-                if edge.policy.propagate_failure
-                    && required.contains(&edge.definition.from.component)
-                {
-                    required.insert(edge.definition.to.component.clone());
-                }
-                if edge.policy.fence_producer_on_failure
-                    && required.contains(&edge.definition.to.component)
-                {
-                    required.insert(edge.definition.from.component.clone());
-                }
-            }
-            if required.len() == before {
-                break;
-            }
-        }
-        if required != requested {
-            return Err(GraphError::Validation {
-                component: requested
-                    .iter()
-                    .next()
-                    .cloned()
-                    .expect("nonempty conflicting scope"),
-                source: crate::graph::ForceCancellationScopeError {
-                    requested,
-                    required,
-                }
-                .into(),
-            });
-        }
-        Ok(())
-    }
-
-    // INVARIANT: selected generation
-    #[allow(clippy::expect_used)]
-    pub(super) fn begin_force_cancel(
-        &mut self,
-        graph: &mut Graph,
-        selected: BTreeSet<usize>,
-        reply: oneshot::Sender<GraphResult<crate::graph::ForceCancellationReport>>,
-    ) -> GraphResult<()> {
-        let mut interrupted = BTreeMap::new();
-        for index in &selected {
-            let slot = &graph.components[*index];
-            graph.deferred_activation.insert(slot.id.clone());
-            let phase = self
-                .active
-                .get(index)
-                .filter(|active| !active.operation.is_cleanup())
-                .map(|active| active.operation.phase());
-            let control_active = self.control_aborts.contains_key(index)
-                && self
-                    .control_handlers
-                    .get(index)
-                    .is_some_and(|handler| handler.borrow().is_some());
-            if let Some(phase) = phase.or(control_active.then_some(FailurePhase::Control)) {
-                let identity = super::super::execution::Identity {
-                    slot: slot.clone(),
-                    epoch: graph.observed().components[&slot.id].operation,
-                    phase,
-                    action: "force cancellation",
-                };
-                let cause = identity.interrupted("explicit scoped force cancellation");
-                let failure = failure(cause, phase);
-                interrupted.insert(slot.id.clone(), failure.clone());
-                update(graph, |state| {
-                    let node = state
-                        .components
-                        .get_mut(&slot.id)
-                        .expect("selected generation");
-                    node.failure = Some(failure);
-                    node.health = ComponentHealth::Unavailable;
-                });
-            } else if let Some(cause) = slot.damage() {
-                interrupted.insert(
-                    slot.id.clone(),
-                    failure(GraphError::Reported { cause }, FailurePhase::Processing),
-                );
-            }
-            if interrupted.contains_key(&slot.id) {
-                if let Some(abort) = self.control_aborts.get(index) {
-                    abort.abort();
-                }
-                if self.peer_controls.remove(index).is_some() {
-                    graph.peers.remove(&slot.id, slot.generation)?;
-                }
-            }
-        }
-        let (superseded, retained): (Vec<_>, Vec<_>) = std::mem::take(&mut self.draining)
-            .into_iter()
-            .partition(|drain| !drain.selected.is_disjoint(&selected));
-        self.draining = retained;
-        for drain in superseded {
-            for abort in drain.waiting.values() {
-                abort.abort();
-            }
-            for index in &drain.selected {
-                self.suspended_starts.remove(index);
-            }
-            self.resume_quiescing(
-                graph,
-                &drain.selected.difference(&selected).copied().collect(),
-            );
-            let cause = interrupted
-                .values()
-                .next()
-                .map(|failure| GraphError::Reported {
-                    cause: failure.cause.clone(),
-                })
-                .unwrap_or(GraphError::Cancelled);
-            drain.reply.reject(cause);
-        }
-        self.begin_stop_reply(graph, selected, StopReply::Forced { interrupted, reply })
+                RealizationState::Created => before.cloned(),
+                _ => None,
+            };
+        });
     }
 
     // INVARIANT: selected component
@@ -251,7 +115,9 @@ impl Operations {
         &mut self,
         graph: &Graph,
         selected: BTreeSet<usize>,
-        reply: StopReply,
+        failed: BTreeMap<usize, ComponentFailure>,
+        of_the_instance: bool,
+        reply: oneshot::Sender<GraphResult<StopReport>>,
     ) -> GraphResult<()> {
         for index in &selected {
             self.lifecycle_contexts
@@ -261,27 +127,24 @@ impl Operations {
             revision: graph.snapshot.revision,
             selected: selected.clone(),
             pending: BTreeSet::new(),
+            failed,
             outcomes: BTreeMap::new(),
             reply,
         };
         for index in selected {
             self.pending_auto_start.remove(&index);
-            update(graph, |state| {
-                state
-                    .components
-                    .get_mut(graph.nodes[index].descriptor.id())
-                    .expect("selected component")
-                    .lifecycle_requested = true;
-            });
-            if let Some(control) = self.peer_controls.get(&index) {
-                if let Err(error) = control.publish_not_ready() {
-                    log::warn!("Cannot revoke readiness for {}: {error}", control.id());
-                }
-            }
-            graph.switch_subscriber(graph.nodes[index].descriptor.id(), false);
-            self.propagated_stop.remove(&index);
-            self.failure_stop.remove(&index);
             let id = graph.nodes[index].descriptor.id();
+            // A failure from before the request for one component is acknowledged, and one
+            // that came after it stays. A stop of the instance ends none.
+            let failed = group.failed.contains_key(&index)
+                && graph.observed().components[id].failure.is_some();
+            if !failed && !of_the_instance {
+                self.failure_stop.remove(&index);
+            }
+            self.stop_again.remove(&index);
+            if !of_the_instance {
+                self.failed_before_stop.remove(&index);
+            }
             self.supersede_queued_starts(id);
             for starting in &mut self.starting {
                 if starting.pending.remove(&index) {
@@ -289,6 +152,17 @@ impl Operations {
                         .outcomes
                         .insert(id.clone(), StartOutcome::NotRequested);
                 }
+            }
+            // A stop of a component whose object is not built yet calls no hook. It says that
+            // the component is not to run (`spec/component_state.qnt`), and the build goes on.
+            if graph.observed().components[id].realization != RealizationState::Created
+                && self
+                    .active
+                    .get(&index)
+                    .is_some_and(|active| active.operation == Operation::Create)
+            {
+                group.outcomes.insert(id.clone(), StopOutcome::NotCreated);
+                continue;
             }
             if let Some(active) = self.active.get(&index) {
                 if active.operation == Operation::Start {
@@ -327,10 +201,19 @@ impl Operations {
                     }
                 };
                 if attempted {
+                    self.calls_the_clean_up_again(graph, index, 0);
                     group.pending.insert(index);
                     continue;
                 }
-                let acknowledged = acknowledge_stop(graph, id);
+                if let Some(failure) = group.failed.remove(&index) {
+                    group
+                        .outcomes
+                        .insert(id.clone(), StopOutcome::StopFailed(failure));
+                    continue;
+                }
+                let keeps_its_failure = of_the_instance
+                    && graph.observed().components[id].lifecycle == ComponentLifecycle::Failed;
+                let acknowledged = !keeps_its_failure && acknowledge_stop(graph, id);
                 let outcome = if acknowledged {
                     StopOutcome::Stopped
                 } else if graph.observed().components[id].realization != RealizationState::Created {
@@ -347,41 +230,26 @@ impl Operations {
     }
 
     pub(super) fn advance_stop(&mut self, graph: &Graph) -> GraphResult<()> {
-        let failed: BTreeMap<_, _> = self
-            .stopping
-            .iter()
-            .flat_map(|group| group.outcomes.iter())
-            .filter_map(|(id, outcome)| match outcome {
-                StopOutcome::StopFailed(failure) => Some((graph.ids[id], failure.clone())),
-                _ => None,
-            })
-            .collect();
-        let blocked = cleanup_blockers(graph, &failed.keys().copied().collect())?;
-        for group in &mut self.stopping {
-            for (&index, &producer) in &blocked {
-                if group.pending.remove(&index) {
-                    let id = graph.nodes[index].descriptor.id().clone();
-                    group
-                        .outcomes
-                        .insert(id, StopOutcome::StopFailed(failed[&producer].clone()));
-                }
-            }
-        }
         let pending: BTreeSet<_> = self
             .stopping
             .iter()
             .flat_map(|group| group.pending.iter().copied())
-            .chain(self.propagated_stop.iter().copied())
+            .chain(self.failure_stop.iter().copied())
+            .chain(self.stop_again.iter().copied())
             .collect();
         for index in graph.order.iter().copied() {
             if !pending.contains(&index) {
                 continue;
             }
             if !self.active.contains_key(&index) && !self.stop_after_abort.contains(&index) {
-                if graph.snapshot.edges.iter().any(|edge| {
-                    graph.ids[&edge.definition.to.component] == index
-                        && pending.contains(&graph.ids[&edge.definition.from.component])
-                }) {
+                // A failure stops its component at once, whatever its producers do.
+                if !self.failure_stop.contains(&index)
+                    && !self.stop_again.contains(&index)
+                    && graph.snapshot.edges.iter().any(|edge| {
+                        graph.ids[&edge.definition.to.component] == index
+                            && pending.contains(&graph.ids[&edge.definition.from.component])
+                    })
+                {
                     continue;
                 }
                 match self.launch(graph, index, Operation::Stop) {
@@ -396,97 +264,9 @@ impl Operations {
         Ok(())
     }
 
-    // INVARIANT: dependent
-    #[allow(clippy::expect_used)]
-    pub(super) fn propagate(&mut self, graph: &Graph, origin: usize) -> GraphResult<()> {
-        let mut affected = BTreeSet::from([origin]);
-        loop {
-            let before = affected.len();
-            for edge in graph.snapshot.edges.iter() {
-                if edge.policy.propagate_failure
-                    && affected.contains(&graph.ids[&edge.definition.from.component])
-                {
-                    affected.insert(graph.ids[&edge.definition.to.component]);
-                }
-                if edge.policy.fence_producer_on_failure
-                    && affected.contains(&graph.ids[&edge.definition.to.component])
-                {
-                    affected.insert(graph.ids[&edge.definition.from.component]);
-                }
-            }
-            if affected.len() == before {
-                break;
-            }
-        }
-        affected.remove(&origin);
-        for index in affected {
-            let id = graph.nodes[index].descriptor.id().clone();
-            let failure = failure(
-                GraphError::DependencyUnavailable {
-                    component: id.clone(),
-                    dependency: graph.nodes[origin].descriptor.id().clone(),
-                },
-                FailurePhase::Processing,
-            );
-            for starting in &mut self.starting {
-                if starting.pending.remove(&index)
-                    || self
-                        .active
-                        .get(&index)
-                        .is_some_and(|active| active.operation == Operation::Start)
-                {
-                    starting.outcomes.insert(
-                        id.clone(),
-                        StartOutcome::Blocked {
-                            dependencies: vec![graph.nodes[origin].descriptor.id().clone()],
-                        },
-                    );
-                }
-            }
-            let attempted = if let Some(active) = self.active.get(&index) {
-                if !active.operation.is_cleanup() {
-                    active.abort.abort();
-                    self.stop_after_abort.insert(index);
-                }
-                true
-            } else {
-                match graph.components[index].take() {
-                    Ok(lease) => lease.attempted,
-                    Err(GraphError::OperationInProgress) => true,
-                    Err(error) => return Err(error),
-                }
-            };
-            if attempted {
-                self.propagated_stop.insert(index);
-            } else {
-                // No hook is due: a dependent that is published as started
-                // only passes through Stopping.
-                super::publish_stopping_if_started(graph, &id);
-            }
-            update(graph, |state| {
-                let node = state.components.get_mut(&id).expect("dependent");
-                node.lifecycle = if attempted {
-                    ComponentLifecycle::Stopping
-                } else {
-                    ComponentLifecycle::Failed
-                };
-                node.health = ComponentHealth::Unavailable;
-                node.failure = Some(failure);
-                node.transition_time = Utc::now();
-            });
-        }
-        Ok(())
-    }
-
     pub(super) fn finish_stop(&mut self, graph: &Graph) {
-        for mut group in std::mem::take(&mut self.stopping) {
-            let waiting_for_controls = match &group.reply {
-                StopReply::Forced { interrupted, .. } => interrupted
-                    .keys()
-                    .any(|id| self.control_aborts.contains_key(&graph.ids[id])),
-                StopReply::Graceful(_) => false,
-            };
-            if !group.pending.is_empty() || waiting_for_controls {
+        for group in std::mem::take(&mut self.stopping) {
+            if !group.pending.is_empty() {
                 self.stopping.push(group);
                 continue;
             }
@@ -494,15 +274,7 @@ impl Operations {
                 .outcomes
                 .values()
                 .any(|outcome| matches!(outcome, StopOutcome::StopFailed(_)));
-            if let StopReply::Forced { interrupted, .. } = &mut group.reply {
-                let observed = graph.observed();
-                for (id, cause) in interrupted {
-                    if let Some(current) = observed.components[id].failure.as_ref() {
-                        *cause = current.clone();
-                    }
-                }
-            }
-            group.reply.send(StopReport {
+            let _ = group.reply.send(Ok(StopReport {
                 revision: group.revision,
                 summary: if failed {
                     OperationSummary::CompletedWithFailures
@@ -510,7 +282,7 @@ impl Operations {
                     OperationSummary::Completed
                 },
                 components: group.outcomes,
-            });
+            }));
             graph.state.send_replace(GraphState::Running);
         }
     }

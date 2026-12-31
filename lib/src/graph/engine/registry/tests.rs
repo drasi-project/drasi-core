@@ -14,40 +14,18 @@
 
 use super::*;
 use crate::graph::*;
-use async_trait::async_trait;
+use crate::test_fixtures::{component_id, scripted::graph_source};
+use drasi_scripted_components::Scripts;
 
-struct Idle(ComponentDescriptor);
-#[async_trait]
-impl Component for Idle {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    crate::passive_component_lifecycle!();
-}
-#[async_trait]
-impl Service for Idle {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-fn graph() -> Graph {
-    Graph::builder("registry")
-        .service(
-            ComponentName::try_new("component").unwrap(),
-            Box::new(Idle(
-                ComponentDescriptor::try_new(
-                    ComponentId::from_uuid(uuid::Uuid::from_u128(1)),
-                    vec![],
-                )
-                .unwrap(),
-            )),
-        )
-        .build()
-        .unwrap()
+/// A graph of this many scripted sources, which have the numbers from 1 as their IDs.
+fn graph(count: u128) -> Graph {
+    let builder = Graph::builder(Scripts::new().instance().as_str());
+    let builder = (1..=count).fold(builder, |builder, number| {
+        let (specification, component_type) = graph_source(component_id(number));
+        let name = ComponentName::try_new(format!("component-{number:05}")).unwrap();
+        builder.component(name, specification, component_type)
+    });
+    builder.build().unwrap()
 }
 
 #[test]
@@ -55,21 +33,8 @@ fn graph() -> Graph {
 #[allow(clippy::print_stdout)]
 fn publication_status_scaling() {
     for count in [16, 1024, 4096] {
-        let mut builder = Graph::builder("publication-scaling");
-        for index in 0..count {
-            builder = builder.service(
-                ComponentName::try_new(format!("component-{index:05}")).unwrap(),
-                Box::new(Idle(
-                    ComponentDescriptor::try_new(
-                        ComponentId::from_uuid(uuid::Uuid::from_u128(index + 1)),
-                        vec![],
-                    )
-                    .unwrap(),
-                )),
-            );
-        }
-        let graph = builder.build().unwrap();
-        let id = ComponentId::from_uuid(uuid::Uuid::from_u128(1));
+        let graph = graph(count);
+        let id = component_id(1);
         let began = std::time::Instant::now();
         for index in 0..128 {
             super::super::controller::update(&graph, |state| {
@@ -91,7 +56,7 @@ fn publication_status_scaling() {
 
 #[test]
 fn status_publication_shares_metadata_reports_and_unchanged_observations() {
-    let graph = graph();
+    let graph = graph(1);
     super::super::controller::update(&graph, |state| {
         state.deployment = Some(Arc::new(DeploymentReport {
             revision: state.revision,
@@ -107,9 +72,9 @@ fn status_publication_shares_metadata_reports_and_unchanged_observations() {
     });
     let before = graph.registry.borrow().clone();
     let inspection = graph.inspector.snapshot();
-    let id = crate::test_fixtures::component_id(1);
+    let id = component_id(1);
     super::super::controller::update(&graph, |state| {
-        state.components.get_mut(&id).unwrap().health = ComponentHealth::Healthy;
+        state.components.get_mut(&id).unwrap().health = ComponentHealth::Degraded;
     });
     let after = graph.registry.borrow().clone();
     assert_eq!(
@@ -118,20 +83,13 @@ fn status_publication_shares_metadata_reports_and_unchanged_observations() {
     );
     assert_eq!(
         after.observed.components[&id].health,
-        ComponentHealth::Healthy
+        ComponentHealth::Degraded
     );
     assert!(Arc::ptr_eq(&before.desired, &after.desired));
     assert!(Arc::ptr_eq(
         &inspection.desired,
         &graph.inspector.snapshot().desired
     ));
-    assert!(before.configurations.ptr_eq(&after.configurations));
-    assert!(before.query_apis.ptr_eq(&after.query_apis));
-    assert!(before
-        .source_schema_readers
-        .ptr_eq(&after.source_schema_readers));
-    assert!(before.output_readers.ptr_eq(&after.output_readers));
-    assert!(before.primary_ports.ptr_eq(&after.primary_ports));
     assert!(before.resources.ptr_eq(&after.resources));
     assert!(before
         .observed
@@ -151,12 +109,12 @@ fn status_publication_shares_metadata_reports_and_unchanged_observations() {
 #[tokio::test]
 async fn component_waits_require_the_coherent_registry_publication() {
     for (started, unpublished_component) in [(false, true), (true, true), (true, false)] {
-        let mut graph = graph();
+        let mut graph = graph(1);
         let observed = graph.observed.clone();
         let registry = graph.registry.clone();
         let run = graph.start().unwrap();
         let control = run.control();
-        let id = crate::test_fixtures::component_id(1);
+        let id = component_id(1);
         let handle = control.component_handle_by_id(&id).unwrap();
         if unpublished_component {
             let mut prior = (*control.registry_snapshot().observed).clone();
@@ -191,7 +149,7 @@ async fn component_waits_require_the_coherent_registry_publication() {
 
 #[tokio::test]
 async fn dropping_a_run_publishes_cleanup_observations_to_the_host_registry() {
-    let mut graph = graph();
+    let mut graph = graph(1);
     let mut run = Box::pin(graph.start().unwrap());
     let control = run.control();
     tokio::select! {

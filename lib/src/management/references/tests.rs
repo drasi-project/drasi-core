@@ -4,6 +4,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::definition::TelemetryProfileName;
 
 /// Declarations whose environment variables start with `prefix`, unique
 /// to each test.
@@ -94,11 +95,6 @@ fn an_expression_is_a_whole_reference_or_text_with_parameters() {
     assert!(evaluate("${secret:KEY}", &run)
         .unwrap_err()
         .contains("only inside a `config` block"));
-    // A nested value keeps every reference but its parameters.
-    assert_eq!(
-        fill_parameters("${env:HOST}/${param:NAME} $${env:X}", &run),
-        Ok(json!("${env:HOST}/east $${env:X}"))
-    );
 }
 
 #[test]
@@ -107,13 +103,12 @@ fn a_resolved_value_is_converted_to_the_setting_s_type() {
     assert_eq!(convert::<u64>(&json!(64)), Ok(64));
     assert_eq!(convert::<bool>(&json!(" true ")), Ok(true));
     assert_eq!(
-        convert::<d::Retention>(&json!("pruneOldest")),
-        Ok(d::Retention::PruneOldest)
+        convert::<TelemetryProfileName>(&json!("basic")),
+        Ok(TelemetryProfileName::Basic)
     );
     assert!(convert::<u64>(&json!("lots"))
         .unwrap_err()
         .starts_with("resolves to \"lots\""));
-    assert!(positive(&json!("0")).unwrap_err().contains("at least 1"));
     assert_eq!(coerce(json!("7"), Some("integer")), json!(7));
     assert_eq!(coerce(json!("7"), None), json!("7"));
 }

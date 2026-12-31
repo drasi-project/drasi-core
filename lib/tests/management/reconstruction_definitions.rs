@@ -1,139 +1,213 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use fixture_support::FixtureGraphBuilderExt as _;
+use crate::support::query::Plugins;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::Result;
-use async_trait::async_trait;
-use drasi_lib::graph::*;
+use drasi_core::graph::InMemoryStateStore;
+use drasi_lib::{
+    definition::{ExportOptions, GraphDefinition, GraphDefinitionExt},
+    DrasiLib,
+};
+use drasi_scripted_components::{ScriptedReaction, ScriptedSource, Scripts, With};
 use serde_json::json;
 
-struct Inspectable(ComponentDescriptor);
+use super::component_creation_identity::{Store, StoreOwner};
+use super::new_data_path::{builder, settle};
+use crate::support::definition::host_resources;
 
-#[async_trait]
-impl Component for Inspectable {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
+/// The instance `scripts` over `store`, in a program that may not have the kind of its
+/// source and the secret.
+async fn with_a_secret(scripts: &Scripts, store: &Arc<Store>, kind: bool) -> Result<DrasiLib> {
+    let mut program = DrasiLib::builder()
+        .with_id(scripts.instance().as_str())
+        .with_configuration_store(Arc::new(StoreOwner(store.clone())));
+    if kind {
+        let vault = host_resources().with_secret("secrets", "password", PRIVATE);
+        program = program
+            .with_component::<ScriptedSource>()
+            .with_plugins(&Plugins::new(Arc::new(vault)));
     }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    fn configuration(&self) -> Result<serde_json::Value> {
-        Ok(json!({"setting":"inspectable, not a reconstruction recipe"}))
-    }
-    drasi_lib::passive_component_lifecycle!();
+    Ok(program.build().await?)
 }
 
-#[async_trait]
-impl Service for Inspectable {
-    async fn run(&mut self) -> Result<()> {
-        std::future::pending().await
-    }
+const PRIVATE: &str = "resolved-private-value";
+const WITH_A_SECRET: &str = "
+version: 1
+secretStores:
+  secrets: { kind: drasi.secret-store/application }
+sources:
+  source: { kind: test.source/scripted, config: { password: '${secret:password}' } }
+";
+
+/// The passwords that the objects of the source were built with.
+fn passwords(scripts: &Scripts) -> Vec<Option<String>> {
+    let calls = scripts.script("source").calls().into_iter();
+    calls
+        .filter_map(|call| match call.with {
+            With::Build { settings, .. } => Some(settings.password),
+            _ => None,
+        })
+        .map(|password| password.map(|password| password.reveal().to_owned()))
+        .collect()
 }
 
+/// A program that does not have the kind keeps the entry as it is, and one that has it
+/// again builds the source from the entry.
 #[tokio::test]
-async fn inspectable_objects_are_not_promoted_to_empty_factory_recipes() -> Result<()> {
-    let id = fixture_support::component_id(755);
-    let mut graph = Graph::builder("recipes")
-        .fixture_service(Box::new(Inspectable(ComponentDescriptor::try_new(
-            id.clone(),
-            Vec::new(),
-        )?)))
-        .build()?;
-    let snapshot = graph.configuration_snapshot()?;
-    assert!(matches!(
-        &snapshot.configurations[&id],
-        CapturedComponentConfiguration::Available { values }
-            if values["setting"] == "inspectable, not a reconstruction recipe"
-    ));
-    let error = snapshot
-        .reconstructible_topology()
-        .expect_err("no factory identity");
-    assert!(error.to_string().contains("inspectable"), "{error}");
-    assert!(matches!(
-        snapshot.topology.components[0].construction,
-        ComponentConstruction::External { .. }
-    ));
-    graph.dispose().await?;
-    Ok(())
-}
+async fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> Result<()> {
+    let (scripts, store) = (Scripts::new(), Arc::new(Store::default()));
+    let core = with_a_secret(&scripts, &store, true).await?;
+    core.apply(GraphDefinition::from_yaml(WITH_A_SECRET)?)
+        .await?;
+    core.start().await?;
+    settle(&core).await?;
+    assert_eq!(passwords(&scripts), [Some(PRIVATE.to_owned())]);
+    let accepted = core.configuration()?.desired;
+    let exported = core.export_definition(ExportOptions::default()).await?;
+    let exported = exported.to_yaml();
+    assert!(exported.contains("${secret:password}"), "{exported}");
+    assert!(!exported.contains(PRIVATE));
+    core.shutdown().await.result?;
 
-#[test]
-fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> Result<()> {
-    let mut topology = drasi_lib::management::DesiredInstance::default().topology;
-    let id = fixture_support::component_id(77);
-    let secret = ResourceId::try_new("secrets")?;
-    let descriptor = ComponentDescriptor::try_new(id.clone(), Vec::new())?;
-    topology.components.push(DesiredComponent {
-        name: ComponentName::try_new("source")?,
-        descriptor: descriptor.clone(),
-        role: ComponentRole::Service,
-        completion: None,
-        streams: BTreeMap::new(),
-        lifecycle: LifecyclePolicy::default(),
-        input_merge: InputMergePolicy::default(),
-        construction: ComponentConstruction::Factory(ComponentSpecification {
-            descriptor,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: ImplementationIdentity::try_new("unavailable.service/source", "17")?,
-            configuration_version: 4,
-            configuration: BTreeMap::from([(
-                Arc::from("password"),
-                ConfigurationValue::Reference {
-                    resource: secret.clone(),
-                    key: "secret:password".into(),
-                    secret: true,
-                },
-            )]),
-            dependencies: BTreeMap::new(),
-        }),
-    });
-    topology.resources.push(ResourceSpecification {
-        id: secret.clone(),
-        purpose: ResourcePurpose::SecretStore,
-        ownership: ResourceOwnership::Graph,
-        binding: "configuration".into(),
-    });
-    topology
-        .resource_configurations
-        .insert(secret, ResourceEntry::Configuration {});
-    let snapshot = GraphConfigurationSnapshot {
-        topology: topology.clone(),
-        configurations: BTreeMap::from([(
-            id,
-            CapturedComponentConfiguration::Available {
-                values: json!({"password":"resolved-private-value"}),
-            },
-        )]),
-    };
-    let exported = snapshot.reconstructible_topology()?;
-    assert_eq!(exported, topology);
-    let serialized = serde_json::to_string(&exported)?;
+    let core = with_a_secret(&scripts, &store, false).await?;
+    let kept = core.configuration()?.desired;
+    assert_eq!(kept, accepted);
+    let serialized = serde_json::to_string(&kept)?;
+    assert!(serialized.contains("test.source/scripted"));
     assert!(serialized.contains("secret:password"));
-    assert!(!serialized.contains("resolved-private-value"));
+    assert!(!serialized.contains(PRIVATE));
+    core.shutdown().await.result?;
+
+    let core = with_a_secret(&scripts, &store, true).await?;
+    core.start().await?;
+    settle(&core).await?;
+    assert_eq!(passwords(&scripts), vec![Some(PRIVATE.to_owned()); 2]);
+    core.shutdown().await.result?;
     Ok(())
 }
 
-#[test]
-fn opaque_resources_remain_external_even_with_descriptive_bindings() -> Result<()> {
-    let mut topology = drasi_lib::management::DesiredInstance::default().topology;
-    topology.resources.push(ResourceSpecification {
-        id: ResourceId::try_new("database")?,
-        purpose: ResourcePurpose::StateStore,
-        ownership: ResourceOwnership::Borrowed,
-        binding: "rocksdb:/not-a-construction-recipe".into(),
-    });
-    let snapshot = GraphConfigurationSnapshot {
-        topology,
-        configurations: BTreeMap::new(),
+/// Unit rule 26: a host can export its configuration at any point.
+#[tokio::test]
+async fn an_unavailable_implementation_is_in_the_export() -> Result<()> {
+    let (scripts, store) = (Scripts::new(), Arc::new(Store::default()));
+    let core = with_a_secret(&scripts, &store, true).await?;
+    core.apply(GraphDefinition::from_yaml(WITH_A_SECRET)?)
+        .await?;
+    settle(&core).await?;
+    let exported = core.export_definition(ExportOptions::default()).await?;
+    core.shutdown().await.result?;
+
+    let core = with_a_secret(&scripts, &store, false).await?;
+    let again = core.export_definition(ExportOptions::default()).await?;
+    assert_eq!(again.to_yaml(), exported.to_yaml());
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// The export of an instance whose program has no plugin for `email` has its entry as it was
+/// accepted, and an instance built from that export by a program with the plugin has the
+/// same components.
+#[tokio::test]
+async fn an_export_without_a_plugin_builds_the_same_components() -> Result<()> {
+    const TEXT: &str = "
+version: 1
+secretStores:
+  secrets: { kind: drasi.secret-store/application }
+sources:
+  orders: { kind: test.source/scripted }
+reactions:
+  email:
+    kind: test.reaction/scripted
+    bootstrap: none
+    inputs: [orders]
+    config: { password: '${secret:password}', setting: { to: all } }
+";
+    let store = Arc::new(Store::default());
+    let program = |scripts: &Scripts, email: bool| {
+        let vault = host_resources().with_secret("secrets", "password", PRIVATE);
+        let program = DrasiLib::builder()
+            .with_id(scripts.instance().as_str())
+            .with_component::<ScriptedSource>()
+            .with_plugins(&Plugins::new(Arc::new(vault)));
+        if email {
+            program.with_component::<ScriptedReaction>()
+        } else {
+            program
+        }
     };
-    let error = snapshot
-        .reconstructible_topology()
-        .expect_err("binding is not a recipe");
-    assert!(error.to_string().contains("database"), "{error}");
+    let scripts = Scripts::new();
+    let stored = || Arc::new(StoreOwner(store.clone()));
+    let core = program(&scripts, true)
+        .with_configuration_store(stored())
+        .build()
+        .await?;
+    core.apply(GraphDefinition::from_yaml(TEXT)?).await?;
+    core.start().await?;
+    settle(&core).await?;
+    let accepted = core.export_definition(ExportOptions::default()).await?;
+    core.shutdown().await.result?;
+
+    let core = program(&scripts, false)
+        .with_configuration_store(stored())
+        .build()
+        .await?;
+    let exported = core.export_definition(ExportOptions::default()).await?;
+    core.shutdown().await.result?;
+    let text = exported.to_yaml();
+    let email = &exported.reactions["email"];
+    assert_eq!(email, &accepted.reactions["email"]);
+    let config = serde_json::to_value(&email.config)?;
+    assert_eq!(
+        config,
+        json!({ "password": "${secret:password}", "setting": { "to": "all" } })
+    );
+    assert!(!text.contains(PRIVATE), "{text}");
+
+    let scripts = Scripts::new();
+    let core = program(&scripts, true).build().await?;
+    core.apply(GraphDefinition::from_yaml(&text)?).await?;
+    core.start().await?;
+    settle(&core).await?;
+    let again = core.export_definition(ExportOptions::default()).await?;
+    assert_eq!(again.to_yaml(), accepted.to_yaml());
+    assert_eq!(core.needs_fixing().await?, []);
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// The program gives the store `database`. An export names it and has no way to make it,
+/// so another instance waits until its program gives the store too.
+#[tokio::test]
+async fn opaque_resources_remain_external_even_with_descriptive_bindings() -> Result<()> {
+    let text = "
+version: 1
+sources:
+  orders: { kind: test.source/scripted, stateStore: database, config: { accepts: [stateStore] } }
+";
+    let core = builder(&Scripts::new(), text)
+        .with_state_store("database", Arc::new(InMemoryStateStore))
+        .build()
+        .await?;
+    core.start().await?;
+    settle(&core).await?;
+    let exported = core.export_definition(ExportOptions::default()).await?;
+    core.shutdown().await.result?;
+    let text = exported.to_yaml();
+    assert!(text.contains("stateStore: database"), "{text}");
+    assert!(!text.contains("stateStores"), "{text}");
+
+    let core = builder(&Scripts::new(), &text).build().await?;
+    core.start().await?;
+    settle(&core).await?;
+    let causes = core.needs_fixing().await?;
+    assert!(
+        matches!(causes.as_slice(), [cause] if cause.component == "orders"
+            && cause.problem.to_string().contains("database")),
+        "{causes:?}"
+    );
+    core.shutdown().await.result?;
     Ok(())
 }

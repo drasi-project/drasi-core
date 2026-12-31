@@ -1,13 +1,96 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Component entries written in code, for DrasiLib's builder
-//! (`with_source`, `with_continuous_model`, `with_reaction`).
+//! Component entries and the choice for the whole graph written in code, for
+//! DrasiLib's builder (`with_source`, `with_continuous_model`,
+//! `with_reaction`, `with_graph`).
 
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{ComponentEntry, InputEntry};
+use super::{
+    BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, GraphEntry, GraphKind,
+    InputEntry,
+};
+
+/// The kind of the input of the program.
+const PROGRAM_INPUT_KIND: &str = "drasi.source/application";
+
+/// What a component with inputs starts from: `bootstrap` of its entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Bootstrap {
+    /// What each of its inputs holds now.
+    #[default]
+    Inputs,
+    /// Nothing: it gets only what is sent from now on.
+    None,
+    /// The data of the bootstrap provider with this name.
+    Provider(String),
+}
+
+impl From<Bootstrap> for BootstrapEntry {
+    fn from(bootstrap: Bootstrap) -> Self {
+        match bootstrap {
+            Bootstrap::Inputs => Self::Mode(BootstrapMode::Inputs),
+            Bootstrap::None => Self::Mode(BootstrapMode::None),
+            Bootstrap::Provider(provider) => Self::Provider(BootstrapProvider { provider }),
+        }
+    }
+}
+
+/// The one choice for the whole graph, `graph` of a definition, written in
+/// code.
+///
+/// It is the definition's [`GraphEntry`]. DrasiLib's `build` reports its
+/// problems, with those of the rest of the definition.
+///
+/// ```
+/// use drasi_contracts::definition::{Graph, GraphEntry};
+///
+/// let graph = GraphEntry::from(Graph::logged("disk").steps_behind(100));
+/// assert_eq!(graph.state_store.as_deref(), Some("disk"));
+/// assert_eq!(graph.steps_behind, Some(100));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub struct Graph {
+    entry: GraphEntry,
+}
+
+impl Graph {
+    /// A memory graph, which stores none of the data that flows: what a
+    /// definition without `graph` is.
+    pub fn memory() -> Self {
+        Self {
+            entry: GraphEntry::default(),
+        }
+    }
+
+    /// A logged graph, which stores all of the data that flows, and the data
+    /// of every component, in the state store with the name `state_store`.
+    pub fn logged(state_store: impl Into<String>) -> Self {
+        Self {
+            entry: GraphEntry {
+                kind: GraphKind::Logged,
+                state_store: Some(state_store.into()),
+                steps_behind: None,
+            },
+        }
+    }
+
+    /// Sets how many steps the store of a logged graph may be behind the
+    /// graph. Default 0: every step is stored as it happens.
+    pub fn steps_behind(mut self, steps: u64) -> Self {
+        self.entry.steps_behind = Some(steps);
+        self
+    }
+}
+
+impl From<Graph> for GraphEntry {
+    fn from(graph: Graph) -> Self {
+        graph.entry
+    }
+}
 
 /// One component of a graph definition, written in code: its kind, settings
 /// and inputs. A plugin's settings struct, generated from its schema (the
@@ -52,6 +135,12 @@ impl Entry {
         }
     }
 
+    /// The input of the program: a source that sends what the program gives it with
+    /// `DrasiLib::input`.
+    pub fn program_input() -> Self {
+        Self::kind(PROGRAM_INPUT_KIND)
+    }
+
     /// Sets the factory's implementation version, needed only when more
     /// than one version of the kind is registered.
     pub fn version(mut self, version: impl Into<String>) -> Self {
@@ -92,10 +181,16 @@ impl Entry {
         self
     }
 
-    /// Adds an input: a producer's name, or `name.port`. Inputs are read in
+    /// Adds an input: the name of a producer. Inputs are read in
     /// the order they are added.
     pub fn input(mut self, producer: impl Into<String>) -> Self {
         self.entry.inputs.push(InputEntry::Name(producer.into()));
+        self
+    }
+
+    /// Sets what the component starts from. Default: [`Bootstrap::Inputs`].
+    pub fn bootstrap(mut self, bootstrap: Bootstrap) -> Self {
+        self.entry.bootstrap = Some(bootstrap.into());
         self
     }
 

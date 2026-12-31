@@ -12,12 +12,7 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
-use tracing_subscriber::{
-    filter::{filter_fn, FilterExt},
-    layer::Filter,
-    registry::LookupSpan,
-    EnvFilter,
-};
+use tracing_subscriber::EnvFilter;
 
 pub const TELEMETRY_TARGET: &str = "drasi::telemetry";
 
@@ -37,10 +32,9 @@ pub struct TelemetryOptions {
     link_limits: TraceLinkLimits,
     plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
-    /// Whether the host gave the settings or the link limits, which then
-    /// override an instance's stored `telemetry`.
+    /// Whether the host gave the settings, which then override an instance's
+    /// stored `telemetry`.
     settings_given: bool,
-    link_limits_given: bool,
 }
 
 impl From<TelemetrySettings> for TelemetryOptions {
@@ -90,12 +84,6 @@ impl TelemetryOptions {
         self
     }
 
-    pub fn with_trace_link_limits(mut self, limits: TraceLinkLimits) -> Self {
-        self.link_limits = limits;
-        self.link_limits_given = true;
-        self
-    }
-
     /// Takes each setting the host did not give from an instance's stored
     /// `telemetry`; what the host gave wins, for this process only.
     pub(crate) fn with_stored(
@@ -110,7 +98,7 @@ impl TelemetryOptions {
         if self.trace_directives.is_none() {
             self.trace_directives = trace_directives;
         }
-        if let (false, Some(limits)) = (self.link_limits_given, link_limits) {
+        if let Some(limits) = link_limits {
             self.link_limits = limits;
         }
         self
@@ -155,10 +143,6 @@ impl TelemetryOptions {
             .map_err(|error| {
                 TelemetryError::Invalid(format!("invalid trace directives: {error}"))
             })?;
-        let handled_branch = policy
-            .handled_branch_limits()
-            .map(HandledBranchTracker::new)
-            .transpose()?;
         Ok(GraphTelemetry {
             policy,
             scope,
@@ -168,7 +152,6 @@ impl TelemetryOptions {
             link_limits,
             plugin_spans: self.plugin_spans.clone(),
             plugin_limits,
-            handled_branch,
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
         })
@@ -185,18 +168,16 @@ pub struct GraphTelemetry {
     link_limits: TraceLinkLimits,
     plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
-    handled_branch: Option<Arc<HandledBranchTracker>>,
     owners: Arc<Mutex<BTreeMap<drasi_contracts::ComponentId, Arc<super::ComponentObservations>>>>,
     component_names: Arc<Mutex<ComponentNames>>,
 }
 
 /// `drasi.component.info` series: the current name gauge per component, plus
-/// the components and queue edges already warned about a failed registration.
+/// the components already warned about a failed registration.
 #[derive(Debug, Default)]
 struct ComponentNames {
     current: BTreeMap<drasi_contracts::ComponentId, (String, Option<metrics::Gauge>)>,
     warned: std::collections::BTreeSet<drasi_contracts::ComponentId>,
-    warned_edges: std::collections::BTreeSet<(String, String, String)>,
 }
 
 // Teardown paths that never dispose the graph still retire its names once the
@@ -222,7 +203,6 @@ impl Default for GraphTelemetry {
             link_limits: TraceLinkLimits::default(),
             plugin_spans: None,
             plugin_limits: TelemetryLimits::default(),
-            handled_branch: None,
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
         }
@@ -287,51 +267,6 @@ impl GraphTelemetry {
         });
     }
 
-    /// Registers `drasi.queue.edge_info` for one graph edge bound to a physical
-    /// queue and sets it to one. Like component names, this is metadata: a
-    /// registration failure is logged once per edge and yields a no-op gauge.
-    pub(crate) fn queue_edge_info(&self, queue_id: &str, from: &str, to: &str) -> metrics::Gauge {
-        let registered = self
-            .register(
-                drasi_contracts::telemetry::metric_names::QUEUE_EDGE_INFO,
-                vec![
-                    ("queue_id".into(), queue_id.into()),
-                    ("from_component_id".into(), from.into()),
-                    ("to_component_id".into(), to.into()),
-                ],
-            )
-            .and_then(RegisteredMetric::gauge);
-        match registered {
-            Ok(gauge) => {
-                gauge.set(1.0);
-                gauge
-            }
-            Err(error) => {
-                let first = self.component_names.lock_recover().warned_edges.insert((
-                    queue_id.into(),
-                    from.into(),
-                    to.into(),
-                ));
-                if first {
-                    log::warn!(
-                        "Omitting drasi.queue.edge_info for queue {queue_id} ({from} -> {to}): {error}"
-                    );
-                }
-                metrics::Gauge::noop()
-            }
-        }
-    }
-    pub fn handled_branch_diagnostics(&self) -> Result<Option<HandledBranchDiagnostics>> {
-        self.handled_branch
-            .as_ref()
-            .map(|tracker| tracker.diagnostics())
-            .transpose()
-    }
-
-    pub(crate) fn handled_branch_tracker(&self) -> Option<&Arc<HandledBranchTracker>> {
-        self.handled_branch.as_ref()
-    }
-
     pub(crate) fn resource_binding(
         &self,
         instance: &str,
@@ -353,7 +288,7 @@ impl GraphTelemetry {
         let mut config = self.clone();
         config.owners = Arc::new(Mutex::new(BTreeMap::new()));
         // Resource lifetimes use the shared fence, without registering synthetic
-        // component calls/up/queue measurements or publishing another graph node.
+        // component calls/up measurements or publishing another graph node.
         let mut owner = super::ComponentObservations::new(GraphTelemetry::default(), generation)?;
         Arc::get_mut(&mut owner)
             .ok_or_else(|| {
@@ -427,11 +362,7 @@ impl GraphTelemetry {
         Ok(owner)
     }
 
-    pub(crate) fn publish_components(
-        &self,
-        observed: &crate::graph::ObservedGraph,
-        readiness: Option<&crate::graph::ControlPlane>,
-    ) {
+    pub(crate) fn publish_components(&self, observed: &crate::graph::ObservedGraph) {
         let mut owners = self.owners.lock_recover();
         owners.retain(|id, owner| {
             let current = observed
@@ -443,8 +374,7 @@ impl GraphTelemetry {
                     component.lifecycle == crate::graph::ComponentLifecycle::Running
                         && component.started
                         && !component.exhausted
-                        && component.failure.is_none()
-                        && readiness.is_none_or(|plane| plane.is_ready(id, component.generation)),
+                        && component.failure.is_none(),
                 );
                 true
             } else {
@@ -475,25 +405,6 @@ impl GraphTelemetry {
             scope: self.scope.as_ref().map(|scope| scope.scoped(component)),
             ..self.clone()
         }
-    }
-
-    /// Apply only to an operation-span collection layer, never to the whole
-    /// subscriber or component-log layer. This filter intentionally rejects events.
-    pub fn operation_filter<S>(&self) -> impl Filter<S> + Send + Sync + 'static
-    where
-        S: tracing::Subscriber + for<'a> LookupSpan<'a>,
-    {
-        let policy = self.policy.clone();
-        filter_fn(move |metadata| {
-            metadata.is_span()
-                && ((metadata.target() == TELEMETRY_TARGET && policy.allows_span(metadata.name()))
-                    || (metadata.target() != TELEMETRY_TARGET
-                        && metadata.name() != "graph_component"
-                        && policy.tracing_enabled()
-                        && ExecutionScope::current_plugin_telemetry()
-                            .is_some_and(|binding| binding.config().tracing)))
-        })
-        .and(self.filter.as_ref().clone())
     }
 }
 

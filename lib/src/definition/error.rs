@@ -10,7 +10,7 @@ use std::fmt;
 pub struct DefinitionIssue {
     /// Where the problem is, as a path of keys and list indices, for example
     /// `continuousModels.late-orders.config.query` or
-    /// `reactions.notify.inputs[1].as`. Empty for the document itself.
+    /// `reactions.notify.inputs[1].toPort`. Empty for the document itself.
     pub location: String,
     /// What is wrong.
     pub message: String,

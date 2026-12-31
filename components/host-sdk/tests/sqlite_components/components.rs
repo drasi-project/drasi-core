@@ -612,19 +612,6 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                     == ["id", "value"],
                 "source configuration fields were exposed as data columns"
             );
-            let merged = core.graph().await?.schema;
-            anyhow::ensure!(
-                merged
-                    .nodes
-                    .get("items")
-                    .is_some_and(|node| node.sources.contains(
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-00000000004d"
-                        )
-                        .expect("fixture UUID")
-                    )),
-                "SQLite was omitted from public graph schema"
-            );
             let tables: Value = client
                 .get(format!("{url}/api/tables"))
                 .send()

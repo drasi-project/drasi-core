@@ -42,10 +42,31 @@ pub enum Step {
         /// The operation.
         operation: ComponentOperation,
     },
-    /// A connection was bound: its pipe was installed between its endpoints.
+    /// The new object of a component has taken the place of the old one, which waits for its
+    /// `dispose`.
+    Exchanged {
+        /// The component.
+        component: ComponentId,
+        /// Which object came, and what becomes of the one that it replaced.
+        exchange: Exchange,
+    },
+    /// The open all-or-nothing change has ended as applied: the objects that were kept go.
+    ChangeEnded,
+    /// A connection was bound.
     Bound(EdgeDefinition),
     /// A bound connection was unbound at a commit.
     Unbound(EdgeDefinition),
+}
+
+/// What an exchange did with the two objects of a component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exchange {
+    /// A new object came, and the old one goes.
+    New,
+    /// A new object came with an open change, and the old one is kept until that ends.
+    KeepsTheOld,
+    /// The change is put back: the kept object came back, and the one of the change goes.
+    ComesBack,
 }
 
 /// A component operation the controller launches.
@@ -53,6 +74,13 @@ pub enum Step {
 pub enum ComponentOperation {
     /// Construct and initialize a new object.
     Create,
+    /// Construct and initialize a new object beside the active one.
+    Stage,
+    /// Dispose of the object beside the active one.
+    Discard {
+        /// It was the active one before; else it has never been.
+        replaced: bool,
+    },
     /// Apply an accepted update to the existing object.
     Reconfigure,
     /// Start it.
@@ -71,8 +99,10 @@ pub struct CommittedPlan {
     pub revision: u64,
     /// New components.
     pub create: BTreeSet<ComponentId>,
-    /// Components rebuilt as new objects.
+    /// Components whose object goes before the next one is built.
     pub replace: BTreeSet<ComponentId>,
+    /// Components whose new object is built beside the one that they have.
+    pub beside: BTreeSet<ComponentId>,
     /// Components updated on their existing objects.
     pub update: BTreeSet<ComponentId>,
     /// Components removed.
@@ -84,26 +114,21 @@ pub struct CommittedPlan {
     /// Components whose name changed, and nothing else that rebuilds them.
     pub renamed: BTreeSet<ComponentId>,
     /// Components whose graph-held metadata (lifecycle policy, input merge,
-    /// readiness, control connections, subscriptions, provided resources,
-    /// plugin identity or recovery requirement) changed without a rebuild.
+    /// provided resources or
+    /// plugin identity) changed without a rebuild.
     pub metadata: BTreeSet<ComponentId>,
     /// Connections (re)bound: new ones and existing ones whose binding is
     /// rebuilt.
     pub rebind: BTreeSet<EdgeDefinition>,
     /// Connections removed.
     pub unbind: BTreeSet<EdgeDefinition>,
-    /// Existing connections whose pipe or policy changed in place, without
+    /// Existing connections whose policy changed in place, without
     /// rebinding.
     pub relink: BTreeSet<EdgeDefinition>,
     /// Resources (re)constructed.
     pub resources: BTreeSet<ResourceId>,
     /// Resources removed.
     pub remove_resources: BTreeSet<ResourceId>,
-    /// Components of a recovery domain a verified drain retired, which the
-    /// commit builds again.
-    pub retired: BTreeSet<ComponentId>,
-    /// Resources of a recovery domain a verified drain retired.
-    pub retired_resources: BTreeSet<ResourceId>,
 }
 
 impl CommittedPlan {
@@ -117,33 +142,16 @@ impl CommittedPlan {
                 || self.remove.contains(id)
         };
         type Links<'t> = (
-            BTreeSet<(ComponentId, ComponentId)>,
-            bool,
             Option<&'t BTreeSet<ResourceId>>,
             Option<&'t crate::graph::PluginIdentity>,
-            String,
         );
         fn links<'t>(topology: &'t DesiredTopology, id: &ComponentId) -> Links<'t> {
-            let subscriptions: BTreeSet<_> = topology
-                .subscriptions
-                .iter()
-                .filter(|(_, to)| to == id)
-                .cloned()
-                .collect();
-            let recovery: Vec<_> = topology
-                .recovery_requirements
-                .iter()
-                .filter(|requirement| &requirement.subscriber == id)
-                .collect();
             (
-                subscriptions,
-                topology.readiness_required.contains(id),
                 topology
                     .component_resources
                     .get(id)
                     .filter(|resources| !resources.is_empty()),
                 topology.component_plugins.get(id),
-                format!("{recovery:?}"),
             )
         }
         for node in &new.components {
@@ -155,9 +163,7 @@ impl CommittedPlan {
                 self.renamed.insert(id.clone());
             }
             if !rebuilt(id)
-                && (before.lifecycle != node.lifecycle
-                    || before.input_merge != node.input_merge
-                    || links(old, id) != links(new, id))
+                && (before.lifecycle != node.lifecycle || links(old, id) != links(new, id))
             {
                 self.metadata.insert(id.clone());
             }

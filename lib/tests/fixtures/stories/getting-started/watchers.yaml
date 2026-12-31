@@ -1,0 +1,39 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Getting Started, step 6: the query that finds who has been silent. With it, one reaction
+# for each query, which begins again when its query does.
+version: 1
+
+continuousModels:
+  inactive-senders:
+    kind: drasi.continuous-model/query
+    inputs: [my-postgres]
+    config:
+      query: |
+        MATCH (m:Message)
+        WITH m.From AS MessageFrom, max(drasi.changeDateTime(m)) AS LastMessageTimestamp
+        WHERE LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 })
+          OR drasi.trueLater(
+            LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }),
+            LastMessageTimestamp + duration({ seconds: 20 })
+          )
+        RETURN MessageFrom, LastMessageTimestamp
+      result: { label: InactiveSender }
+
+reactions:
+  of-all-messages:
+    kind: test.reaction/scripted
+    inputs: [all-messages]
+  of-hello-world-senders:
+    kind: test.reaction/scripted
+    inputs: [hello-world-senders]
+  of-message-counts:
+    kind: test.reaction/scripted
+    inputs: [message-counts]
+  of-inactive-senders:
+    kind: test.reaction/scripted
+    inputs: [inactive-senders]
+  of-messages-with-location:
+    kind: test.reaction/scripted
+    inputs: [messages-with-location]

@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use drasi_contracts::definition::UNKNOWN_KEY;
 use serde_json::Value;
 
 use super::error::Location;
@@ -82,8 +83,9 @@ impl GraphDefinitionExt for GraphDefinition {
 }
 
 /// The sections of a definition in the order of 3.1.
-const SECTIONS: [&str; 13] = [
+const SECTIONS: [&str; 14] = [
     "version",
+    "graph",
     "parameters",
     "instance",
     "defaults",
@@ -97,9 +99,6 @@ const SECTIONS: [&str; 13] = [
     "reactions",
     "services",
 ];
-
-/// The message `check_structure` gives a key the format does not have.
-const UNKNOWN_KEY: &str = "unknown key";
 
 /// How a document is loaded.
 #[derive(Debug, Clone, Default)]
@@ -145,7 +144,7 @@ pub(crate) fn load_value(
             // is reported as it is.
             Some(Value::String(text))
                 if drasi_contracts::definition::holds_reference(text)
-                    && issue.message != UNKNOWN_KEY =>
+                    && !issue.message.starts_with(UNKNOWN_KEY) =>
             {
                 let field = issue
                     .pointer

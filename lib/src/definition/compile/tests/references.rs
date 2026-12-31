@@ -111,7 +111,6 @@ continuousModels:
     config:
       token: ${env:TOKEN:-open}
       query: ${secret:QUERY}
-      inputs: []
 "#,
     )
     .unwrap_err();
@@ -120,10 +119,6 @@ continuousModels:
     assert!(refused_at(&error, "continuousModels.late.config.token")
         .contains("cannot take a reference with a default"));
     assert!(refused_at(&error, "continuousModels.late.config.query").contains("is ambiguous"));
-    assert_eq!(
-        refused_at(&error, "continuousModels.late.config.inputs"),
-        "`inputs` is a derived setting (`inputs`): DrasiLib fills it in from the graph, and an author never writes it"
-    );
     // A secret store's own settings reference only the environment, whichever
     // store a secret reference names: the Host refuses any other.
     for store in ["b", "c"] {
@@ -136,7 +131,7 @@ continuousModels:
         );
     }
     assert!(
-        error.issues.len() >= 7,
+        error.issues.len() >= 6,
         "every problem is reported: {error}"
     );
 }
@@ -164,16 +159,126 @@ fn a_reference_to_an_absent_secret_store_is_bound_by_id() {
     );
 }
 
+/// `port` can be left out, so the schema of its value has two types.
 #[test]
-fn a_setting_the_ports_derive_from_takes_no_reference() {
-    let message = refusal(
-        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {late: \"${env:LATE}\"}}\n",
-        "sources.orders.config.late",
+fn an_environment_value_fills_a_number_that_can_be_left_out() {
+    // This variable is this test's own; nextest runs it in its own process.
+    std::env::set_var("DRASI_REFERENCE_TEST_PORT", "5432");
+    let desired = compile_yaml(
+        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {port: \"${env:DRASI_REFERENCE_TEST_PORT}\"}}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        configuration(&desired, "orders")["port"],
+        reference("configuration", "env:DRASI_REFERENCE_TEST_PORT", false)
     );
+}
+
+/// A setting of `test.reaction/forms` with a text that fits it, in each form that the
+/// schema of a type can give a number and a boolean.
+const FORMS: [(&str, &str, &str); 12] = [
+    ("count", "@", "-5"),
+    ("size", "@", "5"),
+    ("share", "@", "0.5"),
+    ("on", "@", "true"),
+    ("countOr3", "@", "5"),
+    ("onOrTrue", "@", "false"),
+    ("maybeCount", "@", "5"),
+    ("maybeShare", "@", "2"),
+    ("maybeOn", "@", "true"),
+    ("counts", "[1, \"@\"]", "5"),
+    ("switches", "[\"@\", false]", "true"),
+    ("limits", "{most: \"@\"}", "5"),
+];
+
+/// A definition with `reference` at one setting of `email`, and what it must have.
+fn form(setting: &str, written: &str, reference: &str) -> String {
+    let must = [("count", "1"), ("size", "1"), ("share", "1.5"), ("on", "true")];
+    let must = must.into_iter().filter(|(name, _)| *name != setting);
+    let mut config: Vec<_> = must
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
+    let written = match written {
+        "@" => format!("\"{reference}\""),
+        _ => written.replace('@', reference),
+    };
+    config.push(format!("{setting}: {written}"));
+    let config = config.join(", ");
+    format!(
+        "version: 1\nreactions:\n  email: {{kind: test.reaction/forms, config: {{{config}}}}}\n"
+    )
+}
+
+#[test]
+fn every_form_of_a_number_and_a_boolean_takes_a_value_from_the_environment() {
+    for (setting, written, text) in FORMS {
+        std::env::set_var("DRASI_REFERENCE_TEST_FORM", text);
+        for reference in [
+            "${env:DRASI_REFERENCE_TEST_FORM}".to_owned(),
+            "${env-json:DRASI_REFERENCE_TEST_FORM}".to_owned(),
+            format!("${{env:DRASI_REFERENCE_TEST_UNSET:-{text}}}"),
+        ] {
+            let compiled = compile_yaml(&form(setting, written, &reference));
+            assert!(compiled.is_ok(), "{setting}: {reference}: {compiled:?}");
+        }
+    }
+}
+
+#[test]
+fn every_form_of_a_number_and_a_boolean_waits_for_a_variable_that_is_not_set() {
+    for (setting, written, _) in FORMS {
+        let compiled = compile_yaml(&form(setting, written, "${env:DRASI_REFERENCE_TEST_UNSET}"));
+        assert!(compiled.is_ok(), "{setting}: {compiled:?}");
+    }
+}
+
+/// The reference that gave a value stands in the refusal of that value, and in no other.
+#[test]
+fn a_refused_value_names_the_reference_that_gave_it() {
+    std::env::set_var("DRASI_REFERENCE_TEST_WORD", "five");
+    let word = "${env:DRASI_REFERENCE_TEST_WORD}";
+    for (setting, written, place) in [
+        ("count", "@", "count"),
+        ("maybeOn", "@", "maybeOn"),
+        ("counts", "[1, \"@\"]", "counts[1]"),
+    ] {
+        let error = compile_yaml(&form(setting, written, word)).unwrap_err();
+        assert_eq!(error.issues.len(), 1, "{error}");
+        let message = refused_at(&error, &format!("reactions.email.config.{place}"));
+        let named = format!("with {word} as resolved now: does not fit: invalid type");
+        assert!(message.starts_with(&named), "{setting}: {message}");
+    }
+    let error = compile_yaml(
+        &form("count", "@", word)
+            .replace("on: true", "on: 7")
+            .replace(
+                "version: 1\n",
+                "version: 1\nparameters: {SIZE: {default: -5}}\n",
+            )
+            .replace("size: 1", "size: \"${param:SIZE}\""),
+    )
+    .unwrap_err();
+    let on = refused_at(&error, "reactions.email.config.on");
+    assert!(!on.contains("as resolved now"), "{on}");
+    let size = refused_at(&error, "reactions.email.config.size");
     assert!(
-        message.contains("determines the component's ports"),
-        "{message}"
+        size.starts_with("with ${param:SIZE} as resolved now: "),
+        "{size}"
     );
+}
+
+/// A secret is not read for a check, so no refusal can show it.
+#[test]
+fn a_refusal_shows_no_secret() {
+    std::env::set_var("DRASI_REFERENCE_TEST_SECRET", "hunter2");
+    let error = compile_yaml(
+        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {port: \"${env:DRASI_REFERENCE_TEST_WORD:-x}\", password: \"${env:DRASI_REFERENCE_TEST_SECRET}\"}}\n",
+    )
+    .unwrap_err();
+    assert_eq!(error.issues.len(), 1, "{error}");
+    assert_eq!(error.issues[0].location, "sources.orders.config.port");
+    assert!(!error.to_string().contains("hunter2"), "{error}");
+    assert!(!error.to_string().contains("_SECRET"), "{error}");
 }
 
 #[test]
@@ -225,16 +330,14 @@ continuousModels:
 
 #[test]
 fn stores_and_providers_are_declared_with_their_entries() {
-    // The program supplies the application store `shared`, which provides
-    // `persistence`.
-    let host = crate::definition::HostFacts::new()
-        .with_application_store("shared", vec![Claim::component(Capability::Persistence)]);
+    // The program supplies the application store `shared`.
+    let host = crate::definition::HostFacts::new().with_application_store("shared");
     let compile_yaml = |text: &str| {
         let definition = GraphDefinition::from_yaml(text).unwrap();
-        let (factories, providers) = (factories(), providers());
+        let (component_types, providers) = (component_types(), providers());
         compile(
             &definition,
-            &CompileContext::new(&factories, INSTANCE)
+            &CompileContext::new(&component_types, INSTANCE)
                 .with_provider_registry(&providers)
                 .with_host_facts(&host),
         )
@@ -248,10 +351,11 @@ stateStores:
   shared: {kind: drasi.state-store/application}
 identityProviders:
   login: {kind: test.identity-provider/identity, context: {tenant: shop}}
+sources:
+  feed: {kind: test.source/stored, stateStore: history}
 continuousModels:
   late: {kind: test.continuous-model/stateful, stateStore: scratch, identity: login}
   kept: {kind: test.continuous-model/stateful, stateStore: shared}
-  past: {kind: test.continuous-model/stateful, stateStore: history}
 "#,
     )
     .unwrap();
@@ -278,30 +382,20 @@ continuousModels:
         ResourceEntry::IdentityProvider { context, .. } if context["tenant"] == "shop"
     ));
     assert_eq!(
-        configuration(&desired, "late")["volatile"],
-        literal(json!(true))
-    );
-    assert_eq!(
-        configuration(&desired, "kept")["volatile"],
-        literal(json!(false))
-    );
-    assert_eq!(
         record(&desired, "late").bindings.identity,
         Some(IdentityBinding::Provider("login".into()))
     );
-    let late = id(&desired, "late");
-    let ComponentConstruction::Factory(specification) = &component(&desired, "late").construction
-    else {
-        panic!("late has a factory");
+    let bound = |name: &str, slot: &str| match &component(&desired, name).construction {
+        ComponentConstruction::Factory(specification) => specification.dependencies[slot].clone(),
+        ComponentConstruction::External { .. } => panic!("`{name}` has a type"),
     };
+    let resource = |name: &str| vec![ResourceId::try_new(name).unwrap()];
     assert_eq!(
-        specification.dependencies["identity"],
-        vec![ResourceId::try_new("identity-provider/login").unwrap()]
+        bound("late", "identity"),
+        resource("identity-provider/login")
     );
-    assert_eq!(
-        specification.dependencies["processing"],
-        vec![ResourceId::try_new(format!("processing/{late}")).unwrap()]
-    );
+    assert_eq!(bound("late", "state"), resource("state-store/scratch"));
+    assert_eq!(bound("kept", "state"), resource("state-store/shared"));
     let names: Vec<_> = desired
         .providers
         .iter()

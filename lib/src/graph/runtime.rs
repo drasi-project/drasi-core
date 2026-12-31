@@ -13,96 +13,29 @@
 // limitations under the License.
 
 mod configuration;
-mod events;
-pub(crate) mod graph_query;
 mod inspection;
-pub(crate) mod managed;
-mod query_assembly;
-mod snapshot;
 #[cfg(test)]
 mod tests;
 
+use super::engine::Asked;
 use super::instance::GraphHandle;
 use super::*;
-use crate::{
-    config::{AssignedQueryConfig as QueryConfig, RuntimeConfig},
-    queries::Query as QueryTrait,
-    ComponentStatus, DrasiLib,
-};
-pub(crate) use graph_query::GraphQuery;
+use crate::{config::RuntimeConfig, DrasiLib};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, OnceLock, Weak},
 };
-use tokio::sync::{watch, Mutex};
-
-/// Components declared on the builder, accepted when the instance initializes.
-pub(crate) struct InitialDeclarations {
-    pub(crate) graph_batches: Vec<Arc<super::instance::PendingComponents>>,
-    pub(crate) graph_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
-}
 
 pub(crate) async fn build(
     config: Arc<RuntimeConfig>,
-    declarations: InitialDeclarations,
     observability: crate::observability::RuntimeObservability,
-    query_factory: Option<Arc<dyn ComponentFactory>>,
     management: crate::management::ManagementOptions,
-    #[cfg(feature = "test-support")] test_controls: BTreeMap<
-        ComponentName,
-        crate::test_support::ContinuousModelTestControl,
-    >,
 ) -> crate::Result<DrasiLib> {
-    let InitialDeclarations {
-        graph_batches,
-        graph_factories,
-    } = declarations;
-    let mut core = DrasiLib::new_with_observability(
-        config.clone(),
-        // Query plugins own their middleware implementations.
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        observability,
-    );
-    for batch in &graph_batches {
-        core.instance_graph.retain_pending(batch.clone());
-    }
-    if let Some(factory) = query_factory {
-        core.register_query_factory(factory)?;
-    }
-    #[cfg(feature = "test-support")]
-    core.graph_runtime
-        .test_controls
-        .set(test_controls)
-        .map_err(|_| crate::DrasiError::invalid_state("test controls already configured"))?;
-    let setup = async {
-        core.initialize_with_management(management).await?;
-        for batch in &graph_batches {
-            batch.attach_control(core.instance_graph.get().await?.control());
-        }
-        if !graph_batches.is_empty() || !graph_factories.is_empty() {
-            let owner = core
-                .management
-                .get()
-                .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
-            let receipt = owner
-                .accept_auto(crate::management::AuthoringOperation::Initial {
-                    graph_batches,
-                    graph_factories,
-                })
-                .await?;
-            if let Some(creation) = receipt.creation {
-                for component in creation.components {
-                    owner.wait_declared(&component.id).await?;
-                }
-            }
-        }
-        core.state_guard.mark_initialized();
-        Ok::<_, anyhow::Error>(())
-    }
-    .await;
-    if let Err(error) = setup {
+    let mut core = DrasiLib::new_with_observability(config, observability);
+    if let Err(error) = core.initialize_with_management(management).await {
         return Err(super::instance::cleanup_failed_instance(core, error.into()).await);
     }
+    core.state_guard.mark_initialized();
     Ok(core)
 }
 
@@ -133,7 +66,7 @@ fn ensure_stoppable(
     id: &ComponentId,
     observed: &ObservedComponent,
 ) -> anyhow::Result<()> {
-    let stoppable = needs_stop(observed) || !observed.waiting_for.is_empty();
+    let stoppable = needs_stop(observed) || !observed.waiting_for.is_empty() || observed.to_run;
     match observed.lifecycle {
         _ if stoppable => Ok(()),
         ComponentLifecycle::Stopped => {
@@ -143,11 +76,13 @@ fn ensure_stoppable(
     }
 }
 
-fn is_active(observed: &ObservedComponent) -> bool {
-    matches!(
-        observed.lifecycle,
-        ComponentLifecycle::Starting | ComponentLifecycle::Running
-    ) && !observed.exhausted
+fn public_kind(kind: &str) -> anyhow::Result<&'static str> {
+    Ok(match kind {
+        "source" => "source",
+        "continuousModel" => "continuousModel",
+        "reaction" => "reaction",
+        _ => anyhow::bail!("unsupported component kind {kind}"),
+    })
 }
 
 pub(crate) fn accept_waiting_start(
@@ -174,33 +109,65 @@ pub(crate) fn accept_waiting_start(
     }
 }
 
+/// The component that a cause of a failed start of the instance is about, as its context.
+#[derive(Debug)]
+struct About(ComponentId);
+
+impl std::fmt::Display for About {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// The components that `error`, of [`Runtime::start_graph_components`], says did not start.
+/// `None`: it has a cause that is not about one component.
+pub(crate) fn not_started(error: &anyhow::Error) -> Option<BTreeSet<ComponentId>> {
+    if let Some(About(id)) = error.downcast_ref() {
+        return Some(BTreeSet::from([id.clone()]));
+    }
+    if let Some(LifecycleReportError::Start(report)) = error.downcast_ref() {
+        let outcomes = report.components.iter();
+        let failed = outcomes.filter(|(_, outcome)| {
+            matches!(
+                outcome,
+                StartOutcome::StartFailed(_)
+                    | StartOutcome::NotCreated
+                    | StartOutcome::Blocked { .. }
+            )
+        });
+        return Some(failed.map(|(id, _)| id.clone()).collect());
+    }
+    let failures = error.downcast_ref::<crate::error::OperationFailures>()?;
+    let mut all = BTreeSet::new();
+    for failure in failures.failures() {
+        all.extend(not_started(failure)?);
+    }
+    Some(all)
+}
+
 fn index_resource_id(name: &str) -> GraphResult<ResourceId> {
     let encoded: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
     Ok(ResourceId::try_new(format!("instance.index/{encoded}"))?)
 }
 
 pub(crate) struct Runtime {
-    #[cfg(test)]
-    source_schema_capture_test: std::sync::Mutex<Option<Arc<inspection::SourceSchemaCaptureTest>>>,
-    observability: crate::observability::RuntimeObservability,
-    #[cfg(feature = "test-support")]
-    test_controls:
-        OnceLock<BTreeMap<ComponentName, crate::test_support::ContinuousModelTestControl>>,
+    pub(crate) observability: crate::observability::RuntimeObservability,
     config: Arc<RuntimeConfig>,
-    middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
-    query_factory: OnceLock<Arc<dyn ComponentFactory>>,
-    events: Arc<events::Events>,
     parent: OnceLock<GraphHandle>,
     instance_owner: OnceLock<Weak<super::instance::InstanceGraph>>,
     configuration_owner: OnceLock<Weak<OnceLock<crate::management::Management>>>,
-    mutations: Mutex<()>,
-    changed: watch::Sender<u64>,
     logs: Arc<crate::observability::ComponentLogRegistry>,
     /// Check point 2 at each build, shared with the graph (5.5).
     creation_check: super::engine::CreationCheckSlot,
 }
 
 impl Runtime {
+    /// See `HostFacts::runs_a_logged_graph`.
+    #[cfg(test)]
+    pub(crate) fn runs_a_logged_graph(&self) -> bool {
+        self.config.runs_a_logged_graph
+    }
+
     /// Installs check point 2, which each build of a component makes (5.5).
     ///
     /// Fails when a panic poisoned the creation-check slot.
@@ -215,21 +182,10 @@ impl Runtime {
 
     pub(crate) fn public_control(self: &Arc<Self>) -> anyhow::Result<GraphControl> {
         let owner = Arc::downgrade(self);
-        let rename_owner = owner.clone();
         Ok(self
             .control()?
-            .with_dependency_refresh(move || {
-                let owner = owner.clone();
-                Box::pin(async move {
-                    let owner = owner.upgrade().ok_or(GraphError::ControllerClosed)?;
-                    owner
-                        .refresh_pending_query_inputs()
-                        .await
-                        .map_err(|source| GraphError::ReferenceResolution { source })
-                })
-            })
             .with_name_editor(move |id, generation, name| {
-                let owner = rename_owner.clone();
+                let owner = owner.clone();
                 Box::pin(async move {
                     owner
                         .upgrade()
@@ -250,32 +206,18 @@ impl Runtime {
 
     pub(crate) fn new(
         config: Arc<RuntimeConfig>,
-        middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
         logs: Arc<crate::observability::ComponentLogRegistry>,
         observability: crate::observability::RuntimeObservability,
     ) -> Arc<Self> {
         Arc::new(Self {
-            #[cfg(test)]
-            source_schema_capture_test: std::sync::Mutex::new(None),
             observability,
-            #[cfg(feature = "test-support")]
-            test_controls: OnceLock::new(),
             config,
-            middleware,
-            query_factory: OnceLock::new(),
-            events: events::Events::new(),
             parent: OnceLock::new(),
             instance_owner: OnceLock::new(),
             configuration_owner: OnceLock::new(),
-            mutations: Mutex::new(()),
-            changed: watch::channel(0).0,
             logs,
             creation_check: Default::default(),
         })
-    }
-
-    pub(crate) fn event_sender(&self) -> crate::component_events::ComponentEventBroadcastSender {
-        self.events.broadcast.clone()
     }
 
     pub(crate) async fn initialize(
@@ -283,7 +225,7 @@ impl Runtime {
         graph_owner: &Arc<super::instance::InstanceGraph>,
     ) -> anyhow::Result<()> {
         let mut builder = Graph::builder("__drasi_lib_runtime__")
-            .feedback_shutdown(self.config.feedback_shutdown)
+            .graph_clock(self.config.graph_clock.clone())
             .with_observability(self.observability.clone())
             .activation_timeout(
                 self.config
@@ -312,6 +254,11 @@ impl Runtime {
                 self.config
                     .cleanup_timeout_ms
                     .map_or(DEFAULT_CLEANUP_TIMEOUT, std::time::Duration::from_millis),
+            )
+            .retry_limit(
+                self.config
+                    .retry_limit
+                    .unwrap_or(crate::graph::DEFAULT_RETRY_LIMIT),
             );
         for (name, provider) in self.config.state_stores.providers() {
             // Provider names are configuration keys, not validated graph identifiers.
@@ -330,11 +277,8 @@ impl Runtime {
         }
         let mut graph = builder.build()?;
         graph.set_component_identity_policy(self.config.allow_external_component_ids);
-        #[cfg(feature = "test-support")]
-        graph.set_test_controls(self.test_controls.get().cloned().unwrap_or_default());
         graph.set_creation_check(self.creation_check.clone());
-        let observer: Arc<dyn PublicationObserver> = self.events.clone();
-        graph.inspector().observe(&observer);
+        graph.waits_for_the_instance();
 
         let handle = graph_owner.initialize(graph).await?;
         self.parent
@@ -352,181 +296,16 @@ impl Runtime {
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("runtime is not initialized"))
     }
-    pub(crate) fn query_factory(&self) -> Option<Arc<dyn ComponentFactory>> {
-        self.query_factory.get().cloned()
-    }
 
-    pub(crate) fn register_query_factory(
-        &self,
-        factory: Arc<dyn ComponentFactory>,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            factory.descriptor().role == ComponentRole::ContinuousModel
-                && factory.query_authoring().is_some(),
-            "selected factory does not support query authoring"
-        );
-        if let Err(requested) = self.query_factory.set(factory) {
-            anyhow::ensure!(self.query_factory.get().is_some_and(|current| Arc::ptr_eq(current, &requested)),
-                "query factory is already registered; create a new instance to select another implementation");
-        }
-        Ok(())
-    }
-
-    pub(crate) fn bind_query_input_subscriptions(
-        &self,
-        batch: &mut ComponentBatch,
-    ) -> anyhow::Result<()> {
-        let mut subscriptions = BTreeSet::new();
-        let publication = self.control()?.registry_snapshot();
-        for node in &batch.definition.components {
-            let ComponentConstruction::Factory(spec) = &node.construction else {
-                continue;
-            };
-            let factory = batch
-                .bindings
-                .factories
-                .get(&spec.implementation)
-                .cloned()
-                .or_else(|| publication.factory(&spec.implementation));
-            if factory.is_none_or(|factory| factory.query_authoring().is_none()) {
-                continue;
-            }
-            let config = match spec
-                .configuration
-                .get(crate::graph::QUERY_DECLARATION_FIELD)
-            {
-                Some(ConfigurationValue::Literal(value)) => {
-                    match serde_json::from_value::<QueryConfig>(value.clone()) {
-                        Ok(config) => config,
-                        Err(error) => {
-                            log::debug!(
-                                "Query '{}' configuration is pending component validation: {error}",
-                                node.descriptor.id()
-                            );
-                            continue;
-                        }
-                    }
-                }
-                _ => continue,
-            };
-            for source in config.inputs {
-                let Some(producer) = source.component.as_id() else {
-                    continue;
-                };
-                if batch
-                    .definition
-                    .relationships
-                    .iter()
-                    .chain(batch.definition.boundary_relationships.iter())
-                    .any(|relationship| {
-                        &relationship.definition.from.component == producer
-                            && relationship.definition.to.component == *node.descriptor.id()
-                    })
-                {
-                    continue;
-                }
-                if !spec.dependencies.contains_key("declaration") {
-                    continue;
-                }
-                subscriptions.insert((producer.clone(), node.descriptor.id().clone()));
-            }
-        }
-        for subscription in subscriptions {
-            if !batch.definition.subscriptions.contains(&subscription) {
-                batch.definition.subscriptions.push(subscription);
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn infrastructure_resources(
-        &self,
-        publication: &GraphRegistrySnapshot,
-        declared: &BTreeSet<&str>,
-    ) -> anyhow::Result<BTreeSet<ResourceId>> {
-        let mut resources = BTreeSet::new();
-        for (name, _) in self.config.state_stores.providers() {
-            resources.insert(index_resource_id(name)?);
-        }
-        for (id, specification) in &publication.desired.specifications {
-            if declared.contains(id.as_str()) {
-                resources.extend(specification.dependencies.values().flatten().cloned());
-                resources.extend(
-                    publication
-                        .desired
-                        .component_resources
-                        .get(id)
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                );
-            }
-        }
-        resources.extend(
-            publication
-                .desired
-                .select(GraphSelection::Exact(
-                    declared
-                        .iter()
-                        .map(|id| ComponentId::try_new(*id))
-                        .collect::<std::result::Result<Vec<_>, _>>()?,
-                ))?
-                .resources
-                .into_iter()
-                .map(|resource| resource.id),
-        );
-        Ok(resources)
-    }
-    pub(crate) fn inspector(&self) -> anyhow::Result<GraphInspector> {
-        Ok(self.parent()?.inspector())
-    }
     pub(crate) fn control(&self) -> anyhow::Result<GraphControl> {
         Ok(self.parent()?.control())
-    }
-    fn notify(&self) {
-        self.changed
-            .send_modify(|value| *value = value.wrapping_add(1));
-    }
-
-    pub(crate) async fn add_declared_query(
-        self: &Arc<Self>,
-        config: crate::config::QueryConfig,
-    ) -> anyhow::Result<ComponentHandle> {
-        let owner = self.configuration_owner()?;
-        let owner = owner
-            .get()
-            .ok_or_else(|| anyhow::anyhow!("configuration owner is not initialized"))?;
-        let name = config.name.clone();
-        let receipt = owner
-            .accept_auto(crate::management::AuthoringOperation::Queries(vec![config]))
-            .await?;
-        // The receipt also lists the query's generated helpers.
-        let id = receipt
-            .creation
-            .as_ref()
-            .and_then(|creation| {
-                creation
-                    .components
-                    .iter()
-                    .find(|component| component.name == name)
-            })
-            .ok_or_else(|| anyhow::anyhow!("accepted query has no identity assignment"))?
-            .id
-            .clone();
-        owner.wait_declared(&id).await?;
-        self.component_handle(&id)
     }
 
     async fn retry_creation(
         &self,
         control: &GraphControl,
         component: &ComponentId,
-        revision: GraphRevision,
     ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            control.desired_snapshot().revision == revision,
-            GraphError::StaleGeneration
-        );
         // The retry is asked for: it is made although the graph's own
         // retries are used up, and it starts their count again.
         control.request_retry(component);
@@ -534,12 +313,14 @@ impl Runtime {
         let owner = owner
             .get()
             .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
-        let status = owner.reconcile().await?;
+        let status = owner.retry().await?;
         anyhow::ensure!(
             status.error.is_none(),
             "creation retry failed: {:?}",
             status.error
         );
+        // One that a panic damaged gets its new object beside the damaged one.
+        control.new_object_settles(component).await?;
         Ok(())
     }
 
@@ -550,24 +331,94 @@ impl Runtime {
     ) -> anyhow::Result<()> {
         let control = self.control()?;
         let publication = control.registry_snapshot();
-        let kind = match kind {
-            "source" => "source",
-            "continuousModel" => "continuousModel",
-            "reaction" => "reaction",
-            _ => anyhow::bail!("unsupported component kind {kind}"),
-        };
+        let kind = public_kind(kind)?;
         let observed = self.component_observation_at(&publication, id, kind)?;
-        if Self::is_query_at(&publication, id) {
-            let query = id.clone();
-            if self
-                .query_declarations_at(&publication)?
-                .contains_key(&query)
-            {
-                let handle = control.component_handle_by_id(&query)?;
-                return self.start_query_handle(&handle).await;
+        // The states in which a start is not valid (`spec/component_state.qnt`).
+        let state = observed.state();
+        anyhow::ensure!(
+            !matches!(
+                state,
+                LifecycleState::CreationFailed
+                    | LifecycleState::Stopping
+                    | LifecycleState::Disposing
+            ) && !observed.clean_up_failed(),
+            GraphError::RequestRefused {
+                component: id.clone(),
+                request: "start",
+                state,
             }
-            return graph_query::start_query(&control, &id.clone(), None).await;
+        );
+        self.start_again(id, kind, Asked::Start).await
+    }
+
+    /// Carries out a retry request: a failed creation is built again, a failed component is
+    /// started again, and a `stop` or a `dispose` that failed is called again. A new object
+    /// that could not be built is built again, whatever the state of the component. A retry
+    /// does not say whether the component is to run, so one that is not stays Stopped.
+    pub(crate) async fn retry_component(
+        self: &Arc<Self>,
+        id: &ComponentId,
+        kind: &str,
+    ) -> anyhow::Result<()> {
+        let control = self.control()?;
+        let kind = public_kind(kind)?;
+        let publication = control.registry_snapshot();
+        let observed = self.component_observation_at(&publication, id, kind)?;
+        if !observed.clean_up_failed() {
+            // One that waits for what is absent has nothing to retry: the object that the
+            // component has is started again.
+            let new_object = publication.new_objects.get(id);
+            if new_object.is_some_and(|object| object.waits_for.is_empty()) {
+                return Ok(control.retry_new_object(id).await?);
+            }
+            return self.start_again(id, kind, Asked::Retry).await;
         }
+        // A stop for the exchange of its object takes back no start: the new one is to run
+        // as the old one was.
+        let new_object = publication.new_objects.get(id);
+        let switches = new_object.is_some_and(|object| object.switches_to.is_some());
+        control.request_retry(id);
+        let owner = self.configuration_owner()?;
+        let owner = owner
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
+        let status = owner.retry().await?;
+        // The component is not in the graph after a removal.
+        let failed = control.observed().components.get(id).and_then(|node| {
+            let failure = node.failure.clone().filter(|_| node.clean_up_failed())?;
+            Some(failure.cause)
+        });
+        if let Some(cause) = failed {
+            return Err(GraphError::Reported { cause }.into());
+        }
+        if let Some(error) = status.error {
+            anyhow::bail!("the clean-up is not done: {error}");
+        }
+        if observed.is_failed_creation() {
+            return self.start_again(id, kind, Asked::Retry).await;
+        }
+        if switches {
+            control.new_object_settles(id).await?;
+        }
+        Ok(())
+    }
+
+    async fn start_again(
+        self: &Arc<Self>,
+        id: &ComponentId,
+        kind: &'static str,
+        asked: Asked,
+    ) -> anyhow::Result<()> {
+        let starts = |handle: ComponentHandle| async move {
+            match asked {
+                Asked::Start => handle.start().await,
+                Asked::Retry => handle.start_if_to_run().await,
+            }
+            .map_err(anyhow::Error::from)
+        };
+        let control = self.control()?;
+        let publication = control.registry_snapshot();
+        let observed = self.component_observation_at(&publication, id, kind)?;
         anyhow::ensure!(
             !matches!(
                 observed.lifecycle,
@@ -581,19 +432,12 @@ impl Runtime {
         );
         let component = id.clone();
         let handle = control.component_handle_by_id(&component)?;
-        anyhow::ensure!(
-            handle.generation() == observed.generation,
-            GraphError::StaleGeneration
-        );
         if observed.realization == RealizationState::CreationFailed {
-            // After a failed creation a start request is not valid for the
-            // graph: the request there is a retry. This start makes that
-            // retry first and then starts the component. A creation that is
-            // still failed is the result of the call.
-            self.retry_creation(&control, &component, publication.desired.revision)
-                .await?;
+            // The component is built again first and then started. A
+            // creation that is still failed is the result of the call.
+            self.retry_creation(&control, &component).await?;
             let handle = control.component_handle_by_id(&component)?;
-            let retried = handle.observed()?;
+            let retried = handle.component()?;
             if retried.realization == RealizationState::CreationFailed {
                 if let Some(failure) = &retried.failure {
                     return Err(GraphError::Reported {
@@ -602,113 +446,76 @@ impl Runtime {
                     .into());
                 }
             }
-            return handle.start().await.map_err(Into::into);
+            return starts(handle).await;
         }
-        if observed.failure.is_some() || observed.lifecycle == ComponentLifecycle::Failed {
-            handle.stop().await?;
+        if observed.is_damaged() {
+            if asked == Asked::Start {
+                control.is_to_run(&component).await?;
+            }
+            self.retry_creation(&control, &component).await?;
+            return starts(control.component_handle_by_id(&component)?).await;
         }
-        handle.start().await.map_err(Into::into)
+        starts(handle).await
     }
 
     pub(crate) async fn stop_component(&self, id: &ComponentId, kind: &str) -> anyhow::Result<()> {
         let control = self.control()?;
-        let kind = match kind {
-            "source" => "source",
-            "continuousModel" => "continuousModel",
-            "reaction" => "reaction",
-            _ => anyhow::bail!("unsupported component kind {kind}"),
-        };
+        let kind = public_kind(kind)?;
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
-        if Self::is_query_at(&publication, id) {
-            return graph_query::stop_query(&control, &id.clone(), None).await;
-        }
-        ensure_stoppable(kind, id, observed)?;
-        let handle = control.component_handle_by_id(&id.clone())?;
+        // The states in which a stop is not valid (`spec/component_state.qnt`). One that is
+        // to run is stoppable while it is Stopped, and is not started any more then.
+        let state = observed.state();
+        let rests = state == LifecycleState::Stopped && !needs_stop(observed) && !observed.to_run;
         anyhow::ensure!(
-            handle.generation() == observed.generation,
-            GraphError::StaleGeneration
-        );
-        handle.stop().await.map_err(Into::into)
-    }
-
-    pub(crate) async fn update_query(
-        self: &Arc<Self>,
-        id: &ComponentId,
-        config: QueryConfig,
-    ) -> anyhow::Result<()> {
-        self.update_owned_query(id, config).await
-    }
-    /// Start every declared query whose lifecycle policy requests auto start.
-    pub(crate) async fn start_queries(self: &Arc<Self>) -> anyhow::Result<()> {
-        let publication = self.control()?.registry_snapshot();
-        let mut failures = Vec::new();
-        {
-            for id in self.query_declarations_at(&publication)?.keys() {
-                let observed = &publication.observed.components[id];
-                if publication.desired.lifecycle_policies[id].auto_start && !is_active(observed) {
-                    if let Err(error) =
-                        graph_query::start_query(&self.control()?, id, Some(observed.generation))
-                            .await
-                    {
-                        let observed = self.control()?.observed();
-                        let waiting = error
-                            .chain()
-                            .find_map(|cause| match cause.downcast_ref::<LifecycleReportError>() {
-                                Some(LifecycleReportError::Start(report))
-                                    if report.components.contains_key(id) =>
-                                {
-                                    Some(report)
-                                }
-                                _ => None,
-                            })
-                            .is_some_and(|report| {
-                                report.components.keys().all(|member| {
-                                    observed
-                                        .components
-                                        .get(member)
-                                        .is_some_and(|node| node.failure.is_none())
-                                }) && accept_waiting_start(report.clone(), &observed).is_ok()
-                            });
-                        if !waiting {
-                            failures.push(error.context(format!("query {id}")));
-                        }
-                    }
-                }
+            !rests
+                && !matches!(
+                    state,
+                    LifecycleState::CreationFailed | LifecycleState::Disposing
+                ),
+            GraphError::RequestRefused {
+                component: id.clone(),
+                request: "stop",
+                state,
             }
+        );
+        ensure_stoppable(kind, id, observed)?;
+        let handle = control.component_handle_by_id(id)?;
+        let damaged = observed.is_damaged();
+        let is_built_by_the_graph = publication.desired.specifications.contains_key(id);
+        let stopped = handle.stop().await;
+        if damaged && is_built_by_the_graph {
+            // The object cannot be used again. The next one is built, and it is not started
+            // (`requestStopDamaged`).
+            return self.retry_creation(&control, id).await;
         }
-        if !failures.is_empty() {
-            return Err(
-                crate::error::OperationFailures::new("query startup failed", failures).into(),
-            );
+        if damaged {
+            // The program gave the object, so the failure stays until it gives another one.
+            return Ok(());
+        }
+        stopped?;
+        if observed.clean_up_failed() {
+            // A removal that waited for this `stop` goes on.
+            let owner = self.configuration_owner()?;
+            if let Some(owner) = owner.get() {
+                owner.retry().await?;
+            }
         }
         Ok(())
     }
-    /// Components outside the declared queries' owned groups.
-    fn graph_component_ids(
-        &self,
-        publication: &GraphRegistrySnapshot,
-    ) -> anyhow::Result<Vec<ComponentId>> {
-        let mut declared = BTreeSet::new();
-        for id in self.query_declarations_at(publication)?.keys() {
-            declared.extend(graph_query::query_members(publication, id).into_keys());
-        }
-        Ok(publication
-            .desired
-            .nodes
-            .iter()
-            .map(|node| node.descriptor.id())
-            .filter(|id| !declared.contains(*id))
-            .cloned()
-            .collect())
-    }
+
+    /// Starts what is to run, for a start of the instance. It ends no failure: a component that
+    /// is Failed stays so, with a damaged object too (`start` in `spec/drasilib_unit.qnt`). The
+    /// reconciliation that follows creates again what could not be created.
     pub(crate) async fn start_graph_components(&self, managed: bool) -> anyhow::Result<()> {
         let control = self.control()?;
+        control.instance_starts().await?;
         let publication = control.registry_snapshot();
         let desired = &publication.desired;
-        let selected: Vec<_> = self
-            .graph_component_ids(&publication)?
-            .into_iter()
+        let selected: Vec<_> = desired
+            .nodes
+            .iter()
+            .map(|node| node.descriptor.id().clone())
             .filter(|id| {
                 desired
                     .lifecycle_policies
@@ -720,7 +527,18 @@ impl Runtime {
         let mut failures = Vec::new();
         for id in selected {
             let mut handle = control.component_handle_by_id(&id)?;
-            let initial = handle.observed()?;
+            let initial = handle.component()?;
+            // The graph can build no other object for one that the program supplied.
+            let needs_another =
+                initial.is_damaged() || initial.realization == RealizationState::CreationFailed;
+            if needs_another && desired.has_a_supplied_object(&id) {
+                let failure = anyhow::anyhow!(
+                    "it has failed, and the program supplied its object; {}",
+                    crate::application::supplied::ADD_AGAIN
+                );
+                failures.push(failure.context(About(id)));
+                continue;
+            }
             // A start request is not valid after a failed creation: the
             // request there is a retry. The start of the instance makes that
             // retry for a failure that can pass: the reconciliation that
@@ -756,40 +574,43 @@ impl Runtime {
                                 || node.realization == RealizationState::Creating)
                     })
                 }) => result.map(|_| ()).map_err(anyhow::Error::from),
-                result = handle.wait_created() => result.map_err(anyhow::Error::from),
+                // With another object it is as it is read below.
+                result = handle.wait_created() => match result {
+                    Err(GraphError::StaleGeneration) => Ok(()),
+                    result => result.map_err(anyhow::Error::from),
+                },
             };
             if let Err(error) = settled {
-                failures.push(error.context(id.to_string()));
+                failures.push(error.context(About(id)));
                 continue;
             }
-            let observed = match handle.observed() {
+            let observed = match handle.component() {
                 Ok(observed) => observed,
                 Err(error) => {
-                    failures.push(anyhow::Error::new(error).context(id.to_string()));
+                    failures.push(anyhow::Error::new(error).context(About(id)));
                     continue;
                 }
             };
+            // Only a start request for that one component ends its error (G9).
             if let Some(failure) = observed.failure {
                 failures.push(
                     anyhow::Error::new(GraphError::Reported {
                         cause: failure.cause,
                     })
-                    .context(id.to_string()),
+                    .context(About(id)),
                 );
             } else if observed.realization == RealizationState::Created
                 || !observed.waiting_for.is_empty()
             {
                 ready.push(handle);
             } else {
-                failures.push(anyhow::anyhow!(
-                    "{id}: creation is {:?}",
-                    observed.realization
-                ));
+                let failure = anyhow::anyhow!("creation is {:?}", observed.realization);
+                failures.push(failure.context(About(id)));
             }
         }
         if !ready.is_empty() {
             for handle in &ready {
-                handle.observed()?;
+                handle.component()?;
             }
             let report = control
                 .start_members(
@@ -810,48 +631,67 @@ impl Runtime {
         }
         Ok(())
     }
-    pub(crate) async fn stop_all(&self) -> anyhow::Result<()> {
-        let mut failures = Vec::new();
-        let control = self.control()?;
-        let publication = control.registry_snapshot();
-        match self.graph_component_ids(&publication) {
-            Ok(graph_batches) if graph_batches.is_empty() => {}
-            Ok(graph_batches) => match control
-                .stop_members(
-                    graph_batches
-                        .into_iter()
-                        .map(|id| {
-                            let generation = publication.observed.components[&id].generation;
-                            (id, generation)
-                        })
-                        .collect(),
-                )
-                .await
-            {
-                Ok(report) if report.summary == OperationSummary::Completed => {}
-                Ok(report) => failures.push(super::LifecycleReportError::Stop(report).into()),
-                Err(error) => failures.push(anyhow::Error::new(error)),
-            },
-            Err(error) => failures.push(error.context("listing components")),
-        }
-        // Declared queries are listed afresh so the sweep sees the
-        // configuration as it is when it reaches them.
-        let current = control.registry_snapshot();
-        for id in self.query_declarations_at(&current)?.keys() {
-            if graph_query::query_needs_stop(&current, id) {
-                if let Err(error) = graph_query::stop_query(&control, id, None).await {
-                    failures.push(error);
-                }
-            }
-        }
-        if !failures.is_empty() {
-            return Err(crate::error::OperationFailures::new("stop failed", failures).into());
-        }
+
+    /// Waits until each of `components` runs, has a failure on record, or rests: a start of the
+    /// instance answers with what became of those that the graph tried again.
+    pub(crate) async fn have_an_end(
+        &self,
+        components: &BTreeSet<ComponentId>,
+    ) -> anyhow::Result<()> {
+        let mut publications = self.control()?.subscribe_registry();
+        let ended = publications.wait_for(|publication| {
+            components.iter().all(|id| {
+                let node = publication.observed.components.get(id);
+                node.is_none_or(|node| node.failure.is_some())
+                    || !crate::lib_core::api::is_changing(publication, id)
+            })
+        });
+        ended.await.map_err(|_| GraphError::ControllerClosed)?;
         Ok(())
     }
-    pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
+
+    /// Whether a component is not at rest, so that a stop is still to be completed.
+    pub(crate) fn stop_is_due(&self) -> bool {
+        self.control().map_or(true, |control| {
+            let observed = control.observed();
+            observed.components.values().any(|node| {
+                node.realization == RealizationState::Created
+                    && !matches!(
+                        node.lifecycle,
+                        ComponentLifecycle::Stopped | ComponentLifecycle::Failed
+                    )
+            })
+        })
+    }
+
+    /// Stops the instance. The graph is told of it also when it has no component, so that it
+    /// starts nothing that is added later.
+    pub(crate) async fn stop_all(&self) -> anyhow::Result<()> {
+        let control = self.control()?;
+        let publication = control.registry_snapshot();
+        let members: BTreeMap<_, _> = publication
+            .desired
+            .nodes
+            .iter()
+            .map(|node| {
+                let id = node.descriptor.id().clone();
+                let generation = publication.observed.components[&id].generation;
+                (id, generation)
+            })
+            .collect();
+        let failure = match control.stop_members(members).await {
+            Ok(report) if report.summary == OperationSummary::Completed => return Ok(()),
+            Ok(report) => LifecycleReportError::Stop(report).into(),
+            Err(error) => anyhow::Error::new(error),
+        };
+        Err(crate::error::OperationFailures::new("stop failed", vec![failure]).into())
+    }
+    pub(crate) async fn shutdown(
+        &self,
+        deadline: &crate::graph::OperationDeadline,
+    ) -> anyhow::Result<()> {
         if let Some(parent) = self.parent.get() {
-            parent.shutdown().await?;
+            parent.shutdown_until(deadline).await?;
         }
         Ok(())
     }
@@ -861,194 +701,5 @@ impl Runtime {
             Some(parent) => parent.shutdown_completion().await,
             None => crate::ShutdownCompletion::Complete,
         }
-    }
-
-    pub(crate) async fn query(
-        self: &Arc<Self>,
-        id: &ComponentId,
-    ) -> anyhow::Result<Arc<GraphQuery>> {
-        let control = self.control()?;
-        let publication = control.registry_snapshot();
-        let config = self.graph_query_configuration_at(&publication, id)?;
-        let handle = control.component_handle_by_id(&id.clone())?;
-        anyhow::ensure!(
-            publication.observed.components[handle.id()].generation == handle.generation(),
-            GraphError::StaleGeneration
-        );
-        Ok(Arc::new(GraphQuery {
-            config,
-            handle,
-            control,
-            owner: Arc::downgrade(self),
-        }))
-    }
-    pub(crate) async fn query_instance(
-        self: &Arc<Self>,
-        id: &ComponentId,
-    ) -> anyhow::Result<Arc<dyn QueryTrait>> {
-        Ok(self.query(id).await?)
-    }
-    pub(crate) fn continuous_model_progress_metrics(
-        &self,
-    ) -> anyhow::Result<Vec<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
-        let control = self.control()?;
-        anyhow::ensure!(
-            !matches!(
-                control.state(),
-                GraphState::Cancelled
-                    | GraphState::Completed
-                    | GraphState::Failed
-                    | GraphState::CleanupRequired
-            ),
-            "continuous model progress is unavailable while the graph is {:?}",
-            control.state()
-        );
-        let publication = control.registry_snapshot();
-        let mut snapshots = Vec::new();
-        for (id, component) in &publication.observed.components {
-            if component.failure.is_some()
-                || !component.started
-                || !matches!(
-                    component.lifecycle,
-                    ComponentLifecycle::Running | ComponentLifecycle::Quiesced
-                )
-            {
-                continue;
-            }
-            if let Some(api) = publication.query_api(id) {
-                if let Some(snapshot) = api.progress_metrics(component)? {
-                    snapshots.push((id, snapshot));
-                }
-            }
-        }
-        let current = control.registry_snapshot();
-        Ok(snapshots
-            .into_iter()
-            .filter(|(id, snapshot)| {
-                current
-                    .observed
-                    .components
-                    .get(*id)
-                    .is_some_and(|component| {
-                        component.generation.0 == snapshot.component_generation
-                            && component.operation.0 == snapshot.component_operation
-                            && component.failure.is_none()
-                            && component.started
-                            && matches!(
-                                component.lifecycle,
-                                ComponentLifecycle::Running | ComponentLifecycle::Quiesced
-                            )
-                    })
-            })
-            .map(|(_, snapshot)| snapshot)
-            .collect())
-    }
-    /// The schema of the graph for [`crate::DrasiLib::graph`], which must
-    /// work on a broken graph. It reads every source at one publication
-    /// ([`Self::graph_schema`]); when that read fails, it reads each source
-    /// on its own, merges the schemas of the sources that answer, and
-    /// returns the error of each source that did not. A change of the graph
-    /// during the read (`StaleGeneration`) is still returned as an error.
-    pub(crate) async fn graph_schema_report(
-        &self,
-    ) -> anyhow::Result<(
-        crate::schema::GraphSchema,
-        Vec<crate::component_graph::SchemaUnavailable>,
-    )> {
-        match self.graph_schema().await {
-            Ok(schema) => return Ok((schema, Vec::new())),
-            // The graph changed or closed during the read: the caller reads
-            // again; reading each source now would mix publications.
-            Err(error)
-                if matches!(
-                    error.downcast_ref::<GraphError>(),
-                    Some(GraphError::StaleGeneration | GraphError::ControllerClosed)
-                ) =>
-            {
-                return Err(error)
-            }
-            Err(_) => {}
-        }
-        let publication = self.control()?.registry_snapshot();
-        let public = crate::lib_core::api::state::public_names(&publication.desired);
-        let sources: Vec<_> = publication
-            .desired
-            .nodes
-            .iter()
-            .filter(|node| {
-                Self::public_component_kind(&publication.desired, node) == Some("source")
-            })
-            .map(|node| node.descriptor.id().clone())
-            .collect();
-        let mut schema = crate::schema::GraphSchema::default();
-        let mut unavailable = Vec::new();
-        for id in sources {
-            match self.source_schema(&id).await {
-                Ok(Some(source_schema)) if !source_schema.is_empty() => {
-                    schema.merge_source_schema(&id, &source_schema)
-                }
-                Ok(_) => schema.record_source_without_schema(&id),
-                Err(cause) => unavailable.push(crate::component_graph::SchemaUnavailable::new(
-                    id.clone(),
-                    public.get(&id).cloned().unwrap_or_else(|| id.to_string()),
-                    cause,
-                )),
-            }
-        }
-        for query in self.query_configurations_at(&publication)? {
-            // A query whose text does not parse marks no labels; its own
-            // status carries that failure.
-            let Ok(labels) =
-                crate::queries::LabelExtractor::extract_labels(&query.query, &query.query_language)
-            else {
-                continue;
-            };
-            schema.mark_queried_nodes(labels.node_labels.iter().map(String::as_str), &query.id);
-            schema.mark_queried_relations(
-                labels.relation_labels.iter().map(String::as_str),
-                &query.id,
-            );
-        }
-        Ok((schema, unavailable))
-    }
-
-    pub(crate) async fn graph_schema(&self) -> anyhow::Result<crate::schema::GraphSchema> {
-        let publication = self.source_schema_publication(None).await?;
-        let sources: Vec<_> = publication
-            .desired
-            .nodes
-            .iter()
-            .filter(|node| {
-                Self::public_component_kind(&publication.desired, node) == Some("source")
-            })
-            .map(|node| node.descriptor.id())
-            .collect();
-        let mut schema = crate::schema::GraphSchema::default();
-        for id in &sources {
-            if let Some(source_schema) = self
-                .source_schema_at(&publication, id)
-                .await?
-                .filter(|schema| !schema.is_empty())
-            {
-                schema.merge_source_schema(id, &source_schema);
-            } else {
-                schema.record_source_without_schema(id);
-            }
-        }
-        for query in self.query_configurations_at(&publication)? {
-            let labels = crate::queries::LabelExtractor::extract_labels(
-                &query.query,
-                &query.query_language,
-            )?;
-            schema.mark_queried_nodes(labels.node_labels.iter().map(String::as_str), &query.id);
-            schema.mark_queried_relations(
-                labels.relation_labels.iter().map(String::as_str),
-                &query.id,
-            );
-        }
-        for id in sources {
-            self.ensure_source_schema_current(&publication, id)?;
-        }
-        Ok(schema)
     }
 }

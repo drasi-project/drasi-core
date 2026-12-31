@@ -24,6 +24,8 @@
 mod bootstrap;
 pub mod component;
 pub mod configuration_change;
+#[cfg(feature = "component-contract")]
+pub mod contract;
 #[doc(hidden)]
 pub mod data;
 pub mod definition;
@@ -81,8 +83,8 @@ pub use graph::port_formats::*;
 pub use graph::ports::*;
 pub use graph::primary_ports::PortPrimaries;
 pub use graph::producer_identity::{
-    has_distinct_producer_lineage, incarnation_clock, live_position_is_new, next_incarnation,
-    GraphProducerIdentity, GraphProducerProgress, PositionError, INCARNATION_BLOCK,
+    has_distinct_producer_lineage, incarnation_clock, next_incarnation, GraphProducerIdentity,
+    GraphProducerProgress, INCARNATION_BLOCK,
 };
 pub use graph::scheduling::*;
 pub use output::follow::*;

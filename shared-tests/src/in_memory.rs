@@ -17,7 +17,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use drasi_core::{
-    in_memory_index::in_memory_element_index::InMemoryElementIndex, query::QueryBuilder,
+    in_memory_index::{
+        in_memory_element_index::InMemoryElementIndex, in_memory_session::in_memory_index_set,
+    },
+    interface::IndexSet,
+    query::QueryBuilder,
 };
 
 use crate::QueryTestConfig;
@@ -44,6 +48,348 @@ impl QueryTestConfig for InMemoryQueryConfig {
     }
 }
 
+/// The indexes of `in_memory_index_set`, whose session undoes a change that fails.
+struct InMemorySessionConfig {}
+
+impl InMemorySessionConfig {
+    pub fn new() -> Self {
+        InMemorySessionConfig {}
+    }
+}
+
+#[async_trait]
+impl QueryTestConfig for InMemorySessionConfig {
+    async fn config_query(&self, builder: QueryBuilder) -> QueryBuilder {
+        log::info!("using in memory indexes with a session");
+        let IndexSet {
+            element_index,
+            archive_index,
+            result_index,
+            future_queue,
+            session_control,
+        } = in_memory_index_set(true);
+
+        builder
+            .with_element_index(element_index)
+            .with_archive_index(archive_index)
+            .with_result_index(result_index)
+            .with_future_queue(future_queue)
+            .with_session_control(session_control)
+    }
+}
+
+mod unit_tests {
+    use crate::sequence_counter;
+    use drasi_core::in_memory_index::in_memory_checkpoint_store::InMemoryCheckpointStore;
+    use drasi_core::in_memory_index::in_memory_result_index::InMemoryResultIndex;
+
+    #[tokio::test]
+    pub async fn sequence_counter() {
+        let subject = InMemoryCheckpointStore::new();
+        sequence_counter::sequence_counter(&subject).await;
+    }
+
+    #[tokio::test]
+    pub async fn checkpoint_round_trip() {
+        let subject = InMemoryCheckpointStore::new();
+        sequence_counter::checkpoint_round_trip(&subject).await;
+    }
+
+    #[tokio::test]
+    pub async fn result_sequence_counter() {
+        let subject = InMemoryResultIndex::new();
+        sequence_counter::result_sequence_counter(&subject).await;
+    }
+}
+
+mod index {
+    use crate::index;
+    use drasi_core::{
+        evaluation::functions::FunctionRegistry,
+        in_memory_index::{
+            in_memory_element_index::InMemoryElementIndex,
+            in_memory_future_queue::InMemoryFutureQueue,
+            in_memory_result_index::InMemoryResultIndex, in_memory_session::InMemorySessionControl,
+        },
+        interface::{FutureQueue, NoOpSessionControl, SessionControl},
+        query::QueryBuilder,
+    };
+    use drasi_query_cypher::CypherParser;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn future_queue_push_always() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        fqi.clear().await.unwrap();
+        index::future_queue::push_always(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_push_not_exists() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        fqi.clear().await.unwrap();
+        index::future_queue::push_not_exists(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_clear_removes_all() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        index::future_queue::clear_removes_all(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_push_overwrite() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        fqi.clear().await.unwrap();
+        index::future_queue::push_overwrite(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_same_due_time_entries_are_tracked_separately() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_step_moves_a_node_between_joins() {
+        let (elements, sc) = elements_with_session();
+        index::element_index::a_step_moves_a_node_between_joins(&*elements, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_step_clears_the_elements() {
+        let (elements, sc) = elements_with_session();
+        index::element_index::a_step_clears_the_elements(&*elements, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_an_archive_keeps_the_elements_apart() {
+        let (elements, sc) = elements_with_session();
+        index::element_index::an_archive_keeps_the_elements_apart(&*elements, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_a_step_clears_the_archive() {
+        let (elements, sc) = elements_with_session();
+        index::element_index::a_step_clears_the_archive(&*elements, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn result_index_a_step_clears_the_results() {
+        let (results, sc) = results_with_session();
+        index::result_index::a_step_clears_the_results(&*results, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_ids_that_join_to_one_text_name_two_elements() {
+        let (subject, sc) = elements_with_session();
+        index::element_index::ids_that_join_to_one_text_name_two_elements(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_names_that_join_to_one_text_are_two_join_keys() {
+        let (subject, sc) = elements_with_session();
+        index::element_index::names_that_join_to_one_text_are_two_join_keys(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn element_index_a_join_compares_whole_values() {
+        let (subject, sc) = elements_with_session();
+        index::element_index::a_join_compares_whole_values(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_ids_that_join_to_one_text_have_their_own_versions() {
+        let (subject, sc) = elements_with_session();
+        index::element_index::ids_that_join_to_one_text_have_their_own_versions(&*subject, &sc)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn archive_index_an_archive_has_one_version_for_each_time() {
+        let (subject, sc) = elements_with_session();
+        index::element_index::an_archive_has_one_version_for_each_time(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn result_index_keys_that_join_to_one_text_have_their_own_values() {
+        let (subject, sc) = results_with_session();
+        index::result_index::keys_that_join_to_one_text_have_their_own_values(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn result_index_a_set_has_its_numbers_in_order() {
+        let (subject, sc) = results_with_session();
+        index::result_index::a_set_has_its_numbers_in_order(&*subject, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_parts_that_join_to_one_text_make_two_entries() {
+        let (subject, sc) = with_session();
+        index::future_queue::parts_that_join_to_one_text_make_two_entries(&*subject, &sc).await;
+    }
+
+    /// The accumulators, and the session of the indexes that they belong to.
+    fn results_with_session() -> (Arc<InMemoryResultIndex>, Arc<dyn SessionControl>) {
+        let results = Arc::new(InMemoryResultIndex::new());
+        let session = InMemorySessionControl::new(Arc::default(), results.clone(), Arc::default());
+        (results, Arc::new(session))
+    }
+
+    /// The elements with their archive, and the session of the indexes that they belong
+    /// to.
+    fn elements_with_session() -> (Arc<InMemoryElementIndex>, Arc<dyn SessionControl>) {
+        let mut elements = InMemoryElementIndex::new();
+        elements.enable_archive();
+        let elements = Arc::new(elements);
+        let session = InMemorySessionControl::new(elements.clone(), Arc::default(), Arc::default());
+        (elements, Arc::new(session))
+    }
+
+    /// The queue and the session of the indexes that it belongs to.
+    fn with_session() -> (Arc<InMemoryFutureQueue>, Arc<dyn SessionControl>) {
+        let queue = Arc::new(InMemoryFutureQueue::new());
+        let session = InMemorySessionControl::new(Arc::default(), Arc::default(), queue.clone());
+        (queue, Arc::new(session))
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_sees_what_it_pushed() {
+        let (fqi, sc) = with_session();
+        index::future_queue::a_step_sees_what_it_pushed(&*fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_pops_only_what_is_due() {
+        let (fqi, sc) = with_session();
+        index::future_queue::a_step_pops_only_what_is_due(&*fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_pushes_again_what_it_popped() {
+        let (fqi, sc) = with_session();
+        index::future_queue::a_step_pushes_again_what_it_popped(&*fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_an_undone_step_leaves_the_queue_as_it_was() {
+        let (fqi, sc) = with_session();
+        index::future_queue::an_undone_step_leaves_the_queue_as_it_was(&*fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_a_step_clears_the_queue() {
+        let (fqi, sc) = with_session();
+        index::future_queue::a_step_clears_the_queue(&*fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_an_undone_push_is_forgotten() {
+        let (fqi, sc) = with_session();
+        index::future_queue::an_undone_push_is_forgotten(&*fqi, &sc).await;
+    }
+
+    /// The queue that an evaluator gives is as good as the one that it was built with.
+    #[tokio::test]
+    async fn future_queue_of_an_evaluator_an_undone_push_is_forgotten() {
+        let (fqi, sc) = with_session();
+        let parser = Arc::new(CypherParser::new(Arc::new(FunctionRegistry::new())));
+        let evaluator = QueryBuilder::new("MATCH (n:Thing) RETURN n", parser)
+            .with_future_queue(fqi)
+            .try_build_evaluator()
+            .await
+            .unwrap();
+        index::future_queue::an_undone_push_is_forgotten(&*evaluator.future_queue(), &sc).await;
+    }
+
+    mod output {
+        use crate::index::output::{self, other_query, query};
+        use drasi_core::in_memory_index::{
+            in_memory_live_results_writer::InMemoryLiveResultsWriter,
+            in_memory_outbox_writer::InMemoryOutboxWriter,
+        };
+
+        #[tokio::test]
+        async fn outbox_append_and_read() {
+            output::outbox_append_and_read(&InMemoryOutboxWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn outbox_read_latest_sequence() {
+            output::outbox_read_latest_sequence(&InMemoryOutboxWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn outbox_clear() {
+            output::outbox_clear(&InMemoryOutboxWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn outbox_trim_to_capacity() {
+            output::outbox_trim_to_capacity(&InMemoryOutboxWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn outbox_trim_no_op() {
+            output::outbox_trim_no_op(&InMemoryOutboxWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn outbox_isolation_between_queries() {
+            let writer = InMemoryOutboxWriter::new();
+            output::outbox_isolation_between_queries(
+                (&writer, &query()),
+                (&writer, &other_query()),
+            )
+            .await;
+        }
+
+        #[tokio::test]
+        async fn live_results_apply_upserts() {
+            output::live_results_apply_upserts(&InMemoryLiveResultsWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn live_results_apply_delete() {
+            output::live_results_apply_delete(&InMemoryLiveResultsWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn live_results_upsert_overwrites() {
+            output::live_results_upsert_overwrites(&InMemoryLiveResultsWriter::new(), &query())
+                .await;
+        }
+
+        #[tokio::test]
+        async fn live_results_clear() {
+            output::live_results_clear(&InMemoryLiveResultsWriter::new(), &query()).await;
+        }
+
+        #[tokio::test]
+        async fn live_results_isolation_between_queries() {
+            let writer = InMemoryLiveResultsWriter::new();
+            output::live_results_isolation_between_queries(
+                (&writer, &query()),
+                (&writer, &other_query()),
+            )
+            .await;
+        }
+
+        #[tokio::test]
+        async fn live_results_read_page() {
+            output::live_results_read_page(&InMemoryLiveResultsWriter::new(), &query()).await;
+        }
+    }
+}
+
+/// Every use case, with the `InMemoryQueryConfig` of the module that it is in.
+macro_rules! every_use_case {
+    () => {
 mod building_comfort {
     use super::InMemoryQueryConfig;
     use crate::use_cases::*;
@@ -155,6 +501,12 @@ mod min_value {
     pub async fn min_value() {
         let test_config = InMemoryQueryConfig::new();
         min_value::min_value(&test_config).await;
+    }
+
+    #[tokio::test]
+    pub async fn min_and_max_of_negative_fractions() {
+        let test_config = InMemoryQueryConfig::new();
+        min_value::min_and_max_of_negative_fractions(&test_config).await;
     }
 }
 
@@ -361,156 +713,6 @@ mod exceeds_one_standard_deviation {
     pub async fn exceeds_one_standard_deviation() {
         let test_config = InMemoryQueryConfig::new();
         exceeds_one_standard_deviation::exceeds_one_standard_deviation(&test_config).await;
-    }
-}
-
-mod unit_tests {
-    use crate::sequence_counter;
-    use drasi_core::in_memory_index::in_memory_checkpoint_store::InMemoryCheckpointStore;
-    use drasi_core::in_memory_index::in_memory_result_index::InMemoryResultIndex;
-
-    #[tokio::test]
-    pub async fn sequence_counter() {
-        let subject = InMemoryCheckpointStore::new();
-        sequence_counter::sequence_counter(&subject).await;
-    }
-
-    #[tokio::test]
-    pub async fn checkpoint_round_trip() {
-        let subject = InMemoryCheckpointStore::new();
-        sequence_counter::checkpoint_round_trip(&subject).await;
-    }
-
-    #[tokio::test]
-    pub async fn result_sequence_counter() {
-        let subject = InMemoryResultIndex::new();
-        sequence_counter::result_sequence_counter(&subject).await;
-    }
-}
-
-mod index {
-    use crate::index;
-    use drasi_core::{
-        in_memory_index::in_memory_future_queue::InMemoryFutureQueue,
-        interface::{FutureQueue, NoOpSessionControl},
-    };
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn future_queue_push_always() {
-        let fqi = InMemoryFutureQueue::new();
-        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
-        fqi.clear().await.unwrap();
-        index::future_queue::push_always(&fqi, &sc).await;
-    }
-
-    #[tokio::test]
-    async fn future_queue_push_not_exists() {
-        let fqi = InMemoryFutureQueue::new();
-        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
-        fqi.clear().await.unwrap();
-        index::future_queue::push_not_exists(&fqi, &sc).await;
-    }
-
-    #[tokio::test]
-    async fn future_queue_clear_removes_all() {
-        let fqi = InMemoryFutureQueue::new();
-        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
-        index::future_queue::clear_removes_all(&fqi, &sc).await;
-    }
-
-    #[tokio::test]
-    async fn future_queue_push_overwrite() {
-        let fqi = InMemoryFutureQueue::new();
-        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
-        fqi.clear().await.unwrap();
-        index::future_queue::push_overwrite(&fqi, &sc).await;
-    }
-
-    #[tokio::test]
-    async fn future_queue_same_due_time_entries_are_tracked_separately() {
-        let fqi = InMemoryFutureQueue::new();
-        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
-        index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc).await;
-    }
-
-    mod output {
-        use crate::index::output::{self, other_query, query};
-        use drasi_core::in_memory_index::{
-            in_memory_live_results_writer::InMemoryLiveResultsWriter,
-            in_memory_outbox_writer::InMemoryOutboxWriter,
-        };
-
-        #[tokio::test]
-        async fn outbox_append_and_read() {
-            output::outbox_append_and_read(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_read_latest_sequence() {
-            output::outbox_read_latest_sequence(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_clear() {
-            output::outbox_clear(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_trim_to_capacity() {
-            output::outbox_trim_to_capacity(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_trim_no_op() {
-            output::outbox_trim_no_op(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_isolation_between_queries() {
-            let writer = InMemoryOutboxWriter::new();
-            output::outbox_isolation_between_queries(
-                (&writer, &query()),
-                (&writer, &other_query()),
-            )
-            .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_apply_upserts() {
-            output::live_results_apply_upserts(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_apply_delete() {
-            output::live_results_apply_delete(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_upsert_overwrites() {
-            output::live_results_upsert_overwrites(&InMemoryLiveResultsWriter::new(), &query())
-                .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_clear() {
-            output::live_results_clear(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_isolation_between_queries() {
-            let writer = InMemoryLiveResultsWriter::new();
-            output::live_results_isolation_between_queries(
-                (&writer, &query()),
-                (&writer, &other_query()),
-            )
-            .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_read_page() {
-            output::live_results_read_page(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
     }
 }
 
@@ -886,4 +1088,14 @@ mod string_operators {
         let test_config = InMemoryQueryConfig::new();
         string_operators::contains_op(&test_config).await;
     }
+}
+    };
+}
+
+every_use_case!();
+
+mod in_a_session {
+    use super::InMemorySessionConfig as InMemoryQueryConfig;
+
+    every_use_case!();
 }

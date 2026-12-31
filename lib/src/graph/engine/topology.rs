@@ -13,10 +13,11 @@
 // limitations under the License.
 
 use super::*;
+use crate::application::supplied::is_supplied;
+use crate::graph::component_type::ContractType;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    num::NonZeroUsize,
     sync::Arc,
 };
 
@@ -43,33 +44,20 @@ impl std::fmt::Display for BindingToken {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum DesiredPipe {
-    Bounded {
-        capacity: usize,
-    },
-    ByteBounded(crate::graph::ByteBoundedPipeConfig),
-    Broadcast {
-        capacity: usize,
-        lag_policy: crate::graph::BroadcastLagPolicy,
-    },
-    Retained(crate::graph::RetainedPipeConfig),
-    Qos(crate::graph::QosPipeConfig),
-    Ranked(crate::graph::RankedInputPipeConfig),
-    External {
-        binding: BindingToken,
-        capabilities: Vec<PipeCapability>,
-        capacity: Option<usize>,
-        #[serde(default)]
-        resources: BTreeMap<ResourceId, ResourcePurpose>,
-        #[serde(default)]
-        exclusive_resources: Vec<ResourceId>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ComponentConstruction {
     Factory(ComponentSpecification),
     External { binding: BindingToken },
+}
+
+impl ComponentConstruction {
+    /// Whether the program built the object itself, so that the graph can never build
+    /// another one.
+    pub(crate) fn is_supplied(&self) -> bool {
+        match self {
+            Self::Factory(specification) => is_supplied(&specification.implementation),
+            Self::External { .. } => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,8 +70,23 @@ pub struct DesiredComponent {
     pub completion: Option<ReactionCompletion>,
     pub streams: BTreeMap<PortId, StreamId>,
     pub lifecycle: LifecyclePolicy,
-    pub input_merge: InputMergePolicy,
     pub construction: ComponentConstruction,
+}
+
+impl DesiredComponent {
+    /// The declaration of a component that the component type of its type builds. The graph waits
+    /// for a component type that it does not have.
+    pub fn declaration(name: ComponentName, specification: ComponentSpecification) -> Self {
+        Self {
+            name,
+            descriptor: specification.descriptor.clone(),
+            role: specification.role,
+            completion: specification.completion,
+            streams: BTreeMap::new(),
+            lifecycle: LifecyclePolicy::default(),
+            construction: ComponentConstruction::Factory(specification),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,7 +94,6 @@ pub struct DesiredComponent {
 pub struct DesiredRelationship {
     pub definition: EdgeDefinition,
     pub policy: RelationshipPolicy,
-    pub pipe: DesiredPipe,
 }
 
 /// Versioned desired configuration only. Operational state, generations, secrets,
@@ -111,16 +113,9 @@ pub struct DesiredTopology {
     /// Dependent resource -> required resource and its expected role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
-    pub requirements: PipeRequirements,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recovery_requirements: Vec<crate::graph::RecoveryRequirement>,
     /// Unbound links are explicit. Required links wait for endpoint declarations;
     /// optional orphan links remain disconnected until explicitly rebound.
     pub boundary_relationships: Vec<DesiredRelationship>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub subscriptions: Vec<(ComponentId, ComponentId)>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub readiness_required: BTreeSet<ComponentId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -132,37 +127,63 @@ pub struct DesiredTopology {
     /// it is never stored here.
     #[serde(skip)]
     pub awaiting: BTreeMap<ComponentId, BTreeSet<AwaitedPart>>,
+    /// The log of a logged graph; none for a memory graph (M1). Configuration management
+    /// derives it from the `graph` of its definition; it is never stored here.
+    #[serde(skip)]
+    pub(crate) log: Option<LogOfGraph>,
+}
+
+/// Where a logged graph has its log, and with it the data of every component (M1, L1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LogOfGraph {
+    /// The state store. No component names it, and every component uses it.
+    pub(crate) store: ResourceId,
+    /// L2: how many steps the store may be behind the graph.
+    pub(crate) steps_behind: usize,
+}
+
+impl LogOfGraph {
+    /// The name by which the definition declares the store.
+    pub(crate) fn store_name(&self) -> &str {
+        crate::graph::component_type::declared_name(&self.store)
+    }
 }
 
 /// A part a component's entry names that the graph does not have: a
-/// producer or bootstrap provider by its name as written, or the store of
-/// an input's pipe; or a resource its scope must provide.
+/// producer or bootstrap provider by its name as written, or the OUT port of a
+/// producer that has no such port.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AwaitedPart {
     /// A component no component of the graph is named. The component
     /// cannot start.
     Component(ComponentName),
-    /// A resource the graph does not declare. The component cannot start.
-    Resource(ResourceId),
-    /// A resource the component's scope must provide and does not, such as
-    /// the secret store its kind requires: the component cannot be built.
-    Build(ResourceId),
+    /// An OUT port of a component that the graph has, which that component does not
+    /// have. The component that reads it cannot start.
+    Port {
+        /// The producer.
+        producer: ComponentId,
+        /// The port as the input names it; none when the input names no port.
+        port: Option<String>,
+        /// Why the connection does not fit.
+        reason: String,
+    },
 }
 
 fn instance_graph_id() -> String {
     crate::graph::instance::components::INSTANCE_GRAPH_ID.into()
 }
 
+/// The component types that a graph can build, by kind.
 #[derive(Default, Clone)]
-pub struct FactoryRegistry {
-    pub(super) factories: BTreeMap<ImplementationIdentity, Arc<dyn ComponentFactory>>,
+pub struct ComponentTypeRegistry {
+    pub(super) component_types: BTreeMap<ImplementationIdentity, Arc<dyn TypeDescription>>,
 }
 
-impl FactoryRegistry {
-    /// Checks that the factory's kind is written `<publisher>.<role>/<name>`
-    /// and names the role the factory declares.
-    fn check_kind(factory: &dyn ComponentFactory) -> GraphResult<()> {
-        let descriptor = factory.descriptor();
+impl ComponentTypeRegistry {
+    /// Checks that the component type's kind is written `<publisher>.<role>/<name>`
+    /// and names the role the component type declares.
+    fn check_kind(component_type: &dyn TypeDescription) -> GraphResult<()> {
+        let descriptor = component_type.descriptor();
         descriptor
             .implementation
             .kind_as(descriptor.role)
@@ -170,85 +191,51 @@ impl FactoryRegistry {
             .map_err(|error| topology(format!("invalid component kind: {error}")))
     }
 
-    pub(crate) fn select_query_factory(
-        &mut self,
-        factory: Arc<dyn ComponentFactory>,
-    ) -> GraphResult<()> {
-        Self::check_kind(factory.as_ref())?;
-        let identity = factory.descriptor().implementation.clone();
-        if let Some(existing) = self.factories.get(&identity) {
-            if Arc::ptr_eq(existing, &factory) {
-                return Ok(());
-            }
-            if !Self::standard()
-                .get(&identity)
-                .is_some_and(|standard| Arc::ptr_eq(existing, standard))
-            {
-                return Err(topology(
-                    "configured and managed query factories disagree on an implementation identity",
-                ));
-            }
-        }
-        self.factories.insert(identity, factory);
-        Ok(())
-    }
-
     pub(crate) fn merge(&mut self, other: Self) -> GraphResult<()> {
-        for (identity, factory) in other.factories {
-            if let Some(existing) = self.factories.get(&identity) {
-                if !Arc::ptr_eq(existing, &factory) {
-                    return Err(topology(
-                        "component factory identity has conflicting bindings",
-                    ));
+        for (identity, component_type) in other.component_types {
+            if let Some(existing) = self.component_types.get(&identity) {
+                if !Arc::ptr_eq(existing, &component_type) {
+                    return Err(topology("component type identity has conflicting bindings"));
                 }
             } else {
-                self.factories.insert(identity, factory);
+                self.component_types.insert(identity, component_type);
             }
         }
         Ok(())
     }
 
-    pub fn get(
+    pub(crate) fn get(
         &self,
         implementation: &ImplementationIdentity,
-    ) -> Option<&Arc<dyn ComponentFactory>> {
-        self.factories.get(implementation)
+    ) -> Option<&Arc<dyn TypeDescription>> {
+        self.component_types.get(implementation)
     }
 
-    /// Each registered kind's four lists of claims
-    /// ([`ComponentFactory::kind_capabilities`]): what an instance provides
-    /// and requires, always or depending on its configuration. Tools show
-    /// them before any instance exists.
-    pub fn kind_capabilities(
-        &self,
-    ) -> BTreeMap<ImplementationIdentity, drasi_contracts::KindCapabilities> {
-        self.factories
-            .iter()
-            .map(|(identity, factory)| (identity.clone(), factory.kind_capabilities()))
-            .collect()
-    }
-
-    /// Every registered factory with its implementation identity.
+    /// Every registered component type with its implementation identity.
     pub(crate) fn implementations(
         &self,
-    ) -> impl Iterator<Item = (&ImplementationIdentity, &Arc<dyn ComponentFactory>)> {
-        self.factories.iter()
+    ) -> impl Iterator<Item = (&ImplementationIdentity, &Arc<dyn TypeDescription>)> {
+        self.component_types.iter()
     }
 
-    /// Resolve a named factory only when the requested identity is unambiguous.
-    /// An omitted version never means "choose the first/latest loaded version".
-    pub fn get_by_name(
+    /// Resolve a named component type only when the requested identity is unambiguous.
+    /// An omitted version never means "choose the first/latest loaded version", and never
+    /// the type of an object that the program supplied, which is of one component only.
+    pub(crate) fn get_by_name(
         &self,
         name: &str,
         version: Option<&str>,
-    ) -> GraphResult<&Arc<dyn ComponentFactory>> {
-        let mut matches = self.factories.iter().filter(|(identity, _)| {
+    ) -> GraphResult<&Arc<dyn TypeDescription>> {
+        let mut matches = self.component_types.iter().filter(|(identity, _)| {
             identity.name.as_ref() == name
-                && version.is_none_or(|version| identity.version.as_ref() == version)
+                && version.map_or_else(
+                    || !is_supplied(identity),
+                    |version| identity.version.as_ref() == version,
+                )
         });
-        let (_, factory) = matches.next().ok_or_else(|| {
+        let (_, component_type) = matches.next().ok_or_else(|| {
             topology(format!(
-                "component factory '{name}'{} is not registered",
+                "component type '{name}'{} is not registered",
                 version
                     .map(|version| format!(" version '{version}'"))
                     .unwrap_or_default()
@@ -256,363 +243,93 @@ impl FactoryRegistry {
         })?;
         if matches.next().is_some() {
             return Err(topology(format!(
-                "component factory '{name}' has multiple matching implementations; specify a unique version or use a full implementation identity"
+                "component type '{name}' has multiple matching implementations; specify a unique version or use a full implementation identity"
             )));
         }
-        Ok(factory)
+        Ok(component_type)
     }
 
-    pub fn envelope_codec(
-        &self,
-        max_bytes: NonZeroUsize,
-    ) -> GraphResult<crate::graph::EnvelopeCodec> {
-        use crate::graph::{EnvelopeCodec, GraphChangeCodec, Schema, SchemaId};
-        let mut schemas: BTreeMap<(SchemaId, u32), Arc<Schema>> = BTreeMap::new();
-        for schema in [GraphChangeCodec::schema()].into_iter().chain(
-            self.factories
-                .values()
-                .flat_map(|factory| factory.record_schemas()),
-        ) {
-            let descriptor = schema.descriptor();
-            let key = (descriptor.id().clone(), descriptor.version().value());
-            if let Some(existing) = schemas.get(&key) {
-                if existing.descriptor() != descriptor {
-                    return Err(topology("registered factories disagree on a record schema"));
-                }
-            } else {
-                schemas.insert(key, schema);
-            }
-        }
-        let mut codec = EnvelopeCodec::new(max_bytes);
-        for schema in schemas.into_values() {
-            codec
-                .register_schema(schema)
-                .map_err(|error| GraphError::topology_cause("conflicting record schema", error))?;
-        }
-        Ok(codec)
+    /// Adds a component type of the component contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a kind of the wrong form or of another role, for settings with a
+    /// wrong description, and for a kind that the registry has.
+    pub fn register(
+        &mut self,
+        component: drasi_contracts::contract::ComponentType,
+    ) -> GraphResult<()> {
+        let component_type = ContractType::new(component, None)
+            .map_err(|error| GraphError::topology_cause("invalid component type", error))?;
+        self.insert(Arc::new(component_type))
     }
 
-    pub fn register(&mut self, factory: Arc<dyn ComponentFactory>) -> GraphResult<()> {
-        Self::check_kind(factory.as_ref())?;
-        let id = factory.descriptor().implementation.clone();
-        if self.factories.contains_key(&id) {
+    pub(crate) fn insert(&mut self, component_type: Arc<dyn TypeDescription>) -> GraphResult<()> {
+        Self::check_kind(component_type.as_ref())?;
+        let id = component_type.descriptor().implementation.clone();
+        if self.component_types.contains_key(&id) {
             return Err(topology("duplicate component implementation"));
         }
-        self.factories.insert(id, factory);
+        self.component_types.insert(id, component_type);
         Ok(())
+    }
+
+    /// Takes the type of an object that the program supplied out again.
+    pub(crate) fn remove(&mut self, implementation: &ImplementationIdentity) {
+        self.component_types.remove(implementation);
     }
 }
 
 #[derive(Default)]
 pub struct TopologyBindings {
-    pub factories: FactoryRegistry,
-    pub components: BTreeMap<BindingToken, ConstructedComponent>,
-    pub pipes: BTreeMap<BindingToken, Box<dyn PipeProvider>>,
+    pub component_types: ComponentTypeRegistry,
     pub resources: BTreeMap<ResourceId, ResourceHandle>,
     /// Constructed after dependencies are available and old owners are released.
     /// An ID cannot also have an already constructed resource binding.
     pub resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
-    pub readiness_required: BTreeSet<ComponentId>,
     pub defer_activation: bool,
-    /// Host-managed input connections committed with the subscriber declaration.
-    pub subscriptions: Vec<(ComponentId, ComponentId)>,
-    /// Semantic admission diagnostics belong to the added node, not its caller.
-    pub validation_error: Option<Arc<GraphError>>,
     /// Management has durably accepted these declarations. Resolve missing
-    /// factories and invalid component configuration as node creation outcomes.
+    /// component types and invalid component configuration as node creation outcomes.
     /// Queue new component creation on the controller after committing the graph,
     /// so initializers cannot block the configuration owner's next acceptance.
     #[doc(hidden)]
     pub deferred_management_validation: bool,
 }
 
-impl TopologyBindings {
-    pub(crate) fn validate_merge(&self, other: &Self) -> GraphResult<()> {
-        let mut factories = self.factories.clone();
-        factories.merge(other.factories.clone())?;
-        if self
-            .components
-            .keys()
-            .any(|id| other.components.contains_key(id))
-        {
-            return Err(topology("duplicate external component binding"));
-        }
-        if self.pipes.keys().any(|id| other.pipes.contains_key(id)) {
-            return Err(topology("duplicate external pipe binding"));
-        }
-        for (id, resource) in &other.resources {
-            if self
-                .resources
-                .get(id)
-                .is_some_and(|existing| !existing.same_shared_instance(resource))
-            {
-                return Err(topology(format!("resource {id} has conflicting bindings")));
-            }
-        }
-        if self
-            .resource_constructors
-            .keys()
-            .any(|id| other.resource_constructors.contains_key(id))
-        {
-            return Err(topology("duplicate resource constructor"));
-        }
-        if self
-            .resources
-            .keys()
-            .chain(other.resources.keys())
-            .any(|id| {
-                self.resource_constructors.contains_key(id)
-                    || other.resource_constructors.contains_key(id)
-            })
-        {
-            return Err(topology(
-                "a resource cannot have both an object and a constructor",
-            ));
-        }
-        if self.validation_error.is_some() && other.validation_error.is_some() {
-            return Err(topology(
-                "cannot combine multiple invalid component batches",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn merge(&mut self, other: Self) -> GraphResult<()> {
-        self.validate_merge(&other)?;
-        self.factories.merge(other.factories)?;
-        for (id, component) in other.components {
-            if self.components.insert(id, component).is_some() {
-                return Err(topology("duplicate external component binding"));
-            }
-        }
-        for (id, pipe) in other.pipes {
-            if self.pipes.insert(id, pipe).is_some() {
-                return Err(topology("duplicate external pipe binding"));
-            }
-        }
-        for (id, resource) in other.resources {
-            if let Some(existing) = self.resources.get(&id) {
-                if !existing.same_shared_instance(&resource) {
-                    return Err(topology(format!("resource {id} has conflicting bindings")));
-                }
-            } else {
-                self.resources.insert(id, resource);
-            }
-        }
-        for (id, constructor) in other.resource_constructors {
-            if self.resource_constructors.insert(id, constructor).is_some() {
-                return Err(topology("duplicate resource constructor"));
-            }
-        }
-        self.readiness_required.extend(other.readiness_required);
-        self.defer_activation |= other.defer_activation;
-        self.subscriptions.extend(other.subscriptions);
-        self.subscriptions.sort();
-        self.subscriptions.dedup();
-        if self.validation_error.is_some() && other.validation_error.is_some() {
-            return Err(topology(
-                "cannot combine multiple invalid component batches",
-            ));
-        }
-        self.validation_error = self.validation_error.take().or(other.validation_error);
-        self.deferred_management_validation |= other.deferred_management_validation;
-        Ok(())
-    }
-}
-
-impl DesiredPipe {
-    fn kind(&self) -> &'static str {
-        match self {
-            Self::Bounded { .. } => "bounded",
-            Self::ByteBounded(_) => "byte-bounded",
-            Self::Broadcast { .. } => "broadcast",
-            Self::Retained(_) => "retained",
-            Self::Qos(_) => "QoS",
-            Self::Ranked(_) => "ranked",
-            Self::External { .. } => "external",
-        }
-    }
-
-    pub(crate) fn capabilities(&self) -> GraphResult<PipeCapabilities> {
-        match self {
-            Self::External {
-                capabilities,
-                capacity,
-                ..
-            } => {
-                let capacity = capacity
-                    .map(|capacity| {
-                        NonZeroUsize::new(capacity)
-                            .ok_or_else(|| topology("invalid external pipe capacity"))
-                    })
-                    .transpose()?;
-                Ok(PipeCapabilities::try_new(
-                    capabilities.iter().copied(),
-                    capacity,
-                )?)
-            }
-            _ => self
-                .resolve(&mut TopologyBindings::default())?
-                .capabilities()
-                .map_err(|source| {
-                    GraphError::pipe_definition(
-                        format!("{} pipe", self.kind()),
-                        "capability check",
-                        source,
-                    )
-                }),
-        }
-    }
-
-    pub(crate) fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourcePurpose> {
-        match self {
-            Self::Retained(config) => config.resource_dependencies(),
-            Self::Qos(config) => config.resource_dependencies(),
-            Self::Ranked(config) => config.resource_dependencies(),
-            Self::External { resources, .. } => resources.clone(),
-            Self::Bounded { .. } | Self::ByteBounded(_) | Self::Broadcast { .. } => BTreeMap::new(),
-        }
-    }
-
-    pub(super) fn resolve(
-        &self,
-        bindings: &mut TopologyBindings,
-    ) -> GraphResult<Box<dyn PipeProvider>> {
-        Ok(match self {
-            Self::Bounded { capacity } => Box::new(crate::graph::BoundedPipeConfig {
-                capacity: *capacity,
-            }),
-            Self::ByteBounded(config) => Box::new(*config),
-            Self::Broadcast {
-                capacity,
-                lag_policy,
-            } => Box::new(crate::graph::BroadcastPipeConfig {
-                capacity: *capacity,
-                lag_policy: *lag_policy,
-            }),
-            Self::Retained(config) => Box::new(config.clone()),
-            Self::Qos(config) => Box::new(config.clone()),
-            Self::Ranked(config) => Box::new(config.clone()),
-            Self::External {
-                binding,
-                capabilities,
-                capacity,
-                resources,
-                exclusive_resources,
-            } => {
-                let provider = bindings.pipes.remove(binding).ok_or_else(|| {
-                    topology(format!("external pipe binding {binding} was not supplied"))
-                })?;
-                let capacity = capacity
-                    .map(|capacity| {
-                        NonZeroUsize::new(capacity)
-                            .ok_or_else(|| topology("invalid external pipe capacity"))
-                    })
-                    .transpose()?;
-                let expected = PipeCapabilities::try_new(capabilities.iter().copied(), capacity)?;
-                if provider.capabilities().map_err(|source| {
-                    GraphError::pipe_definition(
-                        format!("external pipe binding {binding}"),
-                        "capability check",
-                        source,
-                    )
-                })? != expected
-                {
-                    return Err(topology(format!(
-                        "external pipe binding {binding} changed its capabilities"
-                    )));
-                }
-                if provider.resource_dependencies() != *resources
-                    || provider
-                        .exclusive_resources()
-                        .into_iter()
-                        .collect::<BTreeSet<_>>()
-                        != exclusive_resources.iter().cloned().collect::<BTreeSet<_>>()
-                {
-                    return Err(topology(format!(
-                        "external pipe binding {binding} changed its resource dependencies"
-                    )));
-                }
-                provider
-            }
-        })
-    }
-}
-
 impl DesiredTopology {
-    /// The data input bindings of `component`, ordered as its factory
-    /// receives them; a producer output without a declared stream is
-    /// returned as the error.
-    pub(crate) fn input_bindings(
+    /// The outputs that `component` reads, each with the port that reads it and its stream;
+    /// `None` while an output has no declared stream. A bootstrap provider is no producer.
+    pub(super) fn inputs_of(
         &self,
         component: &ComponentId,
-    ) -> Result<Vec<crate::graph::InputBinding>, super::Endpoint> {
-        let node = |id: &ComponentId| {
-            self.components
-                .iter()
-                .find(|node| node.descriptor.id() == id)
-        };
-        super::specification::collect_input_bindings(
-            component,
-            self.relationships
-                .iter()
-                .chain(&self.boundary_relationships)
-                .map(|edge| &edge.definition),
-            |endpoint| {
-                node(&endpoint.component).and_then(|node| node.streams.get(&endpoint.port).cloned())
-            },
-            |endpoint| {
-                node(&endpoint.component).is_some_and(|node| {
-                    super::specification::is_bootstrap_port(&node.descriptor, &endpoint.port)
-                })
-            },
-        )
-    }
-
-    /// Reconstructing a component discards the history its output published.
-    /// Every downstream continuous model maintains or projects state derived from
-    /// that history, so none may follow the reconstructed output.
-    /// Refuses resetting `component`'s state while a continuous model downstream
-    /// of it keeps state built from it, unless that continuous model is
-    /// recreated with it (`recreated`, 7.3).
-    pub(crate) fn validate_state_reset_subscribers(
-        &self,
-        component: &ComponentId,
-        recreated: &BTreeSet<ComponentId>,
-    ) -> anyhow::Result<()> {
-        let mut downstream = BTreeSet::from([component.clone()]);
-        loop {
-            let before = downstream.len();
-            for edge in self
-                .relationships
-                .iter()
-                .chain(&self.boundary_relationships)
-            {
-                if downstream.contains(&edge.definition.from.component) {
-                    downstream.insert(edge.definition.to.component.clone());
-                }
+    ) -> Option<BTreeSet<(&PortId, &Endpoint, &StreamId)>> {
+        let edges = self
+            .relationships
+            .iter()
+            .chain(&self.boundary_relationships);
+        let mut inputs = BTreeSet::new();
+        for edge in edges.map(|edge| &edge.definition) {
+            if &edge.to.component != component {
+                continue;
             }
-            for (from, to) in &self.subscriptions {
-                if downstream.contains(from) {
-                    downstream.insert(to.clone());
-                }
-            }
-            if downstream.len() == before {
-                break;
-            }
-        }
-        anyhow::ensure!(
-            !self
+            let producer = self
                 .components
                 .iter()
-                .any(|node| node.descriptor.id() != component
-                    && downstream.contains(node.descriptor.id())
-                    && !recreated.contains(node.descriptor.id())
-                    && node.role == ComponentRole::ContinuousModel),
-            "state reconstruction does not support resetting downstream continuous model state"
-        );
-        Ok(())
+                .find(|node| node.descriptor.id() == &edge.from.component);
+            let provides = producer.is_some_and(|node| {
+                node.descriptor
+                    .ports()
+                    .iter()
+                    .any(|port| port.id() == &edge.from.port && port.kind() == PortKind::Bootstrap)
+            });
+            if !provides {
+                let stream = producer?.streams.get(&edge.from.port)?;
+                inputs.insert((&edge.to.port, &edge.from, stream));
+            }
+        }
+        Some(inputs)
     }
+
     pub(crate) fn resolve_required_relationships(&mut self) {
         let known: BTreeSet<_> = self
             .components
@@ -622,8 +339,7 @@ impl DesiredTopology {
         let (bound, pending): (Vec<_>, Vec<_>) = std::mem::take(&mut self.relationships)
             .into_iter()
             .partition(|edge| {
-                !edge.policy.required_for_binding
-                    || edge.policy.orphan_permitted
+                edge.policy.orphan_permitted
                     || known.contains(&edge.definition.from.component)
                         && known.contains(&edge.definition.to.component)
             });
@@ -631,8 +347,7 @@ impl DesiredTopology {
         self.boundary_relationships.extend(pending);
         let mut waiting = Vec::new();
         for edge in std::mem::take(&mut self.boundary_relationships) {
-            if edge.policy.required_for_binding
-                && !edge.policy.orphan_permitted
+            if !edge.policy.orphan_permitted
                 && known.contains(&edge.definition.from.component)
                 && known.contains(&edge.definition.to.component)
             {
@@ -647,9 +362,16 @@ impl DesiredTopology {
     pub(crate) fn component_resource_users(&self, resource: &ResourceId) -> BTreeSet<ComponentId> {
         let mut affected = BTreeSet::from([resource.clone()]);
         self.include_resource_dependents(&mut affected);
+        let of_the_log = self
+            .log
+            .as_ref()
+            .is_some_and(|log| affected.contains(&log.store));
         self.components
             .iter()
             .filter_map(|node| {
+                if of_the_log {
+                    return Some(node.descriptor.id().clone());
+                }
                 let ComponentConstruction::Factory(spec) = &node.construction else {
                     return None;
                 };
@@ -678,24 +400,95 @@ impl DesiredTopology {
         resources::include_dependents(&self.resource_dependencies, selected);
     }
 
+    pub(crate) fn has_component(&self, id: &ComponentId) -> bool {
+        self.components.iter().any(|it| it.descriptor.id() == id)
+    }
+
+    /// Whether another component has the name of `id`.
+    pub(crate) fn gives_its_name_again(&self, id: &ComponentId) -> bool {
+        let its = self.components.iter().find(|it| it.descriptor.id() == id);
+        its.is_some_and(|its| {
+            let mut others = self.components.iter();
+            others.any(|it| it.descriptor.id() != id && it.name == its.name)
+        })
+    }
+
+    /// Puts the components `kept` of `from` into the topology, with what their objects use
+    /// and without a connection.
+    pub(crate) fn keeps(&mut self, from: &Self, kept: &BTreeSet<ComponentId>) {
+        let mut used = BTreeSet::new();
+        for node in &from.components {
+            let id = node.descriptor.id();
+            if !kept.contains(id) {
+                continue;
+            }
+            self.components.push(node.clone());
+            let its = from.resources.iter().map(|resource| &resource.id);
+            used.extend(
+                its.filter(|it| from.component_resource_users(it).contains(id))
+                    .cloned(),
+            );
+            if let Some(its) = from.component_resources.get(id) {
+                self.component_resources.insert(id.clone(), its.clone());
+            }
+            if let Some(plugin) = from.component_plugins.get(id) {
+                self.component_plugins.insert(id.clone(), plugin.clone());
+            }
+        }
+        from.include_resource_dependencies(&mut used);
+        for resource in from.resources.iter().filter(|it| used.contains(&it.id)) {
+            // The object has the resource as it was.
+            let id = &resource.id;
+            self.resources.retain(|it| it.id != *id);
+            self.resources.push(resource.clone());
+            self.resource_configurations.remove(id);
+            self.resource_dependencies.remove(id);
+            if let Some(its) = from.resource_configurations.get(id) {
+                self.resource_configurations.insert(id.clone(), its.clone());
+            }
+            if let Some(its) = from.resource_dependencies.get(id) {
+                self.resource_dependencies.insert(id.clone(), its.clone());
+            }
+        }
+    }
+
+    /// Takes the component `id` out, with each resource that only it used and `other` does
+    /// not have.
+    pub(crate) fn remove_with_its_resources(&mut self, id: &ComponentId, other: &Self) {
+        let mut used = BTreeSet::new();
+        for resource in &self.resources {
+            if self.component_resource_users(&resource.id).contains(id) {
+                used.insert(resource.id.clone());
+            }
+        }
+        self.include_resource_dependencies(&mut used);
+        self.components.retain(|it| it.descriptor.id() != id);
+        self.component_resources.remove(id);
+        self.component_plugins.remove(id);
+        self.awaiting.remove(id);
+        let mut still_used = BTreeSet::new();
+        for resource in &self.resources {
+            let is_used = !used.contains(&resource.id)
+                || other.resources.iter().any(|it| it.id == resource.id)
+                || !self.component_resource_users(&resource.id).is_empty();
+            if is_used {
+                still_used.insert(resource.id.clone());
+            }
+        }
+        self.include_resource_dependencies(&mut still_used);
+        self.resources.retain(|it| still_used.contains(&it.id));
+        self.resource_configurations
+            .retain(|id, _| still_used.contains(id));
+        self.resource_dependencies
+            .retain(|id, _| still_used.contains(id));
+    }
+
     pub(crate) fn include_resource_dependencies(&self, selected: &mut BTreeSet<ResourceId>) {
         resources::include_dependencies(&self.resource_dependencies, selected);
     }
 
-    /// Validate dependency declarations and return providers before their users.
-    pub fn resource_construction_order(&self) -> GraphResult<Vec<ResourceId>> {
-        resources::construction_order(self.resources.iter(), &self.resource_dependencies)
-    }
-
-    pub fn build_components(
-        &self,
-        bindings: TopologyBindings,
-    ) -> GraphResult<crate::graph::ComponentBatch> {
-        self.build(bindings)?.into_component_batch()
-    }
-
     /// Validate graph structure without constructing components or requiring
-    /// factories/resources to be available. Component-specific creation failures
+    /// component types/resources to be available. Component-specific creation failures
     /// remain runtime outcomes.
     pub fn validate_structure(&self) -> GraphResult<()> {
         let mut definition = self.clone();
@@ -730,9 +523,7 @@ impl DesiredTopology {
                 "resource configuration names an undeclared resource",
             ));
         }
-        let mut builder =
-            Graph::builder(self.graph_id.as_str()).requirements(self.requirements.clone());
-        builder.recovery_requirements = self.recovery_requirements.clone();
+        let mut builder = Graph::builder(self.graph_id.as_str());
         builder.resource_dependencies = self.resource_dependencies.clone();
         builder.resource_constructors = std::mem::take(&mut bindings.resource_constructors);
         builder.unbound_relationships = self.boundary_relationships.clone();
@@ -757,13 +548,14 @@ impl DesiredTopology {
                             "component specification and desired interface disagree",
                         ));
                     }
-                    let factory = bindings
-                        .factories
-                        .factories
+                    let component_type = bindings
+                        .component_types
+                        .component_types
                         .get(&spec.implementation)
                         .cloned();
-                    if let Some(factory) = factory {
-                        builder = builder.component(component.name.clone(), spec.clone(), factory);
+                    if let Some(component_type) = component_type {
+                        builder =
+                            builder.component(component.name.clone(), spec.clone(), component_type);
                     } else {
                         builder.components.push((
                             component.name.clone(),
@@ -772,30 +564,15 @@ impl DesiredTopology {
                     }
                 }
                 ComponentConstruction::External { binding } => {
-                    let instance = bindings.components.remove(binding).ok_or_else(|| {
-                        topology(format!(
-                            "external component binding {binding} was not supplied"
-                        ))
-                    })?;
-                    if instance.0.descriptor() != &component.descriptor
-                        || instance.0.role() != component.role
-                        || instance.0.completion() != component.completion
-                    {
-                        return Err(topology(format!(
-                            "external component {binding} does not match its desired interface"
-                        )));
-                    }
-                    builder
-                        .components
-                        .push((component.name.clone(), instance.0));
+                    return Err(topology(format!(
+                        "external component binding {binding} was not supplied"
+                    )));
                 }
             }
-            builder = builder
-                .lifecycle_policy(
-                    component.descriptor.id().clone(),
-                    component.lifecycle.clone(),
-                )
-                .input_merge(component.descriptor.id().clone(), component.input_merge);
+            builder = builder.lifecycle_policy(
+                component.descriptor.id().clone(),
+                component.lifecycle.clone(),
+            );
             for (port, stream) in &component.streams {
                 builder = builder.bind_stream(
                     Endpoint::new(component.descriptor.id().clone(), port.clone()),
@@ -804,33 +581,14 @@ impl DesiredTopology {
             }
         }
         for relationship in &self.relationships {
-            let pipe = relationship.pipe.resolve(&mut bindings)?;
             builder = builder
-                .connect(relationship.definition.clone(), pipe)
+                .connect(relationship.definition.clone())
                 .relationship_policy(relationship.definition.clone(), relationship.policy.clone());
         }
-        if !bindings.components.is_empty()
-            || !bindings.pipes.is_empty()
-            || !bindings.resources.is_empty()
-        {
-            return Err(topology(
-                "unused external component, pipe or resource binding",
-            ));
+        if !bindings.resources.is_empty() {
+            return Err(topology("unused external resource binding"));
         }
         let mut graph = builder.build()?;
-        graph.order =
-            super::dependency_order(&graph.ids, &graph.snapshot.edges, &self.subscriptions)?;
-        if self
-            .subscriptions
-            .iter()
-            .any(|(from, to)| from == to || !graph.ids.contains_key(to))
-            || self
-                .readiness_required
-                .iter()
-                .any(|id| !graph.ids.contains_key(id))
-        {
-            return Err(topology("control policy refers to an unknown component"));
-        }
         if self
             .component_resources
             .iter()
@@ -853,11 +611,9 @@ impl DesiredTopology {
             validate_identifier("plugin", &plugin.id)?;
             validate_identifier("plugin version", &plugin.version)?;
         }
-        graph.snapshot.subscriptions = self.subscriptions.clone().into();
-        graph.snapshot.recovery_requirements = self.recovery_requirements.clone();
-        graph.snapshot.readiness_required = self.readiness_required.clone();
         graph.snapshot.component_resources = self.component_resources.clone();
         graph.snapshot.component_plugins = self.component_plugins.clone();
+        graph.snapshot.log = self.log.clone();
         graph.snapshot.awaiting = self
             .awaiting
             .iter()
@@ -875,26 +631,6 @@ impl DesiredTopology {
                 }
             })
             .collect();
-        graph.validate_recovery(true)?;
-        for node in graph
-            .snapshot
-            .nodes
-            .iter()
-            .filter(|node| node.role == ComponentRole::Source)
-        {
-            if let Some(admission) = graph.components[graph.ids[node.descriptor.id()]]
-                .recovery_contract()?
-                .source_admission
-            {
-                super::validate_admission(
-                    &admission,
-                    node,
-                    &graph.snapshot,
-                    &graph.resource_handles,
-                    None,
-                )?;
-            }
-        }
         graph.publish_desired();
         super::registry::publish(&graph);
         graph
@@ -980,7 +716,6 @@ impl GraphSnapshot {
                     completion: node.completion,
                     streams: node.output_streams.clone(),
                     lifecycle: self.lifecycle_policies[node.descriptor.id()].clone(),
-                    input_merge: node.input_merge,
                     construction,
                 }
             })
@@ -995,23 +730,14 @@ impl GraphSnapshot {
             })
             .cloned()
             .collect();
-        for edge in &boundary_relationships {
-            resources.extend(edge.pipe.resource_dependencies().into_keys());
-        }
         for edge in self.edges.iter() {
             let from = selected.contains(&edge.definition.from.component);
             let to = selected.contains(&edge.definition.to.component);
             if from || to {
-                resources.extend(edge.resources.keys().cloned());
-                let relationship = DesiredRelationship {
-                    definition: edge.definition.clone(),
-                    policy: edge.policy.clone(),
-                    pipe: edge.pipe.clone(),
-                };
                 if from && to {
-                    relationships.push(relationship);
+                    relationships.push(edge.clone());
                 } else {
-                    boundary_relationships.push(relationship);
+                    boundary_relationships.push(edge.clone());
                 }
             }
         }
@@ -1023,6 +749,7 @@ impl GraphSnapshot {
                 resources.extend(attached.iter().cloned());
             }
         }
+        resources.extend(self.log.iter().map(|log| log.store.clone()));
         resources::include_dependencies(&self.resource_dependencies, &mut resources);
         Ok(DesiredTopology {
             version: DESIRED_TOPOLOGY_VERSION,
@@ -1048,25 +775,7 @@ impl GraphSnapshot {
                 .filter(|(id, _)| resources.contains(*id))
                 .map(|(id, dependencies)| (id.clone(), dependencies.clone()))
                 .collect(),
-            requirements: self.requirements.clone(),
-            recovery_requirements: self
-                .recovery_requirements
-                .iter()
-                .filter(|requirement| selected.contains(&requirement.subscriber))
-                .cloned()
-                .collect(),
             boundary_relationships,
-            subscriptions: self
-                .subscriptions
-                .iter()
-                .filter(|(_, to)| selected.contains(to))
-                .cloned()
-                .collect(),
-            readiness_required: self
-                .readiness_required
-                .intersection(&selected)
-                .cloned()
-                .collect(),
             component_resources: self
                 .component_resources
                 .iter()
@@ -1085,6 +794,7 @@ impl GraphSnapshot {
                 .filter(|(id, _)| selected.contains(*id))
                 .map(|(id, parts)| (id.clone(), parts.clone()))
                 .collect(),
+            log: self.log.clone(),
         })
     }
 }

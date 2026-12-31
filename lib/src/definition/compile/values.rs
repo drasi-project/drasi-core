@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Plugin settings as stored values: `${...}` references, the `$${` escape
-//! and nested step lists (3.10, 3.11, 4.1 to 4.3). A setting an author
+//! Plugin settings as stored values: `${...}` references and the `$${`
+//! escape (3.10, 3.11, 4.1 to 4.3). A setting an author
 //! writes never names a component: a schema keyword that marks one as a
 //! component's name has no effect on it, and the value is stored as written.
 //!
@@ -19,10 +19,7 @@ use std::{
     sync::Arc,
 };
 
-use drasi_contracts::{
-    definition::{NestedKind, ResourceRole, NESTED_KEYWORD},
-    ConfigurationPosition,
-};
+use drasi_contracts::{definition::ResourceRole, ConfigurationPosition};
 use serde_json::Value;
 
 use super::super::error::Location;
@@ -125,13 +122,6 @@ pub(super) fn convert(
 ) -> ConfigurationValue {
     let location = &at.location;
     let position = &at.position;
-    if position
-        .keyword(NESTED_KEYWORD)
-        .and_then(|value| serde_json::from_value::<NestedKind>(value.clone()).ok())
-        .is_some()
-    {
-        return ConfigurationValue::Literal(fill_parameters(value, at, scope, issues));
-    }
     match value {
         Value::String(text) => string(text, at, secret, scope, issues),
         Value::Object(members) => {
@@ -263,62 +253,6 @@ fn string(
             ));
             literal()
         }
-    }
-}
-
-/// A nested value with its parameter references filled; every other
-/// reference is left for the component that reads it.
-fn fill_parameters(
-    value: &Value,
-    at: &At<'_>,
-    scope: &Scope<'_>,
-    issues: &mut Vec<DefinitionIssue>,
-) -> Value {
-    match value {
-        Value::String(text) if references::has_parameter(text) => {
-            match references::fill_parameters(text, &scope.run) {
-                Ok(filled) => {
-                    scope.sites.borrow_mut().push(ConfigSite {
-                        pointer: at.pointer.clone(),
-                        field: at.location.as_str().to_owned(),
-                        expression: text.clone(),
-                        json_type: None,
-                    });
-                    filled
-                }
-                Err(message) => {
-                    issues.push(DefinitionIssue::new(
-                        at.location.as_str(),
-                        format!("`{text}`: {message}"),
-                    ));
-                    value.clone()
-                }
-            }
-        }
-        Value::Object(members) => Value::Object(
-            members
-                .iter()
-                .map(|(name, member)| {
-                    (
-                        name.clone(),
-                        fill_parameters(member, &at.member(name), scope, issues),
-                    )
-                })
-                .collect(),
-        ),
-        Value::Array(items) => {
-            let position = at.position.item();
-            Value::Array(
-                items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, item)| {
-                        fill_parameters(item, &at.item(&position, index), scope, issues)
-                    })
-                    .collect(),
-            )
-        }
-        _ => value.clone(),
     }
 }
 
@@ -459,23 +393,68 @@ fn reference(
     }
 }
 
-/// An environment reference outside a secret setting that resolved now:
-/// the top-level field it is in and the reference as written.
+/// A reference in a setting, with the place of the setting below `config`, such as
+/// `joins[0].id`, and the reference as written.
+#[derive(Debug, Clone)]
 pub(crate) struct ResolvedReference {
-    pub(crate) field: String,
+    pub(crate) place: String,
     pub(crate) expression: String,
 }
 
-/// A component's configuration as a factory's own check sees it (3.10):
+/// Returns whether one of two places in the settings is the other, or in it.
+pub(crate) fn touches(one: &str, other: &str) -> bool {
+    let inside = |inner: &str, outer: &str| {
+        let rest = inner.strip_prefix(outer);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+    };
+    inside(one, other) || inside(other, one)
+}
+
+/// `message`, the refusal of the setting at `place`, with the references that gave the
+/// setting its value. A refusal of the settings as a whole names every reference.
+pub(crate) fn naming_references(
+    message: String,
+    place: Option<&str>,
+    references: &[ResolvedReference],
+) -> String {
+    let named = references
+        .iter()
+        .filter(|reference| place.is_none_or(|place| touches(&reference.place, place)));
+    let named: Vec<_> = named
+        .map(|reference| reference.expression.as_str())
+        .collect();
+    if named.is_empty() {
+        message
+    } else {
+        format!("with {} as resolved now: {message}", named.join(", "))
+    }
+}
+
+/// A reference to the environment that gives no value now, with why.
+pub(crate) struct MissingValue {
+    /// The place of the setting below `config`.
+    pub(crate) place: String,
+    pub(crate) expression: String,
+    /// Why, for a person: "the environment variable PGPORT is not set".
+    pub(crate) why: String,
+    /// Whether the setting is a secret.
+    pub(crate) secret: bool,
+}
+
+/// A component's configuration as a component type's own check sees it (3.10):
 /// each environment reference outside a secret setting resolved now
 /// ([`with_environment`]), and each secret given as a placeholder (its
 /// text) at a JSON pointer in `unresolved`. `incomplete` is set when a
 /// reference that is not a secret cannot be resolved now (an unset
-/// variable): its value is unknown until the component is built.
+/// variable): its value is unknown until the component is built, and
+/// `values` has one that fits the setting in its place.
 pub(crate) struct CheckedValues {
     pub(crate) values: BTreeMap<Arc<str>, Value>,
     pub(crate) unresolved: Vec<String>,
     pub(crate) resolved: Vec<ResolvedReference>,
+    /// The references to the environment without a value now, those of secret settings
+    /// among them.
+    pub(crate) missing: Vec<MissingValue>,
     pub(crate) incomplete: bool,
 }
 
@@ -485,17 +464,28 @@ pub(crate) fn for_check(
 ) -> CheckedValues {
     struct Found {
         unresolved: Vec<String>,
+        missing: Vec<MissingValue>,
         incomplete: bool,
     }
-    fn placeholders(value: &ConfigurationValue, pointer: String, found: &mut Found) -> Value {
+    /// One place in the settings.
+    struct Here<'p> {
+        position: ConfigurationPosition<'p>,
+        pointer: String,
+        place: Location,
+    }
+    fn placeholders(value: &ConfigurationValue, here: &Here<'_>, found: &mut Found) -> Value {
         match value {
             ConfigurationValue::Literal(value) => value.clone(),
             ConfigurationValue::Object(members) => Value::Object(
                 members
                     .iter()
                     .map(|(name, member)| {
-                        let pointer = format!("{pointer}/{}", references::escape(name));
-                        (name.to_string(), placeholders(member, pointer, found))
+                        let here = Here {
+                            position: here.position.member(name),
+                            pointer: format!("{}/{}", here.pointer, references::escape(name)),
+                            place: here.place.key(name),
+                        };
+                        (name.to_string(), placeholders(member, &here, found))
                     })
                     .collect(),
             ),
@@ -503,19 +493,36 @@ pub(crate) fn for_check(
                 items
                     .iter()
                     .enumerate()
-                    .map(|(index, item)| placeholders(item, format!("{pointer}/{index}"), found))
+                    .map(|(index, item)| {
+                        let here = Here {
+                            position: here.position.item(),
+                            pointer: format!("{}/{index}", here.pointer),
+                            place: here.place.index(index),
+                        };
+                        placeholders(item, &here, found)
+                    })
                     .collect(),
             ),
             ConfigurationValue::Reference {
-                key, secret: true, ..
+                resource,
+                key,
+                secret,
             } => {
-                found.unresolved.push(pointer);
-                Value::String(format!("${{{key}}}"))
-            }
-            ConfigurationValue::Reference { key, .. }
-            | ConfigurationValue::Fallback { key, .. } => {
+                let text = Value::String(format!("${{{key}}}"));
+                found
+                    .missing
+                    .extend(missing(resource, key, *secret, &here.place));
+                if *secret {
+                    found.unresolved.push(here.pointer.clone());
+                    return text;
+                }
                 found.incomplete = true;
-                Value::String(format!("${{{key}}}"))
+                here.position.stand_in().unwrap_or(text)
+            }
+            ConfigurationValue::Fallback { key, .. } => {
+                found.incomplete = true;
+                let text = || Value::String(format!("${{{key}}}"));
+                here.position.stand_in().unwrap_or_else(text)
             }
         }
     }
@@ -523,21 +530,74 @@ pub(crate) fn for_check(
     let mut problems = Vec::new();
     let mut found = Found {
         unresolved: Vec::new(),
+        missing: Vec::new(),
         incomplete: false,
     };
     let values = with_environment(configuration, schema, &mut resolved, &mut problems)
         .iter()
         .map(|(key, value)| {
-            let pointer = format!("/{}", references::escape(key));
-            (key.clone(), placeholders(value, pointer, &mut found))
+            let here = Here {
+                position: position_of(schema, key),
+                pointer: format!("/{}", references::escape(key)),
+                place: Location::root().key(key),
+            };
+            (key.clone(), placeholders(value, &here, &mut found))
         })
         .collect();
     CheckedValues {
         values,
         unresolved: found.unresolved,
         resolved,
+        missing: found.missing,
         incomplete: found.incomplete || !problems.is_empty(),
     }
+}
+
+/// The position of the setting `key`.
+fn position_of<'s>(
+    schema: &'s crate::graph::ConfigurationSchema,
+    key: &str,
+) -> ConfigurationPosition<'s> {
+    let field = schema.fields.get(key);
+    field
+        .and_then(|field| field.constraint.as_ref())
+        .map(|constraint| constraint.position())
+        .unwrap_or_default()
+}
+
+/// The environment variable that a reference reads, and whether it holds JSON.
+fn variable<'k>(resource: &ResourceId, key: &'k str) -> Option<(bool, &'k str)> {
+    if resource.as_str() != CONFIGURATION_RESOURCE {
+        return None;
+    }
+    match key.split_once(':')? {
+        ("env", name) => Some((false, name)),
+        ("env-json", name) => Some((true, name)),
+        _ => None,
+    }
+}
+
+/// The reference `key` at `place` when its variable gives no value now.
+fn missing(
+    resource: &ResourceId,
+    key: &str,
+    secret: bool,
+    place: &Location,
+) -> Option<MissingValue> {
+    let (json, name) = variable(resource, key)?;
+    let why = match std::env::var(name) {
+        Err(_) => format!("the environment variable {name} is not set"),
+        Ok(text) if json && serde_json::from_str::<Value>(&text).is_err() => {
+            format!("the environment variable {name} does not hold JSON")
+        }
+        Ok(_) => return None,
+    };
+    Some(MissingValue {
+        place: place.to_string(),
+        expression: format!("${{{key}}}"),
+        why,
+        secret,
+    })
 }
 
 /// `configuration` with each environment reference outside a secret
@@ -545,7 +605,7 @@ pub(crate) fn for_check(
 /// its position declares as a build converts it, so that the plugin's
 /// schema checks that value (3.10). A variable that is unset, and a value
 /// that is not JSON where `${env-json:...}` reads JSON, keep the reference;
-/// the latter is returned as a problem.
+/// the latter is returned as a problem, with its place below `config`.
 pub(super) fn with_environment(
     configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
     schema: &crate::graph::ConfigurationSchema,
@@ -555,16 +615,14 @@ pub(super) fn with_environment(
     configuration
         .iter()
         .map(|(key, value)| {
-            let field = schema.fields.get(key);
-            let position = field
-                .and_then(|field| field.constraint.as_ref())
-                .map(|constraint| constraint.position())
-                .unwrap_or_default();
-            let expected = field
+            let position = position_of(schema, key);
+            let expected = schema
+                .fields
+                .get(key)
                 .and_then(|field| super::settings::json_type(field.value_type))
                 .or_else(|| position.json_type());
             let mut found = Found {
-                field: key,
+                place: Location::root().key(key),
                 resolved,
                 problems,
             };
@@ -577,9 +635,20 @@ pub(super) fn with_environment(
 }
 
 struct Found<'a> {
-    field: &'a str,
+    place: Location,
     resolved: &'a mut Vec<ResolvedReference>,
     problems: &'a mut Vec<(String, String)>,
+}
+
+impl Found<'_> {
+    /// What is found at `place`, which is below this one.
+    fn at(&mut self, place: Location) -> Found<'_> {
+        Found {
+            place,
+            resolved: self.resolved,
+            problems: self.problems,
+        }
+    }
 }
 
 fn environment(
@@ -588,13 +657,6 @@ fn environment(
     position: &ConfigurationPosition<'_>,
     found: &mut Found<'_>,
 ) -> ConfigurationValue {
-    let variable = |resource: &ResourceId, key: &str| {
-        if resource.as_str() != CONFIGURATION_RESOURCE {
-            return None;
-        }
-        let (word, name) = key.split_once(':')?;
-        matches!(word, "env" | "env-json").then_some((word == "env-json", name.to_owned()))
-    };
     let (json, name, default, expression) = match value {
         ConfigurationValue::Reference {
             resource,
@@ -629,9 +691,10 @@ fn environment(
                     .map(|(name, member)| {
                         let position = position.member(name);
                         let expected = position.json_type();
+                        let mut found = found.at(found.place.key(name));
                         (
                             name.clone(),
-                            environment(member, expected, &position, found),
+                            environment(member, expected, &position, &mut found),
                         )
                     })
                     .collect(),
@@ -643,19 +706,23 @@ fn environment(
             return ConfigurationValue::Array(
                 items
                     .iter()
-                    .map(|item| environment(item, expected, &position, found))
+                    .enumerate()
+                    .map(|(index, item)| {
+                        let mut found = found.at(found.place.index(index));
+                        environment(item, expected, &position, &mut found)
+                    })
                     .collect(),
             );
         }
         _ => return value.clone(),
     };
-    let text = std::env::var(&name).ok();
+    let text = std::env::var(name).ok();
     let resolved = match (text, default) {
         (Some(text), _) if json => match serde_json::from_str::<Value>(&text) {
             Ok(value) => value,
             Err(_) => {
                 found.problems.push((
-                    found.field.to_owned(),
+                    found.place.to_string(),
                     format!("`{expression}`: the environment variable {name} does not hold JSON"),
                 ));
                 return value.clone();
@@ -666,7 +733,7 @@ fn environment(
         (None, None) => return value.clone(),
     };
     found.resolved.push(ResolvedReference {
-        field: found.field.to_owned(),
+        place: found.place.to_string(),
         expression,
     });
     ConfigurationValue::Literal(references::coerce(resolved, expected))

@@ -27,10 +27,8 @@ use drasi_query_common::{
 pub(crate) const DEFAULT_OUTBOX_CAPACITY: NonZeroUsize =
     const { NonZeroUsize::new(1000).expect("nonzero constant") };
 
-/// The query's configuration. The `middleware` field declares the
-/// registry's kinds, so the graph rejects a definition naming an
-/// unregistered kind when it binds the query.
-pub(crate) fn definition(middleware: &MiddlewareTypeRegistry) -> Schema {
+/// The query's configuration.
+pub(crate) fn definition() -> Schema {
     use ValueType::*;
     Schema::new(
         [
@@ -55,15 +53,6 @@ pub(crate) fn definition(middleware: &MiddlewareTypeRegistry) -> Schema {
             )
             .constraint(ConfigurationConstraint::query_inputs())
             .derived(DerivedSetting::Inputs),
-            Field::new(
-                "middleware",
-                Array,
-                false,
-                "Input-local middleware applied before evaluation.",
-            )
-            .try_constraint(ConfigurationConstraint::middleware_declarations(
-                &middleware.kinds(),
-            )),
             Field::new(
                 "result",
                 Object,

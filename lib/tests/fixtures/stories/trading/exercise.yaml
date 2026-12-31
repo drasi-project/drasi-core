@@ -1,0 +1,25 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Trading, section 5: two queries after the ticker, and a reaction for them.
+version: 1
+
+continuousModels:
+  tutorial-price-alerts:
+    kind: drasi.continuous-model/query
+    inputs: [price-ticker-query]
+    config:
+      query: MATCH (p:Result) WHERE p.price > 200 RETURN p.symbol AS symbol, p.price AS price
+      result: { label: PriceAlert }
+
+  tutorial-price-alert-count:
+    kind: drasi.continuous-model/query
+    inputs: [tutorial-price-alerts]
+    config:
+      query: MATCH (p:PriceAlert) RETURN count(p) AS alertCount
+      result: { label: PriceAlertCount }
+
+reactions:
+  tutorial-exercise-stream:
+    kind: test.reaction/scripted
+    inputs: [tutorial-price-alert-count]

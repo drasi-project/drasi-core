@@ -3,24 +3,22 @@
 
 //! The normal form of a definition (3.13), worked out while it compiles:
 //! the definition as written, with the facts only compiling learns (each
-//! resolved `version`, primary ports, which inputs ask for starting state)
+//! resolved `version`, primary ports)
 //! used to fill in versions. A structural field the author wrote is kept,
 //! even when it equals its effective default (rule 5).
 //!
-//! The configuration record and the instance's `defaults`, `instance` and
-//! declared providers are stored in this form, so that a definition and its
+//! The configuration record and the instance's `graph`, `defaults`, `instance`
+//! and declared providers are stored in this form, so that a definition and its
 //! normal form compile to one desired state, which is what an export reads
 //! back (6.4).
 
-use drasi_contracts::definition::{NestedKind, NESTED_KEYWORD};
-use drasi_contracts::ConfigurationPosition;
+use drasi_contracts::{ComponentDescriptor, ConfigurationPosition, StartsFrom};
 use serde_json::Value;
 
 use super::super::{
-    error::Location, BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, Defaults,
-    GraphDefinition, IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PipeEntry,
-    PluginConfig, PolicyEntry, ResourceRole, SecretStoreEntry, StepEntry, StoreEntry,
-    MEMORY_STATE_STORE_KIND,
+    BootstrapEntry, BootstrapMode, ComponentEntry, Defaults, GraphDefinition,
+    IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PluginConfig, PortEntry,
+    ResourceRole, SecretStoreEntry, StoreEntry, MEMORY_STATE_STORE_KIND,
 };
 use super::{Compiler, Member};
 use crate::graph::ConfigurationSchema;
@@ -31,6 +29,7 @@ impl Compiler<'_, '_> {
     pub(super) fn normal_form(&self) -> GraphDefinition {
         let authored = self.authored;
         let mut normal = GraphDefinition::new();
+        normal.graph = authored.graph.clone();
         normal.parameters = authored.parameters.clone();
         normal.instance = authored.instance.as_ref().and_then(instance);
         normal.defaults = authored.defaults.as_ref().and_then(defaults);
@@ -137,36 +136,33 @@ impl Compiler<'_, '_> {
         let (inputs, bootstrap) = self.normal_inputs(member, written);
         ComponentEntry {
             kind: written.kind.clone(),
-            version: member
-                .factory
-                .as_ref()
-                .map(|factory| factory.descriptor().implementation.version.to_string()),
+            version: member.component_type.as_ref().map(|component_type| {
+                component_type
+                    .descriptor()
+                    .implementation
+                    .version
+                    .to_string()
+            }),
             id: None,
             description: written.description.clone(),
-            config: match &member.factory {
-                Some(factory) => written.config.as_ref().and_then(|config| {
-                    self.normal_config(config, &factory.descriptor().configuration)
+            config: match &member.component_type {
+                Some(component_type) => written.config.as_ref().and_then(|config| {
+                    self.normal_config(config, &component_type.descriptor().configuration)
                 }),
                 None => None,
             },
             inputs,
             bootstrap,
             state_store: written.state_store.clone(),
-            publication: written.publication,
             identity: written.identity.clone(),
-            admission: written.admission.clone(),
-            delivery: written.delivery.clone(),
-            snapshots: written.snapshots.clone(),
-            recovery: written.recovery.clone().map(|mut recovery| {
-                recovery.guarantees.sort();
-                recovery.guarantees.dedup();
-                recovery
-            }),
             auto_start: written.auto_start,
-            input_merge: written.input_merge,
-            streams: written.streams.clone(),
-            completion: written.completion,
-            wait_for_subscribers: written.wait_for_subscribers,
+            ports: written
+                .ports
+                .iter()
+                .filter(|(_, port)| **port != PortEntry::default())
+                .map(|(name, port)| (name.clone(), port.clone()))
+                .collect(),
+            reorder_window_ms: written.reorder_window_ms,
             isolation: written.isolation.clone(),
         }
     }
@@ -181,65 +177,43 @@ impl Compiler<'_, '_> {
             Some(BootstrapEntry::Provider(provider)) => Some(provider),
             _ => None,
         };
-        let asks = member.facts.iter().any(|input| input.requested);
         let mut inputs: Vec<(usize, InputEntry)> = member
             .facts
             .iter()
             .filter_map(|facts| {
-                let settings = match written.inputs.get(facts.position)? {
-                    InputEntry::Name(text) => {
-                        let (from, port) = self.producer_name(text)?;
-                        InputSettings {
-                            from: from.to_owned(),
-                            port: port.map(str::to_owned),
-                            ..InputSettings::default()
-                        }
-                    }
-                    InputEntry::Map(settings) => settings.clone(),
-                };
+                let settings = written.inputs.get(facts.position)?.settings();
                 let port = (!facts.primary_from).then(|| facts.from_port.to_string());
                 let normal = InputSettings {
                     port,
                     to_port: (!facts.primary_to).then(|| facts.to_port.to_string()),
-                    label: settings.label,
-                    initial_state: if settings.initial_state == Some(true) && provider.is_none() {
-                        Some(true)
-                    } else {
-                        (provider.is_none() && asks && !facts.requested).then_some(false)
-                    },
-                    pipe: settings.pipe.filter(|pipe| *pipe != PipeEntry::default()),
-                    config: settings
-                        .config
-                        .as_ref()
-                        .and_then(|config| self.normal_input_config(member, config)),
-                    policy: settings
-                        .policy
-                        .filter(|policy| *policy != PolicyEntry::default()),
+                    config: None,
                     from: settings.from,
                 };
-                Some((
-                    facts.position,
-                    input_entry(normal, |name| self.by_name.contains_key(name)),
-                ))
+                Some((facts.position, input_entry(normal)))
             })
             .collect();
-        // An input that waits for its producer or its pipe's store is kept
+        // An input that waits for its producer or for a port of it is kept
         // as written, at its place (`graph_topology.qnt`, T2).
         inputs.extend(member.awaiting.inputs.iter().map(|input| {
             let mut entry = input.entry.clone();
             // A producer named by its ID is written under its name.
-            if let (Some(producer), InputEntry::Map(settings)) = (&input.producer, &mut entry) {
-                if let Some((name, _)) = self.ids.iter().find(|(_, id)| *id == producer) {
-                    settings.from = name.clone();
-                }
+            let mut ids = self.ids.iter();
+            if let Some((name, _)) = ids.find(|(_, id)| Some(*id) == input.producer.as_ref()) {
+                *entry.from_mut() = name.clone();
             }
             (input.position, entry)
         }));
         inputs.sort_by_key(|(position, _)| *position);
         let inputs: Vec<InputEntry> = inputs.into_iter().map(|(_, entry)| entry).collect();
         let bootstrap = match provider {
-            Some(provider) => Some(BootstrapEntry::Provider(self.normal_bootstrap(provider))),
-            None if !member.facts.is_empty() && !asks => {
+            Some(provider) => Some(BootstrapEntry::Provider(provider.clone())),
+            None if !member.facts.is_empty()
+                && written.bootstrap == Some(BootstrapEntry::Mode(BootstrapMode::None)) =>
+            {
+                Some(BootstrapEntry::Mode(BootstrapMode::None))
+            }
+            // Also while each of its inputs waits for its producer (T2).
+            None if member.descriptor.as_ref().is_some_and(starts_empty) => {
                 Some(BootstrapEntry::Mode(BootstrapMode::None))
             }
             // `inputs` as written, when it is what the inputs ask for.
@@ -249,36 +223,6 @@ impl Compiler<'_, '_> {
                 .filter(|bootstrap| *bootstrap == BootstrapEntry::Mode(BootstrapMode::Inputs)),
         };
         (inputs, bootstrap)
-    }
-
-    fn normal_bootstrap(&self, provider: &BootstrapProvider) -> BootstrapProvider {
-        BootstrapProvider {
-            provider: provider.provider.clone(),
-            pipe: provider.pipe.clone().filter(|pipe| pipe.capacity.is_some()),
-        }
-    }
-
-    /// The `config` of one input, against the item schema of the
-    /// subscriber's derived `inputs` setting.
-    fn normal_input_config(
-        &self,
-        member: &Member<'_>,
-        config: &PluginConfig,
-    ) -> Option<PluginConfig> {
-        let factory = member.factory.as_ref()?;
-        let field = member
-            .derived
-            .iter()
-            .find(|(_, setting)| **setting == super::DerivedSetting::Inputs)
-            .and_then(|(field, _)| factory.descriptor().configuration.fields.get(field));
-        let position = field
-            .and_then(|field| field.constraint.as_ref())
-            .map(|constraint| constraint.position().item())
-            .unwrap_or_default();
-        match self.normal_value(&Value::Object(config.clone()), &position) {
-            Value::Object(config) if !config.is_empty() => Some(config),
-            _ => None,
-        }
     }
 
     /// A `config` block against `schema`; `None` when it is empty.
@@ -303,13 +247,6 @@ impl Compiler<'_, '_> {
     }
 
     fn normal_value(&self, value: &Value, position: &ConfigurationPosition<'_>) -> Value {
-        match position
-            .keyword(NESTED_KEYWORD)
-            .and_then(|kind| serde_json::from_value::<NestedKind>(kind.clone()).ok())
-        {
-            Some(NestedKind::Steps) => return self.normal_steps(value),
-            None => {}
-        }
         match value {
             Value::String(text) => Value::String(
                 canonical_secret(text, &self.secret_store_names()).unwrap_or_else(|| text.clone()),
@@ -341,57 +278,16 @@ impl Compiler<'_, '_> {
     fn secret_store_names(&self) -> Vec<&str> {
         self.secret_stores.keys().map(String::as_str).collect()
     }
-
-    /// The steps of a component that runs steps, each with its resolved
-    /// `version` and without its `id`.
-    fn normal_steps(&self, value: &Value) -> Value {
-        let Ok(steps) = serde_json::from_value::<Vec<StepEntry>>(value.clone()) else {
-            return value.clone();
-        };
-        let steps: Vec<StepEntry> = steps
-            .into_iter()
-            .map(|step| {
-                let factory = self
-                    .find_kind(&Location::root(), &step.kind, step.version.as_deref())
-                    .ok();
-                StepEntry {
-                    version: factory
-                        .as_ref()
-                        .map(|factory| factory.descriptor().implementation.version.to_string())
-                        .or(step.version),
-                    id: None,
-                    config: match &factory {
-                        Some(factory) => step.config.as_ref().and_then(|config| {
-                            self.normal_config(config, &factory.descriptor().configuration)
-                        }),
-                        None => step.config,
-                    },
-                    name: step.name,
-                    kind: step.kind,
-                }
-            })
-            .collect();
-        serde_json::to_value(steps).unwrap_or_else(|_| value.clone())
-    }
 }
 
-/// An input in its shortest form (rule 7): `name`, then `name.port`, then
-/// the map. A producer whose name has a dot, or whose `name.port` is also
-/// a component's name, is written as a map.
-pub(crate) fn input_entry(input: InputSettings, declared: impl Fn(&str) -> bool) -> InputEntry {
-    let only_endpoint = InputSettings {
-        from: input.from.clone(),
-        port: input.port.clone(),
-        ..InputSettings::default()
-    } == input;
-    let name = match &input.port {
-        _ if !only_endpoint || input.from.contains('.') => None,
-        None => Some(input.from.clone()),
-        Some(port) => Some(format!("{}.{port}", input.from)).filter(|text| !declared(text)),
-    };
-    match name {
-        Some(name) => InputEntry::Name(name),
-        None => InputEntry::Map(input),
+/// An input in its shortest form (rule 7): the name of the producer, or the map when the
+/// input says more.
+pub(crate) fn input_entry(input: InputSettings) -> InputEntry {
+    let name = InputEntry::Name(input.from.clone());
+    if name.settings() == input {
+        name
+    } else {
+        InputEntry::Map(input)
     }
 }
 
@@ -428,6 +324,11 @@ pub(crate) fn secret_reference(word: &str, store: &str, name: &str, only_store: 
     } else {
         format!("${{{word}{store}/{name}}}")
     }
+}
+
+/// Whether the definition says that the component starts empty (B1).
+pub(crate) fn starts_empty(descriptor: &ComponentDescriptor) -> bool {
+    descriptor.flow().starts_from == StartsFrom::Nothing
 }
 
 /// `instance` without `id`, which selects the stored configuration

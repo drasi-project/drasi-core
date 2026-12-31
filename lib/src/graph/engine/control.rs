@@ -24,20 +24,15 @@ pub struct GraphControl {
     pub(super) startup_timeout: Duration,
     pub(super) shutdown_timeout: Duration,
     pub(super) cancel: watch::Sender<bool>,
-    pub(super) state: watch::Receiver<GraphState>,
     pub(super) commands: controller::CommandSender,
     pub(super) observed: watch::Receiver<Arc<ObservedGraph>>,
     pub(super) desired: watch::Receiver<Arc<GraphSnapshot>>,
     pub(super) inspector: super::super::GraphInspector,
-    pub(super) peers: Arc<super::super::ControlPlane>,
     pub(super) registry: watch::Receiver<Arc<GraphRegistrySnapshot>>,
-    pub(super) rejected_additions: Arc<std::sync::Mutex<Vec<Arc<addition::RejectedAddition>>>>,
     pub(super) retry_requests: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
     pub(super) management_protected: Arc<std::sync::atomic::AtomicBool>,
     pub(super) management_access: bool,
     pub(super) allow_external_component_ids: bool,
-    pub(super) dependency_refresh:
-        Option<Arc<dyn Fn() -> futures::future::BoxFuture<'static, GraphResult<()>> + Send + Sync>>,
     pub(super) name_editor: Option<
         Arc<
             dyn Fn(
@@ -86,32 +81,9 @@ impl GraphControl {
         self
     }
 
-    pub(crate) fn with_dependency_refresh(
-        mut self,
-        refresh: impl Fn() -> futures::future::BoxFuture<'static, GraphResult<()>>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        self.dependency_refresh = Some(Arc::new(refresh));
-        self
-    }
-
-    pub(in crate::graph) async fn refresh_dependencies(&self) -> GraphResult<()> {
-        if let Some(refresh) = &self.dependency_refresh {
-            refresh().await?;
-        }
-        Ok(())
-    }
-
     /// The immutable identity-admission policy selected by the graph's owner.
     pub fn allows_external_component_ids(&self) -> bool {
         self.allow_external_component_ids
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn output_catalogue(&self) -> super::super::OutputCatalogue {
-        super::super::OutputCatalogue::from_publications(self.registry.clone(), self.state.clone())
     }
 
     /// Marks the next retry of the component by a reconciliation as asked
@@ -150,16 +122,5 @@ impl GraphControl {
     }
     pub fn cancel(&self) {
         self.cancel.send_replace(true);
-        if let Err(error) = self.peers.close() {
-            log::error!("Could not close component control channels during cancellation: {error}");
-        }
-    }
-
-    pub fn state(&self) -> GraphState {
-        *self.state.borrow()
-    }
-
-    pub fn subscribe(&self) -> watch::Receiver<GraphState> {
-        self.state.clone()
     }
 }

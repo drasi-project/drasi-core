@@ -393,20 +393,25 @@ recorded from DrasiLib against the specification.
     data flows. `graph_flow_logged` has the states and the flow of `lcg`,
     with a crash. `unit_flow` has a change of a host (`unit_change`) and
     the flow of `mcg`. Each header lists the rules that the join adds (G1
-    to G9, LG1 to LG6, UF1 to UF5).
+    to G10, LG1 to LG6, UF1 to UF5).
   - `drasilib_unit` and `unit_change`, accepted on 2026-12-29, were written
     from the rules of DrasiLib as a unit: what a host can expect when it
     uses DrasiLib as a black box. The header of each lists where DrasiLib
-    differs: DrasiLib has no all-or-nothing change, and a node holds one
-    object. Every all-or-nothing change has a time limit and the host can
+    differed when they were accepted: no all-or-nothing change, and a node
+    that holds one object. The code has moved since: a node has a place
+    for a second object, and the driver's half of an all-or-nothing change
+    is there, not yet the graph's half (`lib/AGENTS.md` has the state of
+    today). Every all-or-nothing change has a time limit and the host can
     withdraw it, so no finding is open in them. For them, `component_state`
     has one more reason for Pending: a node that waits for its change.
     `dependency_wait` does not have such a node yet: its rule W2 says that
     a component is Pending exactly when a finding holds its build, and that
-    rule must be stated again before it can. In `unit_change` a damaged
-    object that comes back when a change is put back leaves its component
-    Failed, from Stopped or Blocked: that one change of a state is not in
-    the table of `component_state`.
+    rule must be stated again before it can. Since 2026-12-31 the table of
+    `component_state` has the direct change from Stopped or Blocked to
+    Failed. A component at rest takes it when its object refuses a new
+    setting (`drasilib_unit`), and when its damaged object comes back as a
+    change is put back (`unit_change`). `component_state` has no step that
+    makes it, and `unit_change` has only the second case.
 - **Example graphs:** `tutorial_graphs.qnt` is not a model of its own. It
   holds graphs of `graph_flow` that are taken from the tutorials of Drasi
   Server: the small ones are checked, and the large ones have long random
@@ -447,8 +452,12 @@ recorded from DrasiLib against the specification.
     the model goes to Creating and to Starting directly. It judges each
     change on its own, so it does not show that a subscriber stays as it is
     when its producer stops.
-  - No test yet replays a run of a model against the code. CI runs neither
-    `check.py` nor `conformance.py`.
+  - Runs of `mcg.qnt` and `lcg.qnt` are replayed on the flow core by the tests
+    of `graph-flow/`, and runs of `drasilib_unit.qnt` on DrasiLib, through its
+    public API, by `lib/tests/management/unit_replay.rs`, which names each
+    kind of step that it leaves out and each known difference. No run of
+    another model is replayed. CI runs neither `check.py` nor
+    `conformance.py`.
 
 What the models cover in each area:
 
@@ -474,9 +483,9 @@ Every model states a design, not the code's current behavior.
 | `dependency_wait.qnt` | Lifecycle, the graph and its schema | `component_state`, imported whole, on a graph definition that `graph_topology` judges at every state, on graphs of two and three components with a store or a plugin that goes away, a store with two users and a connection that does not fit; the facts that the lifecycle model takes about a definition are the ones the topology model finds; a component with a finding that holds its build is Pending and never starts; a component with a finding that holds its start is Blocked, and a producer that is in the graph and does not run is no finding; and the list of what needs fixing names the problem that each finding names, with the component that still holds a store in place of the store while its clean-up waits for a person. It has every step of `component_state` apart from the two requests of a change that is applied as a whole, so it has no node that waits for its change | None; its header names the rules that are its own |
 | `mcg.qnt` | Data flow | The memory-based computation graph, which logs none of the data that flows. Components with IN ports and OUT ports; one buffer for each OUT port, with a position for each reader; the join of each component, with its window; one step of a component as one transaction; one rule for a reader whose sender stops, fails or waits (the graph tells it the Graph Time, it processes what was logged before, gives back the rest and waits, and so do its own readers); a sender that never waits: at a full buffer the oldest record goes, and a reader that had not processed it has lost its place and is in error until a person starts it, and then it restarts completely; what a sender and the graph can find out about each reader, and the readers that the graph calls slow; a buffer that its component makes larger or smaller, also before a push that would take the place of a reader; a component that comes back after a failure and goes on from where it was; the three ways to start (empty, from its inputs, from a provider), and a complete restart that goes on down the graph; the switch of the flow, with start, stop and drain; and a restart of the process, after which every component starts again | None; its header lists where DrasiLib differs |
 | `lcg.qnt` | Data flow, recovery | The logged computation graph, which logs all of the data that flows. The rules of a component, as the same text as in `mcg.qnt`, with one line of writes that takes every step of every component whole and in order; a store that may be a stated number of steps behind the graph; a source that answers "accepted" only for what the store has, and a reaction that is given only what the store has; a push or a reduce that waits for the store before it drops a record that the store does not have; and a crash at any moment, after which the graph is as the store has it | None; its header lists where DrasiLib differs |
-| `graph_flow.qnt` | Lifecycle, data flow, changing the graph | `component_state` and `mcg`, both imported whole, on one graph of two to four components. The components are added, built and started in any order, stopped, paused, restarted, removed, added again and replaced, and they fail; a resource goes away and comes back; the graph shuts down; and the user switches the flow of a component, all while data flows. Data flows only through a component that is Running with its switch on; a sender that does not run changes nothing in the state of its readers, which wait and go on by themselves; a stop with a drain is the drain of the flow, and `stop` returns when it is over; a component that leaves the graph has no position, and its readers finish its output; a new object that the graph builds begins again, and its readers restart completely; every wait has a cause that the graph names; a component that is in error in the flow is Failed with a failure that the graph does not retry, and a start request of the user ends the error; and only a graph with a cycle never gets its starting data. Every property of `component_state` and every shared rule of `mcg` holds on the joined steps | None; its header lists the nine rules of the join |
+| `graph_flow.qnt` | Lifecycle, data flow, changing the graph | `component_state` and `mcg`, both imported whole, on one graph of two to four components. The components are added, built and started in any order, stopped, paused, restarted, removed, added again and replaced, and they fail; a resource goes away and comes back; the graph shuts down; and the user switches the flow of a component, all while data flows. Data flows only through a component that is Running with its switch on; a sender that does not run changes nothing in the state of its readers, which wait and go on by themselves; a stop with a drain is the drain of the flow, and `stop` returns when it is over; a component that leaves the graph has no position, and its readers finish its output; a new object that the graph builds begins again, and its readers restart completely; a component that does not load from its inputs takes its place on them only when each of its senders has an object, so the first object of a sender restarts no reader; every wait has a cause that the graph names; a component that is in error in the flow is Failed with a failure that the graph does not retry, and a start request of the user ends the error; and only a graph with a cycle never gets its starting data. Every property of `component_state` and every shared rule of `mcg` holds on the joined steps | None; its header lists the ten rules of the join |
 | `drasilib_unit.qnt` | Changing the graph, lifecycle | DrasiLib as a unit, as a host sees it. One instance that is built, started, stopped and shut down, and built again by a new process; a change as a definition that is refused whole or stored in one step with a revision and a journal entry; a change carried out as best effort or as all-or-nothing, with a put-back of the previous configuration when a part fails, when its time limit passes or when the host withdraws it; the preparation of an all-or-nothing change, which changes nothing in the running graph: a component that is not built yet stays as it is, and the graph builds it from the settings from before the change; an update that fails; the active and the staged object of a node; objects that the host supplies, and the point from which the instance stops keeping its configuration; configuration snapshots and the export; the change status and the list of what needs fixing | None; its header lists where DrasiLib differs |
-| `unit_change.qnt` | Changing the graph, lifecycle | `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. The preparation of an all-or-nothing change is isolated from the running graph: a component that the graph builds meanwhile gets the settings from before the change. An open change keeps the object that a switch replaced, a damaged one too, and a damaged object that comes back at a put-back leaves its component Failed. Each step is a step of `component_state`, the switch, or a step that changes no component, and every property of `component_state` holds with the switch, with that one change of a state added to its table | None; its header lists what it adds to `component_state` |
+| `unit_change.qnt` | Changing the graph, lifecycle | `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. The preparation of an all-or-nothing change is isolated from the running graph: a component that the graph builds meanwhile gets the settings from before the change. An open change keeps the object that a switch replaced, a damaged one too, and a damaged object that comes back at a put-back leaves its component Failed. Each step is a step of `component_state`, the switch, or a step that changes no component, every change of a state is in the table of `component_state`, and every property of `component_state` holds with the switch, apart from the one that says that no step of that model alone makes a component at rest Failed | None; its header lists what it adds to `component_state` |
 | `graph_flow_logged.qnt` | Lifecycle, data flow, recovery, changing the graph | `component_state` and `lcg`, both imported whole, on one graph of two or three components that are added, stopped, removed, added again and replaced, and that fail, while data flows and is logged, with a crash at any moment. The flow follows the states as in `graph_flow`, and each change of the flow that follows a state goes onto the line of writes; a new object of a component that stayed in the graph goes on from what the graph kept for it; only a removal erases that; after a crash every component is built again and the data is as the store has it; and a component that is in error is Failed as in `graph_flow`, and is in error still after a crash | None; its header lists the six rules of the join |
 | `unit_flow.qnt` | Changing the graph, lifecycle, data flow | `unit_change` and `mcg` on one graph of two or three components, while a host gives a definition as best effort or as all-or-nothing and data flows. The flow follows the states as in `graph_flow`; at a switch to a new object a component keeps its data or begins again, as it answered when it was asked what the change loses, and a switch back follows the same answer; a staged object takes no part in the flow; an update on the same object changes nothing in the flow; and a component that is in error in the flow is Failed, until it begins again with a new object | None; its header lists the five rules of the join |
 | `tutorial_graphs.qnt` | Lifecycle, data flow | Not a model: eight graphs of `graph_flow` from the tutorials of Drasi Server, from two components to the largest tutorial graph. The graphs of up to four components are checked (the one of four components with one change of its source); the larger ones, and that graph with two changes, have long random runs | None |
@@ -516,8 +525,6 @@ say the same design in words, why it is so, and what was learned on the way.
   - `tutorial-stories.md`: what the design does in cases from the tutorials
     of Drasi Server, step by step;
   - `known-defects.md`: the known defects of the code, put to the models;
-  - `code-change-plan.md`: the code changes that the models bring and that
-    are still to be made;
   - `prior-work/`: the research on how other systems do this;
   - `scratch-results/`: the results of runs on scratch models, which
     compared the choices for a decision.
@@ -527,6 +534,25 @@ say the same design in words, why it is so, and what was learned on the way.
   paths that begin with `research_notes/`, `validation/`, `mcg-lcg/` or
   `fresh-approach/`, and the archive of replaced models: those files are not
   in this repository.
+- **`overhaul/`** holds the plan of the code changes that bring DrasiLib to
+  the models, and it is not a rule either:
+  - `plan.md`: the scope, how the agents work, how the machine is watched,
+    how the models guide the code and judge it, and the stages with their
+    steps. It lists only the work that is not done;
+  - `choices.md`: each choice that the primary agent made where the rules
+    were silent, for the owner's review;
+  - `call-sites.md`: what the code reads like after the overhaul, by
+    examples: a component, its test, a host, a graph definition in YAML, and
+    the contract as signatures. A proposal until the owner has reviewed it;
+  - `status.md`: where the work stands, overwritten by the primary agent;
+  - `timed.py`: runs a build, a test run or a model check, and logs its wall
+    time and its processor time, with a warning when the run waited more than
+    it worked or took twice its usual time;
+  - `rule_tests.py`: lists which rules have a test in the code that is named
+    after them (`--check` fails when a rule in scope has none).
+  - `page_examples.py`: checks that each example of section 1 of
+    `call-sites.md` is the text of a test of the component contract
+    (`--check` fails on a difference).
 
 The rules page and the headers of the models must agree. When a rule
 changes, the page, the header and the checks change together, and
@@ -556,11 +582,11 @@ python3 lib/spec/pictures.py                            # the same, and write th
 ```
 
 `make spec` runs the first command. A full run takes about 70 minutes at
-its defaults on an 18-core machine (1,344 checks in 543 runs of the checker
+its defaults on an 18-core machine (1,388 checks in 570 runs of the checker
 on 2026-12-30); `--filter` narrows it to the models a change touches. The
 random runs of `simulate.py` take more than an hour: each line has a fixed
 seed, and the simulator then uses one thread. The broken-rule tests of one
-model take up to two minutes (311 tests in ten lists on 2026-12-30).
+model take up to two minutes (323 tests in ten lists on 2026-12-30).
 
 How the runner behaves:
 

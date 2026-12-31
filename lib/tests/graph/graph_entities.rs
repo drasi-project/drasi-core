@@ -15,23 +15,31 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
-use crate::support::query as query_support;
-use drasi_lib::test_support::lifecycle_contexts;
-use fixture_support::FixtureGraphBuilderExt as _;
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
+use drasi_lib::test_support::topology_items;
 
 use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    num::NonZeroUsize,
     sync::Arc,
-    time::Duration,
 };
 
-use async_trait::async_trait;
-use chrono::Utc;
-use drasi_core::models::{Element, ElementValue, SourceChange};
+use drasi_contracts::contract::Error;
+use drasi_core::models::{Element, ElementMetadata, ElementReference, ElementValue, SourceChange};
+use drasi_lib::contract::Item;
+use drasi_lib::definition::GraphDefinition;
 use drasi_lib::graph::*;
+use drasi_lib::management::Request;
+use drasi_lib::DrasiLib;
+use drasi_scripted_components::{Hook, Scripts, With};
+use drasi_state_store_rocksdb::{
+    provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+};
+use fixture_support::definition::host_resources;
+use fixture_support::scripted_instance::{self, in_time, settle};
+use fixture_support::{declared_id, MODEL, REACTION, SOURCE};
 use graph_support::*;
 
 fn plugin(id: &str, version: &str) -> PluginIdentity {
@@ -53,9 +61,9 @@ fn named_component(name: &str) -> ComponentId {
         "external-source" => 2_005,
         "external-query" => 2_006,
         "external-reaction" => 2_007,
-        "factory-source" => 2_008,
-        "factory-query" => 2_009,
-        "factory-reaction" => 2_010,
+        "typed-source" => 2_008,
+        "typed-query" => 2_009,
+        "typed-reaction" => 2_010,
         "same" => 2_011,
         "a:b" => 2_012,
         "a" => 2_013,
@@ -77,327 +85,66 @@ fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(value)
 }
 
-struct IdleService {
-    descriptor: ComponentDescriptor,
-    running: bool,
+/// An instance of the scripted components that is built and started, with every change
+/// settled.
+async fn instance(definition: &str) -> anyhow::Result<DrasiLib> {
+    scripted_instance::started(&Scripts::new(), definition).await
 }
 
-fn service(
-    id: &drasi_core_types::ComponentId,
-    identity: Option<PluginIdentity>,
-) -> Box<IdleService> {
-    let mut descriptor = descriptor(id, &[], &[]);
-    if let Some(identity) = identity {
-        descriptor = descriptor
-            .with_plugin_identity(identity)
-            .expect("provenance");
-    }
-    Box::new(IdleService {
-        descriptor,
-        running: false,
-    })
+/// An instance of a program that has the secret store `vault`, which is built and not
+/// started.
+async fn built_with_secret(scripts: &Scripts, definition: &str) -> anyhow::Result<DrasiLib> {
+    let vault =
+        host_resources().with_secret("vault", "secret-reference-marker", "resolved-secret-marker");
+    let builder = scripted_instance::builder(scripts, definition);
+    let core = builder.with_plugins(&Plugins::new(Arc::new(vault)));
+    Ok(core.build().await?)
 }
 
-#[async_trait]
-impl Component for IdleService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        self.running = true;
-        Ok(())
-    }
-
-    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-        self.running = false;
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
+async fn instance_with_secret(definition: &str) -> anyhow::Result<DrasiLib> {
+    let core = built_with_secret(&Scripts::new(), definition).await?;
+    core.start().await?;
+    settle(&core).await?;
+    Ok(core)
 }
 
-#[async_trait]
-impl Service for IdleService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.running, "service was not started");
-        std::future::pending().await
-    }
+/// Sources with these names.
+fn sources(names: &[&str]) -> String {
+    let entry = |name: &&str| format!("  {name}: {{ kind: {SOURCE} }}\n");
+    let entries: String = names.iter().map(entry).collect();
+    format!("version: 1\nsources:\n{entries}")
 }
 
-fn specification(
-    id: &drasi_core_types::ComponentId,
-    identity: Option<PluginIdentity>,
-) -> ComponentSpecification {
-    let mut implementation =
-        ImplementationIdentity::try_new("fixture.service/service", "7").expect("implementation");
-    implementation.plugin = identity;
-    ComponentSpecification {
-        descriptor: descriptor(id, &[], &[]),
-        role: ComponentRole::Service,
-        completion: None,
-        implementation,
-        configuration_version: 3,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::new(),
-    }
+fn ids(core: &DrasiLib, names: &[&str]) -> anyhow::Result<BTreeSet<ComponentId>> {
+    names.iter().map(|name| declared_id(core, name)).collect()
 }
 
-fn runtime_specification(
-    id: &drasi_core_types::ComponentId,
-    kind: &str,
-    continuous_query: bool,
-) -> ComponentSpecification {
-    let mut spec = ComponentSpecification {
-        implementation: ImplementationIdentity::try_new(
-            "drasi.service/test-runtime-component",
-            "1",
-        )
-        .expect("runtime adapter"),
-        configuration_version: 1,
-        configuration: BTreeMap::from([
-            (
-                Arc::from("id"),
-                ConfigurationValue::Literal(id.to_string().into()),
-            ),
-            (Arc::from("kind"), ConfigurationValue::Literal(kind.into())),
-            (
-                Arc::from("record_token"),
-                ConfigurationValue::Literal(serde_json::json!(918273)),
-            ),
-            (
-                Arc::from("definition"),
-                ConfigurationValue::Literal(serde_json::json!({
-                    "secret": "runtime-definition-marker",
-                    "pluginId": "not-descriptor-provenance",
-                    "pluginVersion": "99",
-                })),
-            ),
-        ]),
-        ..specification(id, None)
+/// The host tells the graph the plugin that it built a component from.
+async fn comes_from(core: &DrasiLib, name: &str, plugin: &PluginIdentity) -> anyhow::Result<()> {
+    let id = declared_id(core, name)?;
+    let control = core.graph_control()?;
+    let generation = control.observed().components[&id].generation;
+    control.observe_plugin(&id, generation, plugin.clone())?;
+    let mut inspected = core.graph_control()?.inspector().subscribe();
+    let known =
+        inspected.wait_for(|graph| graph.desired.component_plugins.get(&id) == Some(plugin));
+    in_time("the observation", known).await?;
+    Ok(())
+}
+
+fn inspected_component<'a>(topology: &'a GraphTopology, id: &ComponentId) -> &'a ComponentEntity {
+    let GraphEntity::Component(node) = &topology.nodes[&GraphEntityId::Component(id.clone())]
+    else {
+        panic!("component");
     };
-    if continuous_query {
-        spec.descriptor = spec.descriptor.with_continuous_query();
-    }
-    spec
+    node
 }
 
-struct ServiceFactory {
-    descriptor: FactoryDescriptor,
-    fail: bool,
-}
-
-fn factory(spec: &ComponentSpecification, fail: bool) -> Arc<ServiceFactory> {
-    Arc::new(ServiceFactory {
-        descriptor: FactoryDescriptor {
-            implementation: spec.implementation.clone(),
-            role: spec.role,
-            configuration_version: spec.configuration_version,
-            configuration: ConfigurationSchema {
-                fields: spec
-                    .configuration
-                    .iter()
-                    .map(|(key, value)| {
-                        (
-                            key.clone(),
-                            ConfigurationField {
-                                constraint: None,
-                                value_type: ConfigurationType::Json,
-                                required: true,
-                                secret: matches!(
-                                    value,
-                                    ConfigurationValue::Reference { secret: true, .. }
-                                ),
-                            },
-                        )
-                    })
-                    .collect(),
-                allow_additional: false,
-            },
-            dependencies: spec
-                .dependencies
-                .keys()
-                .map(|slot| {
-                    (
-                        slot.clone(),
-                        ResourceRequirement::exactly_one::<QueryStateStoreResource>(
-                            ResourcePurpose::StateStore,
-                        ),
-                    )
-                })
-                .collect(),
-        },
-        fail,
-    })
-}
-
-#[async_trait]
-impl ComponentFactory for ServiceFactory {
-    fn declare(
-        &self,
-        context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(
-            drasi_lib::graph::InstanceDeclaration::undeclared().with_fingerprints(
-                Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
-            ),
-        )
-    }
-
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        if context.specification.dependencies.contains_key("indexes") {
-            let providers = context
-                .resources::<QueryStateStoreResource>("indexes")
-                .map_err(ComponentCreationError::terminal)?;
-            assert_eq!(providers.len(), 1);
-        }
-        if self.fail {
-            assert_eq!(
-                context.configuration().get("secret-field-marker"),
-                Some(&serde_json::json!("resolved-secret-marker"))
-            );
-            return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                "private-failure-marker"
-            )));
-        }
-        Ok(ConstructedComponent::service(Box::new(IdleService {
-            descriptor: context.specification.descriptor.clone(),
-            running: false,
-        })))
-    }
-}
-
-fn pipeline() -> GraphBuilder {
-    let capacity = NonZeroUsize::new(2).expect("capacity");
-    let store = Arc::new(RetainedStoreResource(Arc::new(MemoryEnvelopeStore::new(
-        capacity,
-        RetentionPolicy::Backpressure,
-    ))));
-    Graph::builder("entities")
-        .fixture_source(Box::new(FiniteSource::new(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            vec![],
-        )))
-        .fixture_reaction(Box::new(CollectReaction::new(
-            drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-            "output",
-            &["in"],
-            Received::default(),
-        )))
-        .bind_stream(
-            endpoint(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                "out",
-            ),
-            stream("source"),
-        )
-        .declare_resource(ResourceSpecification {
-            id: resource("store"),
-            purpose: ResourcePurpose::State,
-            ownership: ResourceOwnership::Graph,
-            binding: Arc::from("private-store-binding-marker"),
-        })
-        .expect("declare store")
-        .provide_resource(
-            resource("store"),
-            ResourceHandle::new(ResourcePurpose::State, store.clone()).with_cleanup(store),
-        )
-        .expect("provide store")
-        .connect(
-            edge(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID"),
-            ),
-            Box::new(RetainedPipeConfig {
-                resource: resource("store"),
-                capacity,
-                durable: false,
-                retention: RetentionPolicy::Backpressure,
-                gap_policy: ReplayGapPolicy::Strict,
-            }),
-        )
-        .relationship_policy(
-            edge(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID"),
-            ),
-            RelationshipPolicy {
-                required_for_binding: false,
-                orphan_permitted: true,
-                ..Default::default()
-            },
-        )
-}
-
-fn subscription_graph() -> Graph {
-    let mut builder = pipeline().fixture_service(service(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003fa")
-            .expect("fixture UUID"),
-        None,
-    ));
-    for (id, kind, continuous_query) in [
-        ("public-source", "source", false),
-        ("public-query", "query", true),
-        ("public-reaction", "reaction", false),
-    ] {
-        let component_id = named_component(id);
-        let spec = runtime_specification(&component_id, kind, continuous_query);
-        builder = builder.fixture_component(spec.clone(), factory(&spec, false));
-    }
-    builder
-        .require_downstream_ready(component(735))
-        .require_downstream_ready(component(736))
-        .build()
-        .expect("subscription graph")
-}
-
-fn subscription(from: &str, to: &str) -> GraphEntityId {
-    GraphEntityId::Subscription {
-        from: named_component(from),
-        to: named_component(to),
-    }
-}
-
-fn inspected_subscription<'a>(
-    topology: &'a GraphTopology,
-    id: &GraphEntityId,
-) -> &'a SubscriptionPipeEntity {
-    let GraphEntity::SubscriptionPipe(pipe) = &topology.nodes[id] else {
-        panic!("expected host subscription pipe");
+fn inspected_resource<'a>(topology: &'a GraphTopology, id: &ResourceId) -> &'a ResourceEntity {
+    let GraphEntity::Resource(node) = &topology.nodes[&GraphEntityId::Resource(id.clone())] else {
+        panic!("resource");
     };
-    pipe
-}
-
-fn inspected_pipe<'a>(topology: &'a GraphTopology, definition: &EdgeDefinition) -> &'a PipeEntity {
-    let GraphEntity::Pipe(pipe) = &topology.nodes[&GraphEntityId::Pipe(definition.clone())] else {
-        panic!("expected pipe entity");
-    };
-    pipe
+    node
 }
 
 fn inspected_plugin<'a>(
@@ -420,6 +167,19 @@ fn inspected_family<'a>(topology: &'a GraphTopology, id: &str) -> &'a PluginFami
     family
 }
 
+/// The components that come from a version of the plugin `id`, one link from the family.
+fn family_dependents(topology: &GraphTopology, id: &str) -> BTreeSet<ComponentId> {
+    let family = GraphEntityId::PluginFamily(Arc::from(id));
+    topology
+        .dependents(&family)
+        .filter_map(|link| match &link.from {
+            GraphEntityId::Plugin(version) => Some(inspected_plugin(topology, version)),
+            _ => None,
+        })
+        .flat_map(|version| version.dependent_components.iter().cloned())
+        .collect()
+}
+
 fn kind_count(topology: &GraphTopology, kind: GraphEntityKind) -> usize {
     topology
         .nodes
@@ -428,15 +188,65 @@ fn kind_count(topology: &GraphTopology, kind: GraphEntityKind) -> usize {
         .count()
 }
 
-async fn drain(source: &mut TopologySource) -> Vec<SourceChange> {
-    let mut changes = Vec::new();
-    while let Ok(event) = tokio::time::timeout(Duration::from_millis(20), source.next()).await {
-        let Some(event) = event.expect("topology event") else {
-            break;
-        };
-        changes.extend(GraphChangeCodec::decode_changes(&event.envelope).expect("graph changes"));
+/// The graph as the items that `drasi.source/topology` sends, as elements.
+struct Topology {
+    inspector: GraphInspector,
+    sent: BTreeMap<String, Element>,
+}
+
+impl Topology {
+    fn new(inspector: GraphInspector) -> Self {
+        Self {
+            inspector,
+            sent: BTreeMap::new(),
+        }
     }
-    changes
+
+    /// What changed since the last call.
+    fn changes(&mut self) -> Vec<SourceChange> {
+        let items = topology_items(&self.inspector.snapshot());
+        let now: BTreeMap<_, _> = { items.into_iter() }
+            .map(|(id, item)| (id, element(&item)))
+            .collect();
+        let mut changes = Vec::new();
+        for (id, element) in &now {
+            match self.sent.get(id) {
+                Some(before) if before == element => {}
+                Some(_) => changes.push(SourceChange::update(element.clone())),
+                None => changes.push(SourceChange::Insert {
+                    element: element.clone(),
+                }),
+            }
+        }
+        let gone = self.sent.iter().filter(|(id, _)| !now.contains_key(*id));
+        changes.extend(gone.map(|(_, element)| SourceChange::Delete {
+            metadata: element.metadata().clone(),
+        }));
+        self.sent = now;
+        changes
+    }
+}
+
+fn element(item: &Item) -> Element {
+    let reference = |id: &str| ElementReference::new("topology", id);
+    let metadata = ElementMetadata {
+        reference: reference(item.id()),
+        labels: Arc::from([Arc::from(item.label().expect("a label"))]),
+        effective_from: 0,
+    };
+    let properties = item.properties().as_ref().clone();
+    match item {
+        Item::Relation(relation) => Element::Relation {
+            metadata,
+            in_node: reference(relation.from_id()),
+            out_node: reference(relation.to_id()),
+            properties,
+        },
+        _ => Element::Node {
+            metadata,
+            properties,
+        },
+    }
 }
 
 fn apply(elements: &mut BTreeMap<String, Element>, changes: &[SourceChange]) {
@@ -602,62 +412,53 @@ fn descriptor_continuous_query_flag_is_optional_and_part_of_descriptor_equality(
     assert_ne!(plain.clone().with_continuous_query(), plain);
 }
 
-#[test]
-fn continuous_query_declaration_is_independent_of_construction_and_survives_import() {
-    let cases = [("source", false), ("query", true), ("reaction", false)];
-    let mut builder = Graph::builder("explicit-semantics");
-    for (name, continuous_query) in cases {
-        let external_id = named_component(&format!("external-{name}"));
-        let factory_id = named_component(&format!("factory-{name}"));
-        let mut instance = service(&external_id, None);
-        let mut spec = specification(&factory_id, None);
-        if continuous_query {
-            instance.descriptor = instance.descriptor.clone().with_continuous_query();
-            spec.descriptor = spec.descriptor.with_continuous_query();
-        }
-        spec.configuration.insert(
-            Arc::from("kind"),
-            ConfigurationValue::Literal(serde_json::json!("service")),
+#[tokio::test]
+async fn continuous_query_declaration_is_independent_of_construction_and_survives_import(
+) -> anyhow::Result<()> {
+    // The settings of the source name a kind of their own, which nobody reads.
+    let core = instance(
+        "version: 1
+sources: { source: { kind: test.source/scripted, config: { setting: { kind: service } } } }
+continuousModels: { query: { kind: drasi.continuous-model/query, bootstrap: none, inputs: [source], config: { query: 'MATCH (n:Item) RETURN n.name AS name' } } }
+reactions: { reaction: { kind: test.reaction/scripted, bootstrap: none, inputs: [query] } }
+",
+    )
+    .await?;
+    let topology = core.graph_control()?.inspector().topology();
+    let desired = core.graph_control()?.desired_snapshot();
+    let desired = desired.select(GraphSelection::All)?;
+    let imported = DesiredTopology::from_json(&desired.to_json()?)?;
+    for (name, role, kind, continuous_query) in [
+        ("source", ComponentRole::Source, SOURCE, false),
+        (
+            "query",
+            ComponentRole::ContinuousModel,
+            "drasi.continuous-model/query",
+            true,
+        ),
+        ("reaction", ComponentRole::Reaction, REACTION, false),
+    ] {
+        let id = declared_id(&core, name)?;
+        let node = inspected_component(&topology, &id);
+        assert_eq!(node.desired.role, role);
+        assert_eq!(
+            node.desired.descriptor.is_continuous_query(),
+            continuous_query,
+            "{name}"
         );
-        builder = builder
-            .fixture_service(instance)
-            .fixture_component(spec.clone(), factory(&spec, false));
+        assert_eq!(node.kind.as_deref(), Some(kind));
+        let mut components = imported.components.iter();
+        let imported = components
+            .find(|component| component.descriptor.id() == &id)
+            .expect("imported component");
+        assert_eq!(imported.descriptor, node.desired.descriptor);
+        assert_eq!(imported.role, role);
+        let serialized = serde_json::to_value(imported)?;
+        let flag = serialized["descriptor"].get("continuous_query");
+        assert_eq!(flag, continuous_query.then_some(&serde_json::json!(true)));
     }
-    let graph = builder.build().expect("graph");
-    let topology = graph.inspector().topology();
-    let desired = graph
-        .snapshot()
-        .select(GraphSelection::All)
-        .expect("selection");
-    let imported = DesiredTopology::from_json(&desired.to_json().expect("export")).expect("import");
-    for (name, continuous_query) in cases {
-        for construction in ["external", "factory"] {
-            let id = named_component(&format!("{construction}-{name}"));
-            let GraphEntity::Component(node) =
-                &topology.nodes[&GraphEntityId::Component(id.clone())]
-            else {
-                panic!("component");
-            };
-            assert_eq!(node.desired.role, ComponentRole::Service);
-            assert_eq!(
-                node.desired.descriptor.is_continuous_query(),
-                continuous_query
-            );
-            // The kind is the factory's; a component built without a factory
-            // has none, whatever its descriptor declares.
-            assert_eq!(
-                node.kind.as_deref(),
-                (construction == "factory").then_some("fixture.service/service")
-            );
-            let imported = imported
-                .components
-                .iter()
-                .find(|component| component.descriptor.id() == &id)
-                .expect("imported component");
-            assert_eq!(imported.descriptor, node.desired.descriptor);
-            assert_eq!(imported.role, ComponentRole::Service);
-        }
-    }
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[test]
@@ -670,15 +471,6 @@ fn entity_keys_are_namespaced_and_encode_complete_identity_tuples() {
         ids.push(GraphEntityId::PluginFamily(Arc::from(first)));
         for second in names {
             ids.push(GraphEntityId::Plugin(plugin(first, second)));
-            ids.push(subscription(first, second));
-            for third in names {
-                for fourth in names {
-                    ids.push(GraphEntityId::Pipe(EdgeDefinition::new(
-                        endpoint(&named_component(first), second),
-                        endpoint(&named_component(third), fourth),
-                    )));
-                }
-            }
         }
     }
     let keys: BTreeSet<_> = ids.iter().map(GraphEntityId::key).collect();
@@ -691,489 +483,61 @@ fn entity_keys_are_namespaced_and_encode_complete_identity_tuples() {
     );
 }
 
-#[test]
-fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
-    let graph = subscription_graph();
-    let mut inspection = graph.inspector().snapshot().as_ref().clone();
-    let source_query = subscription("public-source", "public-query");
-    let query_reaction = subscription("public-query", "public-reaction");
-    let boundary = subscription("public-query", "missing");
-    Arc::make_mut(&mut inspection.desired).subscriptions = Arc::from([
-        (component(735), component(736)),
-        (component(736), component(737)),
-        (component(735), component(736)),
-        (component(736), component(738)),
-    ]);
-    let cause = Arc::new(GraphError::Topology {
-        reason: "private-endpoint-failure".into(),
-        source: None,
-    });
-    let observed = Arc::make_mut(&mut inspection.observed);
-    let producer = observed
-        .components
-        .get_mut(&component(735))
-        .expect("producer");
-    producer.generation = ComponentGeneration(41);
-    producer.started = true;
-    producer.lifecycle = ComponentLifecycle::Failed;
-    producer.failure = Some(ComponentFailure {
-        phase: FailurePhase::Processing,
-        disposition: FailureDisposition::Retryable,
-        cause: cause.clone(),
-        timestamp: Utc::now(),
-    });
-    let subscriber = observed
-        .components
-        .get_mut(&component(736))
-        .expect("subscriber");
-    subscriber.generation = ComponentGeneration(42);
-    subscriber.started = false;
-    subscriber.lifecycle = ComponentLifecycle::Starting;
-    let topology = inspection.topology();
-    assert_eq!(
-        kind_count(&topology, GraphEntityKind::Pipe),
-        4,
-        "one provider, two plain subscriptions and one explicit boundary"
-    );
-    assert_eq!(topology.nodes[&source_query].kind(), GraphEntityKind::Pipe);
-    let pipe = inspected_subscription(&topology, &source_query);
-    assert_eq!(pipe.representation(), PipeRepresentation::HostSubscription);
-    assert_eq!((&pipe.from, &pipe.to), (&component(735), &component(736)));
-    assert_eq!(pipe.producer_generation(), Some(ComponentGeneration(41)));
-    assert_eq!(pipe.subscriber_generation(), Some(ComponentGeneration(42)));
-    assert_eq!(pipe.producer_started(), Some(true));
-    assert_eq!(pipe.subscriber_started(), Some(false));
-    assert_eq!(
-        pipe.producer_observed.as_ref().expect("producer").lifecycle,
-        ComponentLifecycle::Failed
-    );
-    assert!(Arc::ptr_eq(
-        &pipe
-            .producer_observed
-            .as_ref()
-            .expect("producer")
-            .failure
-            .as_ref()
-            .expect("failure")
-            .cause,
-        &cause,
-    ));
-    assert!(pipe.producer_requires_downstream_ready);
-    assert!(pipe.subscriber_requires_downstream_ready);
-    assert!(inspected_subscription(&topology, &query_reaction).producer_requires_downstream_ready);
-    assert!(
-        !inspected_subscription(&topology, &query_reaction).subscriber_requires_downstream_ready
-    );
-    assert_eq!(
-        inspected_subscription(&topology, &boundary).subscriber_generation(),
-        None
-    );
-    assert_eq!(
-        inspected_subscription(&topology, &boundary).subscriber_started(),
-        None
-    );
-    assert!(!topology
-        .nodes
-        .contains_key(&GraphEntityId::Component(component(738))));
-    assert_eq!(
-        topology
-            .links
-            .iter()
-            .filter(|link| link.to == source_query
-                && link.kind == GraphEntityLinkKind::SubscriptionInput)
-            .count(),
-        1
-    );
-    let graph_provider_pipe = inspected_pipe(
-        &topology,
-        &edge(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-        ),
-    );
-    assert_eq!(
-        graph_provider_pipe.representation(),
-        PipeRepresentation::GraphProvider
-    );
-    assert!(graph_provider_pipe.capabilities.is_some());
-    let keys: BTreeSet<_> = topology.nodes.keys().cloned().collect();
-    Arc::make_mut(&mut inspection.observed)
-        .components
-        .get_mut(&component(736))
-        .expect("subscriber")
-        .generation = ComponentGeneration(100);
-    let updated = inspection.topology();
-    assert_eq!(updated.nodes.keys().cloned().collect::<BTreeSet<_>>(), keys);
-    assert_eq!(
-        inspected_subscription(&updated, &source_query).subscriber_generation(),
-        Some(ComponentGeneration(100))
-    );
-    assert_eq!(
-        inspected_subscription(&updated, &query_reaction).producer_generation(),
-        Some(ComponentGeneration(100))
-    );
-}
-
 #[tokio::test]
-async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
-    let mut graph = subscription_graph();
-    let inspector = graph.inspector();
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deployment");
-        let subscriptions =
-            vec![(component(735), component(736)), (component(736), component(737))];
-        control
-            .set_subscriptions(subscriptions.clone())
-            .await
-            .expect("configured data subscriptions");
-        let topology = inspector.topology();
-        let provider_pipe_id = GraphEntityId::Pipe(edge(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-        ));
-        assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 3);
-        assert!(matches!(
-            topology.nodes[&provider_pipe_id],
-            GraphEntity::Pipe(_)
-        ));
-        for (id, continuous_query) in
-            [("public-source", false), ("public-query", true), ("public-reaction", false)]
-        {
-            let GraphEntity::Component(node) =
-                &topology.nodes[&GraphEntityId::Component(named_component(id))]
-            else {
-                panic!("plain wrapper");
-            };
-            assert_eq!(
-                node.kind.as_deref(),
-                Some("drasi.service/test-runtime-component")
-            );
-            assert_eq!(
-                node.desired.descriptor.is_continuous_query(),
-                continuous_query
-            );
-            assert_eq!(node.desired.role, ComponentRole::Service);
-        }
-        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
-        source
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start topology source");
-        let mut elements = BTreeMap::new();
-        apply(&mut elements, &drain(&mut source).await);
-        let mut subscription_keys = BTreeSet::new();
-        for (from, to) in &subscriptions {
-            let id = GraphEntityId::Subscription {
-                from: from.clone(),
-                to: to.clone(),
-            };
-            subscription_keys.insert(id.key());
-            assert_ne!(
-                id.key(),
-                GraphEntityId::Pipe(EdgeDefinition::new(
-                    Endpoint::new(from.clone(), port("out")),
-                    Endpoint::new(to.clone(), port("in")),
-                ))
-                .key()
-            );
-            let pipe = inspected_subscription(&topology, &id);
-            let node = &elements[&id.key()];
-            assert!(has_label(node, "Pipe"));
-            assert_eq!(
-                node.get_property("representation"),
-                &ElementValue::String(Arc::from("hostSubscription"))
-            );
-            assert_eq!(
-                node.get_property("fromComponent"),
-                &ElementValue::String(Arc::from(from.as_str()))
-            );
-            assert_eq!(
-                node.get_property("toComponent"),
-                &ElementValue::String(Arc::from(to.as_str()))
-            );
-            assert_eq!(
-                node.get_property("producerGeneration"),
-                &ElementValue::Integer(
-                    i64::try_from(pipe.producer_generation().expect("producer").0)
-                        .expect("generation")
-                )
-            );
-            assert_eq!(
-                node.get_property("subscriberGeneration"),
-                &ElementValue::Integer(
-                    i64::try_from(pipe.subscriber_generation().expect("subscriber").0)
-                        .expect("generation")
-                )
-            );
-            for (name, started, required) in [
-                (
-                    "producerReadiness",
-                    pipe.producer_started(),
-                    pipe.producer_requires_downstream_ready,
-                ),
-                (
-                    "subscriberReadiness",
-                    pipe.subscriber_started(),
-                    pipe.subscriber_requires_downstream_ready,
-                ),
-            ] {
-                let ElementValue::Object(readiness) = node.get_property(name) else {
-                    panic!("endpoint readiness");
-                };
-                assert_eq!(
-                    readiness.get("started"),
-                    Some(&ElementValue::Bool(started.expect("observed startup")))
-                );
-                assert_eq!(
-                    readiness.get("requiresDownstreamReady"),
-                    Some(&ElementValue::Bool(required))
-                );
-                assert_eq!(
-                    readiness.get("ready"),
-                    None,
-                    "current peer readiness is not published"
-                );
-            }
-            for absent in [
-                "capabilities",
-                "capacity",
-                "binding",
-                "profile",
-                "fromPort",
-                "toPort",
-                "configuration",
-            ] {
-                assert!(node.properties().get(absent).is_none(), "invented {absent}");
-            }
-            for (label, kind, start, end) in [
-                (
-                    "INPUT_TO_PIPE",
-                    GraphEntityLinkKind::SubscriptionInput,
-                    GraphEntityId::Component(from.clone()),
-                    id.clone(),
-                ),
-                (
-                    "OUTPUT_FROM_PIPE",
-                    GraphEntityLinkKind::SubscriptionOutput,
-                    id.clone(),
-                    GraphEntityId::Component(to.clone()),
-                ),
-            ] {
-                assert!(topology.links.contains(&GraphEntityLink {
-                    from: start.clone(),
-                    to: end.clone(),
-                    kind
-                }));
-                let links: Vec<_> = elements.values().filter(|element| {
-                    has_label(element, label) && matches!(element, Element::Relation { in_node, out_node, .. }
-                        if in_node.element_id.as_ref() == start.key() && out_node.element_id.as_ref() == end.key())
-                }).collect();
-                assert_eq!(links.len(), 1);
-                assert!(links[0].properties().get("port").is_none());
-                assert_eq!(
-                    links[0].get_property("representation"),
-                    &ElementValue::String(Arc::from("hostSubscription"))
-                );
-            }
-        }
-        assert_eq!(
-            elements[&provider_pipe_id.key()].get_property("representation"),
-            &ElementValue::String(Arc::from("graphProvider"))
-        );
-        assert!(elements[&provider_pipe_id.key()]
-            .properties()
-            .get("capabilities")
-            .is_some());
-        assert_eq!(label_count(&elements, "Pipe"), 3);
-        assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 3);
-        assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 3);
-        assert_eq!(
-            label_count(&elements, "FLOWS_TO"),
-            1,
-            "FLOWS_TO summarizes pipes only"
-        );
-        for marker in [
-            "runtime-definition-marker",
-            "not-descriptor-provenance",
-            "record_token",
-            "private-store-binding-marker",
-        ] {
-            assert!(!format!("{elements:?}").contains(marker), "leaked {marker}");
-        }
-        control
-            .set_subscriptions(subscriptions.iter().rev().cloned().collect())
-            .await
-            .expect("reorder subscriptions");
-        let changes = drain(&mut source).await;
-        assert!(
-            !changes
-                .iter()
-                .any(|change| subscription_keys.contains(change.reference().element_id.as_ref())),
-            "subscription identity does not depend on declaration order"
-        );
-        apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "Pipe"), 3);
-        control
-            .set_subscriptions(vec![subscriptions[0].clone()])
-            .await
-            .expect("remove query/reaction subscription");
-        let removed = subscription("public-query", "public-reaction");
-        let changes = drain(&mut source).await;
-        assert!(changes.iter().any(|change| matches!(
-            change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == removed.key()
-        )));
-        apply(&mut elements, &changes);
-        assert!(!elements.contains_key(&removed.key()));
-        assert!(elements.contains_key(&subscription("public-source", "public-query").key()));
-        assert!(elements.contains_key(&provider_pipe_id.key()));
-        assert_eq!(label_count(&elements, "Pipe"), 2);
-        assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 2);
-        assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 2);
-        assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop topology source");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.expect("dispose");
-}
-
-#[test]
-fn external_provenance_is_not_a_reconstruction_recipe() {
-    let identity = plugin("explicit-plugin", "1");
-    let graph = Graph::builder("external")
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b7")
-                .expect("fixture UUID"),
-            Some(identity.clone()),
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002dc")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .build()
-        .expect("graph");
-    let topology = graph.inspector().topology();
-    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
-    assert_eq!(
-        inspected_plugin(&topology, &identity).dependent_components,
-        BTreeSet::from([component(439)])
-    );
-    let GraphEntity::Component(opaque) = &topology.nodes[&GraphEntityId::Component(component(732))]
-    else {
-        panic!("component");
-    };
-    assert!(opaque.plugin_identity().is_none());
-    assert_eq!(opaque.desired.role, ComponentRole::Service);
-    assert!(opaque.kind.is_none(), "built without a factory");
-    assert_eq!(opaque.construction, ComponentEntityConstruction::External);
-
-    let desired = graph
-        .snapshot()
-        .select(GraphSelection::All)
-        .expect("selection");
-    assert!(desired
-        .components
-        .iter()
-        .all(|node| matches!(node.construction, ComponentConstruction::External { .. })));
-    let imported = DesiredTopology::from_json(&desired.to_json().expect("export")).expect("import");
-    assert_eq!(
-        imported
-            .components
-            .iter()
-            .find(|node| node.descriptor.id() == &component(439))
-            .expect("known instance")
-            .descriptor
-            .plugin_identity(),
-        Some(&identity)
-    );
-    assert!(imported.build(TopologyBindings::default()).is_err());
-}
-
-#[tokio::test]
-async fn runtime_kinds_and_descriptor_provenance_are_projected() {
+async fn runtime_kinds_and_descriptor_provenance_are_projected() -> anyhow::Result<()> {
     let identity = plugin("plain-plugin", "1.2.3");
-    // The kind every case reports: its factory's, never the `kind` value of
-    // its configuration.
-    let expected_kind = "drasi.service/test-runtime-component";
+    let core = instance(
+        "version: 1
+sources: { source: { kind: test.source/scripted, config: { setting: { secret: runtime-definition-marker, pluginId: not-descriptor-provenance, record_token: 918273 } } } }
+continuousModels: { model: { kind: test.continuous-model/scripted, bootstrap: none, inputs: [source] } }
+reactions: { reaction: { kind: test.reaction/scripted, bootstrap: none, inputs: [model] } }
+",
+    )
+    .await?;
+    // The kind that each reports is its own, and never a value of its settings.
     let cases = [
-        ("public-source", "source", false, true),
-        ("public-query", "query", true, false),
-        ("public-reaction", "reaction", false, true),
+        ("source", "source", SOURCE, true),
+        ("model", "continuousModel", MODEL, false),
+        ("reaction", "reaction", REACTION, true),
     ];
-    let mut builder = Graph::builder("plain-entities");
-    for (id, kind, continuous_query, known_plugin) in cases {
-        let component_id = named_component(id);
-        let mut spec = runtime_specification(&component_id, kind, continuous_query);
+    for (name, _, _, known_plugin) in cases {
         if known_plugin {
-            spec.descriptor = spec
-                .descriptor
-                .with_plugin_identity(identity.clone())
-                .expect("provenance");
+            comes_from(&core, name, &identity).await?;
         }
-        builder = builder.fixture_component(spec.clone(), factory(&spec, false));
     }
-    let graph = builder.build().expect("graph");
-    let topology = graph.inspector().topology();
-    for (id, _, continuous_query, known_plugin) in cases {
-        let GraphEntity::Component(node) =
-            &topology.nodes[&GraphEntityId::Component(named_component(id))]
-        else {
-            panic!("component");
-        };
-        assert_eq!(node.desired.descriptor.id(), &named_component(id));
-        assert_eq!(node.kind.as_deref(), Some(expected_kind));
-        assert_eq!(
-            node.desired.descriptor.is_continuous_query(),
-            continuous_query
-        );
-        assert_eq!(node.desired.role, ComponentRole::Service);
+    let topology = core.graph_control()?.inspector().topology();
+    for (name, _, kind, known_plugin) in cases {
+        let id = declared_id(&core, name)?;
+        let node = inspected_component(&topology, &id);
+        assert_eq!(node.desired.descriptor.id(), &id);
+        assert_eq!(node.kind.as_deref(), Some(kind));
+        assert!(!node.desired.descriptor.is_continuous_query());
         assert_eq!(node.plugin_identity(), known_plugin.then_some(&identity));
         let ComponentEntityConstruction::Factory { implementation, .. } = &node.construction else {
-            panic!("factory");
+            panic!("a component type");
         };
-        assert_eq!(implementation.name.as_ref(), expected_kind);
+        assert_eq!(implementation.name.as_ref(), kind);
         assert!(
             implementation.plugin.is_none(),
-            "provenance belongs to the wrapped instance"
+            "provenance is what the host saw"
         );
     }
     assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
     assert_eq!(
         inspected_plugin(&topology, &identity).dependent_components,
-        BTreeSet::from([component(735), component(737)])
+        ids(&core, &["source", "reaction"])?
     );
 
-    let mut source = TopologySource::new(component(733), stream("topology"), graph.inspector());
-    source
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start topology source");
+    let mut source = Topology::new(core.graph_control()?.inspector());
     let mut elements = BTreeMap::new();
-    apply(&mut elements, &drain(&mut source).await);
-    for (id, _, _, known_plugin) in cases {
-        let node = &elements[&GraphEntityId::Component(named_component(id)).key()];
-        assert_eq!(
-            node.get_property("id"),
-            &ElementValue::String(Arc::from(named_component(id).as_str()))
-        );
-        assert_eq!(
-            node.get_property("role"),
-            &ElementValue::String(Arc::from("service"))
-        );
-        assert_eq!(
-            node.get_property("kind"),
-            &ElementValue::String(Arc::from(expected_kind))
-        );
+    apply(&mut elements, &source.changes());
+    for (name, role, kind, known_plugin) in cases {
+        let id = declared_id(&core, name)?;
+        let node = &elements[&GraphEntityId::Component(id.clone()).key()];
+        let text = |value: &str| ElementValue::String(Arc::from(value));
+        assert_eq!(node.get_property("id"), &text(id.as_str()));
+        assert_eq!(node.get_property("role"), &text(role));
+        assert_eq!(node.get_property("kind"), &text(kind));
         assert_eq!(
             node.get_property("pluginId"),
             &if known_plugin {
@@ -1198,86 +562,28 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
     ] {
         assert!(!format!("{elements:?}").contains(marker), "leaked {marker}");
     }
-    source
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop topology source");
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
-#[test]
-fn explicit_factory_provenance_takes_precedence_over_descriptor_provenance() {
-    let factory_identity = plugin("factory-plugin", "7");
-    let descriptor_identity = plugin("descriptor-plugin", "2");
-    let mut spec = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000033")
-            .expect("fixture UUID"),
-        Some(factory_identity.clone()),
-    );
-    spec.descriptor = spec
-        .descriptor
-        .with_plugin_identity(descriptor_identity.clone())
-        .expect("provenance");
-    let graph = Graph::builder("precedence")
-        .fixture_component(spec.clone(), factory(&spec, false))
-        .build()
-        .expect("graph");
-    let topology = graph.inspector().topology();
-    let GraphEntity::Component(node) = &topology.nodes[&GraphEntityId::Component(component(51))]
-    else {
-        panic!("component");
-    };
-    assert_eq!(node.plugin_identity(), Some(&factory_identity));
-    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
-    assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 1);
-    assert_eq!(
-        inspected_family(&topology, "factory-plugin").version_count(),
-        1
-    );
-    assert!(!topology
-        .nodes
-        .contains_key(&GraphEntityId::PluginFamily(descriptor_identity.id.clone())));
-    assert_eq!(
-        inspected_plugin(&topology, &factory_identity).dependent_component_count(),
-        1
-    );
-    assert!(!topology
-        .nodes
-        .contains_key(&GraphEntityId::Plugin(descriptor_identity)));
-}
-
-#[test]
-fn host_origins_are_authoritative_and_count_each_dependent_once() {
+#[tokio::test]
+async fn host_origins_are_authoritative_and_count_each_dependent_once() -> anyhow::Result<()> {
     let declared = plugin("shared-library", "1");
     let actual = plugin("shared-library", "2");
-    let mut spec = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002e3")
-            .expect("fixture UUID"),
-        Some(declared.clone()),
-    );
-    spec.descriptor = spec
-        .descriptor
-        .with_plugin_identity(declared.clone())
-        .expect("descriptor provenance");
-    let graph = Graph::builder("host-origins")
-        .fixture_component(spec.clone(), factory(&spec, false))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002e4")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002dc")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .build()
-        .expect("graph");
-    let mut inspection = graph.inspector().snapshot().as_ref().clone();
-    Arc::make_mut(&mut inspection.desired).component_plugins = BTreeMap::from([
-        (component(739), declared.clone()),
-        (component(740), declared.clone()),
-        (component(741), plugin("unused-origin", "1")),
-    ]);
+    let core = instance(&sources(&["first", "second", "third"])).await?;
+    comes_from(&core, "first", &declared).await?;
+    comes_from(&core, "second", &declared).await?;
+    let first = declared_id(&core, "first")?;
+    let second = declared_id(&core, "second")?;
+    let mut inspection = core
+        .graph_control()?
+        .inspector()
+        .snapshot()
+        .as_ref()
+        .clone();
+    Arc::make_mut(&mut inspection.desired)
+        .component_plugins
+        .insert(component(741), plugin("unused-origin", "1"));
     let topology = inspection.topology();
     assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
     assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 1);
@@ -1287,30 +593,26 @@ fn host_origins_are_authoritative_and_count_each_dependent_once() {
     );
     assert_eq!(
         inspected_plugin(&topology, &declared).dependent_components,
-        BTreeSet::from([component(739), component(740)])
+        BTreeSet::from([first.clone(), second.clone()])
     );
     assert_eq!(
         topology
             .dependents(&GraphEntityId::Plugin(declared.clone()))
             .count(),
-        2,
-        "host, factory and descriptor provenance do not multiply dependencies"
+        2
     );
 
+    let recipe = inspection.desired.specifications[&first].clone();
     Arc::make_mut(&mut inspection.desired)
         .component_plugins
-        .insert(component(739), actual.clone());
+        .insert(first.clone(), actual.clone());
     let topology = inspection.topology();
-    let GraphEntity::Component(node) = &topology.nodes[&GraphEntityId::Component(component(739))]
-    else {
-        panic!("component");
-    };
+    let node = inspected_component(&topology, &first);
     assert_eq!(node.host_plugin_identity.as_ref(), Some(&actual));
     assert_eq!(node.plugin_identity(), Some(&actual));
-    assert_eq!(node.desired.descriptor, spec.descriptor);
+    assert_eq!(node.desired.descriptor, recipe.descriptor);
     assert_eq!(
-        inspection.desired.specifications[&component(739)].implementation,
-        spec.implementation,
+        inspection.desired.specifications[&first].implementation, recipe.implementation,
         "inspection does not rewrite construction metadata"
     );
     assert_eq!(
@@ -1329,202 +631,77 @@ fn host_origins_are_authoritative_and_count_each_dependent_once() {
     );
     assert_eq!(
         family.dependent_components,
-        BTreeSet::from([component(739), component(740),])
+        BTreeSet::from([first.clone(), second.clone()])
     );
 
     Arc::make_mut(&mut inspection.desired)
         .component_plugins
-        .remove(&component(739));
+        .remove(&first);
     let topology = inspection.topology();
     assert!(!topology.nodes.contains_key(&GraphEntityId::Plugin(actual)));
     assert_eq!(
         inspected_plugin(&topology, &declared).dependent_component_count(),
-        2
+        1
     );
     Arc::make_mut(&mut inspection.desired)
         .component_plugins
-        .remove(&component(740));
+        .remove(&second);
     let topology = inspection.topology();
-    let GraphEntity::Component(node) = &topology.nodes[&GraphEntityId::Component(component(740))]
-    else {
-        panic!("component");
-    };
+    let node = inspected_component(&topology, &second);
     assert!(node.host_plugin_identity.is_none());
     assert!(node.plugin_identity().is_none());
-    assert_eq!(
-        inspected_plugin(&topology, &declared).dependent_component_count(),
-        1
-    );
+    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn kinds_do_not_interpret_arbitrary_or_unresolved_configuration() {
-    let mut custom = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000429")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    custom.implementation =
-        ImplementationIdentity::try_new("custom/runtime", "1").expect("implementation");
-    let mut missing = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042a")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    missing.configuration.remove("kind");
-    let mut unknown = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042b")
-            .expect("fixture UUID"),
-        "private-kind-marker",
-        false,
-    );
-    let mut non_string = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042c")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    non_string.configuration.insert(
-        Arc::from("kind"),
-        ConfigurationValue::Literal(serde_json::json!({"source": "private-kind-marker"})),
-    );
-    let mut reference = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042d")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    reference.configuration.insert(
-        Arc::from("kind"),
-        ConfigurationValue::Reference {
-            resource: resource("kind-resolver"),
-            key: Arc::from("secret-reference-marker"),
-            secret: true,
-        },
-    );
-    let mut future_implementation = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042e")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    future_implementation.implementation.version = Arc::from("2");
-    let mut future_schema = runtime_specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000042f")
-            .expect("fixture UUID"),
-        "source",
-        false,
-    );
-    future_schema.configuration_version = 2;
-    unknown.configuration.insert(
-        Arc::from("pluginId"),
-        ConfigurationValue::Literal(serde_json::json!("not-descriptor-provenance")),
-    );
-    unknown.configuration.insert(
-        Arc::from("pluginVersion"),
-        ConfigurationValue::Literal(serde_json::json!("99")),
-    );
-    let mut builder = Graph::builder("unknown-semantics")
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .declare_resource(ResourceSpecification {
-            id: resource("kind-resolver"),
-            purpose: ResourcePurpose::SecretStore,
-            ownership: ResourceOwnership::Borrowed,
-            binding: Arc::from("private-resolver-binding"),
-        })
-        .expect("declare resolver")
-        .provide_resource(
-            resource("kind-resolver"),
-            ResourceHandle::new(
-                ResourcePurpose::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(SecretResolver))),
-            ),
-        )
-        .expect("provide resolver");
-    for spec in [
-        runtime_specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000430")
-                .expect("fixture UUID"),
-            "source",
-            false,
-        ),
-        runtime_specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000431")
-                .expect("fixture UUID"),
-            "query",
-            false,
-        ),
-        runtime_specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000432")
-                .expect("fixture UUID"),
-            "reaction",
-            false,
-        ),
-        custom,
-        missing,
-        unknown,
-        non_string,
-        reference,
-        future_implementation,
-        future_schema,
-    ] {
-        builder = builder.fixture_component(spec.clone(), factory(&spec, false));
-    }
-    let graph = builder.build().expect("graph");
-    let topology = graph.inspector().topology();
+async fn kinds_do_not_interpret_arbitrary_or_unresolved_configuration() -> anyhow::Result<()> {
+    let core = instance_with_secret(
+        "version: 1
+sources:
+  plain: { kind: test.source/scripted }
+  named: { kind: test.source/scripted, config: { setting: private-kind-marker } }
+  nested: { kind: test.source/scripted, config: { setting: { kind: { source: private-kind-marker }, pluginId: not-descriptor-provenance, pluginVersion: '99' } } }
+  reference: { kind: test.source/scripted, config: { password: '${secret:secret-reference-marker}' } }
+continuousModels: { model: { kind: test.continuous-model/scripted, bootstrap: none, inputs: [plain], config: { setting: { kind: query } } } }
+reactions: { reaction: { kind: test.reaction/scripted, bootstrap: none, inputs: [model], config: { setting: runtime-definition-marker } } }
+secretStores: { vault: { kind: drasi.secret-store/application } }
+",
+    )
+    .await?;
+    let topology = core.graph_control()?.inspector().topology();
     let mut kinds = BTreeSet::new();
     for entity in topology.nodes.values() {
         if let GraphEntity::Component(node) = entity {
             assert!(!node.desired.descriptor.is_continuous_query());
-            assert_eq!(node.desired.role, ComponentRole::Service);
-            // The kind is the factory's implementation, whatever the
-            // configuration says; a component built without one has none.
-            assert_eq!(
-                node.kind.as_deref(),
-                match &node.construction {
-                    ComponentEntityConstruction::Factory { implementation, .. } =>
-                        Some(implementation.name.as_ref()),
-                    ComponentEntityConstruction::External => None,
-                }
-            );
-            kinds.insert(node.kind.clone());
+            // The kind is the one of the definition, whatever the settings say.
+            let ComponentEntityConstruction::Factory { implementation, .. } = &node.construction
+            else {
+                panic!("a component type");
+            };
+            assert_eq!(node.kind.as_deref(), Some(implementation.name.as_ref()));
+            kinds.insert(implementation.name.to_string());
             assert!(node.plugin_identity().is_none());
         }
     }
     assert_eq!(
         kinds,
-        BTreeSet::from([
-            None,
-            Some(Arc::from("custom/runtime")),
-            Some(Arc::from("drasi.service/test-runtime-component")),
-        ])
+        BTreeSet::from([SOURCE, MODEL, REACTION].map(str::to_owned))
     );
+    assert_eq!(kind_count(&topology, GraphEntityKind::Component), 6);
     assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
-    let mut source = TopologySource::new(component(733), stream("topology"), graph.inspector());
-    source
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start topology source");
+    let mut source = Topology::new(core.graph_control()?.inspector());
     let mut elements = BTreeMap::new();
-    apply(&mut elements, &drain(&mut source).await);
+    apply(&mut elements, &source.changes());
+    assert_eq!(label_count(&elements, "Component"), 6);
     for node in elements
         .values()
         .filter(|element| has_label(element, "Component"))
     {
         assert_eq!(
-            node.get_property("role"),
-            &ElementValue::String(Arc::from("service"))
-        );
-        assert_eq!(
             node.get_property("kind"),
-            node.get_property("implementation"),
-            "the kind is the factory's, or null without one"
+            node.get_property("implementation")
         );
     }
     for marker in [
@@ -1532,962 +709,446 @@ async fn kinds_do_not_interpret_arbitrary_or_unresolved_configuration() {
         "secret-reference-marker",
         "resolved-secret-marker",
         "runtime-definition-marker",
-        "private-resolver-binding",
         "not-descriptor-provenance",
     ] {
         assert!(!format!("{elements:?}").contains(marker), "leaked {marker}");
     }
-    source
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop topology source");
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
-#[test]
-fn observed_component_provider_dependencies_are_explicit_even_without_a_factory() {
-    let graph = pipeline().build().expect("graph");
-    let mut inspection = graph.inspector().snapshot().as_ref().clone();
-    let source = GraphEntityId::Component(component(77));
-    let store = GraphEntityId::Resource(resource("store"));
-    assert_eq!(inspection.topology().dependencies(&source).count(), 0);
-    Arc::make_mut(&mut inspection.desired)
-        .component_resources
-        .insert(component(77), BTreeSet::from([resource("store")]));
-    let topology = inspection.topology();
-    assert_eq!(topology.dependencies(&source).count(), 1);
-    assert!(topology.links.contains(&GraphEntityLink {
-        from: source.clone(),
-        to: store.clone(),
-        kind: GraphEntityLinkKind::UsesResource,
-    }));
-    assert_eq!(
-        topology.dependents(&store).count(),
-        2,
-        "component and actual retained pipe"
-    );
-    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
-    let GraphEntity::Component(node) = &topology.nodes[&source] else {
-        panic!("source");
-    };
-    assert_eq!(node.desired.role, ComponentRole::Source);
-    assert!(node.kind.is_none(), "built without a factory");
-    assert_eq!(
-        node.desired.descriptor.ports()[0].schema(),
-        &schema_descriptor()
-    );
-    assert!(matches!(
-        node.construction,
-        ComponentEntityConstruction::External
-    ));
-}
-
-#[test]
-fn roles_and_continuous_query_declarations_are_reported_as_declared() {
-    let mut builder = Graph::builder("plugin-kinds")
-        .fixture_source(Box::new(FiniteSource::new(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            vec![],
-        )))
-        .fixture_model(Box::new(PluginTransform::new(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001af")
-                .expect("fixture UUID"),
-            |_| Ok(vec![]),
-        )))
-        .fixture_model(Box::new(
-            PluginTransform::new(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID"),
-                |_| Ok(vec![]),
-            )
-            .with_continuous_query()
-            .with_output_progress(OutputProgress::Origin),
-        ))
-        .fixture_reaction(Box::new(CollectReaction::new(
-            drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-            "output",
-            &["in"],
-            Received::default(),
-        )))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b0")
-                .expect("fixture UUID"),
-            None,
-        ));
-    for (producer, subscriber) in [("source", "model"), ("model", "query"), ("query", "output")] {
-        builder = builder
-            .bind_stream(
-                endpoint(&named_component(producer), "out"),
-                stream(producer),
-            )
-            .connect(
-                edge(&named_component(producer), &named_component(subscriber)),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            );
-    }
-    let graph = builder.build().expect("graph");
-    let topology = graph.inspector().topology();
-    for (id, role, continuous_query) in [
-        ("source", ComponentRole::Source, false),
-        ("model", ComponentRole::ContinuousModel, false),
-        ("query", ComponentRole::ContinuousModel, true),
-        ("output", ComponentRole::Reaction, false),
-        ("service", ComponentRole::Service, false),
+#[tokio::test]
+async fn roles_and_continuous_query_declarations_are_reported_as_declared() -> anyhow::Result<()> {
+    let core = instance(
+        "version: 1
+sources: { source: { kind: test.source/scripted } }
+continuousModels:
+  model: { kind: test.continuous-model/scripted, bootstrap: none, inputs: [source] }
+  query: { kind: drasi.continuous-model/query, bootstrap: none, inputs: [model], autoStart: false, config: { query: 'MATCH (n:Item) RETURN n.name AS name' } }
+reactions: { output: { kind: test.reaction/scripted, bootstrap: none, inputs: [query] } }
+",
+    )
+    .await?;
+    let topology = core.graph_control()?.inspector().topology();
+    // The query itself is in `continuous_query_declaration_is_independent_of_…`.
+    for (name, role, kind) in [
+        ("source", ComponentRole::Source, SOURCE),
+        ("model", ComponentRole::ContinuousModel, MODEL),
+        (
+            "query",
+            ComponentRole::ContinuousModel,
+            "drasi.continuous-model/query",
+        ),
+        ("output", ComponentRole::Reaction, REACTION),
     ] {
-        let GraphEntity::Component(node) =
-            &topology.nodes[&GraphEntityId::Component(named_component(id))]
-        else {
-            panic!("component");
-        };
+        let node = inspected_component(&topology, &declared_id(&core, name)?);
         assert_eq!(node.desired.role, role);
-        assert_eq!(
-            node.desired.descriptor.is_continuous_query(),
-            continuous_query,
-            "only the query is declared a Continuous Query"
-        );
-        assert!(node.kind.is_none(), "built without a factory");
+        assert_eq!(node.kind.as_deref(), Some(kind));
+        if name != "query" {
+            assert!(!node.desired.descriptor.is_continuous_query(), "{name}");
+        }
         assert!(node.plugin_identity().is_none());
     }
 
-    let GraphEntity::Component(query) = &topology.nodes[&GraphEntityId::Component(component(46))]
-    else {
-        panic!("query");
-    };
-    let specification = ComponentSpecification {
-        descriptor: query.desired.descriptor.clone(),
-        role: query.desired.role,
-        completion: None,
-        implementation: query_support::query_implementation(),
-        configuration_version: 1,
-        configuration: Default::default(),
-        dependencies: Default::default(),
-    };
-    let desired = DesiredComponent {
-        name: drasi_lib::ComponentName::try_new("query").expect("fixture component name"),
-        descriptor: specification.descriptor.clone(),
-        role: specification.role,
-        completion: None,
-        streams: Default::default(),
-        lifecycle: LifecyclePolicy { auto_start: false },
-        input_merge: InputMergePolicy::default(),
-        construction: ComponentConstruction::Factory(specification),
-    };
-    let serialized = serde_json::to_value(&desired).expect("desired component");
+    let desired = core.graph_control()?.desired_snapshot();
+    let query = GraphSelection::Exact(vec![declared_id(&core, "query")?]);
+    let desired = desired.select(query)?.components.remove(0);
+    let serialized = serde_json::to_value(&desired)?;
     assert_eq!(serialized["role"], "continuousModel");
-    assert_eq!(serialized["descriptor"]["continuous_query"], true);
     assert!(serialized["descriptor"].get("semantic_kind").is_none());
-    assert_eq!(serialized["descriptor"]["output_progress"], "Origin");
     assert_eq!(
         serialized["construction"]["Factory"]["role"],
         "continuousModel"
     );
-    let restored: DesiredComponent =
-        serde_json::from_value(serialized).expect("current Continuous Query");
+    let restored: DesiredComponent = serde_json::from_value(serialized)?;
     assert_eq!(restored, desired);
-}
-
-#[test]
-fn output_progress_must_be_valid_for_the_component_role() {
-    let source = FiniteSource::new(
-        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-        vec![],
-    )
-    .with_output_progress(OutputProgress::Relay);
-    let error = match Graph::builder("invalid-progress")
-        .fixture_source(Box::new(source))
-        .build()
-    {
-        Ok(_) => panic!("a source cannot relay input progress"),
-        Err(error) => error,
-    };
-    assert!(error.to_string().contains("invalid output progress"));
-
-    for progress in [OutputProgress::Origin, OutputProgress::Relay] {
-        let mut component = service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b0")
-                .expect("fixture UUID"),
-            None,
-        );
-        component.descriptor = component.descriptor.clone().with_output_progress(progress);
-        let error = match Graph::builder("invalid-progress")
-            .fixture_service(component)
-            .build()
-        {
-            Ok(_) => panic!("a service has no outputs"),
-            Err(error) => error,
-        };
-        assert!(error.to_string().contains("invalid output progress"));
-    }
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
-    let identity = plugin("service-plugin", "1");
-    let mut spec = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b0")
-            .expect("fixture UUID"),
-        Some(identity.clone()),
-    );
-    spec.dependencies
-        .insert(Arc::from("indexes"), vec![resource("source")]);
-    let mut graph = pipeline()
-        .fixture_component(spec.clone(), factory(&spec, false))
-        .declare_resource(ResourceSpecification {
-            id: resource("source"),
-            purpose: ResourcePurpose::StateStore,
-            ownership: ResourceOwnership::Borrowed,
-            binding: Arc::from("state-store"),
-        })
-        .expect("declare indexes")
-        .provide_resource(
-            resource("source"),
-            drasi_lib::graph::QueryStateStoreResource::handle(
-                ResourcePurpose::StateStore,
-                Arc::new(drasi_core::graph::InMemoryStateStore),
-            ),
+async fn provider_nodes_keep_real_ownership_realization_and_dependencies() -> anyhow::Result<()> {
+    let definition = "version: 1
+sources: { source: { kind: test.source/scripted, config: { password: '${secret:secret-reference-marker}' } } }
+continuousModels: { query: { kind: drasi.continuous-model/query, bootstrap: none, inputs: [source], stateStore: store, config: { query: 'MATCH (n:Item) RETURN n.name AS name' } } }
+secretStores: { vault: { kind: drasi.secret-store/application } }
+stateStores: { store: { kind: drasi.state-store/application } }
+";
+    let resources = host_resources().with_secret("vault", "secret-reference-marker", "a-password");
+    let folder = tempfile::tempdir()?;
+    let budget = RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?;
+    let options = RocksIndexOptions::new(false, false, budget);
+    let core = scripted_instance::builder(&Scripts::new(), definition)
+        .with_plugins(&Plugins::new(Arc::new(resources)))
+        .with_state_store(
+            "store",
+            Arc::new(RocksDbGraphStateStore::new(folder.path(), options)),
         )
-        .expect("provide indexes")
         .build()
-        .expect("graph");
-    let inspector = graph.inspector();
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deploy");
-        let topology = inspector.topology();
-        assert_eq!(kind_count(&topology, GraphEntityKind::Component), 3);
-        assert_eq!(kind_count(&topology, GraphEntityKind::Resource), 2);
-        assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
-        assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 1);
-        for (id, role, ownership) in [
-            (
-                "source",
-                ResourcePurpose::StateStore,
-                ResourceOwnership::Borrowed,
-            ),
-            ("store", ResourcePurpose::State, ResourceOwnership::Graph),
-        ] {
-            let GraphEntity::Resource(provider) =
-                &topology.nodes[&GraphEntityId::Resource(resource(id))]
-            else {
-                panic!("provider");
-            };
-            assert_eq!(provider.desired.purpose, role);
-            assert_eq!(provider.desired.ownership, ownership);
-            assert_eq!(
-                provider.observed.as_ref().expect("observation").realization,
-                ResourceRealization::Created
-            );
-        }
-        let component_id = GraphEntityId::Component(component(432));
-        let GraphEntity::Component(service) = &topology.nodes[&component_id] else {
-            panic!("service");
-        };
-        assert!(matches!(
-            &service.construction,
-            ComponentEntityConstruction::Factory { implementation, configuration_version: 3 }
-                if implementation.name.as_ref() == "fixture.service/service" && implementation.version.as_ref() == "7"
-        ));
-        assert_eq!(topology.dependencies(&component_id).count(), 2);
-        let mut inspection = inspector.snapshot().as_ref().clone();
-        Arc::make_mut(&mut inspection.desired)
-            .component_resources
-            .insert(component(432), BTreeSet::from([resource("source")]));
-        assert_eq!(
-            inspection.topology().dependencies(&component_id).count(),
-            2,
-            "the same declared and observed provider is one dependency"
-        );
-        assert!(topology.links.contains(&GraphEntityLink {
-            from: component_id,
-            to: GraphEntityId::Resource(resource("source")),
-            kind: GraphEntityLinkKind::UsesResource,
-        }));
-        let pipe = inspected_pipe(
-            &topology,
-            &edge(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID"),
-            ),
-        );
-        assert_eq!(pipe.binding(), BindingState::Bound);
-        assert_eq!(pipe.availability(), DataAvailability::Idle);
-        assert_eq!(
-            pipe.generation(),
-            Some(
-                control.observed().relationships[&edge(
-                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                        .expect("fixture UUID"),
-                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                        .expect("fixture UUID")
-                )]
-                    .generation
-            )
-        );
-        assert_eq!(
-            pipe.resources,
-            BTreeMap::from([(resource("store"), ResourcePurpose::State)])
-        );
-        assert!(topology.links.contains(&GraphEntityLink {
-            from: GraphEntityId::Pipe(edge(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID")
-            )),
-            to: GraphEntityId::Resource(resource("store")),
-            kind: GraphEntityLinkKind::UsesResource,
-        }));
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.expect("dispose");
+        .await?;
+    core.start().await?;
+    settle(&core).await?;
+    comes_from(&core, "query", &plugin("service-plugin", "1")).await?;
+    let inspector = core.graph_control()?.inspector();
     let topology = inspector.topology();
-    let GraphEntity::Resource(store) = &topology.nodes[&GraphEntityId::Resource(resource("store"))]
-    else {
-        panic!("store");
+    assert_eq!(kind_count(&topology, GraphEntityKind::Component), 2);
+    assert_eq!(kind_count(&topology, GraphEntityKind::Resource), 3);
+    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 1);
+    let store = resource("state-store/store");
+    let vault = resource("secret-store/vault");
+    // The store that the program made, which the graph does not clean up.
+    let given = resource("instance.index/73746f7265");
+    for (id, purpose, ownership) in [
+        (
+            &store,
+            ResourcePurpose::StateStore,
+            ResourceOwnership::Graph,
+        ),
+        (
+            &vault,
+            ResourcePurpose::SecretStore,
+            ResourceOwnership::Graph,
+        ),
+        (
+            &given,
+            ResourcePurpose::StateStore,
+            ResourceOwnership::Borrowed,
+        ),
+    ] {
+        let provider = inspected_resource(&topology, id);
+        assert_eq!(provider.desired.purpose, purpose);
+        assert_eq!(provider.desired.ownership, ownership);
+        assert_eq!(
+            provider.observed.as_ref().expect("observation").realization,
+            ResourceRealization::Created
+        );
+    }
+    let query = declared_id(&core, "query")?;
+    let component_id = GraphEntityId::Component(query.clone());
+    assert!(matches!(
+        &inspected_component(&topology, &query).construction,
+        ComponentEntityConstruction::Factory { implementation, configuration_version: 1 }
+            if implementation.name.as_ref() == "drasi.continuous-model/query" && implementation.version.as_ref() == "1"
+    ));
+    let depends_on = |topology: &GraphTopology| -> BTreeSet<GraphEntityId> {
+        let links = topology.dependencies(&component_id);
+        links.map(|link| link.to.clone()).collect()
     };
+    let expected = topology.dependencies(&component_id).count();
+    let needs = depends_on(&topology);
+    assert_eq!(needs.len(), expected, "each is one dependency");
+    assert!(needs.contains(&GraphEntityId::Resource(store.clone())));
+    assert!(needs.contains(&GraphEntityId::Plugin(plugin("service-plugin", "1"))));
+    let mut inspection = inspector.snapshot().as_ref().clone();
+    Arc::make_mut(&mut inspection.desired)
+        .component_resources
+        .insert(query.clone(), BTreeSet::from([store.clone()]));
     assert_eq!(
-        store.observed.as_ref().expect("observation").realization,
+        inspection.topology().dependencies(&component_id).count(),
+        expected,
+        "the same declared and observed provider is one dependency"
+    );
+    for (user, used) in [(&query, &store), (&declared_id(&core, "source")?, &vault)] {
+        assert!(topology.links.contains(&GraphEntityLink {
+            from: GraphEntityId::Component(user.clone()),
+            to: GraphEntityId::Resource(used.clone()),
+            kind: GraphEntityLinkKind::UsesResource,
+        }));
+    }
+    in_time("the shutdown", core.shutdown()).await.result?;
+    let topology = inspector.topology();
+    let observed = &inspected_resource(&topology, &store).observed;
+    assert_eq!(
+        observed.as_ref().expect("observation").realization,
         ResourceRealization::Released
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
+async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() -> anyhow::Result<()> {
     let first_version = plugin("shared-plugin", "1");
     let other_version = plugin("shared-plugin", "2");
-    let first = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c3")
-            .expect("fixture UUID"),
-        Some(first_version.clone()),
+    let core = instance(&sources(&["first", "second", "other", "plain"])).await?;
+    for (name, version) in
+        [("first", &first_version), ("second", &first_version), ("other", &other_version)]
+    {
+        comes_from(&core, name, version).await?;
+    }
+    let plain = declared_id(&core, "plain")?;
+    let inspector = core.graph_control()?.inspector();
+    let topology = inspector.topology();
+    assert_eq!(
+        inspected_plugin(&topology, &first_version).dependent_component_count(),
+        2
     );
-    let other = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000029a")
-            .expect("fixture UUID"),
-        Some(other_version.clone()),
+    assert_eq!(
+        inspected_plugin(&topology, &other_version).dependent_component_count(),
+        1
     );
-    let mut graph = Graph::builder("plugins")
-        .fixture_component(first.clone(), factory(&first, false))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000300")
-                .expect("fixture UUID"),
-            Some(first_version.clone()),
-        ))
-        .fixture_component(other.clone(), factory(&other, false))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002dc")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .build()
-        .expect("graph");
-    let inspector = graph.inspector();
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deploy");
+    let plugin_id = GraphEntityId::Plugin(first_version.clone());
+    let family_id = GraphEntityId::PluginFamily(first_version.id.clone());
+    assert_eq!(topology.dependents(&plugin_id).count(), 2);
+    let family = inspected_family(&topology, "shared-plugin");
+    assert_eq!(family.id.as_ref(), "shared-plugin");
+    assert_eq!(
+        family.versions,
+        BTreeSet::from([first_version.clone(), other_version.clone()])
+    );
+    assert_eq!(
+        family.dependent_components,
+        ids(&core, &["first", "second", "other"])?
+    );
+    assert_eq!(family.version_count(), 2);
+    assert_eq!(family.dependent_component_count(), 3);
+    assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 1);
+    assert_eq!(topology.dependents(&family_id).count(), 2);
+    for version in [&first_version, &other_version] {
+        let version_id = GraphEntityId::Plugin(version.clone());
+        assert!(topology.links.contains(&GraphEntityLink {
+            from: version_id.clone(),
+            to: family_id.clone(),
+            kind: GraphEntityLinkKind::VersionOfPlugin,
+        }));
+        assert_eq!(topology.dependencies(&version_id).count(), 1);
+    }
+    assert_eq!(
+        topology
+            .dependencies(&GraphEntityId::Component(plain.clone()))
+            .count(),
+        0
+    );
+    let mut source = Topology::new(inspector.clone());
+    let mut elements = BTreeMap::new();
+    apply(&mut elements, &source.changes());
+    assert_eq!(label_count(&elements, "Plugin"), 2);
+    assert_eq!(label_count(&elements, "PluginFamily"), 1);
+    assert_eq!(label_count(&elements, "VERSION_OF"), 2);
+    assert_eq!(label_count(&elements, "USES_PLUGIN"), 3);
+    assert_eq!(
+        elements[&family_id.key()].get_property("id"),
+        &ElementValue::String(Arc::from("shared-plugin"))
+    );
+    assert_eq!(
+        elements[&family_id.key()].get_property("versionCount"),
+        &ElementValue::Integer(2)
+    );
+    assert_eq!(
+        elements[&family_id.key()].get_property("dependentComponentCount"),
+        &ElementValue::Integer(3)
+    );
+    for version in [&first_version, &other_version] {
+        assert!(elements.values().any(|element| matches!(
+            element, Element::Relation { in_node, out_node, .. }
+                if has_label(element, "VERSION_OF")
+                    && in_node.element_id.as_ref() == GraphEntityId::Plugin(version.clone()).key()
+                    && out_node.element_id.as_ref() == family_id.key()
+        )));
+    }
+    for (id, remaining) in [("first", 1), ("second", 0)] {
+        core.remove_component(id).await?;
+        settle(&core).await?;
         let topology = inspector.topology();
-        assert_eq!(
-            inspected_plugin(&topology, &first_version).dependent_component_count(),
-            2
-        );
         assert_eq!(
             inspected_plugin(&topology, &other_version).dependent_component_count(),
             1
         );
-        let plugin_id = GraphEntityId::Plugin(first_version.clone());
-        let family_id = GraphEntityId::PluginFamily(first_version.id.clone());
-        assert_eq!(topology.dependents(&plugin_id).count(), 2);
+        let changes = source.changes();
+        apply(&mut elements, &changes);
         let family = inspected_family(&topology, "shared-plugin");
-        assert_eq!(family.id.as_ref(), "shared-plugin");
-        assert_eq!(
-            family.versions,
-            BTreeSet::from([first_version.clone(), other_version.clone()])
-        );
-        assert_eq!(
-            family.dependent_components,
-            BTreeSet::from([component(451), component(768), component(666),])
-        );
-        assert_eq!(family.version_count(), 2);
-        assert_eq!(family.dependent_component_count(), 3);
-        assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 1);
-        assert_eq!(topology.dependents(&family_id).count(), 2);
-        for version in [&first_version, &other_version] {
-            let version_id = GraphEntityId::Plugin(version.clone());
-            assert!(topology.links.contains(&GraphEntityLink {
-                from: version_id.clone(),
-                to: family_id.clone(),
-                kind: GraphEntityLinkKind::VersionOfPlugin,
-            }));
-            assert_eq!(topology.dependencies(&version_id).count(), 1);
-        }
-        assert_eq!(
-            topology
-                .dependencies(&GraphEntityId::Component(component(732)))
-                .count(),
-            0
-        );
-        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
-        source
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start topology source");
-        let mut elements = BTreeMap::new();
-        apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "Plugin"), 2);
+        let versions = if remaining == 0 { 1 } else { 2 };
+        assert_eq!(family.version_count(), versions);
+        assert_eq!(family.dependent_component_count(), remaining + 1);
+        assert_eq!(topology.dependents(&family_id).count(), versions);
         assert_eq!(label_count(&elements, "PluginFamily"), 1);
-        assert_eq!(label_count(&elements, "VERSION_OF"), 2);
-        assert_eq!(label_count(&elements, "USES_PLUGIN"), 3);
-        assert_eq!(
-            elements[&family_id.key()].get_property("id"),
-            &ElementValue::String(Arc::from("shared-plugin"))
-        );
+        assert_eq!(label_count(&elements, "VERSION_OF"), versions);
         assert_eq!(
             elements[&family_id.key()].get_property("versionCount"),
-            &ElementValue::Integer(2)
+            &ElementValue::Integer(versions as i64)
         );
         assert_eq!(
             elements[&family_id.key()].get_property("dependentComponentCount"),
-            &ElementValue::Integer(3)
+            &ElementValue::Integer((remaining + 1) as i64)
         );
-        for version in [&first_version, &other_version] {
-            assert!(elements.values().any(|element| matches!(
-                element, Element::Relation { in_node, out_node, .. }
-                    if has_label(element, "VERSION_OF")
-                        && in_node.element_id.as_ref() == GraphEntityId::Plugin(version.clone()).key()
-                        && out_node.element_id.as_ref() == family_id.key()
-            )));
-        }
-        for (id, remaining) in [("first", 1), ("second", 0)] {
-            let preview = control
-                .preview(
-                    control.desired_snapshot().revision,
-                    vec![DesiredMutation::RemoveComponents {
-                        selection: GraphSelection::Exact(vec![named_component(id)]),
-                        policy: RemovalPolicy::Reject,
-                    }],
-                )
-                .await
-                .expect("preview removal");
-            control
-                .reconcile(preview, TopologyBindings::default())
-                .await
-                .expect("remove")
-                .ensure_committed()
-                .expect("desired topology committed");
-            let topology = inspector.topology();
-            assert_eq!(
-                inspected_plugin(&topology, &other_version).dependent_component_count(),
-                1
-            );
-            let changes = drain(&mut source).await;
-            apply(&mut elements, &changes);
-            let family = inspected_family(&topology, "shared-plugin");
-            let versions = if remaining == 0 { 1 } else { 2 };
-            assert_eq!(family.version_count(), versions);
-            assert_eq!(family.dependent_component_count(), remaining + 1);
-            assert_eq!(topology.dependents(&family_id).count(), versions);
-            assert_eq!(label_count(&elements, "PluginFamily"), 1);
-            assert_eq!(label_count(&elements, "VERSION_OF"), versions);
-            assert_eq!(
-                elements[&family_id.key()].get_property("versionCount"),
-                &ElementValue::Integer(versions as i64)
-            );
-            assert_eq!(
-                elements[&family_id.key()].get_property("dependentComponentCount"),
-                &ElementValue::Integer((remaining + 1) as i64)
-            );
-            assert!(changes.iter().any(|change| matches!(
-                change, SourceChange::Update { element, .. } if element.reference().element_id.as_ref() == family_id.key()
-            )));
-            if remaining == 0 {
-                assert!(!topology.nodes.contains_key(&plugin_id));
-                assert_eq!(topology.dependents(&plugin_id).count(), 0);
-                assert!(!elements.contains_key(&plugin_id.key()));
-                assert!(changes.iter().any(|change| matches!(
-                    change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == plugin_id.key()
-                )));
-            } else {
-                assert_eq!(
-                    inspected_plugin(&topology, &first_version).dependent_component_count(),
-                    remaining
-                );
-                assert_eq!(
-                    elements[&plugin_id.key()].get_property("dependentComponentCount"),
-                    &ElementValue::Integer(1)
-                );
-            }
-        }
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveComponents {
-                    selection: GraphSelection::Exact(vec![component(666)]),
-                    policy: RemovalPolicy::Reject,
-                }],
-            )
-            .await
-            .expect("preview last version removal");
-        control
-            .reconcile(preview, TopologyBindings::default())
-            .await
-            .expect("remove last version")
-            .ensure_committed()
-            .expect("desired topology committed");
-        let topology = inspector.topology();
-        assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
-        assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 0);
-        assert_eq!(topology.dependents(&family_id).count(), 0);
-        let changes = drain(&mut source).await;
-        apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "Plugin"), 0);
-        assert_eq!(label_count(&elements, "PluginFamily"), 0);
-        assert_eq!(label_count(&elements, "VERSION_OF"), 0);
         assert!(changes.iter().any(|change| matches!(
-            change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == family_id.key()
+            change, SourceChange::Update { element, .. } if element.reference().element_id.as_ref() == family_id.key()
         )));
-        assert!(topology
-            .nodes
-            .contains_key(&GraphEntityId::Component(component(732))));
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop topology source");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
+        if remaining == 0 {
+            assert!(!topology.nodes.contains_key(&plugin_id));
+            assert_eq!(topology.dependents(&plugin_id).count(), 0);
+            assert!(!elements.contains_key(&plugin_id.key()));
+            assert!(changes.iter().any(|change| matches!(
+                change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == plugin_id.key()
+            )));
+        } else {
+            assert_eq!(
+                inspected_plugin(&topology, &first_version).dependent_component_count(),
+                remaining
+            );
+            assert_eq!(
+                elements[&plugin_id.key()].get_property("dependentComponentCount"),
+                &ElementValue::Integer(1)
+            );
+        }
+    }
+    core.remove_component("other").await?;
+    settle(&core).await?;
+    let topology = inspector.topology();
+    assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
+    assert_eq!(kind_count(&topology, GraphEntityKind::PluginFamily), 0);
+    assert_eq!(topology.dependents(&family_id).count(), 0);
+    let changes = source.changes();
+    apply(&mut elements, &changes);
+    assert_eq!(label_count(&elements, "Plugin"), 0);
+    assert_eq!(label_count(&elements, "PluginFamily"), 0);
+    assert_eq!(label_count(&elements, "VERSION_OF"), 0);
+    assert!(changes.iter().any(|change| matches!(
+        change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == family_id.key()
+    )));
+    assert!(topology
+        .nodes
+        .contains_key(&GraphEntityId::Component(plain.clone())));
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn plugin_family_inventory_traverses_all_versions_without_aliasing_component_ids() {
+async fn plugin_family_inventory_traverses_all_versions_without_aliasing_component_ids(
+) -> anyhow::Result<()> {
     let first_version = plugin("postgres", "1.2.0");
     let second_version = plugin("postgres", "1.3.0");
     let unrelated = plugin("postgres-extra", "1.2.0");
-    let left = ComponentBatch::builder()
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003ff")
-                .expect("fixture UUID"),
-            Some(first_version.clone()),
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000400")
-                .expect("fixture UUID"),
-            Some(second_version.clone()),
-        ))
-        .build()
-        .expect("left graph");
-    let right = ComponentBatch::builder()
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002e6")
-                .expect("fixture UUID"),
-            Some(second_version.clone()),
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000369")
-                .expect("fixture UUID"),
-            Some(unrelated),
-        ))
-        .build()
-        .expect("right graph");
-    let instance = drasi_lib::DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .with_component_factories(query_support::registry())
-        .with_components(left.auto_start(false))
-        .with_components(right.auto_start(false))
-        .build()
-        .await
-        .expect("instance");
-    let inventory = instance.inspect_inventory().await.expect("inventory");
-    let control = instance.graph_control().unwrap();
-    let root = GraphScope::root(control.desired_snapshot().id.clone());
-    let right_component = root.entity(GraphEntityId::Component(component(742)));
+    let core = instance(&sources(&[
+        "left-one",
+        "left-two",
+        "right-one",
+        "right-two",
+    ]))
+    .await?;
+    for (name, version) in [
+        ("left-one", &first_version),
+        ("left-two", &second_version),
+        ("right-one", &second_version),
+        ("right-two", &unrelated),
+    ] {
+        comes_from(&core, name, version).await?;
+    }
+    let inventory = core.graph_control()?.inspector().topology();
+    let entity = |name| declared_id(&core, name);
+    let right_component = entity("right-one")?;
     assert_eq!(
-        inventory.plugin_family_dependents("postgres"),
-        BTreeSet::from([
-            root.entity(GraphEntityId::Component(component(1023))),
-            root.entity(GraphEntityId::Component(component(1024))),
-            right_component.clone(),
-        ])
+        family_dependents(&inventory, "postgres"),
+        BTreeSet::from([entity("left-one")?, entity("left-two")?, right_component.clone()])
     );
-    assert_eq!(inventory.plugin_dependents(&first_version).len(), 1);
-    assert_eq!(inventory.plugin_dependents(&second_version).len(), 2);
     assert_eq!(
-        inventory.plugin_family_dependents("postgres-extra").len(),
+        inspected_plugin(&inventory, &first_version)
+            .dependent_components
+            .len(),
         1
     );
-    assert!(inventory.plugin_family_dependents("unknown").is_empty());
     assert_eq!(
-        inspected_family(&inventory.scopes[&root].topology, "postgres").version_count(),
+        inspected_plugin(&inventory, &second_version)
+            .dependent_components
+            .len(),
         2
     );
-    assert_eq!(
-        inventory
-            .scopes
-            .values()
-            .filter(|scope| scope.owner.is_none())
-            .count(),
-        1
-    );
+    assert_eq!(family_dependents(&inventory, "postgres-extra").len(), 1);
+    assert!(family_dependents(&inventory, "unknown").is_empty());
+    assert_eq!(inspected_family(&inventory, "postgres").version_count(), 2);
     let family_id = GraphEntityId::PluginFamily(Arc::from("postgres"));
-    assert_eq!(inventory.dependents(&root.entity(family_id)).count(), 2);
-    let mut desired = instance.configuration().unwrap();
-    desired.desired.topology.components.retain(|node| {
-        node.descriptor.id() != &component(1023) && node.descriptor.id() != &component(1024)
-    });
-    crate::support::apply_desired(
-        &instance,
-        desired.revision,
-        "remove-left-plugin-version",
-        desired.desired,
-    )
-    .await
-    .unwrap();
-    let status = instance.reconcile_desired_state().await.unwrap();
-    assert!(status.applied && status.error.is_none(), "{status:?}");
-    let current = instance
-        .inspect_inventory()
-        .await
-        .expect("updated inventory");
+    assert_eq!(inventory.dependents(&family_id).count(), 2);
+    let removal = Request::merge(GraphDefinition::new());
+    core.apply(removal.remove("left-one").remove("left-two"))
+        .await?;
+    settle(&core).await?;
+    let current = core.graph_control()?.inspector().topology();
     assert_eq!(
-        current.plugin_family_dependents("postgres"),
+        family_dependents(&current, "postgres"),
         BTreeSet::from([right_component])
     );
-    assert!(current.plugin_dependents(&first_version).is_empty());
+    assert!(!current
+        .nodes
+        .contains_key(&GraphEntityId::Plugin(first_version)));
     assert_eq!(
-        inventory.plugin_family_dependents("postgres").len(),
+        family_dependents(&inventory, "postgres").len(),
         3,
         "previous view is immutable"
     );
-    instance.shutdown().await.result.expect("shutdown");
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
-#[test]
-fn pipe_observations_preserve_generations_and_original_failure_references() {
-    let graph = pipeline().build().expect("graph");
-    let mut inspection = graph.inspector().snapshot().as_ref().clone();
-    let definition = edge(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-            .expect("fixture UUID"),
-    );
-    let cause = Arc::new(GraphError::Topology {
-        reason: "local failure only".into(),
-        source: None,
-    });
-    for (index, binding) in [
-        BindingState::Declared,
-        BindingState::Binding,
-        BindingState::Bound,
-        BindingState::Failed,
-        BindingState::Draining,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let observed = Arc::make_mut(&mut inspection.observed)
-            .relationships
-            .get_mut(&definition)
-            .expect("observation");
-        observed.binding = binding;
-        observed.availability = DataAvailability::Unavailable;
-        observed.generation = index as u64 + 10;
-        observed.failure = Some(ComponentFailure {
-            phase: FailurePhase::Binding,
-            disposition: FailureDisposition::Retryable,
-            cause: cause.clone(),
-            timestamp: Utc::now(),
+#[tokio::test]
+async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failures(
+) -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let failure = Error::permanent("private-failure-marker");
+    scripts
+        .script("failed")
+        .fail_next(Hook::Initialize, failure);
+    let core = built_with_secret(
+        &scripts,
+        "version: 1
+sources:
+  failed: { kind: test.source/scripted, config: { setting: { configuration-field-marker: configuration-value-marker }, password: '${secret:secret-reference-marker}' } }
+  plain: { kind: test.source/scripted }
+secretStores: { vault: { kind: drasi.secret-store/application } }
+",
+    )
+    .await?;
+    settle(&core).await?;
+    comes_from(&core, "failed", &plugin("declared-plugin", "5")).await?;
+    let password = scripts
+        .script("failed")
+        .calls()
+        .into_iter()
+        .find_map(|call| {
+            let With::Build { settings, .. } = call.with else {
+                return None;
+            };
+            settings.password
         });
-        let topology = inspection.topology();
-        let pipe = inspected_pipe(&topology, &definition);
-        assert_eq!(pipe.binding(), binding);
-        assert_eq!(pipe.availability(), DataAvailability::Unavailable);
-        assert_eq!(pipe.generation(), Some(index as u64 + 10));
-        assert!(Arc::ptr_eq(&pipe.failure().expect("failure").cause, &cause));
-        assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 1);
-    }
-    Arc::make_mut(&mut inspection.observed)
-        .relationships
-        .clear();
-    let topology = inspection.topology();
-    let pipe = inspected_pipe(&topology, &definition);
-    assert_eq!(pipe.binding(), BindingState::Declared);
-    assert_eq!(pipe.availability(), DataAvailability::Unknown);
-    assert_eq!(pipe.generation(), None);
-    assert!(pipe.failure().is_none());
-}
-
-#[tokio::test]
-async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
-    let mut graph = pipeline().build().expect("graph");
-    let inspector = graph.inspector();
-    let definition = edge(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-            .expect("fixture UUID"),
-    );
-    let pipe_id = GraphEntityId::Pipe(definition.clone());
     assert_eq!(
-        inspected_pipe(&inspector.topology(), &definition).binding(),
-        BindingState::Declared
+        password.expect("a password").reveal(),
+        "resolved-secret-marker"
     );
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deploy");
-        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
-        source
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start topology source");
-        let mut elements = BTreeMap::new();
-        apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "Pipe"), 1);
-        assert_eq!(label_count(&elements, "BundleResource"), 1);
-        assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
-        for (label, port_name) in [("INPUT_TO_PIPE", "out"), ("OUTPUT_FROM_PIPE", "in")] {
-            let links: Vec<_> = elements
-                .values()
-                .filter(|element| has_label(element, label))
-                .collect();
-            assert_eq!(links.len(), 1);
-            assert_eq!(
-                links[0].get_property("port"),
-                &ElementValue::String(Arc::from(port_name))
-            );
-        }
-        let flow = elements
-            .values()
-            .find(|element| has_label(element, "FLOWS_TO"))
-            .expect("summarized flow");
-        assert_eq!(
-            flow.get_property("pipeId"),
-            &ElementValue::String(Arc::from(pipe_id.key()))
-        );
-        assert_eq!(
-            flow.get_property("representation"),
-            &ElementValue::String(Arc::from("pipeSummary"))
-        );
-        assert!(!format!("{elements:?}").contains("private-store-binding-marker"));
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::Unbind {
-                    edge: definition.clone(),
-                    policy: RemovalPolicy::Orphan,
-                }],
-            )
-            .await
-            .expect("preview unbind");
-        control
-            .reconcile(preview, TopologyBindings::default())
-            .await
-            .expect("unbind")
-            .ensure_committed()
-            .expect("desired topology committed");
-        let topology = inspector.topology();
-        let pipe = inspected_pipe(&topology, &definition);
-        assert!(pipe.declared_only);
-        assert_eq!(pipe.binding(), BindingState::Declared);
-        assert!(pipe.capabilities.is_none());
-        assert_eq!(
-            pipe.resources,
-            BTreeMap::from([(resource("store"), ResourcePurpose::State)])
-        );
-        assert_eq!(topology.dependencies(&pipe_id).count(), 2);
-        assert!(topology.dependencies(&pipe_id).any(|link| {
-            link.kind == GraphEntityLinkKind::DependsOnData
-                && link.to == GraphEntityId::Component(component(77))
-        }));
-        let changes = drain(&mut source).await;
-        assert!(changes.iter().any(|change| matches!(
-            change, SourceChange::Update { element, .. } if element.reference().element_id.as_ref() == pipe_id.key()
-        )));
-        assert!(!changes.iter().any(|change| matches!(
-            change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == pipe_id.key()
-        )));
-        apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "Pipe"), 1);
-        assert_eq!(label_count(&elements, "FLOWS_TO"), 0);
-        assert_eq!(label_count(&elements, "Relationship"), 1);
-
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveComponents {
-                    selection: GraphSelection::Exact(vec![component(77)]),
-                    policy: RemovalPolicy::Orphan,
-                }],
-            )
-            .await
-            .expect("preview producer removal");
-        control
-            .reconcile(preview, TopologyBindings::default())
-            .await
-            .expect("remove producer")
-            .ensure_committed()
-            .expect("desired topology committed");
-        let topology = inspector.topology();
-        assert!(topology.nodes.contains_key(&pipe_id));
-        let producer = GraphEntityId::Component(component(77));
-        assert!(!topology.nodes.contains_key(&producer));
-        assert!(topology.links.contains(&GraphEntityLink {
-            from: producer,
-            to: pipe_id.clone(),
-            kind: GraphEntityLinkKind::PipeInput { port: port("out") },
-        }));
-        apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "Pipe"), 1);
-        assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 0);
-        assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 1);
-        assert_eq!(
-            elements[&pipe_id.key()].get_property("fromComponent"),
-            &ElementValue::String(Arc::from(component(77).as_str()))
-        );
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop topology source");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.expect("dispose");
-}
-
-struct SecretResolver;
-
-#[async_trait]
-impl ConfigurationResolver for SecretResolver {
-    fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(key == "secret-reference-marker", "unexpected key");
-        Ok(())
+    let inspector = core.graph_control()?.inspector();
+    let topology = inspector.topology();
+    let failed = declared_id(&core, "failed")?;
+    let component_id = GraphEntityId::Component(failed.clone());
+    let observed = &inspected_component(&topology, &failed).observed;
+    let failure = &observed.as_ref().expect("observation").failure;
+    let cause = &failure.as_ref().expect("failure").cause;
+    assert!(format!("{cause} {cause:?}").contains("private-failure-marker"));
+    assert!(topology.links.contains(&GraphEntityLink {
+        from: component_id.clone(),
+        to: GraphEntityId::Resource(resource("secret-store/vault")),
+        kind: GraphEntityLinkKind::UsesResource,
+    }));
+    let mut source = Topology::new(inspector);
+    let mut elements = BTreeMap::new();
+    apply(&mut elements, &source.changes());
+    for marker in [
+        "configuration-field-marker",
+        "configuration-value-marker",
+        "password",
+        "secret-reference-marker",
+        "resolved-secret-marker",
+        "private-failure-marker",
+    ] {
+        assert!(!format!("{elements:?}").contains(marker), "leaked {marker}");
     }
-
-    async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
-        self.validate_reference(key)?;
-        Ok(serde_json::json!("resolved-secret-marker"))
-    }
-}
-
-#[tokio::test]
-async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failures() {
-    let mut spec = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000359")
-            .expect("fixture UUID"),
-        Some(plugin("declared-plugin", "5")),
+    let node = &elements[&component_id.key()];
+    let text = |value: &str| ElementValue::String(Arc::from(value));
+    assert_eq!(node.get_property("construction"), &text("Factory"));
+    assert_eq!(node.get_property("implementationVersion"), &text("1"));
+    assert_eq!(
+        node.get_property("configurationVersion"),
+        &ElementValue::Integer(1)
     );
-    spec.configuration.insert(
-        Arc::from("configuration-field-marker"),
-        ConfigurationValue::Literal(serde_json::json!("configuration-value-marker")),
-    );
-    spec.configuration.insert(
-        Arc::from("secret-field-marker"),
-        ConfigurationValue::Reference {
-            resource: resource("secrets"),
-            key: Arc::from("secret-reference-marker"),
-            secret: true,
-        },
-    );
-    let mut graph = Graph::builder("redacted")
-        .fixture_component(spec.clone(), factory(&spec, true))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002dc")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .declare_resource(ResourceSpecification {
-            id: resource("secrets"),
-            purpose: ResourcePurpose::SecretStore,
-            ownership: ResourceOwnership::Borrowed,
-            binding: Arc::from("resource-binding-marker"),
-        })
-        .expect("declare resolver")
-        .provide_resource(
-            resource("secrets"),
-            ResourceHandle::new(
-                ResourcePurpose::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(SecretResolver))),
-            ),
-        )
-        .expect("provide resolver")
-        .build()
-        .expect("graph");
-    let inspector = graph.inspector();
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deploy");
-        let topology = inspector.topology();
-        let component_id = GraphEntityId::Component(component(857));
-        let GraphEntity::Component(failed_component) = &topology.nodes[&component_id] else {
-            panic!("component");
-        };
-        assert!(failed_component
-            .observed
-            .as_ref()
-            .expect("observation")
-            .failure
-            .as_ref()
-            .expect("failure")
-            .cause
-            .to_string()
-            .contains("private-failure-marker"));
-        assert!(topology.links.contains(&GraphEntityLink {
-            from: component_id.clone(),
-            to: GraphEntityId::Resource(resource("secrets")),
-            kind: GraphEntityLinkKind::UsesResource,
-        }));
-        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
-        source
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start topology source");
-        let mut elements = BTreeMap::new();
-        apply(&mut elements, &drain(&mut source).await);
-        for marker in [
-            "configuration-field-marker",
-            "configuration-value-marker",
-            "secret-field-marker",
-            "secret-reference-marker",
-            "resolved-secret-marker",
-            "private-failure-marker",
-            "resource-binding-marker",
-        ] {
-            assert!(!format!("{elements:?}").contains(marker), "leaked {marker}");
-        }
-        let node = &elements[&component_id.key()];
-        assert_eq!(
-            node.get_property("construction"),
-            &ElementValue::String(Arc::from("Factory"))
-        );
-        assert_eq!(
-            node.get_property("implementationVersion"),
-            &ElementValue::String(Arc::from("7"))
-        );
-        assert_eq!(
-            node.get_property("configurationVersion"),
-            &ElementValue::Integer(3)
-        );
-        assert_eq!(
-            node.get_property("pluginVersion"),
-            &ElementValue::String(Arc::from("5"))
-        );
-        assert_eq!(
-            node.get_property("failurePhase"),
-            &ElementValue::String(Arc::from("Creation"))
-        );
-        assert_eq!(label_count(&elements, "Plugin"), 1);
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop topology source");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(node.get_property("pluginVersion"), &text("5"));
+    assert_eq!(node.get_property("failurePhase"), &text("Creation"));
+    assert_eq!(label_count(&elements, "Plugin"), 1);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }

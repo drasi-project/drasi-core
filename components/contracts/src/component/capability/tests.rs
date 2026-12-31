@@ -63,16 +63,6 @@ fn the_default_set_is_closed_and_each_capability_has_one_dimension() {
             Dimension::Connection,
             "exactlyOnceDelivery",
         ),
-        (FifoPerStream, Dimension::Connection, "fifoPerStream"),
-        (RankedEventOrder, Dimension::Connection, "rankedEventOrder"),
-        (Backpressure, Dimension::Connection, "backpressure"),
-        (
-            ExplicitAcknowledgement,
-            Dimension::Connection,
-            "explicitAcknowledgement",
-        ),
-        (Transactions, Dimension::Connection, "transactions"),
-        (RetainedHistory, Dimension::Connection, "retainedHistory"),
         (Persistence, Dimension::Binding, "persistence"),
         (IndexedState, Dimension::Binding, "indexedState"),
         (KeyValueState, Dimension::Binding, "keyValueState"),
@@ -325,63 +315,6 @@ fn claims_answer_what_an_instance_provides_and_requires() {
 }
 
 #[test]
-fn a_connection_provides_by_the_connection_law() {
-    use PipeCapability::*;
-    let plain = PipeCapabilities::try_new([FifoPerStream, Backpressure], None).unwrap();
-    let replaying = PipeCapabilities::try_new(
-        [
-            DurableAcceptance,
-            ExplicitAcknowledgement,
-            Replay,
-            Backpressure,
-        ],
-        None,
-    )
-    .unwrap();
-    // A durable channel that drops its oldest entries is lossy: it provides
-    // neither `persistence` nor `replay`.
-    let lossy =
-        PipeCapabilities::try_new([DurableAcceptance, ExplicitAcknowledgement, Replay], None)
-            .unwrap();
-    let durable = InstanceClaims::new().providing(Claim::output(DURABLE, port("out")));
-    let durable_replay = durable
-        .clone()
-        .providing(Claim::output(Capability::Replay, port("out")));
-    let volatile = InstanceClaims::new().providing(Claim::output(VOLATILE, port("out")));
-    let cases = [
-        (&durable, &plain, false, false),
-        (&durable, &replaying, true, true),
-        (&durable, &lossy, false, false),
-        // The producer replays, but the pipe may drop an entry it accepted.
-        (&durable_replay, &lossy, false, false),
-        (&durable_replay, &plain, true, false),
-        (&volatile, &replaying, false, true),
-    ];
-    for (producer, pipe, exactly_once, persistence) in cases {
-        let provided = connection_provides(producer, &port("out"), pipe);
-        assert_eq!(
-            provided.contains(&Capability::ExactlyOnceDelivery),
-            exactly_once
-        );
-        assert_eq!(provided.contains(&Capability::Persistence), persistence);
-        assert_eq!(provided.contains(&Capability::Replay), persistence);
-    }
-    assert!(
-        connection_provides(&durable, &port("out"), &plain).contains(&Capability::FifoPerStream)
-    );
-    // The transport vocabulary maps onto the set.
-    assert_eq!(
-        Capability::of_pipe(DurableAcceptance),
-        Capability::Persistence
-    );
-    assert_eq!(
-        Capability::of_pipe(ExactlyOnce),
-        Capability::ExactlyOnceDelivery
-    );
-    assert_eq!(Capability::of_pipe(Replay), Capability::Replay);
-}
-
-#[test]
 fn a_store_provides_persistence_only_when_it_guarantees_a_restart() {
     use drasi_core_types::interface::{FailureSurvival, StorageDurability};
     let persistence = vec![Claim::component(Capability::Persistence)];
@@ -392,6 +325,7 @@ fn a_store_provides_persistence_only_when_it_guarantees_a_restart() {
         (
             StorageDurability {
                 process_restart: FailureSurvival::NotGuaranteed,
+                power_loss: FailureSurvival::Guaranteed,
             },
             Vec::new(),
         ),
@@ -414,10 +348,6 @@ fn kind_lists_are_checked_for_sites_placement_and_disjointness() {
         .with_may_provide(Claim::component(Capability::ExactlyOnceDelivery))
         .with_may_require(Claim::input(Capability::ExactlyOnceDelivery, port("in")))
         .with_may_require(Claim::slot(Capability::Persistence, "delivery"))
-        .with_may_require(Claim::output(
-            Capability::ExplicitAcknowledgement,
-            port("out"),
-        ))
         .with_may_require(Claim::component(Capability::AtomicCommit))
         .with_requires(Claim::component(Capability::Secrets));
     assert_eq!(valid.validate(&sites()), Ok(()));

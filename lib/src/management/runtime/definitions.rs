@@ -23,9 +23,7 @@ pub(super) fn graph_converged(
                     && actual.failure.is_none()
                     && match actual.lifecycle {
                         ComponentLifecycle::Running => true,
-                        ComponentLifecycle::Stopped => {
-                            actual.lifecycle_requested || !running || !node.lifecycle.auto_start
-                        }
+                        ComponentLifecycle::Stopped => !actual.to_run || !running,
                         _ => false,
                     }
             })
@@ -154,22 +152,18 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
     graph
         .boundary_relationships
         .sort_by(|left, right| left.definition.cmp(&right.definition));
-    graph.subscriptions.sort();
-    graph
-        .recovery_requirements
-        .sort_by(|left, right| left.subscriber.cmp(&right.subscriber));
     graph
         .component_resources
         .retain(|_, resources| !resources.is_empty());
 }
 
 pub(in crate::management) fn normalize(desired: DesiredInstance) -> Result<DesiredInstance> {
-    normalize_for_store(desired, StoreFacts::PERSISTENT)
+    normalize_for_store(desired, true)
 }
 
 pub(in crate::management) fn normalize_for_store(
     mut desired: DesiredInstance,
-    guarantees: StoreFacts,
+    persistent: bool,
 ) -> Result<DesiredInstance> {
     if desired.version != super::super::DESIRED_INSTANCE_VERSION {
         return Err(super::super::UnsupportedDesiredInstanceVersion {
@@ -205,6 +199,7 @@ pub(in crate::management) fn normalize_for_store(
     }
     {
         let topology = &mut desired.topology;
+        topology.log = super::super::log_of(desired.graph.as_ref());
         anyhow::ensure!(
             topology.graph_id == crate::graph::instance::components::INSTANCE_GRAPH_ID,
             "definition does not belong to the instance ComputationGraph"
@@ -212,24 +207,15 @@ pub(in crate::management) fn normalize_for_store(
         topology.validate_structure()?;
         topology.resolve_required_relationships();
         anyhow::ensure!(
-            !guarantees.requires_reconstructible
+            !persistent
                 || topology
                     .components
                     .iter()
                     .all(|node| matches!(node.construction, ComponentConstruction::Factory(_))),
-            "managed components require reconstruction factories, not opaque object bindings"
+            "managed components require a component type, not opaque object bindings"
         );
         anyhow::ensure!(
-            !guarantees.requires_reconstructible
-                || topology
-                    .relationships
-                    .iter()
-                    .chain(&topology.boundary_relationships)
-                    .all(|edge| !matches!(edge.pipe, DesiredPipe::External { .. })),
-            "managed pipes require reconstructible definitions"
-        );
-        anyhow::ensure!(
-            !guarantees.requires_reconstructible
+            !persistent
                 || topology
                     .resources
                     .iter()
@@ -306,7 +292,6 @@ pub(crate) fn compose_definition(
     mut current: DesiredTopology,
     previous: &DesiredTopology,
     desired: &DesiredTopology,
-    observation_resources: &BTreeSet<ResourceId>,
 ) -> Result<DesiredTopology> {
     let old_nodes: BTreeSet<_> = previous
         .components
@@ -336,17 +321,6 @@ pub(crate) fn compose_definition(
             }
         })
         .map(|node| node.descriptor.id().clone())
-        .collect();
-    let detached: BTreeSet<_> = changed
-        .iter()
-        .flat_map(|id| {
-            current
-                .component_resources
-                .get(id)
-                .into_iter()
-                .flatten()
-                .cloned()
-        })
         .collect();
     current
         .components
@@ -383,22 +357,11 @@ pub(crate) fn compose_definition(
     current
         .boundary_relationships
         .extend(desired.boundary_relationships.iter().cloned());
-    current
-        .subscriptions
-        .retain(|edge| !previous.subscriptions.contains(edge));
-    current
-        .subscriptions
-        .extend(desired.subscriptions.iter().cloned());
     // What a component waits for comes with the configuration that names
     // it (`graph_topology.qnt`, T2).
     current.awaiting.retain(|id, _| !old_nodes.contains(id));
     current.awaiting.extend(desired.awaiting.clone());
-    current
-        .readiness_required
-        .retain(|id| !old_nodes.contains(id));
-    current
-        .readiness_required
-        .extend(desired.readiness_required.iter().cloned());
+    current.log.clone_from(&desired.log);
     current
         .component_resources
         .retain(|id, _| !changed.contains(id));
@@ -411,69 +374,6 @@ pub(crate) fn compose_definition(
     current
         .component_plugins
         .extend(desired.component_plugins.clone());
-    current
-        .recovery_requirements
-        .retain(|requirement| !previous.recovery_requirements.contains(requirement));
-    current
-        .recovery_requirements
-        .extend(desired.recovery_requirements.iter().cloned());
-    current.requirements = PipeRequirements::new(
-        current
-            .requirements
-            .required()
-            .iter()
-            .chain(desired.requirements.required())
-            .copied(),
-    );
-    let referenced: BTreeSet<_> = current
-        .component_resources
-        .values()
-        .flatten()
-        .cloned()
-        .chain(current.components.iter().flat_map(|node| {
-            match &node.construction {
-                ComponentConstruction::Factory(spec) => spec
-                    .dependencies
-                    .values()
-                    .flatten()
-                    .cloned()
-                    .chain(
-                        spec.configuration
-                            .values()
-                            .flat_map(ConfigurationValue::resources)
-                            .cloned(),
-                    )
-                    .collect::<Vec<_>>(),
-                ComponentConstruction::External { .. } => Vec::new(),
-            }
-        }))
-        .chain(
-            current
-                .relationships
-                .iter()
-                .chain(&current.boundary_relationships)
-                .flat_map(|edge| edge.pipe.resource_dependencies().into_keys()),
-        )
-        .chain(
-            current
-                .resource_dependencies
-                .values()
-                .flat_map(|dependencies| dependencies.keys().cloned()),
-        )
-        .collect();
-    let unused: BTreeSet<_> = detached
-        .into_iter()
-        .filter(|id| observation_resources.contains(id) && !referenced.contains(id))
-        .collect();
-    current
-        .resources
-        .retain(|resource| !unused.contains(&resource.id));
-    current
-        .resource_configurations
-        .retain(|id, _| !unused.contains(id));
-    current
-        .resource_dependencies
-        .retain(|id, _| !unused.contains(id));
     current.resolve_required_relationships();
     current.validate_structure()?;
     Ok(current)

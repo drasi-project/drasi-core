@@ -9,11 +9,12 @@ members = [
   "functions-cypher",
   "functions-gql",
   "middleware",
+  "graph-flow",
+  "graph-runner",
   "lib",
 
   # Shared component libraries
   "components/http-common",
-  "components/http-delivery-receiver",
   "components/mapping-common",
   "components/grpc-common",
   "components/mssql-common",
@@ -29,11 +30,9 @@ members = [
   "components/state-stores/rocksdb",
   "components/state-stores/garnet",
 
-  # Configuration Stores
-  "components/config_stores/redb",
-
   # Plugin ABI, contracts and SDK
   "components/contracts",
+  "components/contracts-macros",
   "components/plugin-abi",
   "components/plugin-sdk",
 
@@ -95,13 +94,8 @@ members = [
 
   # Test components (tests only; no production registry includes them)
   "components/testing",
-
-  # Host SDK (host-side plugin loading and proxy types)
-  "components/host-sdk",
-  "components/instance-host",
-
-  # The inter-instance bridge: built-in DrasiLib infrastructure, not a plugin
-  "components/bridge",
+  "components/scripted",
+  "components/test-graph",
 
   # Build tooling
   "xtask",
@@ -109,13 +103,38 @@ members = [
   # Internal
   "shared-tests",
   "query-perf",
-  "examples/query",
-  "lib-integration-tests",
   ]
 
 exclude = [
   # Reference material outside the build.
   "components/legacy",
+
+  # Out of the build while the overhaul moves DrasiLib onto the new component
+  # contract: these crates load today's plugins into DrasiLib or depend on a
+  # crate that does. Each line names the stage of lib/spec/overhaul/plan.md
+  # that brings the crate back.
+  # The Host SDK (host-side plugin loading and proxy types): stage 9.
+  # With it come back these settings of .config/nextest.toml (the reasons are in
+  # its history): a serial group for `definition_corpus` tests
+  # the_builder_example_runs and the_rocksdb_example_runs (port 9000);
+  # terminate-after = 10 for its every_variant_there_and_back_gpu_cluster_lab;
+  # threads-required = 2 for its retire_removes_a_protected_domain, and 4 for
+  # sqlite_subscribers_are_independent_multi_thread of `sqlite_components`.
+  "components/host-sdk",
+  # The host of the child instances of isolation groups: stage 9
+  "components/instance-host",
+  # The bridge between instances, built-in DrasiLib infrastructure: stage 9
+  "components/bridge",
+  # The redb configuration store: stage 10
+  "components/config_stores/redb",
+  # DrasiLib's end-to-end tests with the Host SDK, plugins and stores: stage 10.
+  # With it comes back this setting of .config/nextest.toml: threads-required = 4
+  # for the tests of `input_crash_recovery` that end in _survives_sigkill.
+  "lib-integration-tests",
+  # The HTTP delivery receiver: stage 12
+  "components/http-delivery-receiver",
+  # The query examples, which host plugins: stage 12
+  "examples/query",
 ]
 
 resolver = "2"
@@ -136,12 +155,15 @@ drasi-query-cypher = { version = "0.3.6", path = "query-cypher" }
 drasi-query-gql = { version = "0.3.6", path = "query-gql" }
 drasi-core = { version = "0.5.10", path = "core" }
 drasi-core-types = { version = "0.11.3", path = "core-types" }
+drasi-graph-flow = { version = "0.11.3", path = "graph-flow" }
+drasi-graph-runner = { version = "0.11.3", path = "graph-runner" }
 drasi-functions-cypher = { version = "0.5.10", path = "functions-cypher" }
 drasi-functions-gql = { version = "0.5.10", path = "functions-gql" }
 drasi-middleware = { version = "0.5.11", path = "middleware" }
 drasi-lib = { version = "0.9.3", path = "lib" }
 drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
 drasi-contracts = { version = "0.11.3", path = "components/contracts" }
+drasi-contracts-macros = { version = "0.11.3", path = "components/contracts-macros" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
 drasi-bootstrap-provider-http = { version = "0.11.3", path = "components/bootstrap-providers/http" }
@@ -172,6 +194,8 @@ drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores
 drasi-identity-provider-github-app = { version = "0.11.3", path = "components/identity-providers/github-app" }
 drasi-identity-provider-test-fixture = { path = "components/identity-providers/test-fixture" }
 drasi-test-components = { path = "components/testing" }
+drasi-scripted-components = { version = "0.11.3", path = "components/scripted" }
+drasi-test-graph = { version = "0.11.3", path = "components/test-graph" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }
 # Unpublished: hosts link it statically, so it carries no version.
 drasi-bridge = { path = "components/bridge" }

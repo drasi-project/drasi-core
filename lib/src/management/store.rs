@@ -16,48 +16,6 @@ use super::{
     AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion, DesiredInstance,
 };
 
-/// What a configuration store provides, as the rest of the instance uses
-/// it: derived from its claims ([`ConfigurationStore::capabilities`]) with
-/// the laws of the capability set applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StoreFacts {
-    /// The store provides `configurationPersistence`: accepted configuration,
-    /// allocated IDs and change history survive a process restart.
-    pub(crate) persistent: bool,
-    /// The store requires `reconstructible` of every component: every saved
-    /// component and resource must have a reconstructible recipe.
-    pub(crate) requires_reconstructible: bool,
-}
-
-impl StoreFacts {
-    /// The facts of a persistent configuration store.
-    pub(crate) const PERSISTENT: Self = Self {
-        persistent: true,
-        requires_reconstructible: true,
-    };
-
-    /// The facts `claims` state, with what they imply by the laws.
-    pub(crate) fn of(claims: &drasi_contracts::InstanceClaims) -> Self {
-        use drasi_contracts::{Capability, Site};
-        let claims = claims.with_laws();
-        Self {
-            persistent: claims.provides(Capability::ConfigurationPersistence, &Site::Component),
-            requires_reconstructible: claims
-                .requires(Capability::Reconstructible, &Site::Component),
-        }
-    }
-}
-
-/// The claims of a persistent configuration store: it provides
-/// `configurationPersistence` (and so, by the laws of the set,
-/// `stableComponentIds`, and it requires `reconstructible` of every
-/// component).
-pub fn persistent_configuration_claims() -> drasi_contracts::InstanceClaims {
-    drasi_contracts::InstanceClaims::new().providing(drasi_contracts::Claim::component(
-        drasi_contracts::Capability::ConfigurationPersistence,
-    ))
-}
-
 /// A durably accepted desired definition, not a checkpoint of running objects.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +27,11 @@ pub struct CommittedConfiguration {
     /// Accepted component updates not yet durably confirmed complete, by
     /// component. A store keeps no separate list of them: they are the
     /// planned component updates of its journal ([`ConfigurationChange`])
-    /// that no completion has marked ([`ConfigurationSession::complete_updates`]).
+    /// that no completion has marked ([`ConfigurationSession::complete_updates`])
+    /// and no later change has replaced: at most one for each component, and while a
+    /// change is open one more of that change, which replaces the other when it ends.
+    /// The updates of an open change are marked together, and that says only that its apply
+    /// has begun.
     /// Restoration must retain these exact descriptions, plans and identities.
     pub pending_updates: Vec<AcceptedComponentUpdate>,
     /// Accepted directives not yet confirmed complete, by component. Like
@@ -77,6 +39,40 @@ pub struct CommittedConfiguration {
     /// completion marked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_directives: Vec<AcceptedDirective>,
+    /// The all-or-nothing change that has not ended yet
+    /// ([`Self::open_change`]). A store keeps only its revision: the rest is
+    /// derived from its journal entry ([`super::journal::open_change`]). It is
+    /// boxed because it holds a second configuration and is rarely there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Box<OpenChange>>,
+}
+
+impl CommittedConfiguration {
+    /// The all-or-nothing change that was accepted and is neither applied
+    /// ([`ConfigurationSession::end_change`]) nor put back. It is the change of
+    /// this revision.
+    pub fn open_change(&self) -> Option<&OpenChange> {
+        self.open.as_deref()
+    }
+
+    /// The configuration that the driver gives the graph to run: while a change is open, the
+    /// one from before it. The graph has the change beside it and applies it in one step, so
+    /// from then until the end it runs with the settings of the change, and with what the
+    /// change removes. The driver gives it no configuration meanwhile.
+    pub(crate) fn for_the_graph(&self) -> &DesiredInstance {
+        self.open_change()
+            .map_or(&self.desired, |open| &open.previous)
+    }
+}
+
+/// An all-or-nothing change that has not ended yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenChange {
+    /// The revision of its journal entry.
+    pub revision: u64,
+    /// The desired configuration before it, which a put-back stores again.
+    pub previous: DesiredInstance,
 }
 
 /// Idempotent acceptance of one desired-configuration request.
@@ -106,7 +102,7 @@ impl AcceptanceReceipt {
     /// # Errors
     ///
     /// Returns an error when a planned update's images do not describe a
-    /// factory component.
+    /// component type component.
     pub fn updates(&self) -> anyhow::Result<Vec<AcceptedComponentUpdate>> {
         self.change
             .as_ref()
@@ -170,6 +166,19 @@ pub enum ManagementError {
         /// Revision currently owned by the store.
         actual: u64,
     },
+    /// An all-or-nothing change is open, so nothing but the entry that puts it
+    /// back is accepted.
+    #[error("the all-or-nothing change of revision {revision} is in progress; it must be applied or put back before another request is accepted")]
+    ChangeInProgress {
+        /// The revision of the open change.
+        revision: u64,
+    },
+    /// The named revision is not the open all-or-nothing change.
+    #[error("revision {revision} is not an open all-or-nothing change")]
+    ChangeNotOpen {
+        /// The revision that was named.
+        revision: u64,
+    },
     /// A request ID was reused for a different desired definition.
     #[error("request ID was already used for a different desired configuration")]
     RequestConflict,
@@ -201,6 +210,12 @@ pub enum ManagementError {
     /// This configuration session no longer admits operations.
     #[error("configuration store session is closed")]
     Closed,
+    /// The program supplies the object of this component, and the store cannot keep it.
+    #[error("the program supplies the object of '{0}', which the configuration store cannot keep")]
+    WouldEndPersistence(String),
+    /// The program supplied the object of these components, and a snapshot holds none.
+    #[error("the program supplied the object of {}, which no snapshot can hold", .0.join(", "))]
+    HoldsSuppliedObject(Vec<String>),
     /// An immutable snapshot already uses the requested name.
     #[error("configuration snapshot {0} already exists")]
     SnapshotExists(String),
@@ -259,13 +274,14 @@ pub type ConfigurationSeed<'a> =
 /// records, including journals, receipts and snapshots, at rest.
 #[async_trait]
 pub trait ConfigurationStore: Send + Sync {
-    /// What this store provides and requires, at the store itself: a store
-    /// whose accepted configuration survives a process restart provides
-    /// `configurationPersistence` ([`persistent_configuration_claims`]); one
-    /// in memory claims nothing. Immutable. The laws of the set add that a
-    /// persistent store provides `stableComponentIds` and requires
-    /// `reconstructible` of every component.
-    fn capabilities(&self) -> drasi_contracts::InstanceClaims;
+    /// Whether the accepted configuration, the allocated IDs and the change history survive a
+    /// restart of the process. Immutable, also when the instance keeps its configuration
+    /// no longer. A persistent store holds only components and resources that the
+    /// configuration can build again. So when a request brings an object of the program
+    /// ([`super::ChangeRequest::ending_persistence`]), the store keeps what it has, with
+    /// the configuration from before that request, and the session stays open: DrasiLib
+    /// reads it, and writes only the completion of an update that the store has already.
+    fn is_persistent(&self) -> bool;
 
     /// Acquire exclusive management ownership for this instance. Different
     /// instance IDs may share the same physical database.
@@ -300,8 +316,23 @@ pub trait ConfigurationSession: Send + Sync {
     /// keeps the revision, writes no journal entry and still records its
     /// receipt. A change is from `expected_revision` to the next revision,
     /// under `request_id`
-    /// ([`super::journal::committed_revision`]), and a planned component
-    /// update of a component whose earlier update is incomplete is refused.
+    /// ([`super::journal::committed_revision`]).
+    ///
+    /// A `change` that changes a component whose earlier update is incomplete
+    /// is accepted, and closes that update in the same write: it is not in
+    /// [`CommittedConfiguration::pending_updates`] any more, and no process
+    /// carries it out ([`super::journal::replaced_operations`]). Its journal
+    /// entry stays as it is. A commit that fails closes nothing. An all-or-nothing
+    /// change closes such an update when it ends ([`Self::end_change`]), and an entry
+    /// that reverses one closes none.
+    ///
+    /// The mode of the request is that of its `change`. An all-or-nothing
+    /// change is open from this write on ([`CommittedConfiguration::open_change`]),
+    /// and an entry that reverses it ends it in the write of that entry, with
+    /// the operations of the reversed entry void. While a change is open, every
+    /// other new request fails with [`ManagementError::ChangeInProgress`]
+    /// ([`super::journal::open_after`]).
+    ///
     /// The default contract retains receipts indefinitely. An explicitly opted-in
     /// expiry mode must require generated, persisted-batch-scoped IDs and reject
     /// expired IDs in both commit and receipt lookup, never treat them as new.
@@ -351,11 +382,21 @@ pub trait ConfigurationSession: Send + Sync {
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration>;
 
+    /// Durably end the open change of `revision` as applied: it is not put back
+    /// any more. The same write closes the earlier updates that the change
+    /// replaces ([`super::journal::replaced_at_the_end`]). The revision, the journal and
+    /// the other pending operations stay as they are, so the erasures of the change are
+    /// still pending. Repeating it
+    /// while that change is the last one is harmless. Fails with
+    /// [`ManagementError::ChangeNotOpen`] for any other revision.
+    async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration>;
+
     /// Resolve a request without reapplying it; expired identities remain errors.
     async fn receipt(&self, request_id: &str) -> anyhow::Result<Option<AcceptanceReceipt>>;
 
     /// Store an immutable snapshot of the current committed revision atomically
     /// with reading it. Snapshots are privileged configuration, not data backups.
+    /// A snapshot has no open change ([`super::StoredConfiguration::snapshot`]).
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration>;
     /// Read a named configuration snapshot without changing live desired state.
     async fn load_snapshot(&self, name: &str) -> anyhow::Result<Option<CommittedConfiguration>>;
@@ -377,49 +418,6 @@ pub trait ConfigurationSession: Send + Sync {
         Err(ManagementError::UnsupportedOperation("snapshot deletion").into())
     }
 
-    /// The incarnation the graph assigned the configuration journal's change
-    /// output, kept beside the journal; `None` until one is kept. A store that
-    /// loses its journal loses it too, so the output's next numbering gets a
-    /// new one.
-    async fn journal_incarnation(&self) -> anyhow::Result<Option<u64>> {
-        Ok(None)
-    }
-
-    /// Keeps `incarnation` beside the journal unless one is kept already, and
-    /// returns the one kept. A store that cannot keep one refuses.
-    async fn keep_journal_incarnation(&self, incarnation: u64) -> anyhow::Result<u64> {
-        let _ = incarnation;
-        Err(ManagementError::UnsupportedOperation("keeping the journal's incarnation").into())
-    }
-
     /// Reject new calls, finish any admitted storage work, then release ownership.
     async fn close(&self) -> anyhow::Result<()>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn store_facts_follow_claims_and_their_laws() {
-        let memory = crate::management::memory::MemoryConfigStore::default();
-        assert!(memory.capabilities().is_empty());
-        assert_eq!(
-            StoreFacts::of(&memory.capabilities()),
-            StoreFacts {
-                persistent: false,
-                requires_reconstructible: false,
-            },
-            "a memory store claims nothing"
-        );
-        // A persistent store requires `reconstructible` by the laws, without
-        // claiming it.
-        let persistent = persistent_configuration_claims();
-        assert!(persistent.requires.is_empty());
-        assert_eq!(StoreFacts::of(&persistent), StoreFacts::PERSISTENT);
-        assert!(persistent.with_laws().provides(
-            drasi_contracts::Capability::StableComponentIds,
-            &drasi_contracts::Site::Component
-        ));
-    }
 }

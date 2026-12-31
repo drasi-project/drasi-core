@@ -16,117 +16,9 @@
 
 use super::*;
 
-/// The connections of the components a reconciliation removes or replaces,
-/// unbound before those components are stopped and disposed (7.7). The
-/// commit releases their pipe ends.
-#[derive(Default)]
-pub(in crate::graph::engine::controller) struct Unbound {
-    edges: Vec<EdgeDefinition>,
-    controls: Vec<Arc<dyn crate::graph::PipeControl>>,
-    outputs: Vec<Outgoing>,
-    inputs: Vec<Incoming>,
-}
-
-/// Unbinds the bound connections to and from the components `plan` removes
-/// or replaces that it unbinds or binds again (a replaced subscriber's inputs
-/// handed to its new object stay), before those components are stopped:
-/// neither end sends or receives on them any more. Every lease is taken before the
-/// first change, so an error changes nothing.
-pub(super) fn unbind_retiring(
-    graph: &mut Graph,
-    controls: &mut PipeGuard,
-    plan: &ReconciliationPreview,
-) -> GraphResult<Unbound> {
-    let retiring = |id: &ComponentId| plan.remove.contains(id) || plan.replace.contains(id);
-    let edges: Vec<(usize, EdgeDefinition)> = graph
-        .edges
-        .iter()
-        .filter(|(index, edge)| {
-            controls.0.contains_key(index)
-                && (plan.unbind.contains(&edge.definition)
-                    || plan.rebind.contains(&edge.definition))
-                && (retiring(&edge.definition.from.component)
-                    || retiring(&edge.definition.to.component))
-        })
-        .map(|(index, edge)| (*index, edge.definition.clone()))
-        .collect();
-    let mut unbound = Unbound::default();
-    if edges.is_empty() {
-        return Ok(unbound);
-    }
-    let mut leases = BTreeMap::new();
-    for (_, edge) in &edges {
-        for endpoint in [&edge.from.component, &edge.to.component] {
-            let index = *graph
-                .ids
-                .get(endpoint)
-                .ok_or_else(|| GraphError::internal("edge endpoint is missing"))?;
-            if let std::collections::btree_map::Entry::Vacant(entry) = leases.entry(index) {
-                entry.insert(graph.components[index].take()?);
-            }
-        }
-    }
-    for (index, edge) in edges {
-        let from = graph.ids[&edge.from.component];
-        let to = graph.ids[&edge.to.component];
-        if let Some(control) = controls.0.remove(&index) {
-            unbound.controls.push(control);
-        }
-        graph.remove_edge_delivery(index, &edge.from.component);
-        graph.forget_port_journal(index);
-        for endpoint in [from, to] {
-            if let Some(lease) = leases.get(&endpoint) {
-                lease.bootstrap.remove_edge(index);
-            }
-        }
-        if let Some(lease) = leases.get_mut(&from) {
-            let (retired, kept) = std::mem::take(&mut lease.outputs)
-                .into_iter()
-                .partition(|output| output.edge == index);
-            lease.outputs = kept;
-            unbound.outputs.extend::<Vec<_>>(retired);
-        }
-        if let Some(lease) = leases.get_mut(&to) {
-            let (retired, kept) = std::mem::take(&mut lease.inputs)
-                .into_iter()
-                .partition(|input| input.edge == index);
-            lease.inputs = kept;
-            unbound.inputs.extend::<Vec<_>>(retired);
-        }
-        #[cfg(feature = "test-support")]
-        crate::test_support::reconciliation::note(&graph.execution_scope, || {
-            crate::test_support::reconciliation::Step::Unbound(edge.clone())
-        });
-        unbound.edges.push(edge);
-    }
-    Ok(unbound)
-}
-
-/// Returns the connections [`unbind_retiring`] unbound to the declared
-/// state when the reconciliation does not commit, so the dependency pass
-/// binds again those whose endpoints remain usable.
-pub(super) fn restore_unbound(graph: &Graph, unbound: Unbound) {
-    for control in &unbound.controls {
-        control.cancel();
-    }
-    if unbound.edges.is_empty() {
-        return;
-    }
-    update(graph, |state| {
-        for edge in &unbound.edges {
-            if let Some(observed) = state.relationships.get_mut(edge) {
-                observed.binding = BindingState::Declared;
-                observed.availability = DataAvailability::Unavailable;
-                observed.transition_time = Utc::now();
-            }
-        }
-    });
-}
-
 pub(super) fn commit_desired(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     plan: &ReconciliationPreview,
     prepared: &mut Prepared,
 ) -> GraphResult<Vec<ComponentFailure>> {
@@ -134,30 +26,13 @@ pub(super) fn commit_desired(
     let recorded = crate::test_support::reconciliation::recorded(&graph.execution_scope)
         .then(|| graph.snapshot.select(GraphSelection::All))
         .transpose()?;
-    // What a verified drain retired, which this commit builds again.
-    #[cfg(feature = "test-support")]
-    let (drained, drained_resources): (BTreeSet<ComponentId>, BTreeSet<ResourceId>) = graph
-        .retirement
-        .as_ref()
-        .filter(|state| state.retired())
-        .map(|state| {
-            (
-                state.components.keys().cloned().collect(),
-                state.resources.keys().cloned().collect(),
-            )
-        })
-        .unwrap_or_default();
     let next_generation = graph
         .next_generation
         .checked_add(
-            u64::try_from(prepared.components.len())
+            u64::try_from(prepared.components.len() + plan.replace.len() + plan.beside.len())
                 .map_err(|_| GraphError::internal("too many component generations"))?,
         )
         .ok_or_else(|| GraphError::internal("construction generation exhausted"))?;
-    let next_edge = graph
-        .next_edge
-        .checked_add(prepared.pipes.len())
-        .ok_or_else(|| GraphError::internal("relationship generation exhausted"))?;
     let next_binding = graph
         .next_binding_generation
         .checked_add(
@@ -172,46 +47,43 @@ pub(super) fn commit_desired(
                 .map_err(|_| GraphError::internal("too many resource generations"))?,
         )
         .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
-    let old_edges: Vec<_> = graph
+    #[cfg(feature = "test-support")]
+    let unbound: Vec<_> = graph
+        .snapshot
         .edges
         .iter()
-        .filter(|(_, edge)| {
-            plan.rebind.contains(&edge.definition) || plan.unbind.contains(&edge.definition)
-        })
-        .map(|(index, _)| *index)
-        .collect();
-    #[cfg(feature = "test-support")]
-    let unbound: Vec<_> = old_edges
-        .iter()
-        .filter(|index| controls.0.contains_key(index))
-        .map(|index| graph.edges[index].definition.clone())
+        .map(|edge| &edge.definition)
+        .filter(|edge| plan.rebind.contains(edge) || plan.unbind.contains(edge))
+        .cloned()
         .collect();
     let mut required = BTreeSet::new();
-    for index in &old_edges {
-        let edge = &graph.edges[index];
-        for endpoint in [&edge.definition.from, &edge.definition.to] {
-            required.insert(
-                *graph
-                    .ids
-                    .get(&endpoint.component)
-                    .ok_or_else(|| GraphError::internal("edge endpoint is missing"))?,
-            );
-        }
-    }
-    let mut retired_controls = Vec::new();
+    // An object that works gets its settings while it works (UF4).
     required.extend(
         plan.update
             .iter()
+            .filter(|id| !(graph.data_flow.has(id) && operations.works(graph, id)))
             .filter_map(|id| graph.ids.get(id).copied()),
     );
-    for id in plan.remove.iter().chain(prepared.components.keys()) {
-        if let Some(&index) = graph.ids.get(id) {
-            required.insert(index);
-            if operations.peer_controls.contains_key(&index) {
-                retired_controls.push((id.clone(), graph.components[index].generation));
-            }
-        } else if plan.remove.contains(id) {
-            return Err(GraphError::StaleGeneration);
+    for id in plan.remove.iter().chain(&plan.replace) {
+        let &index = graph.ids.get(id).ok_or(GraphError::StaleGeneration)?;
+        // An object is dropped only after its `dispose`.
+        if graph.components[index].staged.is_taken() {
+            return Err(GraphError::OperationInProgress);
+        }
+        required.insert(index);
+    }
+    // The objects that go on have the resources of the settings before this change.
+    let go_on_with: BTreeMap<_, _> = plan
+        .beside
+        .iter()
+        .map(|id| (id.clone(), resources_of(graph, id)))
+        .collect();
+    // The declarations of the components whose object is gone.
+    let mut declarations = BTreeMap::new();
+    for node in &plan.desired.components {
+        let id = node.descriptor.id();
+        if plan.replace.contains(id) {
+            declarations.insert(id.clone(), declaration(node, &prepared.component_types)?);
         }
     }
     let mut leases = BTreeMap::new();
@@ -251,39 +123,27 @@ pub(super) fn commit_desired(
                 })
         })
         .collect::<GraphResult<Vec<_>>>()?;
-    let pairs = prepared
-        .edges
-        .iter()
-        .map(|edge| {
-            (
-                edge.definition.from.component.clone(),
-                edge.definition.to.component.clone(),
-            )
-        })
-        .chain(plan.desired.subscriptions.iter().cloned())
-        .collect();
-    let rebound = plan
-        .rebind
-        .iter()
-        .map(|edge| (edge.from.component.clone(), edge.to.component.clone()))
-        .collect();
-    let mut replacements = BTreeMap::new();
-    for ((id, component), generation) in std::mem::take(&mut prepared.components)
-        .into_iter()
-        .zip(graph.next_generation..next_generation)
-    {
+    let mut generations = (graph.next_generation..next_generation).map(ComponentGeneration);
+    let mut next_object = || {
+        let next = generations.next();
+        next.ok_or_else(|| GraphError::internal("construction generation exhausted"))
+    };
+    let mut replaced_objects = BTreeMap::new();
+    for id in plan.replace.iter().chain(&plan.beside) {
+        replaced_objects.insert(id.clone(), next_object()?);
+    }
+    let mut additions = BTreeMap::new();
+    for (id, component) in std::mem::take(&mut prepared.components) {
         let slot = InstanceSlot::declared(
             id.clone(),
             component,
-            ComponentGeneration(generation),
+            next_object()?,
             graph.metadata_changes.clone(),
         );
         let mut lease = slot.take()?;
         lease.pending_update = plan.updates.get(&id).cloned();
-        replacements.insert(id, (slot, lease));
+        additions.insert(id, (slot, lease));
     }
-    let peers = graph.peers.clone();
-    let peer_commit = peers.prepare_topology_commit(&retired_controls, pairs, &rebound)?;
     let binding_generations: BTreeMap<_, _> = plan
         .rebind
         .iter()
@@ -297,98 +157,14 @@ pub(super) fn commit_desired(
         .zip(graph.next_resource_generation..next_resource)
         .collect();
     // Every fallible ownership/counter check precedes the first mutation.
-    let Unbound {
-        controls: mut cancelled_controls,
-        outputs: mut retired_outputs,
-        inputs: mut retired_inputs,
-        ..
-    } = std::mem::take(&mut prepared.unbound);
     let mut retired_instances = Vec::new();
-    let mut retired_providers = Vec::new();
-    let mut retired_handlers = Vec::new();
-    // Removing an edge unsubscribes it: its durable read position is
-    // retired and the history held for it released. A rebind, a replacement
-    // or a removal of the subscriber with its data preserved keeps it.
-    let mut unsubscribed = Vec::new();
-    for index in old_edges {
-        operations.invalidated_bindings.remove(&index);
-        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-        // component; prepared removal lease; prepared replacement lease; prepared retained update
-        // lease; observed component
-        #[allow(clippy::expect_used)]
-        let edge = graph.edges.remove(&index).expect("edge");
-        if let DesiredPipe::Qos(config) = &edge.pipe {
-            let subscriber = &edge.definition.to.component;
-            if plan.unbind.contains(&edge.definition)
-                && (!plan.remove.contains(subscriber)
-                    || plan.delete_owned_resources.contains(subscriber))
-                && !plan.remove_resources.contains(&config.resource)
-            {
-                unsubscribed.push((config.resource.clone(), config.subscriber.clone()));
-            }
-        }
-        graph.remove_edge_delivery(index, &edge.definition.from.component);
-        graph.forget_port_journal(index);
-        if let Some(control) = controls.0.remove(&index) {
-            cancelled_controls.push(control);
-        }
-        if let Some(provider) = graph.providers.remove(&index) {
-            retired_providers.push(provider);
-        }
-        let from = graph.ids[&edge.definition.from.component];
-        let to = graph.ids[&edge.definition.to.component];
-        for lease in [from, to] {
-            // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-            // component; prepared removal lease; prepared replacement lease; prepared retained update
-            // lease; observed component
-            #[allow(clippy::expect_used)]
-            leases
-                .get(&lease)
-                .expect("prepared edge lease")
-                .bootstrap
-                .remove_edge(index);
-        }
-        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-        // component; prepared removal lease; prepared replacement lease; prepared retained update
-        // lease; observed component
-        #[allow(clippy::expect_used)]
-        let outputs = &mut leases
-            .get_mut(&from)
-            .expect("prepared source lease")
-            .outputs;
-        for output in std::mem::take(outputs) {
-            if output.edge == index {
-                retired_outputs.push(output);
-            } else {
-                outputs.push(output);
-            }
-        }
-        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-        // component; prepared removal lease; prepared replacement lease; prepared retained update
-        // lease; observed component
-        #[allow(clippy::expect_used)]
-        let inputs = &mut leases.get_mut(&to).expect("prepared receiver lease").inputs;
-        for input in std::mem::take(inputs) {
-            if input.edge == index {
-                retired_inputs.push(input);
-            } else {
-                inputs.push(input);
-            }
-        }
-    }
+    let mut retired_indices = Vec::new();
     for id in &plan.remove {
-        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-        // component; prepared removal lease; prepared replacement lease; prepared retained update
-        // lease; observed component
+        // INVARIANT: removed component; prepared removal lease; observed component
         #[allow(clippy::expect_used)]
         let index = graph.ids.remove(id).expect("removed component");
-        graph.deferred_activation.remove(id);
-        graph.forget_subscriber(id);
-        graph.reported_resources.remove(id);
-        retired_handlers.push(index);
-        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-        // component; prepared removal lease; prepared replacement lease; prepared retained update
-        // lease; observed component
+        retired_indices.push(index);
+        // INVARIANT: removed component; prepared removal lease; observed component
         #[allow(clippy::expect_used)]
         let lease = leases.get_mut(&index).expect("prepared removal lease");
         if let Some(instance) = lease.value.take() {
@@ -403,145 +179,62 @@ pub(super) fn commit_desired(
     }
     for node in &prepared.nodes {
         let id = node.descriptor.id().clone();
-        if let Some((slot, mut new)) = replacements.remove(&id) {
-            if let Some(&index) = graph.ids.get(&id) {
-                graph.reported_resources.remove(&id);
-                retired_handlers.push(index);
-                // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-                // component; prepared removal lease; prepared replacement lease; prepared retained update
-                // lease; observed component
-                #[allow(clippy::expect_used)]
-                let old = leases.get_mut(&index).expect("prepared replacement lease");
-                new.replacement = true;
-                new.inputs = std::mem::take(&mut old.inputs);
-                new.reaction_batch = old.reaction_batch.take();
-                new.outputs = std::mem::take(&mut old.outputs);
-                new.bootstrap = old.bootstrap.clone();
-                // A component whose recovery domain a drain retired starts
-                // its outputs again from its new, empty state; its
-                // subscribers, in the same domain, are rebuilt with it.
-                let retired = graph.component_retired(&id);
-                new.rejoins_inputs = retired;
-                new.sequences = std::mem::take(&mut old.sequences)
-                    .into_iter()
-                    .filter(|(port, _)| {
-                        !retired
-                            && node.output_streams.contains_key(port)
-                            && graph.nodes[index].output_streams.get(port)
-                                == node.output_streams.get(port)
-                    })
-                    .collect();
-                if let Some(instance) = old.value.take() {
-                    retired_instances.push((
-                        old.slot.clone(),
-                        graph.observed().components[&id].operation,
-                        instance,
-                    ));
-                }
-                drop(new);
-                graph.components[index] = slot;
-                operations.exhausted.remove(&index);
-                operations.paused.remove(&index);
-                graph.nodes[index] = node.clone();
-            } else {
-                drop(new);
-                let index = graph.components.len();
-                graph.ids.insert(id.clone(), index);
-                graph.components.push(slot);
-                graph.nodes.push(node.clone());
-            }
+        if let Some((slot, new)) = additions.remove(&id) {
+            drop(new);
+            let index = graph.components.len();
+            graph.ids.insert(id.clone(), index);
+            graph.components.push(slot);
+            graph.nodes.push(node.clone());
         } else if let Some(&index) = graph.ids.get(&id) {
             graph.nodes[index] = node.clone();
-            if let Some(update) = plan.updates.get(&id) {
-                // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-                // component; prepared removal lease; prepared replacement lease; prepared retained update
-                // lease; observed component
-                #[allow(clippy::expect_used)]
-                let lease = leases
-                    .get_mut(&index)
-                    .expect("prepared retained update lease");
-                let mut update = update.clone();
-                // A newer update replaces one the stopped component holds for
-                // its next start, planned from the configuration its object
-                // was built from (7.3).
-                if let Some(held) = lease
-                    .pending_update
-                    .as_ref()
-                    .filter(|held| lease.applied_update.as_ref() != Some(&held.operation_id))
-                {
-                    update.current = held.current.clone();
+            if let (Some(declared), Some(lease)) =
+                (declarations.remove(&id), leases.get_mut(&index))
+            {
+                // Its object is disposed, and the next one is built in the same slot.
+                retired_indices.push(index);
+                let kept = lease.kept;
+                let gone = std::mem::replace(
+                    &mut **lease,
+                    Instance {
+                        kept,
+                        pending_update: plan.updates.get(&id).cloned(),
+                        ..Instance::new(declared)
+                    },
+                );
+                destroys(&id, gone);
+                lease.publish_built();
+                if let Some(generation) = replaced_objects.get(&id) {
+                    lease.slot.has_another_object(*generation);
                 }
-                lease.pending_update = Some(update);
+            } else if let (Some(update), Some(lease)) =
+                (plan.updates.get(&id), leases.get_mut(&index))
+            {
+                lease.pending_update = Some(update.clone());
             }
-        }
-    }
-    for edge in &prepared.edges {
-        if let Some(provider) = prepared.pipes.remove(&edge.definition) {
-            graph.edges.insert(graph.next_edge, edge.clone());
-            graph.providers.insert(graph.next_edge, Arc::from(provider));
-            graph.next_edge += 1;
-        } else if let Some((_, existing)) = graph
-            .edges
-            .iter_mut()
-            .find(|(_, old)| old.definition == edge.definition)
-        {
-            *existing = edge.clone();
         }
     }
     graph.order = order;
-    if let Err(error) = graph.refresh_port_views() {
-        log::error!("port views were not refreshed after reconciliation: {error}");
-    }
     graph.next_generation = next_generation;
-    graph.next_edge = next_edge;
     graph.next_binding_generation = next_binding;
     graph.next_resource_generation = next_resource;
     let retired_resources = std::mem::replace(
         &mut graph.resource_handles,
         std::mem::take(&mut prepared.resources),
     );
-    let unsubscribed: Vec<_> = unsubscribed
-        .into_iter()
-        .filter_map(|(resource, subscriber)| {
-            let channel = graph
-                .resource_handles
-                .get(&resource)?
-                .get::<crate::graph::QosChannel>()
-                .ok()?;
-            Some((channel, subscriber))
-        })
-        .collect();
     let (retired_constructors, retained_constructors): (BTreeMap<_, _>, BTreeMap<_, _>) =
         std::mem::take(&mut graph.resource_constructors)
             .into_iter()
             .partition(|(id, _)| plan.remove_resources.contains(id) || plan.resources.contains(id));
     graph.resource_constructors = retained_constructors;
     graph.snapshot.resource_dependencies = plan.desired.resource_dependencies.clone();
-    let retired_factories = std::mem::replace(
-        &mut graph.factories,
-        std::mem::take(&mut prepared.factories),
+    let retired_types = std::mem::replace(
+        &mut graph.component_types,
+        std::mem::take(&mut prepared.component_types),
     );
     graph.snapshot.revision = plan.desired.revision;
-    graph.snapshot.requirements = plan.desired.requirements.clone();
-    graph.snapshot.recovery_requirements = plan.desired.recovery_requirements.clone();
     graph.snapshot.nodes = prepared.nodes.clone().into();
     graph.snapshot.edges = prepared.edges.clone().into();
     graph.snapshot.unbound_relationships = plan.desired.boundary_relationships.clone().into();
-    graph.snapshot.subscriptions = plan
-        .desired
-        .subscriptions
-        .iter()
-        .filter(|(_, to)| graph.ids.contains_key(to))
-        .cloned()
-        .collect::<Vec<_>>()
-        .into();
-    graph.snapshot.readiness_required = plan
-        .desired
-        .readiness_required
-        .iter()
-        .filter(|id| graph.ids.contains_key(*id))
-        .cloned()
-        .collect();
     graph.snapshot.component_resources = plan
         .desired
         .component_resources
@@ -549,6 +242,7 @@ pub(super) fn commit_desired(
         .filter(|(id, _)| graph.ids.contains_key(*id))
         .map(|(id, resources)| (id.clone(), resources.clone()))
         .collect();
+    graph.snapshot.log = plan.desired.log.clone();
     graph.snapshot.awaiting = plan
         .desired
         .awaiting
@@ -569,7 +263,6 @@ pub(super) fn commit_desired(
         .iter()
         .map(|spec| (spec.id.clone(), spec.clone()))
         .collect();
-    graph.observation_resources = plan.observation_resources.clone();
     graph.snapshot.resource_configurations = plan
         .desired
         .resource_configurations
@@ -608,11 +301,32 @@ pub(super) fn commit_desired(
             }
         }
     }
-    peer_commit.commit();
-    for index in retired_handlers {
-        operations.forget_control(index);
+    for index in retired_indices {
+        operations.forget(index);
+        operations.forget_switch(graph, index);
     }
     drop(leases);
+    for id in &plan.beside {
+        let (Some(&index), Some(update), Some(generation)) = (
+            graph.ids.get(id),
+            plan.updates.get(id),
+            replaced_objects.get(id),
+        ) else {
+            continue;
+        };
+        if let Some(resources) = go_on_with.get(id) {
+            graph.components[index].goes_on_with(resources.clone());
+        }
+        operations.switch_to(graph, index, update.clone(), *generation);
+    }
+    let released = operations.the_change_commits(graph);
+    // Who reads the new definition sees with it that these objects are due.
+    graph.new_objects = operations.new_objects(graph);
+    follow_graph(graph);
+    for id in plan.stay() {
+        // What it was to get with the change is no more.
+        graph.data_flow.has_switched(id, true);
+    }
     graph.publish_desired();
     // A retry the graph made by itself is timed, so that a failure long
     // after it starts the count again; a retry that was asked for is not.
@@ -628,22 +342,51 @@ pub(super) fn commit_desired(
         graph.retry_requests.lock_recover().remove(id);
         graph.retry_times.remove(id);
     }
+    // What does not fit is recorded at its reader, when that is built (T2).
+    let fits: BTreeSet<_> = graph
+        .snapshot
+        .edges
+        .iter()
+        .filter(|edge| check_connection(graph, edge).is_ok())
+        .map(|edge| edge.definition.clone())
+        .collect();
     update(graph, |state| {
         state.revision = plan.desired.revision;
         for id in &plan.remove {
             state.components.remove(id);
         }
-        for id in plan.create.iter().chain(&plan.replace) {
-            let stopped_requested = plan.replace.contains(id)
-                && graph.deferred_activation.contains(id)
-                && state.components.get(id).is_some_and(|component| {
-                    component.lifecycle_requested
-                        && component.lifecycle == ComponentLifecycle::Stopped
-                });
+        for id in &plan.replace {
+            // The node is built anew from Disposing (`spec/component_state.qnt`).
+            if let Some(component) = state.components.get_mut(id) {
+                component.generation = graph.components[graph.ids[id]].generation();
+                component.realization = RealizationState::Pending;
+                component.lifecycle = ComponentLifecycle::Stopped;
+                component.health = ComponentHealth::Unknown;
+                component.failure = None;
+                component.waiting_for.clear();
+                component.deferred = false;
+                component.exhausted = false;
+                component.started = false;
+                component.skipped_inputs = 0;
+                component.retries = 0;
+                component.transition_time = Utc::now();
+            }
+        }
+        // The change of these is applied, and they are built (`release` in
+        // `spec/unit_change.qnt`).
+        for id in &released {
+            if let Some(component) = state.components.get_mut(id) {
+                component.deferred = false;
+                component.waiting_for.clear();
+                component.transition_time = Utc::now();
+            }
+        }
+        for id in &plan.create {
+            let its_change = graph.waits_for_its_change(id);
             state.components.insert(
                 id.clone(),
                 ObservedComponent {
-                    generation: graph.components[graph.ids[id]].generation,
+                    generation: graph.components[graph.ids[id]].generation(),
                     operation: OperationEpoch(0),
                     read_epoch: OperationEpoch(0),
                     revision: state.revision,
@@ -651,21 +394,22 @@ pub(super) fn commit_desired(
                     lifecycle: ComponentLifecycle::Stopped,
                     health: ComponentHealth::Unknown,
                     failure: None,
-                    waiting_for: Vec::new(),
-                    deferred: false,
+                    waiting_for: its_change
+                        .map(|revision| DependencyWait::ItsChange { revision })
+                        .into_iter()
+                        .collect(),
+                    deferred: its_change.is_some(),
                     exhausted: false,
                     started: false,
-                    lifecycle_requested: stopped_requested,
+                    to_run: starts_automatically(&graph.snapshot, id),
                     skipped_inputs: 0,
-                    retries: plan.retried.get(id).copied().unwrap_or(0),
+                    retries: 0,
                     transition_time: Utc::now(),
                 },
             );
         }
         for id in state.components.keys().cloned().collect::<Vec<_>>() {
-            // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-            // component; prepared removal lease; prepared replacement lease; prepared retained update
-            // lease; observed component
+            // INVARIANT: removed component; prepared removal lease; observed component
             #[allow(clippy::expect_used)]
             let component = state.components.get_mut(&id).expect("observed component");
             component.revision = state.revision;
@@ -677,15 +421,9 @@ pub(super) fn commit_desired(
                 component.retries = *retries;
             }
         }
-        for id in plan.restart.iter().chain(&plan.reactivate) {
+        for id in &plan.restart {
             if let Some(component) = state.components.get_mut(id) {
                 component.exhausted = false;
-                if plan.reactivate.contains(id)
-                    && !plan.restart.contains(id)
-                    && component.lifecycle == ComponentLifecycle::Running
-                {
-                    component.lifecycle = ComponentLifecycle::Quiesced;
-                }
             }
         }
         let retained: BTreeSet<_> = plan
@@ -714,8 +452,16 @@ pub(super) fn commit_desired(
             state.relationships.insert(
                 edge.clone(),
                 ObservedRelationship {
-                    binding: BindingState::Declared,
-                    availability: DataAvailability::Unavailable,
+                    binding: if fits.contains(edge) {
+                        BindingState::Bound
+                    } else {
+                        BindingState::Declared
+                    },
+                    availability: if fits.contains(edge) {
+                        DataAvailability::Idle
+                    } else {
+                        DataAvailability::Unavailable
+                    },
                     generation,
                     revision: state.revision,
                     failure: None,
@@ -744,12 +490,9 @@ pub(super) fn commit_desired(
             );
         }
     });
-    for id in plan.restart.iter().chain(&plan.reactivate) {
-        if let Some(&index) = graph.ids.get(id) {
-            operations.exhausted.remove(&index);
-            if plan.reactivate.contains(id) && !plan.restart.contains(id) {
-                operations.paused.insert(index);
-            }
+    for id in &plan.restart {
+        if let Some(index) = graph.ids.get(id) {
+            operations.exhausted.remove(index);
         }
     }
     let mut failures = Vec::new();
@@ -783,6 +526,7 @@ pub(super) fn commit_desired(
                         let target = retirement_targets.get(&slot.id);
                         let component = crate::graph::engine::execution::Identity {
                             slot,
+                            place: Place::Active,
                             epoch,
                             phase: FailurePhase::Removal,
                             action: "destroy retired component",
@@ -793,21 +537,6 @@ pub(super) fn commit_desired(
                         }) {
                             let cause = Arc::new(error);
                             if let Some(target) = target {
-                                target.quarantine(GraphError::Reported {
-                                    cause: cause.clone(),
-                                });
-                            }
-                            errors.push(GraphError::Reported { cause });
-                        }
-                    }
-                    for control in cancelled_controls {
-                        if let Err(error) = identity.call(|| {
-                            control.cancel();
-                            drop(control);
-                            Ok(())
-                        }) {
-                            let cause = Arc::new(error);
-                            for target in retirement_targets.values() {
                                 target.quarantine(GraphError::Reported {
                                     cause: cause.clone(),
                                 });
@@ -833,25 +562,9 @@ pub(super) fn commit_desired(
                             }
                         };
                     }
-                    for (channel, subscriber) in unsubscribed {
-                        if let Err(error) = channel.unsubscribe(&subscriber).await {
-                            if !matches!(error, crate::graph::PipeError::Closed) {
-                                errors.push(GraphError::Cleanup {
-                                    primary: None,
-                                    errors: vec![GraphError::internal_cause(
-                                        format!("QoS subscriber {subscriber} was not retired"),
-                                        error,
-                                    )],
-                                });
-                            }
-                        }
-                    }
-                    retire!(retired_providers);
                     retire!(retired_resources);
-                    retire!(retired_factories);
+                    retire!(retired_types);
                     retire!(retired_constructors);
-                    retire!(retired_outputs);
-                    retire!(retired_inputs);
                     if errors.is_empty() {
                         Ok(())
                     } else {
@@ -885,6 +598,7 @@ pub(super) fn commit_desired(
             revision: plan.desired.revision.0,
             create: plan.create.clone(),
             replace: plan.replace.clone(),
+            beside: plan.beside.clone(),
             update: plan.update.clone(),
             remove: plan.remove.clone(),
             erase: plan.delete_owned_resources.clone(),
@@ -893,8 +607,6 @@ pub(super) fn commit_desired(
             unbind: plan.unbind.clone(),
             resources: plan.resources.clone(),
             remove_resources: plan.remove_resources.clone(),
-            retired: drained,
-            retired_resources: drained_resources,
             ..CommittedPlan::default()
         };
         committed.compare(&old, &plan.desired);
@@ -904,6 +616,9 @@ pub(super) fn commit_desired(
         note(&graph.execution_scope, || {
             Step::Committed(Box::new(committed))
         });
+        for edge in plan.rebind.intersection(&fits).cloned() {
+            note(&graph.execution_scope, || Step::Bound(edge));
+        }
     }
     Ok(failures)
 }

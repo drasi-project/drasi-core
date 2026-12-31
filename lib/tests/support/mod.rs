@@ -7,29 +7,56 @@
 #![allow(dead_code)]
 
 pub mod definition;
-pub mod feed;
+pub mod flowing;
 pub mod graph_fixtures;
-pub mod graph_run;
+pub mod kept_store;
 pub mod metrics;
-pub mod persistent_faults;
-pub mod pipe_profiles;
 pub mod query;
-pub mod results;
-pub mod runtime;
-pub mod scripted;
+pub mod scripted_instance;
 
 use drasi_lib::{
     config::{ComponentId, ComponentName},
     definition::GraphDefinition,
-    graph::{
-        ComponentAddition, ComponentBatch, ComponentBatchBuilder, ComponentFactory,
-        ComponentHandle, ComponentSpecification, ContinuousModel, GraphBuilder, Reaction, Service,
-        Source,
-    },
-    management::Request,
+    graph::ComponentHandle,
     DrasiLib,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The graph of an instance, for a test of the graph itself.
+pub trait HostAccess {
+    /// The control of the graph.
+    fn graph_control(&self) -> drasi_lib::Result<drasi_lib::graph::GraphControl>;
+    /// One pass of the reconciliation that the graph makes by itself, with its answer.
+    fn reconcile(
+        &self,
+    ) -> impl std::future::Future<Output = drasi_lib::Result<drasi_lib::management::ManagementStatus>>
+           + Send;
+}
+
+impl HostAccess for DrasiLib {
+    fn graph_control(&self) -> drasi_lib::Result<drasi_lib::graph::GraphControl> {
+        drasi_lib::test_support::graph_control(self)
+    }
+    async fn reconcile(&self) -> drasi_lib::Result<drasi_lib::management::ManagementStatus> {
+        drasi_lib::test_support::reconcile(self).await
+    }
+}
+
+/// A builder of an instance that takes component IDs and objects from the test.
+pub trait ExternalIds {
+    fn with_external_component_ids(self) -> Self;
+}
+
+impl ExternalIds for drasi_lib::DrasiLibBuilder {
+    fn with_external_component_ids(self) -> Self {
+        drasi_lib::test_support::with_external_component_ids(self)
+    }
+}
+
+/// The kinds of the scripted components of `drasi-scripted-components`.
+pub const SOURCE: &str = "test.source/scripted";
+pub const MODEL: &str = "test.continuous-model/scripted";
+pub const REACTION: &str = "test.reaction/scripted";
 
 /// The libtest name of test function `name` declared in the module whose
 /// `module_path!()` is `module_path`, for tests that run one test of their own
@@ -54,83 +81,6 @@ pub fn component_name() -> ComponentName {
         NEXT_NAME.fetch_add(1, Ordering::Relaxed)
     ))
     .expect("valid fixture component name")
-}
-
-/// Adds low-level test components whose editable names are irrelevant to the
-/// assertion. Tests that exercise naming must call the production builder
-/// methods with an explicit `ComponentName` instead.
-pub trait FixtureGraphBuilderExt: Sized {
-    fn fixture_component(
-        self,
-        specification: ComponentSpecification,
-        factory: std::sync::Arc<dyn ComponentFactory>,
-    ) -> Self;
-    fn fixture_source(self, source: Box<dyn Source>) -> Self;
-    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self;
-    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self;
-    fn fixture_service(self, service: Box<dyn Service>) -> Self;
-}
-
-impl FixtureGraphBuilderExt for GraphBuilder {
-    fn fixture_component(
-        self,
-        specification: ComponentSpecification,
-        factory: std::sync::Arc<dyn ComponentFactory>,
-    ) -> Self {
-        let name = component_name();
-        self.component(name, specification, factory)
-    }
-
-    fn fixture_source(self, source: Box<dyn Source>) -> Self {
-        let name = component_name();
-        self.source(name, source)
-    }
-
-    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self {
-        let name = component_name();
-        self.continuous_model(name, model)
-    }
-
-    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self {
-        let name = component_name();
-        self.reaction(name, reaction)
-    }
-
-    fn fixture_service(self, service: Box<dyn Service>) -> Self {
-        let name = component_name();
-        self.service(name, service)
-    }
-}
-
-impl FixtureGraphBuilderExt for ComponentBatchBuilder {
-    fn fixture_component(
-        self,
-        specification: ComponentSpecification,
-        factory: std::sync::Arc<dyn ComponentFactory>,
-    ) -> Self {
-        let name = component_name();
-        self.component(name, specification, factory)
-    }
-
-    fn fixture_source(self, source: Box<dyn Source>) -> Self {
-        let name = component_name();
-        self.source(name, source)
-    }
-
-    fn fixture_model(self, model: Box<dyn ContinuousModel>) -> Self {
-        let name = component_name();
-        self.continuous_model(name, model)
-    }
-
-    fn fixture_reaction(self, reaction: Box<dyn Reaction>) -> Self {
-        let name = component_name();
-        self.reaction(name, reaction)
-    }
-
-    fn fixture_service(self, service: Box<dyn Service>) -> Self {
-        let name = component_name();
-        self.service(name, service)
-    }
 }
 
 /// Replaces the instance's whole desired state with `desired` through the
@@ -196,128 +146,10 @@ pub async fn remove(core: &DrasiLib, name: &str) -> anyhow::Result<()> {
     let outcome = core.remove_component(name).await?;
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        core.settled(outcome.revision()),
+        core.settled(outcome.revision),
     )
     .await??;
     Ok(())
-}
-
-/// Supplies `addition`, a component built in the process, with a request
-/// that provides it (`Request::merge(GraphDefinition::new())` and
-/// `provide`), and returns its handle once the graph declares it. The
-/// instance must allow external IDs.
-pub async fn add_component(
-    core: &DrasiLib,
-    addition: ComponentAddition,
-) -> anyhow::Result<ComponentHandle> {
-    let id = addition.definition.descriptor.id().clone();
-    let mut batch = ComponentBatch::builder().build()?;
-    batch.definition.components.push(addition.definition);
-    batch.definition.resources = addition.resources;
-    batch.bindings = addition.bindings;
-    let mut publications = core.inspect_graph()?.subscribe();
-    core.apply(Request::merge(GraphDefinition::new()))
-        .provide(batch)
-        .await?;
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        loop {
-            if publications
-                .borrow_and_update()
-                .desired
-                .component_by_id(&id)
-                .is_some()
-            {
-                return Ok::<_, anyhow::Error>(());
-            }
-            publications.changed().await?;
-        }
-    })
-    .await
-    .map_err(|_| anyhow::anyhow!("the graph did not declare {id}"))??;
-    Ok(core.graph_control()?.component_handle_by_id(&id)?)
-}
-
-/// Add a built-in [`ApplicationReaction`](drasi_lib::application::ApplicationReaction)
-/// named `name` to a running or stopped instance and connect the output of
-/// each query in `queries` to it. The instance must allow external IDs.
-pub async fn add_application_reaction(
-    core: &DrasiLib,
-    name: &str,
-    queries: &[&str],
-    auto_start: bool,
-) -> anyhow::Result<(
-    drasi_lib::graph::ComponentHandle,
-    tokio::sync::mpsc::Receiver<drasi_lib::graph::InputEnvelope>,
-)> {
-    use drasi_lib::graph::{
-        BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
-        QueryChangeCodec,
-    };
-    let (reaction, receiver) = drasi_lib::application::ApplicationReaction::channel(
-        ComponentId::generate(),
-        QueryChangeCodec::schema().descriptor().clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )?;
-    let reaction = reaction.with_properties(Default::default());
-    let input = reaction.input();
-    let mut batch = ComponentBatch::builder()
-        .lifecycle_policy(input.component.clone(), LifecyclePolicy { auto_start })
-        .reaction(ComponentName::try_new(name)?, Box::new(reaction));
-    for query in queries {
-        let query = core
-            .graph_control()?
-            .component_handle_by_name(&ComponentName::try_new(*query)?)?;
-        batch = batch.connect(
-            EdgeDefinition::new(
-                Endpoint::new(query.id().clone(), PortId::try_new("out")?),
-                input.clone(),
-            ),
-            Box::new(BoundedPipeConfig { capacity: 64 }),
-        );
-    }
-    core.apply(Request::merge(GraphDefinition::new()))
-        .provide(batch.build()?)
-        .await?;
-    let status = core.reconcile_desired_state().await?;
-    anyhow::ensure!(status.converged(), "{status:?}");
-    let component = core
-        .graph_control()?
-        .component_handle_by_name(&ComponentName::try_new(name)?)?;
-    component.wait_created().await?;
-    Ok((component, receiver))
-}
-
-/// Add a built-in [`ApplicationSource`](drasi_lib::application::ApplicationSource)
-/// named `name` to an instance that allows external IDs.
-pub async fn add_application_source(
-    core: &DrasiLib,
-    name: &str,
-    auto_start: bool,
-) -> anyhow::Result<(
-    drasi_lib::graph::ComponentHandle,
-    drasi_lib::application::ApplicationSourceHandle,
-)> {
-    use drasi_lib::graph::{ConstructedComponent, PortId, StreamId};
-    let id = ComponentId::generate();
-    let stream = StreamId::try_new(format!("{id}/out"))?;
-    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id,
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )?;
-    let component = add_component(
-        core,
-        ComponentAddition::new(
-            ComponentName::try_new(name)?,
-            ConstructedComponent::source(Box::new(source)),
-        )
-        .auto_start(auto_start)
-        .bind_stream(PortId::try_new("out")?, stream),
-    )
-    .await?;
-    Ok((component, handle))
 }
 
 /// Waits on the instance's status stream until the component `name` is in
@@ -349,5 +181,55 @@ pub async fn wait_state(
     match waited {
         Ok(state) => state,
         Err(_) => anyhow::bail!("{name} did not reach {expected:?}; last {last:?}"),
+    }
+}
+
+/// A component's state and message through DrasiLib's public inspection,
+/// whatever its role: the cause of its failure, else what it waits for;
+/// `None` when the instance has no component of that name.
+pub async fn status(
+    core: &DrasiLib,
+    name: &str,
+) -> Option<(drasi_lib::graph::LifecycleState, Option<String>)> {
+    let info = core.component(name).await.ok()?;
+    let message = info.failure.map(|failure| failure.cause).or_else(|| {
+        (!info.waiting_for.is_empty()).then(|| {
+            format!(
+                "Waiting for {}",
+                info.waiting_for
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    });
+    Some((info.state, message))
+}
+
+/// Waits until the component `name` is in the state `expected`, and
+/// returns its message.
+pub async fn wait_status(
+    core: &DrasiLib,
+    name: &str,
+    expected: drasi_lib::graph::LifecycleState,
+) -> Option<String> {
+    let mut last = None;
+    let waited = tokio::time::timeout(drasi_scripted_components::WAIT, async {
+        loop {
+            let now = status(core, name).await;
+            if let Some((status, message)) = &now {
+                if *status == expected {
+                    return message.clone();
+                }
+            }
+            last = now;
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    match waited {
+        Ok(message) => message,
+        Err(_) => panic!("{name} did not reach {expected:?}; last {last:?}"),
     }
 }

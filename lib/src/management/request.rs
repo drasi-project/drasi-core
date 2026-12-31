@@ -10,22 +10,30 @@
 //! # async fn example(lib: &DrasiLib, definition: GraphDefinition, part: GraphDefinition) -> drasi_lib::Result<()> {
 //! lib.apply(definition).await?;                                // a full definition
 //! lib.apply(Request::merge(part).remove("audit")).await?;      // a partial definition
+//! lib.update_component("big-orders", |entry| entry).begin_again("big-orders").await?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! Every change in this version is best effort: DrasiLib carries the change
-//! out one component at a time and puts nothing back.
+//! A request says which of the two it is:
+//!
+//! - best effort, the default: DrasiLib carries the change out one component at a time and
+//!   puts nothing back;
+//! - all-or-nothing ([`ChangeRequest::all_or_nothing`]): the change is applied whole within a
+//!   time limit, or the configuration from before it is put back.
 
-use std::{marker::PhantomData, sync::Arc};
+use std::{marker::PhantomData, time::Duration};
 
-use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
+use drasi_contracts::{
+    configuration_change::{ChangeMode, ConfigurationChange},
+    contract::Loss,
+};
 
-use super::{ApplyMode, ApplyOptions, HostChange, PermanentValues};
-use crate::application::{ApplicationConstructor, ResultsView};
-use crate::builder::Entry;
-use crate::definition::{ComponentEntry, DefinitionIssue, GraphDefinition, RoleSection};
-use crate::graph::ComponentBatch;
+use super::{apply::Words, ApplyMode, ApplyOptions, HostChange, PermanentValues, RequestMode};
+use crate::builder::{Beside, Entry};
+use crate::definition::{
+    ComponentEntry, DefinitionError, DefinitionIssue, GraphDefinition, RoleSection,
+};
 use crate::DrasiLib;
 
 /// What a request asks DrasiLib to change.
@@ -145,7 +153,7 @@ pub(crate) enum Action {
         section: RoleSection,
         name: String,
         entry: Result<ComponentEntry, String>,
-        code: Option<Arc<dyn ApplicationConstructor>>,
+        beside: Option<Beside>,
     },
     /// One existing entry, read at a revision, edited and sent back at it.
     Update {
@@ -154,27 +162,71 @@ pub(crate) enum Action {
     },
 }
 
-/// The options of a request, written as words in the call.
+/// The options of a request, written as words in the call. Each kind of request takes the
+/// all-or-nothing word: also one that brings an object of the program, one of a host for its
+/// own components, and one that makes values permanent.
 #[derive(Default)]
 pub(crate) struct RequestOptions {
+    /// Best effort when the request does not say it.
+    pub(crate) change_mode: Option<ChangeMode>,
+    /// None for the limit of the instance.
+    pub(crate) time_limit: Option<Duration>,
     pub(crate) request_id: Option<String>,
     pub(crate) expected_revision: Option<u64>,
-    pub(crate) directives: Vec<Directive>,
+    pub(crate) words: Words,
     pub(crate) mode: Option<ApplyMode>,
-    pub(crate) provided: Option<ComponentBatch>,
+    /// The program accepts that an instance on disk keeps its configuration no longer.
+    pub(crate) ending_persistence: bool,
+}
+
+impl RequestOptions {
+    /// Which of the two the request is, in an instance whose all-or-nothing changes have the
+    /// limit `of_instance`. Every request can be either (unit rule 18).
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal of a time limit that the request cannot have.
+    pub(crate) fn request_mode(
+        &self,
+        of_instance: Duration,
+    ) -> Result<RequestMode, DefinitionError> {
+        let ending_persistence = self.ending_persistence;
+        if self.change_mode != Some(ChangeMode::AllOrNothing) {
+            return match self.time_limit {
+                None => Ok(RequestMode {
+                    all_or_nothing: None,
+                    ending_persistence,
+                }),
+                Some(_) => Err(DefinitionError::single(
+                    "time_limit",
+                    "only an all-or-nothing change has a time limit, and this request is best effort",
+                )),
+            };
+        }
+        let limit = self.time_limit.unwrap_or(of_instance);
+        if !crate::config::is_time_limit(limit) {
+            return Err(DefinitionError::single(
+                "all_or_nothing",
+                "the time limit of `all_or_nothing` must be positive and representable",
+            ));
+        }
+        Ok(RequestMode {
+            all_or_nothing: Some(limit),
+            ending_persistence,
+        })
+    }
 }
 
 /// A request on its way to DrasiLib: options are chained on it, and
 /// `.await` sends it. `T` is what it answers: an [`super::ApplyOutcome`]
 /// for [`DrasiLib::apply`] and its shortcuts, a [`Preview`] for
-/// [`DrasiLib::preview`], a [`ResultsView`] for
+/// [`DrasiLib::preview`], a [`crate::application::ResultsView`] for
 /// [`DrasiLib::add_results_view`].
 #[must_use = "a request does nothing until it is awaited"]
 pub struct ChangeRequest<'a, T> {
     pub(crate) lib: &'a DrasiLib,
     pub(crate) action: Action,
     pub(crate) options: RequestOptions,
-    pub(crate) view: Option<ResultsView>,
     pub(crate) answer: PhantomData<fn() -> T>,
 }
 
@@ -184,9 +236,78 @@ impl<'a, T> ChangeRequest<'a, T> {
             lib,
             action,
             options: RequestOptions::default(),
-            view: None,
             answer: PhantomData,
         }
+    }
+
+    /// Each component is changed on its own: one that fails stays failed, and nothing is put
+    /// back. This is the default. Of this word and the two for all-or-nothing the last one
+    /// counts.
+    pub fn best_effort(mut self) -> Self {
+        self.options.change_mode = Some(ChangeMode::BestEffort);
+        self.options.time_limit = None;
+        self
+    }
+
+    /// The change is applied whole within `limit`, or the configuration from before it is put
+    /// back ([`crate::status::ChangeEnd::PutBack`]), as a revision of its own. The limit counts
+    /// from the acceptance, by the clock, also while the instance is stopped.
+    ///
+    /// The change is open from its acceptance to its end, and every other definition is refused
+    /// with [`crate::DrasiError::ChangeInProgress`] meanwhile. DrasiLib first prepares it: it
+    /// builds each new object beside the graph, which goes on with the configuration from
+    /// before the change. When all are ready, each component of the change goes over to its new
+    /// settings, and when all have done so the change is applied. What it removes goes after
+    /// that. A component whose input nothing gives is Blocked, and holds nothing open.
+    ///
+    /// The change is put back when a component of it fails, also with an error that another
+    /// try could pass; when the limit passes, for example because a part that a new object
+    /// needs is absent; when [`DrasiLib::withdraw`] withdraws it; and when a new process opens
+    /// the instance. A component that had begun again with the change begins again when it is
+    /// put back.
+    ///
+    /// An object of the program ([`Entry::object`]) belongs to DrasiLib from the request on.
+    /// The put-back of the change ends it: DrasiLib disposes it if it has called its
+    /// `initialize`, and drops it. The graph cannot build it again, so the program builds a
+    /// new object and sends a new request with it. A request with the ID of the one that was
+    /// put back gets the earlier answer, and its object is dropped unused. A change that
+    /// removes a component with such an object removes it last, so after a put-back the
+    /// component goes on with it.
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use drasi_lib::{contract::Component, status::ChangeEnd, Bootstrap, DrasiLib, Entry};
+    /// # async fn example<Email: Component>(core: &DrasiLib, email: Email) -> drasi_lib::Result<()> {
+    /// let email = Entry::object(email)
+    ///     .input("big-orders")
+    ///     .bootstrap(Bootstrap::None);
+    /// let change = core
+    ///     .add_reaction("email", email)
+    ///     .all_or_nothing(Duration::from_secs(60))
+    ///     .await?;
+    /// if let ChangeEnd::PutBack { reason, .. } = core.settled(change.revision).await?.ended {
+    ///     println!("`email` and its object are gone: {reason}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The request is refused, and nothing is opened, when `limit` is zero or no clock can
+    /// hold it, when the request has a [`Self::replace`] or a [`Self::begin_again`], when it
+    /// puts another kind under the name of a component, and when it changes a resource that a
+    /// built component uses.
+    pub fn all_or_nothing(mut self, limit: Duration) -> Self {
+        self.options.change_mode = Some(ChangeMode::AllOrNothing);
+        self.options.time_limit = Some(limit);
+        self
+    }
+
+    /// [`Self::all_or_nothing`] with the time limit of the instance: its setting
+    /// `instance.changeTimeLimitMs` when the instance was built, or 60 seconds.
+    pub fn all_or_nothing_default(mut self) -> Self {
+        self.options.change_mode = Some(ChangeMode::AllOrNothing);
+        self.options.time_limit = None;
+        self
     }
 
     /// The request's idempotency ID: the same request sent again with it
@@ -204,49 +325,94 @@ impl<'a, T> ChangeRequest<'a, T> {
         self
     }
 
-    /// Adds a one-time directive, naming components by name.
-    pub fn directive(mut self, directive: Directive) -> Self {
-        self.options.directives.push(directive);
+    /// Builds a new object for the component `name`, also when the request changes nothing
+    /// of it. It keeps its data, unless the settings that the request changes lose it. A
+    /// component without an object gets nothing from it. It starts nothing: a component
+    /// that is stopped stays stopped with its new object.
+    ///
+    /// The request is refused when its configuration has no component of that name, or the
+    /// program supplied the object of the component ([`Entry::object`]), which the graph
+    /// cannot build again.
+    pub fn replace(mut self, name: impl Into<String>) -> Self {
+        self.options.words.replace.push(name.into());
         self
     }
 
-    /// Adds one-time directives, naming components by name.
-    pub fn directives(mut self, directives: impl IntoIterator<Item = Directive>) -> Self {
-        self.options.directives.extend(directives);
+    /// The component `name` throws its data away and begins again with a new object, by its
+    /// way of starting, and so does each reader after it. [`DrasiLib::preview`] lists them
+    /// ([`Preview::loses`]). It starts nothing that is stopped, and it is refused as
+    /// [`Self::replace`] is. After a creation that failed for good it is the way to another
+    /// try: the graph builds the object and starts it, if the component is to run.
+    pub fn begin_again(mut self, name: impl Into<String>) -> Self {
+        self.options.words.begin_again.push(name.into());
         self
     }
 
     /// Sets the options from one value, for a host that builds them from
     /// data. A field that is `None` or empty leaves the option as it is;
-    /// [`ApplyMode::Merge`] makes a full definition a partial one.
+    /// [`ApplyMode::Merge`] makes a full definition a partial one. A
+    /// [`ApplyOptions::change_mode`] says the time limit too: without a
+    /// [`ApplyOptions::time_limit`] it is the one of the instance.
     pub fn options(mut self, options: ApplyOptions) -> Self {
         let ApplyOptions {
             mode,
             request_id,
             expected_revision,
-            directives,
+            replace,
+            begin_again,
+            change_mode,
+            time_limit,
         } = options;
+        if change_mode.is_some() {
+            self.options.change_mode = change_mode;
+            self.options.time_limit = None;
+        }
+        if time_limit.is_some() {
+            self.options.time_limit = time_limit;
+        }
         if request_id.is_some() {
             self.options.request_id = request_id;
         }
         if expected_revision.is_some() {
             self.options.expected_revision = expected_revision;
         }
-        self.options.directives.extend(directives);
+        self.options.words.replace.extend(replace);
+        self.options.words.begin_again.extend(begin_again);
         self.options.mode = Some(mode);
         self
     }
 
-    /// Hands DrasiLib objects the program built in its own code (supplied
-    /// objects), with their connections. DrasiLib runs their lifecycle as
-    /// it runs any component's, and cannot build them again, so an instance
-    /// that holds one cannot be exported. In this version the batch goes in
-    /// a request of its own: the request must be a partial definition with
-    /// nothing in it (`Request::merge(GraphDefinition::new())`). The batch's
-    /// components carry their own IDs, which the instance accepts only with
-    /// [`crate::RuntimeConfig::allow_external_component_ids`].
-    pub fn provide(mut self, batch: ComponentBatch) -> Self {
-        self.options.provided = Some(batch);
+    /// Accepts that the instance keeps its configuration no longer. An object of the program
+    /// ([`Entry::object`]) is code, which no store on disk can hold, so an instance that
+    /// keeps its configuration on disk refuses it without this word, with
+    /// [`crate::DrasiError::WouldEndPersistence`].
+    ///
+    /// With the word the instance takes the object, and from that acceptance on every change
+    /// of the configuration, every snapshot and every receipt is in memory only. The store on
+    /// disk has the configuration as it was just before, and a new instance on it starts from
+    /// there, without the object and without what came later. The keeping does not begin
+    /// again in this instance, also when the component is removed or its change is put back.
+    /// [`DrasiLib::status`] says it, with the last revision on disk
+    /// ([`crate::status::Persistence::Ended`]). Components still keep their data on disk.
+    ///
+    /// The word changes nothing for a request without an object, for one that is refused, and
+    /// for an instance that keeps its configuration in memory, also since an earlier object.
+    ///
+    /// ```no_run
+    /// # use drasi_lib::{contract::Component, status::Persistence, Bootstrap, DrasiLib, Entry};
+    /// # async fn example<Email: Component>(core: &DrasiLib, email: Email) -> drasi_lib::Result<()> {
+    /// let email = Entry::object(email)
+    ///     .input("big-orders")
+    ///     .bootstrap(Bootstrap::None);
+    /// core.add_reaction("email", email).ending_persistence().await?;
+    /// if let Persistence::Ended { last_on_disk } = core.status().await?.persistence {
+    ///     println!("the next instance starts from revision {last_on_disk}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn ending_persistence(mut self) -> Self {
+        self.options.ending_persistence = true;
         self
     }
 }
@@ -263,6 +429,29 @@ pub struct Preview {
     /// what [`DrasiLib::apply`] then answers ([`super::ApplyOutcome::findings`],
     /// `lib/spec/graph_topology.qnt`, V1).
     pub findings: super::Findings,
+    /// What the change would throw away, by the name of the component. A component that
+    /// loses nothing is not in it.
+    pub loses: Vec<PlannedLoss>,
+    /// The normal form of the definition (3.13), with each omitted `version`
+    /// filled from the instance's component types: what
+    /// [`DrasiLib::export_definition`] writes once the definition is applied.
+    /// `None` for a request that does not give the whole graph.
+    pub normal_form: Option<GraphDefinition>,
+    /// Whether the instance would keep its configuration on disk no longer
+    /// ([`ChangeRequest::ending_persistence`]).
+    pub ends_persistence: bool,
+}
+
+/// What a change would throw away at one component ([`Preview::loses`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PlannedLoss {
+    /// The name of the component, which the change can remove.
+    pub component: String,
+    /// [`Loss::Object`]: it gets a new object, which goes on with the data. [`Loss::Data`]:
+    /// it is removed, or it begins again. A reader of a component that begins again does so
+    /// too, on the object that it has. Never [`Loss::None`].
+    pub loss: Loss,
 }
 
 /// What is wrong with a full definition ([`DrasiLib::validate`]).

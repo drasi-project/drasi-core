@@ -4,7 +4,7 @@
 //! Owned component-log capture and the process-scoped default logging service.
 
 use super::{ComponentLogKey, ComponentLogLayer, ComponentLogRegistry, LogLevel, LogMessage};
-use crate::workers::{
+use drasi_contracts::runtime::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
 use drasi_contracts::sync::MutexExt;
@@ -100,10 +100,6 @@ impl LogPolicy {
         }
     }
 
-    pub fn max_level(&self) -> log::LevelFilter {
-        self.maximum
-    }
-
     fn allows_target(&self, target: &str, level: LogLevel) -> LoggingResult<bool> {
         let targets = self
             .plugin_targets
@@ -162,10 +158,6 @@ pub(super) struct RuntimeInner {
 }
 
 impl RuntimeInner {
-    pub(super) fn max_level(&self) -> log::LevelFilter {
-        self.policy.max_level()
-    }
-
     pub(super) fn submit(&self, message: LogMessage) -> bool {
         self.submit_outcome(message) == super::TelemetrySubmission::Accepted
     }
@@ -496,18 +488,6 @@ pub fn get_or_init_global_registry() -> Arc<ComponentLogRegistry> {
         .clone()
 }
 
-/// Creates a component logging runtime with the policy from the environment.
-///
-/// It only creates the capture: the caller attaches its layer to a `tracing`
-/// subscriber and owns its shutdown.
-///
-/// # Errors
-///
-/// Returns an error if the environment's log policy is invalid.
-pub fn init_component_logging() -> LoggingResult<ComponentLogRuntime> {
-    ComponentLogRuntime::new(LogPolicy::from_env()?)
-}
-
 /// Installs, or returns the already installed, process-wide default logging service.
 ///
 /// The service captures component logs into the global registry and prints
@@ -548,24 +528,6 @@ pub fn init_default_subscriber() -> LoggingResult<ComponentLogRuntime> {
     }
     *default = Some(installed.clone());
     installed
-}
-
-/// Returns the maximum log level of the default logging service, if installed.
-///
-/// This is the service's log policy, not the subscriber's span level.
-///
-/// # Errors
-///
-/// Returns the installation error if the default service failed to install,
-/// or an error if it was shut down.
-pub fn default_log_level() -> LoggingResult<Option<log::LevelFilter>> {
-    let state = DEFAULT_LOGGING.lock_checked("component-log default logging")?;
-    match state.as_ref() {
-        Some(Ok(runtime)) if runtime.is_closed() => Err(LoggingError::Closed),
-        Some(Ok(runtime)) => Ok(Some(runtime.policy().max_level())),
-        Some(Err(error)) => Err(error.clone()),
-        None => Ok(None),
-    }
 }
 
 #[cfg(test)]
@@ -631,7 +593,10 @@ mod tests {
             || emit("off"),
         );
         capture.flush().await.unwrap();
-        assert_eq!(capture.registry().log_level(), Some(log::LevelFilter::Off));
+        assert_eq!(
+            capture.policy().filter().max_level_hint(),
+            Some(tracing_subscriber::filter::LevelFilter::OFF)
+        );
         let key = ComponentLogKey::new("off", ComponentRole::Source, component());
         assert_eq!(capture.registry().log_count_by_key(&key).await, 0);
         capture.shutdown(Duration::from_secs(2)).await.unwrap();

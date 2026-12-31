@@ -157,8 +157,8 @@ impl ProviderDescriptor {
 
 /// The registry of the provider factories a host offers.
 ///
-/// The host passes it when it creates an instance
-/// ([`crate::DrasiLibBuilder::with_provider_registry`]) and may register more
+/// The host passes it with its plugins when it creates an instance
+/// ([`crate::DrasiLibBuilder::with_plugins`]) and may register more
 /// factories while the instance runs: clones share one registry, and
 /// DrasiLib reads it each time it compiles a definition.
 #[derive(Clone, Default)]

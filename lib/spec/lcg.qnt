@@ -113,8 +113,8 @@ module lcg {
   type Conn = (int, int, int)
   type Port = (int, int)
   // n: its number on its port. epoch: the epoch of its component. step: the step of its component that sent it.
-  // t: its Source Time. at: the Graph Time at which it was pushed (A1).
-  type Record = { n: int, epoch: int, step: int, t: int, at: int }
+  // t: its Source Time. at: the Graph Time at which it was pushed (A1). age: the ticks since it was pushed (C5).
+  type Record = { n: int, epoch: int, step: int, t: int, at: int, age: int }
   type Entry = { k: Conn, n: int }            // C2: the inside buffer holds a reference to a record, not a copy
   type World = {
     now: int,                                 // C8: Graph Time
@@ -137,6 +137,7 @@ module lcg {
     read: Conn -> int,                        // how many the join has read into the inside buffer
     inside: int -> List[Entry],               // C5: the inside buffer of each component
     waited: int -> int,                       // C5: the ticks the join has waited for a sender that lags
+    worked: int -> int,                       // C5: the ticks since the join began to work, up to its window
     passed: int -> int,                       // C5: the latest Source Time the component has processed
     lates: int -> int,                        // C5: the count of late records
     cover: Conn -> int,                       // for the checks only: the last record of the port that the state of the reader holds
@@ -190,7 +191,8 @@ module lcg {
     { ...y,
       inside: y.inside.keys().mapBy(c => if (out.exists(k => k._3 == c)) [] else y.inside.get(c)),
       read: y.read.keys().mapBy(k => if (out.exists(j => j._3 == k._3)) y.done.get(k) else y.read.get(k)),
-      waited: y.waited.keys().mapBy(c => if (out.exists(k => k._3 == c)) 0 else y.waited.get(c)) }
+      waited: y.waited.keys().mapBy(c => if (out.exists(k => k._3 == c)) 0 else y.waited.get(c)),
+      worked: y.worked.keys().mapBy(c => if (out.exists(k => k._3 == c)) 0 else y.worked.get(c)) }
   }
   // C2, A2: a record leaves a buffer when every reader with a position has processed it.
   pure def trimmed(x: World, p: Port): World = {
@@ -208,7 +210,7 @@ module lcg {
     val b = x.buf.get(p)
     val y = movedOff(x, out)
     trimmed({ ...y,
-      buf: y.buf.set(p, (if (over) b.tail() else b).append({ n: end(x, p) + 1, epoch: x.epoch.get(p._1), step: step, t: t, at: x.now })),
+      buf: y.buf.set(p, (if (over) b.tail() else b).append({ n: end(x, p) + 1, epoch: x.epoch.get(p._1), step: step, t: t, at: x.now, age: 0 })),
       base: y.base.set(p, if (over) x.base.get(p) + 1 else x.base.get(p)),
       broke: if (out.exists(k => normal(x0, k._3) and not(slow(x0).contains(k)))) y.broke.union(Set("unseen")) else y.broke }, p)
   }
@@ -242,8 +244,9 @@ module lcg {
   }
   // C5: the join waits up to its window for another sender that lags: one that is normal and has no record for it.
   pure def lagging(x: World, r: int): Set[int] = sendersOf(r).filter(s => normal(x, s) and not(candidates(x, r).exists(k => k._1 == s)))
+  // C5: the window of a record begins when the record arrives, or when the join began to work again, if that is later.
   pure def joinWaits(x: World, r: int): bool = and {
-    firsts(x, r) != Set(), lagging(x, r) != Set(), x.waited.get(r) < WINDOW }
+    firsts(x, r) != Set(), lagging(x, r) != Set(), firsts(x, r).forall(k => upNext(x, k).age < WINDOW or x.worked.get(r) < WINDOW) }
   // C5: of the next records of its senders, the join takes the one with the earliest Source Time.
   pure def isPick(x: World, k: Conn): bool = {
     val fs = firsts(x, k._3)
@@ -258,12 +261,25 @@ module lcg {
     read: x.read.setBy(k, n => n + 1), waited: x.waited.set(k._3, 0),
     broke: x.broke.union(Set(
       if (firsts(x, k._3).exists(j => upNext(x, j).t < upNext(x, k).t)) "pick" else "",
-      if (lagging(x, k._3) != Set() and x.waited.get(k._3) < WINDOW) "window" else "",
+      if (lagging(x, k._3) != Set() and firsts(x, k._3).forall(j => upNext(x, j).age < WINDOW or x.worked.get(k._3) < WINDOW)) "window" else "",
     ).exclude(Set(""))) }
   pure def waitsWindow(x: World, r: int): bool =
     if (normal(x, r) and x.inside.get(r).length() < READ_AHEAD) joinWaits(x, r) else false
-  pure def canTick(x: World): bool = ALL.exists(r => waitsWindow(x, r))
-  pure def ticked(x: World): World = { ...x, waited: ALL.mapBy(r => if (waitsWindow(x, r)) x.waited.get(r) + 1 else x.waited.get(r)) }
+  // C5: time passes for a record from its arrival, and for a join from when it began to work, also while the
+  // reader is in a step. So a tick can come while it changes something: a record in a buffer is younger than the
+  // window, or a join has worked for less than its window. A join that waits its window is one of the two.
+  pure def young(x: World): bool = PORTS.exists(p => x.buf.get(p).select(rec => rec.age < WINDOW) != [])
+  pure def canTick(x: World): bool = young(x) or ALL.exists(r => normal(x, r) and x.worked.get(r) < WINDOW)
+  // For the checks only: the join waits although one of the records that it can take has been there for its window.
+  pure def overdue(x: World, r: int): bool =
+    waitsWindow(x, r) and firsts(x, r).exists(k => upNext(x, k).age >= WINDOW and x.worked.get(r) >= WINDOW)
+  // C5: one tick passes for every record in a buffer. A record is no older than the window: more says nothing.
+  pure def aged(l: List[Record]): List[Record] =
+    l.foldl([], (a, rec) => a.append({ ...rec, age: if (rec.age < WINDOW) rec.age + 1 else rec.age }))
+  pure def ticked(x: World): World = { ...x, buf: PORTS.mapBy(p => aged(x.buf.get(p))),
+    worked: ALL.mapBy(r => if (normal(x, r) and x.worked.get(r) < WINDOW) x.worked.get(r) + 1 else x.worked.get(r)),
+    waited: ALL.mapBy(r => if (waitsWindow(x, r)) x.waited.get(r) + 1 else x.waited.get(r)),
+    broke: if (ALL.exists(r => overdue(x, r))) x.broke.union(Set("overdue")) else x.broke }
 
   // ---- C6: one step of a component
   // The place in the inside buffer of the first record that the component may still process (S1).
@@ -314,7 +330,8 @@ module lcg {
   // The component gives back what it has read and not processed: each position goes back to the record
   // it must process next, and the inside buffer is dropped.
   pure def givenBack(x: World, r: int): World = { ...x,
-    inside: x.inside.set(r, []), read: x.read.keys().mapBy(k => if (k._3 == r) x.done.get(k) else x.read.get(k)), waited: x.waited.set(r, 0) }
+    inside: x.inside.set(r, []), read: x.read.keys().mapBy(k => if (k._3 == r) x.done.get(k) else x.read.get(k)), waited: x.waited.set(r, 0),
+    worked: x.worked.set(r, 0) }
   pure def nothingLeft(x: World, r: int): bool = nextIn(x, r) == x.inside.get(r).length() and candidates(x, r) == Set()
   // F2, A12: a drain is over when the component has processed every record that it may process: each record that was
   // logged before the drain was asked for, and before a sender ceased. So a component does not begin to wait in a drain.
@@ -467,7 +484,7 @@ module lcg {
       epoch: ALL.mapBy(c => 0), steps: ALL.mapBy(c => 0), made: ALL.mapBy(c => 0),
       buf: PORTS.mapBy(p => []), size: PORTS.mapBy(p => SIZE.get(p)), base: PORTS.mapBy(p => 0), placed: Set(), lost: Set(),
       off: Set(), done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), inside: ALL.mapBy(c => []),
-      waited: ALL.mapBy(c => 0), passed: ALL.mapBy(c => 0), lates: ALL.mapBy(c => 0),
+      waited: ALL.mapBy(c => 0), worked: ALL.mapBy(c => 0), passed: ALL.mapBy(c => 0), lates: ALL.mapBy(c => 0),
       cover: CONNECTIONS.mapBy(k => 0), broke: Set(), used: { commands: 0, failures: 0, restarts: 0, starts: 0, resizes: 0 } }
     stamped(x, x)
   }
@@ -492,8 +509,13 @@ module lcg {
   }))
   // [C5] Of the next records of its senders, the join takes the one with the earliest Source Time.
   val theJoinTakesTheEarliestSourceTime = not(w.broke.contains("pick"))
-  // [C5] The join takes a record while another sender lags only after it has waited its window.
+  // [C5] The join takes a record while another sender lags only after one of the records that it can take has been there for its window, in which the join worked.
   val theJoinWaitsItsWindowForASenderThatLags = not(w.broke.contains("window"))
+  // [C5] No record that the join can take waits for a sender that lags longer than its window, in which the join worked.
+  val noRecordWaitsLongerThanItsWindow = not(w.broke.contains("overdue"))
+  // [C5] Time passes for a record from its arrival: a tick can come while a record in a buffer is younger than the
+  // window, also while its reader is in a step.
+  val timePassesWhileARecordIsYoung = young(w) implies canTick(w)
   // [C5] The join keeps the order of each sender, also over two ports of that sender.
   val theJoinKeepsTheOrderOfEachSender = not(w.broke.contains("sender")) and ALL.forall(r => {
     val l = w.inside.get(r)
@@ -573,8 +595,9 @@ module lcg {
   val onlyANormalComponentHandlesData = not(w.broke.contains("off"))
   // [F2, A12] A drain processes only what was logged before it was asked for.
   val aDrainTakesOnlyWhatWaitedWhenItWasAsked = not(w.broke.contains("drain"))
-  // [F2, A12] A drain is over only when the component has processed all that was logged before it was asked for,
-  // and before a sender ceased.
+  // [F2, A12] A drain that ends by itself is over only when the component has processed all that was logged before it
+  // was asked for, and before a sender ceased. A stop, a start or a failure can end a drain earlier: this check says
+  // nothing about such a drain.
   val aDrainProcessesAllThatWasLoggedBeforeItWasAsked = not(w.broke.contains("undrained"))
 
   // [B2, A9, S5] A load is complete only when the component has pulled all of its starting data. A load that a
@@ -610,6 +633,8 @@ module lcg {
     theInsideBufferKeepsTheOrderOfEachPort,
     theJoinTakesTheEarliestSourceTime,
     theJoinWaitsItsWindowForASenderThatLags,
+    noRecordWaitsLongerThanItsWindow,
+    timePassesWhileARecordIsYoung,
     theJoinKeepsTheOrderOfEachSender,
     aBufferHoldsOnlyRecordsOfThePresentEpoch,
     aComponentThatDoesNotProcessHoldsNothingRead,
@@ -680,9 +705,13 @@ module lcg {
 
   // L1, L2: a step goes onto the line of writes, whole. With AHEAD steps on the line it waits for `disk`.
   // At zero it is stored as it happens.
+  // A14, C5: how long a record has been in its buffer is a part of the waiting of the join. It is not stored: a
+  // record that comes back from `disk` has been there for no tick, and its window counts from when the join works again.
+  pure def unaged(x: World): World =
+    { ...x, buf: PORTS.mapBy(p => x.buf.get(p).foldl([], (a, rec) => a.append({ ...rec, age: 0 }))) }
   action logged(x: World, n: Set[str]): bool =
-    if (AHEAD == 0) all { w' = x, disk' = x, line' = line, accepted' = accepted, notes' = n }
-    else all { line.length() < AHEAD, w' = x, disk' = disk, line' = line.append(x), accepted' = accepted, notes' = n }
+    if (AHEAD == 0) all { w' = x, disk' = unaged(x), line' = line, accepted' = accepted, notes' = n }
+    else all { line.length() < AHEAD, w' = x, disk' = disk, line' = line.append(unaged(x)), accepted' = accepted, notes' = n }
   // A14: what is not stored: what a component has read and not processed, its waiting and its failure.
   action inMemory(x: World, n: Set[str]): bool = all { w' = x, disk' = disk, line' = line, accepted' = accepted, notes' = n }
 

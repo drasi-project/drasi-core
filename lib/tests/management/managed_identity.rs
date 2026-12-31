@@ -1,8 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
 use async_trait::async_trait;
-use drasi_lib::{graph::*, management::*, DrasiLib};
+use drasi_contracts::contract::Data;
+use drasi_lib::{graph::*, management::*, DrasiLib, Entry};
+use drasi_scripted_components::{Hook, ScriptedReaction, Scripts};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -14,7 +18,11 @@ use std::{
     time::Duration,
 };
 
+use super::new_data_path::disposed_with;
+use crate::support::REACTION;
+
 mod journal;
+mod removed_keys;
 mod updates;
 
 fn name(value: &str) -> ComponentName {
@@ -103,8 +111,8 @@ struct Provider(Arc<FileStore>);
 
 #[async_trait]
 impl ConfigurationStore for Provider {
-    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
-        drasi_lib::management::persistent_configuration_claims()
+    fn is_persistent(&self) -> bool {
+        true
     }
 
     async fn open(&self, _: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
@@ -155,10 +163,21 @@ impl ConfigurationSession for Session {
     }
     async fn initialize_if_absent(
         &self,
-        _request_id: &str,
-        _seed: drasi_lib::management::ConfigurationSeed<'_>,
+        request: &str,
+        seed: drasi_lib::management::ConfigurationSeed<'_>,
     ) -> anyhow::Result<Option<AcceptanceReceipt>> {
-        Err(drasi_lib::management::ManagementError::UnsupportedOperation("initialization").into())
+        let configured = {
+            let _lock = self.0.writes.lock().expect("managed identity fixture");
+            load(&self.0.path)?.stored.is_configured()
+        };
+        if configured {
+            return Ok(None);
+        }
+        let initial = seed()?;
+        let (creation, change) = (initial.creation.as_ref(), initial.change.as_ref());
+        self.commit(0, request, &initial.desired, creation, change)
+            .await
+            .map(Some)
     }
 
     async fn complete_updates(
@@ -180,6 +199,13 @@ impl ConfigurationSession for Session {
         );
         Ok(current)
     }
+    async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
+        let _lock = self.0.writes.lock().expect("managed identity fixture");
+        let mut document = load(&self.0.path)?;
+        let current = document.stored.end_change(revision)?;
+        save(&self.0.path, &document)?;
+        Ok(current)
+    }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
         Ok(load(&self.0.path)?.stored.receipt(request))
@@ -187,7 +213,7 @@ impl ConfigurationSession for Session {
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
         let mut document = load(&self.0.path)?;
-        let current = document.stored.load()?;
+        let current = document.stored.snapshot()?;
         anyhow::ensure!(
             !document.snapshots.contains_key(name),
             ManagementError::SnapshotExists(name.into())
@@ -207,8 +233,7 @@ impl ConfigurationSession for Session {
 }
 
 async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
-    let state =
-        tokio::time::timeout(Duration::from_secs(10), core.reconcile_desired_state()).await??;
+    let state = tokio::time::timeout(Duration::from_secs(10), core.reconcile()).await??;
     anyhow::ensure!(
         state.error.is_none() && state.resource_errors.is_empty(),
         "reconciliation failed: {state:?}"
@@ -221,85 +246,6 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
         );
     }
     Ok(())
-}
-
-struct PluginReaction(ComponentDescriptor);
-
-#[async_trait]
-impl Component for PluginReaction {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook start, StartContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    // It owns no state, so an erasing disposal has nothing to remove.
-    drasi_lib::passive_component_lifecycle!(@hook dispose, DisposeContext);
-}
-
-#[async_trait]
-impl Reaction for PluginReaction {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-struct PluginComponentFactory(FactoryDescriptor);
-
-#[async_trait]
-impl ComponentFactory for PluginComponentFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        _: drasi_lib::graph::ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        Ok(ComponentSpecification {
-            // A reaction, so the component management API can remove it.
-            descriptor: ComponentDescriptor::try_new(
-                id,
-                vec![PortDescriptor::new(
-                    PortId::try_new("in")?,
-                    PortDirection::Input,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )?,
-            role: ComponentRole::Reaction,
-            completion: Some(ReactionCompletion::Handled),
-            implementation: self.0.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
-        })
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::reaction(Box::new(PluginReaction(
-            context.specification.descriptor.clone(),
-        ))))
-    }
 }
 
 struct PluginResources;
@@ -326,7 +272,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     let file = OwnedFile::new()?;
     let core = DrasiLib::builder()
         .with_id("resource-owner")
-        .with_management_resources(Arc::new(PluginResources))
+        .with_plugins(&Plugins::new(Arc::new(PluginResources)))
         .with_configuration_store(Arc::new(Provider(Arc::new(FileStore::new(file.0.clone())))))
         .build()
         .await?;
@@ -343,11 +289,11 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
         ResourceEntry::custom("test.lib/fixture", serde_json::json!({"fail":true}))?,
     );
     let receipt = crate::support::apply_desired(&core, 0, "resource", desired.clone()).await?;
-    let failed = core.reconcile_desired_state().await?;
+    let failed = core.reconcile().await?;
     assert!(!failed.topology_converged);
     // A resource with no component is read through the graph-level
     // interface: no component's list of what needs fixing can name it.
-    let status = core.reconcile_desired_state().await?;
+    let status = core.reconcile().await?;
     assert!(!status.topology_converged);
     assert!(status.resource_errors.contains_key(&resource));
     desired.topology.resource_configurations.insert(
@@ -356,7 +302,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     );
     crate::support::apply_desired(&core, receipt.revision, "repair", desired).await?;
     settle(&core).await?;
-    assert!(core.reconcile_desired_state().await?.topology_converged);
+    assert!(core.reconcile().await?.topology_converged);
     core.shutdown().await.result?;
     Ok(())
 }
@@ -364,61 +310,33 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
 #[tokio::test]
 async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
-    let factory = Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("identity.reaction/plugin", "1")?,
-        role: ComponentRole::Reaction,
-        configuration_version: 1,
-        configuration: ConfigurationSchema {
-            fields: BTreeMap::new(),
-            allow_additional: false,
-        },
-        dependencies: BTreeMap::new(),
-    }));
-    let mut factories = FactoryRegistry::default();
-    factories.register(factory.clone())?;
+    let scripts = Scripts::new();
     let core = DrasiLib::builder()
-        .with_id("removal-owner")
-        .with_component_factories(factories)
+        .with_id(scripts.instance().as_str())
+        .with_component::<ScriptedReaction>()
         .with_configuration_store(Arc::new(Provider(Arc::new(FileStore::new(file.0.clone())))))
         .build()
         .await?;
-    core.apply(Request::merge(crate::support::one_entry(
-        drasi_lib::definition::RoleSection::Reactions,
-        "subscriber",
-        drasi_lib::definition::ComponentEntry {
-            kind: factory.0.implementation.name.to_string(),
-            version: Some(factory.0.implementation.version.to_string()),
-            config: serde_json::json!({}).as_object().cloned(),
-            auto_start: Some(false),
-            ..Default::default()
-        },
-    )))
-    .expected_revision(0)
-    .request_id("create")
-    .await?;
+    let entry = Entry::kind(REACTION).auto_start(false);
+    core.add_reaction("subscriber", entry)
+        .expected_revision(0)
+        .request_id("create")
+        .await?;
     settle(&core).await?;
-    let reaction = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(&name("subscriber"))?
-        .id()
-        .clone();
-    let mut described = core.configuration()?;
-    described.desired.configuration.components.insert(
-        reaction.clone(),
-        ComponentRecord {
-            description: Some("Consumes orders.".into()),
-            ..Default::default()
-        },
-    );
-    crate::support::apply_desired(&core, described.revision, "describe", described.desired).await?;
+    let reaction = core.component("subscriber").await?.id;
+    let (section, mut entry) = core.component_entry("subscriber")?;
+    entry.description = Some("Reads orders.".into());
+    let described = crate::support::one_entry(section, "subscriber", entry);
+    core.apply(Request::merge(described))
+        .request_id("describe")
+        .await?;
     settle(&core).await?;
     let committed = core.configuration()?;
     assert_eq!(
         committed.desired.configuration.components[&reaction]
             .description
             .as_deref(),
-        Some("Consumes orders.")
+        Some("Reads orders.")
     );
 
     // A stale expected revision and an unknown name are refused and change
@@ -431,6 +349,8 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         .is_err());
     assert!(core.remove_component("absent").await.is_err());
     assert_eq!(load(&file.0)?.current().revision, committed.revision);
+    let subscriber = scripts.script("subscriber");
+    assert_eq!(subscriber.count(Hook::Dispose), 0);
 
     let receipt = core
         .remove_component("subscriber")
@@ -440,11 +360,8 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         .receipt;
     core.settled(receipt.revision).await?;
     settle(&core).await?;
-    assert!(core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(&name("subscriber"))
-        .is_err());
+    assert!(core.component("subscriber").await.is_err());
+    assert_eq!(disposed_with(&subscriber), [Data::Erase]);
     assert!(core.configuration()?.desired.configuration.is_empty());
     // The same request sent again returns the stored receipt.
     assert_eq!(

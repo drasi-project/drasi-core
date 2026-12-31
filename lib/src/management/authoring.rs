@@ -13,8 +13,8 @@ use super::{ComponentDefinition, DesiredInstance};
     rename_all = "camelCase",
     deny_unknown_fields
 )]
-pub enum NewComponentDefinition {
-    /// A component implemented by a registered factory.
+pub(crate) enum NewComponentDefinition {
+    /// A component implemented by a registered component type.
     Component(ComponentDefinition),
 }
 
@@ -26,21 +26,11 @@ pub enum NewComponentDefinition {
 /// allocator API, so opaque business configuration is never searched for IDs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigurationRequest {
+pub(crate) struct ConfigurationRequest {
     /// Optional replacement for the existing saved definition. `None` retains it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desired: Option<DesiredInstance>,
     /// New members whose IDs are optional and governed by the instance policy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additions: Vec<NewComponentDefinition>,
-}
-
-impl ConfigurationRequest {
-    /// Add one or more definitions without replacing existing members.
-    pub fn adding(additions: impl IntoIterator<Item = NewComponentDefinition>) -> Self {
-        Self {
-            desired: None,
-            additions: additions.into_iter().collect(),
-        }
-    }
 }

@@ -1,0 +1,24 @@
+[package]
+rust-version.workspace = true
+name = "drasi-test-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tests a Drasi component in a real Computation Graph: it builds the graph, sends records, waits until the work is done and moves the Graph Time"
+
+[dependencies]
+drasi-contracts = { workspace = true, features = ["component-contract"] }
+drasi-lib = { workspace = true }
+drasi-scripted-components = { workspace = true }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "time"] }
+
+[dev-dependencies]
+# The real Continuous Query. It has no version here, so that no publish cycle comes from it.
+drasi-continuous-model-query = { path = "../continuous-models/query" }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "test-util"] }
+tokio-stream = { version = "0.1", features = ["io-util"] }
+
+[lints]
+workspace = true

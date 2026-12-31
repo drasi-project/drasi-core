@@ -1,0 +1,169 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Curbside Pickup in a graph that logs all its data.
+version: 1
+
+graph: { kind: logged, stateStore: durable }
+
+stateStores:
+  durable:
+    kind: drasi.state-store/application  # the program gives the store
+
+sources:
+  retail-ops:
+    kind: test.source/scripted           # the table orders, in PostgreSQL
+  physical-ops:
+    kind: test.source/scripted           # the table vehicles, in MySQL
+
+continuousModels:
+  # orders-preparing: orders still being prepared (status != 'ready'). As
+  # soon as an order becomes 'ready' it drops out of this result and
+  # appears in orders-ready - so the order visibly moves between tables.
+  orders-preparing:
+    kind: drasi.continuous-model/query
+    inputs: [retail-ops]
+    config:
+      query: |
+        MATCH
+          (o:orders)
+        WHERE o.status <> 'ready'
+        RETURN
+          o.id AS id,
+          o.id AS orderId,
+          o.customer_name AS customerName,
+          o.driver_name AS driverName,
+          o.plate AS plate,
+          o.status AS status
+
+  # orders-ready: orders that are ready for pickup (status = 'ready').
+  orders-ready:
+    kind: drasi.continuous-model/query
+    inputs: [retail-ops]
+    config:
+      query: |
+        MATCH
+          (o:orders)
+        WHERE o.status = 'ready'
+        RETURN
+          o.id AS id,
+          o.id AS orderId,
+          o.customer_name AS customerName,
+          o.driver_name AS driverName,
+          o.plate AS plate,
+          o.status AS status
+
+  # vehicles-parking: vehicles still in the parking lot. When a driver
+  # pulls up to the curb the vehicle drops out of this result and appears
+  # in vehicles-curbside.
+  vehicles-parking:
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops]
+    config:
+      query: |
+        MATCH
+          (v:vehicles)
+        WHERE v.location = 'Parking'
+        RETURN
+          v.plate AS id,
+          v.plate AS plate,
+          v.make AS make,
+          v.model AS model,
+          v.color AS color,
+          v.location AS location
+
+  # vehicles-curbside: vehicles waiting at the curb (location = 'Curbside').
+  vehicles-curbside:
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops]
+    config:
+      query: |
+        MATCH
+          (v:vehicles)
+        WHERE v.location = 'Curbside'
+        RETURN
+          v.plate AS id,
+          v.plate AS plate,
+          v.make AS make,
+          v.model AS model,
+          v.color AS color,
+          v.location AS location
+
+  # Calculate the cross-database join once, then fan out to both decisions.
+  pickup-state:
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops, retail-ops]
+    config:
+      joins:
+        - id: PICKUP_BY
+          keys:
+            - {label: vehicles, property: plate}
+            - {label: orders, property: plate}
+      query: |
+        MATCH
+          (o:orders)-[:PICKUP_BY]->(v:vehicles)
+        RETURN
+          o.id AS id,
+          o.id AS orderId,
+          o.status AS orderStatus,
+          o.customer_name AS customerName,
+          o.driver_name AS driverName,
+          o.plate AS vehicleId,
+          v.make AS vehicleMake,
+          v.model AS vehicleModel,
+          v.color AS vehicleColor,
+          v.location AS vehicleLocation,
+          drasi.changeDateTime(v) AS waitingSinceTimestamp,
+          drasi.listMax([drasi.changeDateTime(o), drasi.changeDateTime(v)]) AS readyTimestamp
+      result:
+        label: Pickup
+
+  # delivery: orders that are READY whose driver has ARRIVED at the curbside.
+  delivery:
+    kind: drasi.continuous-model/query
+    inputs: [pickup-state]
+    config:
+      query: |
+        MATCH (p:Pickup)
+        WHERE p.orderStatus = 'ready' AND p.vehicleLocation = 'Curbside'
+        RETURN
+          p.orderId AS id,
+          p.orderId AS orderId,
+          p.orderStatus AS orderStatus,
+          p.driverName AS driverName,
+          p.vehicleId AS vehicleId,
+          p.vehicleMake AS vehicleMake,
+          p.vehicleModel AS vehicleModel,
+          p.vehicleColor AS vehicleColor,
+          p.vehicleLocation AS vehicleLocation,
+          p.readyTimestamp AS readyTimestamp
+
+  # delay: a driver is at the curbside but the order is NOT yet ready, and
+  # they have been waiting for more than 1 second (10 in the tutorial). drasi.trueFor
+  # schedules a future re-evaluation so the row appears the instant the
+  # threshold is crossed. Both conditions are inside trueFor so either
+  # reversal cancels the timer.
+  delay:
+    kind: drasi.continuous-model/query
+    inputs: [pickup-state]
+    config:
+      query: |
+        MATCH (p:Pickup)
+        WHERE drasi.trueFor(
+          p.orderStatus <> 'ready' AND p.vehicleLocation = 'Curbside',
+          duration({ seconds: 1 }))
+        RETURN
+          p.orderId AS orderId,
+          p.customerName AS customerName,
+          p.waitingSinceTimestamp AS waitingSinceTimestamp
+
+reactions:
+  dashboard:
+    kind: drasi.reaction/results-view
+    inputs:
+      - orders-preparing
+      - orders-ready
+      - vehicles-parking
+      - vehicles-curbside
+      - delivery
+      - delay

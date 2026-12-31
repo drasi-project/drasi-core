@@ -127,30 +127,6 @@ impl ConfigurationConstraint {
         }))
     }
 
-    // INVARIANT: constant nested steps schema
-    #[allow(clippy::expect_used)]
-    /// Returns the constraint of a position that holds a list of step
-    /// entries (`{name, kind, version?, id?, config?}`).
-    pub fn nested_steps() -> Self {
-        Self::try_new(json!({
-            "type": "array",
-            crate::definition::NESTED_KEYWORD: crate::definition::NestedKind::Steps.as_str(),
-            "items": {
-                "type": "object",
-                "required": ["name", "kind"],
-                "properties": {
-                    "name": {"type": "string", "minLength": 1},
-                    "kind": {"type": "string", "minLength": 1},
-                    "version": {"type": "string"},
-                    "id": {"type": "string", "format": "uuid"},
-                    "config": {"type": "object"},
-                },
-                "additionalProperties": false,
-            },
-        }))
-        .expect("constant nested steps schema")
-    }
-
     // INVARIANT: constant object; constant query input schema
     #[allow(clippy::expect_used)]
     /// Returns the constraint of ordered, ID-only query execution inputs; no
@@ -255,8 +231,9 @@ impl ConfigurationConstraint {
 
 /// The schemas that apply at one position of a configuration value, for
 /// following nested members and array items through a constraint. Only
-/// `properties`, `additionalProperties`, `items` and `allOf` are followed;
-/// other keywords never select a member schema.
+/// `properties`, `additionalProperties`, `items`, `allOf` and the one schema that
+/// `anyOf` or `oneOf` has beside null are followed; other keywords never select a
+/// member schema.
 #[derive(Clone, Debug, Default)]
 pub struct ConfigurationPosition<'a> {
     schemas: Vec<&'a Map<String, Value>>,
@@ -267,9 +244,7 @@ impl<'a> ConfigurationPosition<'a> {
         let mut flattened = Vec::new();
         let mut pending: Vec<_> = schemas.into_iter().collect();
         while let Some(schema) = pending.pop() {
-            if let Some(entries) = schema.get("allOf").and_then(Value::as_array) {
-                pending.extend(entries.iter().filter_map(Value::as_object));
-            }
+            pending.extend(also_applying(schema));
             flattened.push(schema);
         }
         Self { schemas: flattened }
@@ -319,9 +294,7 @@ impl<'a> ConfigurationPosition<'a> {
                     pending.push(schema);
                 }
             }
-            if let Some(entries) = schema.get("allOf").and_then(Value::as_array) {
-                pending.extend(entries.iter().filter_map(Value::as_object));
-            }
+            pending.extend(also_applying(schema));
         }
         false
     }
@@ -332,11 +305,61 @@ impl<'a> ConfigurationPosition<'a> {
         self.schemas.iter().find_map(|schema| schema.get(keyword))
     }
 
-    /// Returns the single JSON type the position declares, if any.
+    /// Returns the single JSON type that the position declares, if any. A value that
+    /// can be left out can also be null, and null does not count here.
     pub fn json_type(&self) -> Option<&'a str> {
-        self.schemas
-            .iter()
-            .find_map(|schema| schema.get("type").and_then(Value::as_str))
+        self.schemas.iter().find_map(|schema| {
+            let declared = schema.get("type")?;
+            if let Some(names) = declared.as_array() {
+                let names = names.iter().filter_map(Value::as_str);
+                let mut names = names.filter(|name| *name != "null");
+                return names.next().filter(|_| names.next().is_none());
+            }
+            declared.as_str().filter(|name| *name != "null")
+        })
+    }
+
+    /// Returns a value that fits the position, to stand for one that is not known yet:
+    /// the default, else null where the value can be left out, else one of the declared
+    /// type. None when the schemas ask for no type, and for a text, which any text can
+    /// stand for.
+    pub fn stand_in(&self) -> Option<Value> {
+        if let Some(default) = self.keyword("default") {
+            return Some(default.clone());
+        }
+        if self.schemas.iter().any(|schema| takes_null(schema)) {
+            return Some(Value::Null);
+        }
+        if let Some(values) = self.keyword("enum").and_then(Value::as_array) {
+            return values.first().cloned();
+        }
+        let Some(json_type) = self.json_type() else {
+            let choices = self.keyword("oneOf").or_else(|| self.keyword("anyOf"))?;
+            let first = choices.as_array()?.first()?.as_object()?;
+            return Self::new([first]).stand_in();
+        };
+        // One is a size, a count and a port, and zero is often none of them.
+        let bound = |keyword: &str| self.keyword(keyword).and_then(Value::as_f64);
+        let least = bound("minimum").map_or(1.0, |least| least.max(1.0));
+        let number = bound("maximum").map_or(least, |most| most.min(least));
+        match json_type {
+            "boolean" => Some(false.into()),
+            "integer" => Some((number as i64).into()),
+            "number" => Some(number.into()),
+            "array" => Some(Value::Array(Vec::new())),
+            "object" => {
+                let required = self.schemas.iter().filter_map(|schema| {
+                    let names = schema.get("required")?.as_array()?;
+                    Some(names.iter().filter_map(Value::as_str))
+                });
+                let member = |name: &str| {
+                    let value = self.member(name).stand_in();
+                    (name.to_owned(), value.unwrap_or_else(|| name.into()))
+                };
+                Some(Value::Object(required.flatten().map(member).collect()))
+            }
+            _ => None,
+        }
     }
 
     /// Returns the path (`/member/0/...`) of the first part of `value` the schemas
@@ -361,6 +384,34 @@ impl<'a> ConfigurationPosition<'a> {
             _ => None,
         }
     }
+}
+
+/// The schemas in `schema` that apply where it does: each of `allOf`, and the one of
+/// `anyOf` or `oneOf` beside null, which is the form of a value that can be left out.
+fn also_applying(schema: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+    let of = |keyword| schema.get(keyword).and_then(Value::as_array);
+    let optional = ["anyOf", "oneOf"].into_iter().filter_map(move |keyword| {
+        let choices = of(keyword)?;
+        let mut others = choices.iter().filter(|choice| !is_null(choice));
+        let other = others.next()?;
+        (others.next().is_none() && choices.len() > 1).then_some(other)
+    });
+    let all = of("allOf").into_iter().flatten();
+    all.chain(optional).filter_map(Value::as_object)
+}
+
+fn is_null(schema: &Value) -> bool {
+    schema.get("type").and_then(Value::as_str) == Some("null")
+}
+
+/// Returns whether `schema` itself says that the value can be null.
+fn takes_null(schema: &Map<String, Value>) -> bool {
+    let of = |keyword| schema.get(keyword).and_then(Value::as_array);
+    of("type").is_some_and(|names| names.iter().any(|name| name == "null"))
+        || ["anyOf", "oneOf"]
+            .into_iter()
+            .filter_map(of)
+            .any(|choices| choices.iter().any(is_null))
 }
 
 impl ConfigurationConstraint {

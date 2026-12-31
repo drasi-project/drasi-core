@@ -15,21 +15,15 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
-use drasi_lib::test_support::lifecycle_contexts;
 
-use std::{
-    collections::VecDeque,
-    num::NonZeroUsize,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
 };
 
-use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::validate_reaction_completion;
 use drasi_lib::graph::*;
-use tokio::sync::mpsc;
 
 // A custom binary schema, unrelated to graph elements or query result rows.
 // Full/patch: [record-id, unsigned value big-endian u16]; partial: [record-id].
@@ -767,21 +761,13 @@ fn port(name: &str, direction: PortDirection, requirements: PipeRequirements) ->
 }
 
 #[test]
-fn port_negotiation_checks_directions_full_schema_and_both_requirements() {
-    let fifo = PipeCapabilities::volatile_bounded(NonZeroUsize::new(1).unwrap());
+fn port_negotiation_checks_directions_and_the_full_schema() {
     let output = port("out", PortDirection::Output, PipeRequirements::default());
     let input = port("in", PortDirection::Input, PipeRequirements::default());
-    assert!(validate_connection(&output, &input, &fifo).is_ok());
+    assert!(validate_connection(&output, &input).is_ok());
     assert!(matches!(
-        validate_connection(&input, &output, &fifo),
+        validate_connection(&input, &output),
         Err(ContractError::WrongPortDirection { .. })
-    ));
-    let non_fifo = PipeCapabilities::try_new([], None).unwrap();
-    assert!(matches!(
-        validate_connection(&output, &input, &non_fifo),
-        Err(ContractError::UnsupportedCapability {
-            capability: PipeCapability::FifoPerStream
-        })
     ));
     for schema in [
         descriptor_with("example.meter", 2, "meter-bin-v1", b"id:u8,value:u16be"),
@@ -795,29 +781,10 @@ fn port_negotiation_checks_directions_full_schema_and_both_requirements() {
             PipeRequirements::default(),
         );
         assert!(matches!(
-            validate_connection(&output, &other, &fifo),
+            validate_connection(&output, &other),
             Err(ContractError::SchemaMismatch { .. })
         ));
     }
-    for capability in [
-        PipeCapability::DurableAcceptance,
-        PipeCapability::ExplicitAcknowledgement,
-        PipeCapability::Replay,
-        PipeCapability::Transactions,
-        PipeCapability::ExactlyOnce,
-    ] {
-        let requirement = PipeRequirements::new([capability]);
-        assert!(matches!(
-            fifo.validate(&requirement),
-            Err(ContractError::UnsupportedCapability { capability: actual }) if actual == capability
-        ));
-        let required_output = port("out", PortDirection::Output, requirement.clone());
-        let required_input = port("in", PortDirection::Input, requirement);
-        assert!(validate_connection(&required_output, &input, &fifo).is_err());
-        assert!(validate_connection(&output, &required_input, &fifo).is_err());
-    }
-    assert_eq!(fifo.capacity().unwrap().get(), 1);
-    assert_eq!(fifo.supported().len(), 2);
     assert!(matches!(
         ComponentDescriptor::try_new(
             fixture_support::component_id(1017),
@@ -836,488 +803,18 @@ fn port_negotiation_checks_directions_full_schema_and_both_requirements() {
 }
 
 #[test]
-fn capability_claims_reject_missing_prerequisites() {
+fn accepted_reaction_never_upgrades_to_handled() {
     use PipeCapability::*;
-    for (supported, capability, requires) in [
-        (vec![Replay], Replay, DurableAcceptance),
-        (vec![Transactions], Transactions, ExplicitAcknowledgement),
-        (vec![ExactlyOnce], ExactlyOnce, DurableAcceptance),
-        (
-            vec![ExactlyOnce, DurableAcceptance],
-            ExactlyOnce,
-            ExplicitAcknowledgement,
-        ),
-        (
-            vec![ExactlyOnce, DurableAcceptance, ExplicitAcknowledgement],
-            ExactlyOnce,
-            Transactions,
-        ),
-    ] {
-        assert!(matches!(
-            PipeCapabilities::try_new(supported, None),
-            Err(ContractError::InvalidCapabilities { capability: c, requires: r })
-                if c == capability && r == requires
-        ));
-    }
-}
-
-// Subscriber fixtures implement actual state transitions; no default lifecycle stubs.
-struct Lifecycle {
-    descriptor: ComponentDescriptor,
-    running: bool,
-}
-
-impl Lifecycle {
-    fn new(id: ComponentId, ports: Vec<PortDescriptor>) -> Self {
-        Self {
-            descriptor: ComponentDescriptor::try_new(id, ports)
-                .expect("valid fixture component descriptor"),
-            running: false,
-        }
-    }
-
-    fn start(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.running, "already running");
-        self.running = true;
-        Ok(())
-    }
-
-    fn stop(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.running, "not running");
-        self.running = false;
-        Ok(())
-    }
-
-    fn require_running(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.running, "not running");
-        Ok(())
-    }
-}
-
-macro_rules! component_lifecycle {
-    ($component:ty) => {
-        #[async_trait]
-        impl Component for $component {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-            fn descriptor(&self) -> &ComponentDescriptor {
-                &self.lifecycle.descriptor
-            }
-            async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-                self.lifecycle.start()
-            }
-            async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-                self.lifecycle.stop()
-            }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-    };
-}
-
-struct CustomSource {
-    lifecycle: Lifecycle,
-    events: VecDeque<ChangeEnvelope>,
-}
-component_lifecycle!(CustomSource);
-
-#[async_trait]
-impl Source for CustomSource {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        self.lifecycle.require_running()?;
-        let port = PortId::try_new("out")?;
-        Ok(self.events.pop_front().map(|envelope| OutputEnvelope {
-            execution_context: Default::default(),
-            port,
-            envelope,
-        }))
-    }
-}
-
-struct CustomModel {
-    lifecycle: Lifecycle,
-    next_sequence: u64,
-}
-component_lifecycle!(CustomModel);
-
-#[async_trait]
-impl ContinuousModel for CustomModel {
-    async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        self.lifecycle.require_running()?;
-        anyhow::ensure!(input.port.as_str() == "in", "wrong port");
-        let annotated = input
-            .envelope
-            .append_context(entry("processed", ContextValue::Bool(true)))?;
-        let mut outputs = Vec::new();
-        for _ in annotated.changes().operations() {
-            let sequence = self.next_sequence;
-            self.next_sequence = sequence
-                .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("sequence exhausted"))?;
-            outputs.push(OutputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("out")?,
-                envelope: annotated.derive(
-                    EnvelopeId::try_new(
-                        "custom.transform",
-                        Bytes::copy_from_slice(&sequence.to_be_bytes()),
-                    )?,
-                    annotated.changes().clone(),
-                    SystemMetadata::new(stream("transform/out"), sequence),
-                ),
-            });
-        }
-        Ok(outputs)
-    }
-}
-
-struct CustomReaction {
-    lifecycle: Lifecycle,
-    completion: ReactionCompletion,
-    observed: Arc<AtomicUsize>,
-}
-component_lifecycle!(CustomReaction);
-
-#[async_trait]
-impl Reaction for CustomReaction {
-    fn completion(&self) -> ReactionCompletion {
-        self.completion
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.lifecycle.require_running()?;
-        anyhow::ensure!(input.port.as_str() == "in", "wrong port");
-        self.observed.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
-
-fn custom_reaction(
-    completion: ReactionCompletion,
-    observed: Arc<AtomicUsize>,
-) -> Box<dyn Reaction> {
-    Box::new(CustomReaction {
-        lifecycle: Lifecycle::new(
-            fixture_support::component_id(3),
-            vec![port("in", PortDirection::Input, PipeRequirements::default())],
-        ),
-        completion,
-        observed,
-    })
-}
-
-#[tokio::test]
-async fn external_stateful_components_are_object_safe_and_support_zero_one_many_outputs() {
-    let mut source: Box<dyn Source> = Box::new(CustomSource {
-        lifecycle: Lifecycle::new(
-            fixture_support::component_id(1),
-            vec![port("out", PortDirection::Output, PipeRequirements::default())],
-        ),
-        events: VecDeque::from([
-            envelope(0, vec![]),
-            envelope(1, vec![added(0)]),
-            envelope(2, vec![added(0), added(1)]),
-        ]),
-    });
-    let mut transform: Box<dyn ContinuousModel> = Box::new(CustomModel {
-        lifecycle: Lifecycle::new(
-            fixture_support::component_id(2),
-            vec![
-                port("in", PortDirection::Input, PipeRequirements::default()),
-                port("out", PortDirection::Output, PipeRequirements::default()),
-            ],
-        ),
-        next_sequence: 0,
-    });
-    let observed = Arc::new(AtomicUsize::new(0));
-    let mut reaction = custom_reaction(ReactionCompletion::Handled, observed.clone());
-    assert!(source.next().await.is_err());
-    source.start(&lifecycle_contexts::start()).await.unwrap();
-    transform.start(&lifecycle_contexts::start()).await.unwrap();
-    reaction.start(&lifecycle_contexts::start()).await.unwrap();
-    assert_eq!(
-        transform.descriptor().id(),
-        &fixture_support::component_id(2)
-    );
-    let mut next_sequence = 0;
-    for count in 0..3 {
-        let input = source.next().await.unwrap().unwrap();
-        let input_id = input.envelope.id().clone();
-        let outputs = transform
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in").unwrap(),
-                envelope: input.envelope,
-            })
-            .await
-            .unwrap();
-        assert_eq!(outputs.len(), count);
-        for output in outputs {
-            assert_eq!(output.envelope.system().stream().as_str(), "transform/out");
-            assert_eq!(output.envelope.system().sequence(), next_sequence);
-            next_sequence += 1;
-            assert_eq!(output.envelope.lineage().unwrap().envelope_id(), &input_id);
-            assert_eq!(output.envelope.context().len(), 1);
-            reaction
-                .handle(InputEnvelope {
-                    execution_context: Default::default(),
-                    port: PortId::try_new("in").unwrap(),
-                    envelope: output.envelope,
-                })
-                .await
-                .unwrap();
-        }
-    }
-    assert!(source.next().await.unwrap().is_none());
-    assert_eq!(observed.load(Ordering::SeqCst), 3);
-    source.stop(&lifecycle_contexts::stop()).await.unwrap();
-    transform.stop(&lifecycle_contexts::stop()).await.unwrap();
-    reaction.stop(&lifecycle_contexts::stop()).await.unwrap();
-    assert!(reaction
-        .handle(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").unwrap(),
-            envelope: envelope(9, vec![])
-        })
-        .await
-        .is_err());
-}
-
-#[tokio::test]
-async fn accepted_reaction_never_upgrades_to_handled_even_with_ack_capable_pipe() {
-    use PipeCapability::*;
-    let pipe = PipeCapabilities::try_new(
-        [
-            FifoPerStream,
-            DurableAcceptance,
-            ExplicitAcknowledgement,
-            Replay,
-            Transactions,
-            ExactlyOnce,
-        ],
-        NonZeroUsize::new(1),
-    )
-    .unwrap();
-    let accepted_count = Arc::new(AtomicUsize::new(0));
-    let handled_count = Arc::new(AtomicUsize::new(0));
-    let mut accepted = custom_reaction(ReactionCompletion::Accepted, accepted_count.clone());
-    let mut handled = custom_reaction(ReactionCompletion::Handled, handled_count.clone());
+    let (accepted, handled) = (ReactionCompletion::Accepted, ReactionCompletion::Handled);
     for required in [ExplicitAcknowledgement, Transactions, ExactlyOnce] {
         let requirements = PipeRequirements::new([required]);
-        assert!(pipe.validate(&requirements).is_ok());
         assert!(matches!(
-            validate_reaction_completion(accepted.completion(), &requirements),
+            validate_reaction_completion(accepted, &requirements),
             Err(ContractError::InsufficientReactionCompletion { actual: ReactionCompletion::Accepted, required: r }) if r == required
         ));
-        assert!(validate_reaction_completion(handled.completion(), &requirements).is_ok());
+        assert!(validate_reaction_completion(handled, &requirements).is_ok());
     }
-    assert!(
-        validate_reaction_completion(accepted.completion(), &PipeRequirements::default()).is_ok()
-    );
-    accepted.start(&lifecycle_contexts::start()).await.unwrap();
-    handled.start(&lifecycle_contexts::start()).await.unwrap();
-    for reaction in [&mut accepted, &mut handled] {
-        reaction
-            .handle(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in").unwrap(),
-                envelope: envelope(0, vec![added(0)]),
-            })
-            .await
-            .unwrap();
-        reaction.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
-    assert_eq!(accepted.completion(), ReactionCompletion::Accepted);
-    assert_eq!(handled.completion(), ReactionCompletion::Handled);
-    assert_eq!(accepted_count.load(Ordering::SeqCst), 1);
-    assert_eq!(handled_count.load(Ordering::SeqCst), 1);
-}
-
-struct TestAcknowledgement(Arc<AtomicUsize>);
-
-#[async_trait]
-impl Acknowledgement for TestAcknowledgement {
-    async fn complete(
-        self: Box<Self>,
-        outcome: HandlingOutcome,
-    ) -> std::result::Result<(), PipeError> {
-        if outcome == HandlingOutcome::Handled {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-        Ok(())
-    }
-}
-
-struct TestSender(mpsc::Sender<EnvelopeMessage>);
-
-#[async_trait]
-impl EnvelopeSender for TestSender {
-    async fn send_message(
-        &self,
-        message: EnvelopeMessage,
-    ) -> std::result::Result<EnqueueReceipt, SendFailure> {
-        let id = message.envelope.id().clone();
-        self.0
-            .send(message)
-            .await
-            .map_err(|error| SendFailure::new(error.0, PipeError::Closed))?;
-        Ok(EnqueueReceipt::new(id))
-    }
-}
-
-struct TestReceiver(mpsc::Receiver<EnvelopeMessage>);
-
-#[async_trait]
-impl EnvelopeReceiver for TestReceiver {
-    async fn receive(&mut self) -> std::result::Result<Option<Delivery>, PipeError> {
-        Ok(self
-            .0
-            .recv()
-            .await
-            .map(|message| Delivery::from_message(message, None)))
-    }
-}
-
-struct TestPipe {
-    capabilities: PipeCapabilities,
-    sender: Arc<dyn EnvelopeSender>,
-    receiver: Option<Box<dyn EnvelopeReceiver>>,
-}
-
-impl Pipe for TestPipe {
-    fn capabilities(&self) -> &PipeCapabilities {
-        &self.capabilities
-    }
-    fn sender(&self) -> Arc<dyn EnvelopeSender> {
-        self.sender.clone()
-    }
-    fn take_receiver(&mut self) -> std::result::Result<Box<dyn EnvelopeReceiver>, PipeError> {
-        self.receiver.take().ok_or(PipeError::ReceiverTaken)
-    }
-}
-
-#[tokio::test]
-async fn transport_acceptance_delivery_and_handling_ack_are_separate() {
-    let (tx, rx) = mpsc::channel(2);
-    let mut pipe: Box<dyn Pipe> = Box::new(TestPipe {
-        capabilities: PipeCapabilities::volatile_bounded(NonZeroUsize::new(2).unwrap()),
-        sender: Arc::new(TestSender(tx)),
-        receiver: Some(Box::new(TestReceiver(rx))),
-    });
-    assert_eq!(pipe.capabilities().capacity().unwrap().get(), 2);
-    let mut receiver = pipe.take_receiver().unwrap();
-    assert!(matches!(
-        pipe.take_receiver(),
-        Err(PipeError::ReceiverTaken)
-    ));
-    let sender = pipe.sender();
-    let first = ChangeEnvelope::new(
-        event_id(1),
-        changes(vec![]),
-        SystemMetadata::new(stream("source/out"), 1)
-            .with_timestamp(chrono::DateTime::from_timestamp(200, 0).unwrap()),
-    );
-    let second = ChangeEnvelope::new(
-        event_id(2),
-        changes(vec![]),
-        SystemMetadata::new(stream("source/out"), 2)
-            .with_timestamp(chrono::DateTime::from_timestamp(100, 0).unwrap()),
-    );
-    let handled = Arc::new(AtomicUsize::new(0));
-    assert_eq!(
-        sender.send(first.clone()).await.unwrap().envelope_id(),
-        first.id()
-    );
-    sender.send(second).await.unwrap();
-    assert_eq!(handled.load(Ordering::SeqCst), 0);
-    let delivery = receiver.receive().await.unwrap().unwrap();
-    assert_eq!(delivery.envelope().system().sequence(), 1);
-    let (received, _, acknowledgement) = delivery.into_parts();
-    assert!(acknowledgement.is_none());
-    assert!(Arc::ptr_eq(received.changes(), first.changes()));
-    assert_eq!(
-        receiver
-            .receive()
-            .await
-            .unwrap()
-            .unwrap()
-            .envelope()
-            .system()
-            .sequence(),
-        2
-    );
-    assert_eq!(handled.load(Ordering::SeqCst), 0);
-    // An explicit local delivery handle is not an envelope/context property.
-    let explicit = Delivery::new(
-        received.clone(),
-        Some(Box::new(TestAcknowledgement(handled.clone()))),
-    );
-    drop(Delivery::new(
-        received,
-        Some(Box::new(TestAcknowledgement(handled.clone()))),
-    ));
-    assert_eq!(handled.load(Ordering::SeqCst), 0);
-    explicit
-        .into_parts()
-        .2
-        .unwrap()
-        .complete(HandlingOutcome::Handled)
-        .await
-        .unwrap();
-    assert_eq!(handled.load(Ordering::SeqCst), 1);
-    drop(pipe);
-    drop(sender);
-    assert!(receiver.receive().await.unwrap().is_none());
-
-    let (tx, rx) = mpsc::channel(1);
-    drop(rx);
-    let failure = TestSender(tx).send(first.clone()).await.unwrap_err();
-    assert!(matches!(failure.error, PipeError::Closed));
-    assert!(Arc::ptr_eq(failure.envelope.changes(), first.changes()));
-}
-
-#[tokio::test]
-async fn blocked_sender_returns_closed_with_unaccepted_event_when_receiver_drops() {
-    let (tx, rx) = mpsc::channel(1);
-    let sender: Arc<dyn EnvelopeSender> = Arc::new(TestSender(tx));
-    let receiver: Box<dyn EnvelopeReceiver> = Box::new(TestReceiver(rx));
-    sender.send(envelope(0, vec![added(0)])).await.unwrap();
-    let waiting = envelope(1, vec![added(0)]);
-    let mut send = Box::pin(sender.send(waiting.clone()));
-    assert!(futures::poll!(send.as_mut()).is_pending());
-    drop(receiver);
-    let std::task::Poll::Ready(Err(failure)) = futures::poll!(send.as_mut()) else {
-        panic!("receiver closure must release a capacity-blocked sender");
-    };
-    assert!(matches!(failure.error, PipeError::Closed));
-    assert_eq!(failure.envelope.id(), waiting.id());
-    assert!(Arc::ptr_eq(failure.envelope.changes(), waiting.changes()));
-}
-
-#[tokio::test]
-async fn cancelling_waiting_receive_keeps_the_next_volatile_event_available() {
-    let (tx, rx) = mpsc::channel(1);
-    let sender: Arc<dyn EnvelopeSender> = Arc::new(TestSender(tx));
-    let mut receiver: Box<dyn EnvelopeReceiver> = Box::new(TestReceiver(rx));
-    let mut receive = Box::pin(receiver.receive());
-    assert!(futures::poll!(receive.as_mut()).is_pending());
-    drop(receive);
-    let event = envelope(1, vec![added(0)]);
-    sender.send(event.clone()).await.unwrap();
-    let delivered = receiver.receive().await.unwrap().unwrap();
-    assert_eq!(delivered.envelope().id(), event.id());
-    assert!(Arc::ptr_eq(delivered.envelope().changes(), event.changes()));
-    let mut receive = Box::pin(receiver.receive());
-    assert!(futures::poll!(receive.as_mut()).is_pending());
-    drop(sender);
-    assert!(matches!(
-        futures::poll!(receive.as_mut()),
-        std::task::Poll::Ready(Ok(None))
-    ));
+    assert!(validate_reaction_completion(accepted, &PipeRequirements::default()).is_ok());
 }
 
 #[test]
@@ -1327,11 +824,4 @@ fn public_data_and_trait_objects_are_send_and_sync() {
     assert_send_sync::<ChangeSet>();
     assert_send_sync::<ProcessingContext>();
     assert_send_sync::<dyn RecordValidator>();
-    assert_send_sync::<dyn ContinuousModel>();
-    assert_send_sync::<dyn Source>();
-    assert_send_sync::<dyn Reaction>();
-    assert_send_sync::<dyn Pipe>();
-    assert_send_sync::<dyn EnvelopeSender>();
-    assert_send_sync::<dyn EnvelopeReceiver>();
-    assert_send_sync::<dyn Acknowledgement>();
 }

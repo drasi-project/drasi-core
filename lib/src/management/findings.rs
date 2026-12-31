@@ -17,10 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::DesiredInstance;
-use crate::graph::{
-    ActivationCoupling, AwaitedPart, ComponentConstruction, ComponentId, ComponentRole, PortKind,
-    ResourceId,
-};
+use crate::graph::{AwaitedPart, ComponentConstruction, ComponentId, ComponentRole, ResourceId};
 use crate::status::{Cause, Problem};
 
 /// What waits in the graph as a request leaves it, and what the request
@@ -32,7 +29,13 @@ use crate::status::{Cause, Problem};
 /// holds, and only a wait for an absent part: [`Problem::NotInGraph`] at the
 /// name the components wait for, with [`crate::status::Fix::AddComponent`],
 /// or [`Problem::ResourceMissing`] at the component that waits, with
-/// [`crate::status::Fix::ProvideResource`]. A fault is never a finding: a
+/// [`crate::status::Fix::ProvideResource`], or [`Problem::NeedNotMet`] or
+/// [`Problem::DoesNotFit`] there, with [`crate::status::Fix::ChangeDefinition`], or
+/// [`Problem::PluginMissing`] there, with [`crate::status::Fix::RegisterPlugin`]. When the
+/// component goes on with the object that it has until its new settings get what they need,
+/// the entry is [`Problem::UpdateWaits`] with that problem in it, and holds back nothing. A
+/// fault is
+/// never a finding: a
 /// refused request is [`crate::DrasiError::Refused`].
 ///
 /// `will_wait` is the list of what needs fixing that the graph will have
@@ -50,17 +53,19 @@ pub struct Findings {
     pub makes: Vec<Cause>,
     /// The waits the graph had before the request and no longer has.
     pub clears: Vec<Cause>,
+    /// What is allowed and holds nothing back, and is probably not what the author of
+    /// the definition wants, in the graph as the request leaves it.
+    pub warnings: Vec<super::Warning>,
 }
 
 impl Findings {
-    /// The findings of a request that changes `before` into `after`.
-    pub(crate) fn between(before: &DesiredInstance, after: &DesiredInstance) -> Self {
-        Self::from_waits(findings(before), findings(after))
-    }
-
     /// The findings of a request, from the waits `was` before it and
     /// `will_wait` after it.
-    pub(crate) fn from_waits(was: Vec<Cause>, will_wait: Vec<Cause>) -> Self {
+    pub(crate) fn from_waits(
+        was: Vec<Cause>,
+        will_wait: Vec<Cause>,
+        warnings: Vec<super::Warning>,
+    ) -> Self {
         let makes = will_wait
             .iter()
             .filter(|cause| !was.contains(cause))
@@ -75,17 +80,22 @@ impl Findings {
             will_wait,
             makes,
             clears,
+            warnings,
         }
     }
 }
 
 /// A component of the configuration, or a name a component waits for that
-/// no component has. Ordered as the list of what needs fixing orders them.
+/// no component has.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Component(ComponentId),
     Missing(String),
 }
+
+/// The needs of each component that the definition or a resource of it does not meet, as
+/// [`Problem::NeedNotMet`], and its plugin when that is not installed.
+pub(crate) type UnmetNeeds = BTreeMap<ComponentId, Vec<Problem>>;
 
 /// The waits of `desired`, as the list of what needs fixing gives them
 /// (`lib/spec/graph_topology.qnt`, V2; `lib/spec/component_state.qnt`,
@@ -94,16 +104,20 @@ enum Part {
 /// A component bound to a resource that has no entry, or that depends on
 /// one, or whose scope lacks a secret store or an identity provider its kind
 /// requires, cannot be built: it has "resource missing" for each such
-/// resource.
-/// A component whose entry names an absent producer, bootstrap provider or
-/// pipe store cannot start: the absent producer or provider is "not in the
-/// graph", and the absent pipe store "resource missing" at the component.
-/// A component that reads one that cannot be built waits too, and so does
-/// one that reads, across a connection whose policy is
-/// [`ActivationCoupling::RequiresRunning`], one that cannot start (the
-/// difference `lib/spec/component_state.qnt` lists). Each entry holds back
-/// every component that waits for it, directly or through others.
-pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
+/// resource. Nor can one with a need in `unmet`.
+/// A component whose entry names an absent producer or bootstrap provider
+/// cannot start: the absent component is "not in the graph". Nor can one start
+/// that names an OUT port which its producer does not have.
+/// A producer that is in the graph blocks nothing (W3), so an entry holds back only the
+/// component that waits for the part.
+///
+/// The components of `go_on` have an object that works until the new one can be built, so
+/// what the new one waits for holds nothing back.
+pub(crate) fn findings(
+    desired: &DesiredInstance,
+    unmet: &UnmetNeeds,
+    go_on: &BTreeSet<ComponentId>,
+) -> Vec<Cause> {
     let topology = &desired.topology;
     let components: BTreeMap<&ComponentId, &crate::graph::DesiredComponent> = topology
         .components
@@ -111,8 +125,7 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
         .map(|component| (component.descriptor.id(), component))
         .collect();
     // The components the list of what needs fixing names: sources,
-    // continuous models and reactions, without a query's own scheduled
-    // source.
+    // continuous models and reactions.
     let public: BTreeMap<&ComponentId, &str> = topology
         .components
         .iter()
@@ -120,11 +133,6 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
             matches!(
                 component.role,
                 ComponentRole::Source | ComponentRole::ContinuousModel | ComponentRole::Reaction
-            ) && !matches!(
-                &component.construction,
-                ComponentConstruction::Factory(specification)
-                    if specification.implementation.name.as_ref()
-                        == crate::graph::QUERY_SCHEDULED_KIND
             )
         })
         .map(|component| (component.descriptor.id(), component.name.as_str()))
@@ -144,8 +152,10 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
     let mut problems: BTreeMap<&ComponentId, Vec<Problem>> = BTreeMap::new();
     let mut unbuilt: BTreeSet<&ComponentId> = BTreeSet::new();
     let mut blocked: BTreeSet<&ComponentId> = BTreeSet::new();
+    let mut updates_wait = Vec::new();
     for (id, component) in &components {
         let mut own = Vec::new();
+        let mut absent = Vec::new();
         for resource in needed_resources(desired, id, component) {
             if is_unready(
                 &resource,
@@ -154,33 +164,36 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
                 &mut unready,
                 &mut BTreeSet::new(),
             ) {
-                unbuilt.insert(*id);
-                own.push(Problem::ResourceMissing {
+                absent.push(Problem::ResourceMissing {
                     resource: crate::lib_core::api::state::resource_name(&resource),
                 });
             }
         }
+        absent.extend(unmet.get(*id).into_iter().flatten().cloned());
+        if let Some(name) = public.get(*id).filter(|_| go_on.contains(*id)) {
+            updates_wait.extend(absent.into_iter().map(|on| {
+                let problem = Problem::UpdateWaits { on: Box::new(on) };
+                Cause::new((*name).to_owned(), problem, Vec::new())
+            }));
+        } else if !absent.is_empty() {
+            unbuilt.insert(*id);
+            own.extend(absent);
+        }
         if let Some(parts) = awaited.get(*id) {
             for part in parts {
-                let resource = match part {
-                    AwaitedPart::Build(resource) => {
-                        unbuilt.insert(*id);
-                        resource
-                    }
-                    AwaitedPart::Resource(resource) => {
-                        blocked.insert(*id);
-                        resource
-                    }
-                    AwaitedPart::Component(_) => {
-                        blocked.insert(*id);
-                        continue;
-                    }
-                };
-                let problem = Problem::ResourceMissing {
-                    resource: crate::lib_core::api::state::resource_name(resource),
-                };
-                if !own.contains(&problem) {
-                    own.push(problem);
+                blocked.insert(*id);
+                if let AwaitedPart::Port {
+                    producer,
+                    port,
+                    reason,
+                } = part
+                {
+                    let name = components.get(producer).map(|it| it.name.to_string());
+                    own.push(Problem::DoesNotFit {
+                        producer: name.unwrap_or_else(|| producer.to_string()),
+                        port: port.clone(),
+                        cause: reason.clone(),
+                    });
                 }
             }
         }
@@ -189,68 +202,13 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
         }
     }
 
-    // The data connections, without those from a bootstrap port, and
-    // whether each requires its producer to run.
-    let connections: Vec<(&ComponentId, &ComponentId, bool)> = topology
-        .relationships
-        .iter()
-        .filter(|relationship| {
-            !components
-                .get(&relationship.definition.from.component)
-                .and_then(|producer| {
-                    producer
-                        .descriptor
-                        .ports()
-                        .iter()
-                        .find(|port| port.id() == &relationship.definition.from.port)
-                })
-                .is_some_and(|port| port.kind() == PortKind::Bootstrap)
-        })
-        .map(|relationship| {
-            (
-                &relationship.definition.from.component,
-                &relationship.definition.to.component,
-                relationship.policy.activation == ActivationCoupling::RequiresRunning,
-            )
-        })
-        .chain(
-            topology
-                .subscriptions
-                .iter()
-                .map(|(from, to)| (from, to, false)),
-        )
-        .collect();
-
-    // The components that do not run: those that wait of their own, and
-    // each reader of one that cannot be built, or of one that cannot start
-    // across a connection that requires it to run.
-    let mut held: BTreeSet<&ComponentId> = unbuilt.union(&blocked).copied().collect();
-    loop {
-        let more: Vec<&ComponentId> = connections
-            .iter()
-            .filter(|(producer, subscriber, requires)| {
-                held.contains(producer)
-                    && (unbuilt.contains(producer) || *requires)
-                    && !held.contains(subscriber)
-            })
-            .map(|(_, subscriber, _)| *subscriber)
-            .collect();
-        if more.is_empty() {
-            break;
-        }
-        held.extend(more);
-    }
+    // The components that do not run.
+    let held: BTreeSet<&ComponentId> = unbuilt.union(&blocked).copied().collect();
 
     // `waitsFor`: what each component that does not run waits for.
     let mut waits: BTreeMap<&ComponentId, BTreeSet<Part>> = BTreeMap::new();
     for id in public.keys().filter(|id| held.contains(*id)) {
-        let mut parts: BTreeSet<Part> = connections
-            .iter()
-            .filter(|(producer, subscriber, _)| {
-                subscriber == id && public.contains_key(producer) && held.contains(producer)
-            })
-            .map(|(producer, _, _)| Part::Component((*producer).clone()))
-            .collect();
+        let mut parts: BTreeSet<Part> = BTreeSet::new();
         for part in awaited.get(*id).into_iter().flatten() {
             if let AwaitedPart::Component(name) = part {
                 match by_name.get(name.as_str()) {
@@ -295,20 +253,18 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
             }
         }
     }
-    causes
+    let causes = causes
         .into_iter()
-        .map(|((root, _), (problem, holds_back))| Cause {
-            component: match root {
+        .map(|((root, _), (problem, holds_back))| {
+            let component = match root {
                 Part::Component(id) => public
                     .get(&id)
                     .map_or_else(|| id.to_string(), |name| (*name).to_owned()),
                 Part::Missing(name) => name,
-            },
-            fix: problem.fix(),
-            problem,
-            holds_back: holds_back.into_iter().collect(),
-        })
-        .collect()
+            };
+            Cause::new(component, problem, holds_back.into_iter().collect())
+        });
+    Cause::in_order(causes.chain(updates_wait))
 }
 
 /// Whether `resource` has no entry, or depends on one that has none:
@@ -342,6 +298,31 @@ fn is_unready(
 
 /// The resources the component `id` is bound to: those its specification
 /// names and those generated for it, with every resource they depend on.
+/// The resources that each component cannot be built without and that the graph does not
+/// have (T2). An object that has one of them is disposed before it is released (P6).
+pub(crate) fn unmet_resources(
+    desired: &DesiredInstance,
+) -> BTreeMap<ComponentId, BTreeSet<ResourceId>> {
+    let topology = &desired.topology;
+    let resources = topology.resources.iter().map(|resource| &resource.id);
+    let present: BTreeSet<&ResourceId> = resources.collect();
+    let mut unready = BTreeMap::new();
+    let mut unmet = BTreeMap::new();
+    for component in &topology.components {
+        let id = component.descriptor.id();
+        let mut its = needed_resources(desired, id, component);
+        its.retain(|resource| {
+            let depends = &topology.resource_dependencies;
+            let seen = &mut BTreeSet::new();
+            is_unready(resource, &present, depends, &mut unready, seen)
+        });
+        if !its.is_empty() {
+            unmet.insert(id.clone(), its);
+        }
+    }
+    unmet
+}
+
 fn needed_resources(
     desired: &DesiredInstance,
     id: &ComponentId,
@@ -363,6 +344,8 @@ fn needed_resources(
                 .cloned(),
         );
     }
+    // Every component of a logged graph is in the store of the log (M1).
+    needed.extend(topology.log.iter().map(|log| log.store.clone()));
     let mut next: Vec<ResourceId> = needed.iter().cloned().collect();
     while let Some(resource) = next.pop() {
         for dependency in topology

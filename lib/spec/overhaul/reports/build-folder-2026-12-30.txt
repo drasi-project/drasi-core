@@ -1,0 +1,52 @@
+entries left in deps: 2110557 (listing took 31 s)
+by kind:
+    2087054  .rcgu.o (object file of one code unit)
+      10477  .d
+       8950  .rmeta
+       2563  .rlib
+       1225  program (no extension)
+        281  .dylib
+          7  .txt
+by crate (files, distinct build hashes):
+     148295    148  drasi_lib
+      97976     93  management
+      72384     83  drasi_host_sdk
+      70194    129  drasi_plugin_sdk
+      67593    113  drasi_contracts
+      51595     70  reconciliation
+      51083     70  queries
+      45709     71  graph
+      45707     70  observability
+      45707     70  pipes
+      44942     71  telemetry_scope
+      44427     70  lifecycle
+      43907     66  recovery
+      41843     58  transactions
+      24382     33  drasi_config_store_redb
+      23171     57  drasi_state_store_rocksdb
+      22706     75  drasi_core
+      19943     83  drasi_instance_host
+      19741     74  drasi_query_common
+      18338     69  drasi_core_types
+      18207     36  handled_branch_latency
+      17007     49  drasi_mysql_common
+      16649     29  drasi_graph_runner
+      15927     57  drasi_network_common
+      15920     24  persistent_output
+by day of last change (sample of 1 in 40):
+  12-13   320040
+  12-14   377640
+  12-15   342280
+  12-19    40360
+  12-20   570320
+  12-21   141480
+  12-30   318400
+size by kind, GB (from the sample):
+    288.7  .rcgu.o (object file of one code unit)
+    122.5  program (no extension)
+     46.9  .rlib
+     10.6  .rmeta
+      0.7  .dylib
+      0.0  .d
+
+[exited with code 0]

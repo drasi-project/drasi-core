@@ -15,1066 +15,173 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
-use fixture_support::FixtureGraphBuilderExt as _;
+use fixture_support::scripted_instance::{called, entered, settle, started, state, DEFINITION};
+use fixture_support::{wait_status, SOURCE};
 
-use async_trait::async_trait;
-use drasi_core::models::{ElementMetadata, ElementReference, SourceChange};
+use drasi_contracts::contract::{Change, Error, Node};
 use drasi_lib::graph::*;
-use std::{
-    collections::BTreeMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
-    },
-    time::Duration,
-};
-use tokio::sync::{mpsc, Notify};
+use drasi_lib::{DrasiError, DrasiLib, Entry};
+use drasi_scripted_components::{Gate, Hook, Script, Scripts};
+use std::time::Duration;
 
-fn id(value: &str) -> ComponentId {
-    fixture_support::component_id(match value {
-        "invalid" => 1,
-        "upstream" => 2,
-        "downstream" => 3,
-        "source" => 4,
-        "output" => 5,
-        "unrelated" => 6,
-        "component" => 7,
-        "first" => 8,
-        "second" => 9,
-        "query" => 10,
-        "reaction" => 11,
-        "failing" => 12,
-        "pending" => 13,
-        "model" => 14,
-        "existing" => 15,
-        "broken" => 16,
-        "healthy" => 17,
-        other => panic!("missing explicit fixture component ID for {other}"),
-    })
-}
+const EMPTY: &str = "version: 1";
 
-fn port(value: &str) -> PortId {
-    PortId::try_new(value).unwrap()
-}
-
-fn stream(value: &str) -> StreamId {
-    StreamId::try_new(value).unwrap()
-}
-
-fn descriptor(name: &str, input: bool, output: bool) -> ComponentDescriptor {
-    let mut ports = Vec::new();
-    for (enabled, name, direction) in
-        [(input, "in", PortDirection::Input), (output, "out", PortDirection::Output)]
-    {
-        if enabled {
-            ports.push(PortDescriptor::new(
-                port(name),
-                direction,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            ));
-        }
-    }
-    ComponentDescriptor::try_new(id(name), ports).unwrap()
-}
-
-struct TestService {
-    descriptor: ComponentDescriptor,
-    starts: Arc<AtomicUsize>,
-    fail: bool,
-}
-
-impl TestService {
-    fn new(name: &str, starts: Arc<AtomicUsize>) -> Self {
-        Self {
-            descriptor: descriptor(name, false, false),
-            starts,
-            fail: false,
-        }
-    }
-}
-
-#[async_trait]
-impl Component for TestService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        if self.fail {
-            anyhow::bail!("injected startup failure");
-        }
-        self.starts.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Service for TestService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-fn service(name: &str) -> ComponentAddition {
-    ComponentAddition::new(
-        ComponentName::try_new(name).unwrap(),
-        ConstructedComponent::service(Box::new(TestService::new(
-            name,
-            Arc::new(AtomicUsize::new(0)),
-        ))),
-    )
-}
-
+/// Only a fault of the request refuses it. What the new component does afterwards is in its
+/// state, and changes nothing for the others.
 #[tokio::test]
-async fn addition_reports_only_graph_rejection_and_waits_report_node_failures() {
-    let mut graph = Graph::empty("additions").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let mut invalid = service("invalid");
-        invalid.definition.role = ComponentRole::Source;
-        let invalid = control.add_component(invalid).await.unwrap();
-        assert!(invalid.wait_created().await.is_err());
-        assert_eq!(
-            invalid.observed().unwrap().failure.unwrap().phase,
-            FailurePhase::Validation
-        );
-        assert!(control.add_component(service("invalid")).await.is_err());
-        assert!(control
-            .desired_snapshot()
-            .nodes
-            .iter()
-            .any(|node| node.descriptor.id() == &id("invalid")));
-
-        let mut failing = TestService::new("failing", Arc::new(AtomicUsize::new(0)));
-        failing.fail = true;
-        let failing = control
-            .add_component(ComponentAddition::new(
-                ComponentName::try_new("failing").unwrap(),
-                ConstructedComponent::service(Box::new(failing)),
-            ))
-            .await
-            .unwrap();
-        assert!(failing.wait_started().await.is_err());
-        assert_eq!(
-            failing.observed().unwrap().failure.unwrap().phase,
-            FailurePhase::Activation
-        );
-        let healthy = control.add_component(service("healthy")).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), healthy.wait_started())
-            .await
-            .unwrap()
-            .unwrap();
-        healthy.stop().await.unwrap();
-        healthy.wait_started().await.unwrap();
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-struct PendingFactory {
-    descriptor: FactoryDescriptor,
-    entered: Arc<Notify>,
-}
-
-#[async_trait]
-impl ComponentFactory for PendingFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        _: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        self.entered.notify_one();
-        std::future::pending().await
-    }
-}
-
-#[tokio::test]
-async fn pending_construction_does_not_block_additions_and_can_be_stopped() {
-    let mut graph = Graph::empty("pending").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let entered = Arc::new(Notify::new());
-    let implementation = ImplementationIdentity::try_new("test.service/pending", "1").unwrap();
-    let factory = Arc::new(PendingFactory {
-        descriptor: FactoryDescriptor {
-            implementation: implementation.clone(),
-            role: ComponentRole::Service,
-            configuration_version: 1,
-            configuration: ConfigurationSchema::default(),
-            dependencies: BTreeMap::new(),
-        },
-        entered: entered.clone(),
-    });
-    let specification = ComponentSpecification {
-        descriptor: descriptor("pending", false, false),
-        role: ComponentRole::Service,
-        completion: None,
-        implementation,
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::new(),
-    };
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let pending = control
-            .add_component(ComponentAddition::from_specification(
-                ComponentName::try_new("pending").unwrap(),
-                specification,
-                factory,
-            ))
-            .await
-            .unwrap();
-        entered.notified().await;
-        let healthy = tokio::time::timeout(
-            Duration::from_secs(2),
-            control.add_component(service("unrelated")),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        healthy.wait_started().await.unwrap();
-        assert_eq!(
-            pending.observed().unwrap().realization,
-            RealizationState::Creating
-        );
-        tokio::time::timeout(Duration::from_secs(2), pending.stop())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(pending.wait_created().await.is_err());
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-#[tokio::test]
-async fn readiness_autostart_waits_for_connected_downstream_not_unrelated_components() {
-    let upstream_starts = Arc::new(AtomicUsize::new(0));
-    let mut graph = Graph::empty("readiness").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let upstream = control
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new("upstream").unwrap(),
-                    ConstructedComponent::service(Box::new(TestService::new(
-                        "upstream",
-                        upstream_starts.clone(),
-                    ))),
-                )
-                .require_downstream_ready(),
-            )
-            .await
-            .unwrap();
-        let downstream = control
-            .add_component(service("downstream").auto_start(false))
-            .await
-            .unwrap();
-        let unrelated = control
-            .add_component(service("unrelated").auto_start(false))
-            .await
-            .unwrap();
-        upstream.wait_created().await.unwrap();
-        downstream.wait_created().await.unwrap();
-        unrelated.wait_created().await.unwrap();
-        control
-            .set_subscriptions(vec![(id("upstream"), id("downstream"))])
-            .await
-            .unwrap();
-        assert_eq!(upstream_starts.load(Ordering::SeqCst), 0);
-        unrelated.control().unwrap().ready().unwrap();
-        assert_eq!(upstream_starts.load(Ordering::SeqCst), 0);
-        downstream.start().await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), upstream.wait_started())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(upstream_starts.load(Ordering::SeqCst), 1);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-struct Recorder(mpsc::UnboundedSender<PeerMessage>);
-
-#[async_trait]
-impl ControlHandler for Recorder {
-    async fn on_message(&self, message: PeerMessage, _: ComponentControl) -> anyhow::Result<()> {
-        self.0.send(message)?;
-        Ok(())
-    }
-}
-
-struct InputSource {
-    descriptor: ComponentDescriptor,
-    input: mpsc::Receiver<OutputEnvelope>,
-    control: Arc<Mutex<Option<ComponentControl>>>,
-    produced: Arc<AtomicUsize>,
-    progressed: Arc<Notify>,
-}
-
-#[async_trait]
-impl Component for InputSource {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn bind_control(&mut self, control: ComponentControl) {
-        *self.control.lock().unwrap() = Some(control);
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Source for InputSource {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        let result = self.input.recv().await;
-        if result.is_some() {
-            self.produced.fetch_add(1, Ordering::SeqCst);
-            self.progressed.notify_one();
-        }
-        Ok(result)
-    }
-}
-
-struct BlockedReaction {
-    descriptor: ComponentDescriptor,
-    entered: Arc<Notify>,
-    handler: Arc<Recorder>,
-}
-
-#[async_trait]
-impl Component for BlockedReaction {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn control_handler(&self) -> Option<Arc<dyn ControlHandler>> {
-        Some(self.handler.clone())
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Reaction for BlockedReaction {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
-        self.entered.notify_one();
-        std::future::pending().await
-    }
-}
-
-fn event(sequence: u64) -> OutputEnvelope {
-    OutputEnvelope {
-        execution_context: Default::default(),
-        port: port("out"),
-        envelope: GraphChangeCodec::encode_change(
-            SourceChange::Delete {
-                metadata: ElementMetadata {
-                    reference: ElementReference::new("source", &sequence.to_string()),
-                    labels: Arc::from([]),
-                    effective_from: sequence,
-                },
-            },
-            stream("source/out"),
-            sequence,
-            None,
-        )
-        .unwrap(),
-    }
-}
-
-#[tokio::test]
-async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handler() {
-    let (input, receiver) = mpsc::channel(3);
-    let (received, mut messages) = mpsc::unbounded_channel();
-    let source_control = Arc::new(Mutex::new(None));
-    let produced = Arc::new(AtomicUsize::new(0));
-    let progressed = Arc::new(Notify::new());
-    let entered = Arc::new(Notify::new());
-    let mut graph = Graph::builder("out-of-band")
-        .fixture_source(Box::new(InputSource {
-            descriptor: descriptor("source", false, true),
-            input: receiver,
-            control: source_control.clone(),
-            produced: produced.clone(),
-            progressed: progressed.clone(),
-        }))
-        .fixture_reaction(Box::new(BlockedReaction {
-            descriptor: descriptor("output", true, false),
-            entered: entered.clone(),
-            handler: Arc::new(Recorder(received)),
-        }))
-        .fixture_service(Box::new(TestService::new(
-            "unrelated",
-            Arc::new(AtomicUsize::new(0)),
-        )))
-        .bind_stream(
-            Endpoint::new(id("source"), port("out")),
-            stream("source/out"),
-        )
-        .connect(
-            EdgeDefinition::new(
-                Endpoint::new(id("source"), port("out")),
-                Endpoint::new(id("output"), port("in")),
-            ),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .build()
-        .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        control
-            .start_components(GraphRevision(1), GraphSelection::All)
-            .await
-            .unwrap();
-        input.send(event(1)).await.unwrap();
-        entered.notified().await;
-        input.send(event(2)).await.unwrap();
-        input.send(event(3)).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while produced.load(Ordering::SeqCst) < 3 {
-                progressed.notified().await;
-            }
-        })
-        .await
-        .unwrap();
-        let sender = source_control.lock().unwrap().clone().unwrap();
-        assert!(sender
-            .notify_neighbor(&id("unrelated"), ControlNotification::Available)
-            .is_err());
-        sender
-            .notify_downstream(ControlNotification::Unavailable {
-                reason: "connection lost while data is blocked".into(),
-            })
-            .unwrap();
-        let notification = tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                let message = messages.recv().await.unwrap();
-                if matches!(
-                    message.notification,
-                    ControlNotification::Unavailable { .. }
-                ) {
-                    break message;
-                }
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(notification.from, id("source"));
-        assert_eq!(produced.load(Ordering::SeqCst), 3);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-#[tokio::test]
-async fn removing_and_readding_an_id_invalidates_old_component_and_control_handles() {
-    let mut graph = Graph::empty("generation").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let original = control.add_component(service("component")).await.unwrap();
-        original.wait_started().await.unwrap();
-        let old_sender = original.control().unwrap();
-        original.stop().await.unwrap();
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveComponents {
-                    selection: GraphSelection::Exact(vec![id("component")]),
-                    policy: RemovalPolicy::Reject,
-                }],
-            )
-            .await
-            .unwrap();
-        assert!(
-            control
-                .reconcile(preview, TopologyBindings::default())
-                .await
-                .unwrap()
-                .committed
-        );
-        let replacement = control.add_component(service("component")).await.unwrap();
-        replacement.wait_started().await.unwrap();
-        assert_ne!(original.generation(), replacement.generation());
-        assert!(matches!(
-            original.wait_started().await,
-            Err(GraphError::StaleGeneration)
-        ));
-        assert!(matches!(
-            original.stop().await,
-            Err(GraphError::StaleGeneration)
-        ));
-        assert!(old_sender.ready().is_err());
-        assert_eq!(
-            replacement.observed().unwrap().lifecycle,
-            ComponentLifecycle::Running
-        );
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-struct Passthrough {
-    descriptor: ComponentDescriptor,
-}
-
-#[async_trait]
-impl Component for Passthrough {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl ContinuousModel for Passthrough {
-    async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        let sequence = input.envelope.system().sequence();
-        let envelope = GraphChangeCodec::encode_change(
-            SourceChange::Delete {
-                metadata: ElementMetadata {
-                    reference: ElementReference::new("model", &sequence.to_string()),
-                    labels: Arc::from([]),
-                    effective_from: sequence,
-                },
-            },
-            stream("model/out"),
-            sequence,
-            None,
-        )?;
-        Ok(vec![OutputEnvelope {
-            execution_context: Default::default(),
-            port: port("out"),
-            envelope,
-        }])
-    }
-}
-
-struct CountingReaction {
-    descriptor: ComponentDescriptor,
-    output: mpsc::UnboundedSender<u64>,
-}
-
-#[async_trait]
-impl Component for CountingReaction {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Reaction for CountingReaction {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.output.send(input.envelope.system().sequence())?;
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn individual_source_continuous_model_reaction_additions_can_be_connected_incrementally() {
-    let (input, receiver) = mpsc::channel(2);
-    let (output, mut results) = mpsc::unbounded_channel();
-    let mut graph = Graph::empty("incremental").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let source = control
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new("source").unwrap(),
-                    ConstructedComponent::source(Box::new(InputSource {
-                        descriptor: descriptor("source", false, true),
-                        input: receiver,
-                        control: Arc::new(Mutex::new(None)),
-                        produced: Arc::new(AtomicUsize::new(0)),
-                        progressed: Arc::new(Notify::new()),
-                    })),
-                )
-                .bind_stream(port("out"), stream("source/out"))
-                .require_downstream_ready(),
-            )
-            .await
-            .unwrap();
-        let model = control
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new("model").unwrap(),
-                    ConstructedComponent::continuous_model(Box::new(Passthrough {
-                        descriptor: descriptor("model", true, true),
-                    })),
-                )
-                .bind_stream(port("out"), stream("model/out"))
-                .require_downstream_ready(),
-            )
-            .await
-            .unwrap();
-        let reaction = control
-            .add_component(ComponentAddition::new(
-                ComponentName::try_new("output").unwrap(),
-                ConstructedComponent::reaction(Box::new(CountingReaction {
-                    descriptor: descriptor("output", true, false),
-                    output,
-                })),
-            ))
-            .await
-            .unwrap();
-        for (from, to) in [("source", "model"), ("model", "output")] {
-            let report = control
-                .connect(
-                    EdgeDefinition::new(
-                        Endpoint::new(id(from), port("out")),
-                        Endpoint::new(id(to), port("in")),
-                    ),
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                    RelationshipPolicy::default(),
-                )
-                .await
-                .unwrap();
-            assert!(report.committed, "{report:?}");
-        }
-        tokio::time::timeout(Duration::from_secs(2), async {
-            source.wait_started().await.unwrap();
-            model.wait_started().await.unwrap();
-            reaction.wait_started().await.unwrap();
-        })
-        .await
-        .unwrap();
-        input.send(event(1)).await.unwrap();
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(2), results.recv())
-                .await
-                .unwrap(),
-            Some(1),
-        );
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-struct ConfirmedService(TestService);
-
-#[async_trait]
-impl Component for ConfirmedService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        self.0.descriptor()
-    }
-    fn requires_readiness_confirmation(&self) -> bool {
-        true
-    }
-    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        self.0.start(context).await
-    }
-    async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-        self.0.stop(context).await
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Service for ConfirmedService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-#[tokio::test]
-async fn startup_wait_requires_actual_readiness_and_resets_on_a_new_start() {
-    let mut graph = Graph::empty("confirmed-start").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let component = control
-            .add_component(ComponentAddition::new(
-                ComponentName::try_new("component").unwrap(),
-                ConstructedComponent::service(Box::new(ConfirmedService(TestService::new(
-                    "component",
-                    Arc::new(AtomicUsize::new(0)),
-                )))),
-            ))
-            .await
-            .unwrap();
-        let mut changes = control.subscribe_observed();
-        changes
-            .wait_for(|state| {
-                state.components[&id("component")].lifecycle == ComponentLifecycle::Starting
-            })
-            .await
-            .unwrap();
-        assert!(!component.observed().unwrap().started);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), component.wait_started())
-                .await
-                .is_err()
-        );
-        component.control().unwrap().ready().unwrap();
-        component.wait_started().await.unwrap();
-        component.stop().await.unwrap();
-        component.wait_started().await.unwrap();
-        let (started, ()) = tokio::join!(component.start(), async {
-            changes
-                .wait_for(|state| {
-                    let node = &state.components[&id("component")];
-                    node.lifecycle == ComponentLifecycle::Starting && !node.started
-                })
-                .await
-                .unwrap();
-            component.control().unwrap().ready().unwrap();
-        });
-        started.unwrap();
-        assert_eq!(
-            component.observed().unwrap().lifecycle,
-            ComponentLifecycle::Running
-        );
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-struct CountCleanup(Arc<AtomicUsize>);
-
-#[async_trait]
-impl ResourceCleanup for CountCleanup {
-    async fn shutdown(&self) -> anyhow::Result<()> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
-
-fn resource_spec(name: &str, ownership: ResourceOwnership) -> ResourceSpecification {
-    ResourceSpecification {
-        id: ResourceId::try_new(name).unwrap(),
-        purpose: ResourcePurpose::State,
-        ownership,
-        binding: Arc::from(name),
-    }
-}
-
-#[tokio::test]
-async fn rejected_addition_retains_cleanup_and_never_shuts_down_existing_or_borrowed_resources() {
-    let existing_cleanup = Arc::new(AtomicUsize::new(0));
-    let incoming_cleanup = Arc::new(AtomicUsize::new(0));
-    let borrowed_cleanup = Arc::new(AtomicUsize::new(0));
-    let existing = ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
-        .with_cleanup(Arc::new(CountCleanup(existing_cleanup.clone())));
-    let mut graph = Graph::builder("rejection")
-        .fixture_service(Box::new(TestService::new(
-            "existing",
-            Arc::new(AtomicUsize::new(0)),
-        )))
-        .declare_resource(resource_spec("existing-store", ResourceOwnership::Graph))
-        .unwrap()
-        .provide_resource(
-            ResourceId::try_new("existing-store").unwrap(),
-            existing.clone(),
-        )
-        .unwrap()
-        .build()
-        .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let rejected = service("existing")
-            .with_resource(
-                resource_spec("new", ResourceOwnership::Graph),
-                ResourceHandle::new(ResourcePurpose::State, Arc::new(2usize))
-                    .with_cleanup(Arc::new(CountCleanup(incoming_cleanup.clone()))),
-            )
-            .with_resource(
-                resource_spec("same-existing-instance", ResourceOwnership::Graph),
-                existing,
-            )
-            .with_resource(
-                resource_spec("borrowed", ResourceOwnership::Borrowed),
-                ResourceHandle::new(ResourcePurpose::State, Arc::new(3usize))
-                    .with_cleanup(Arc::new(CountCleanup(borrowed_cleanup.clone()))),
-            );
-        assert!(matches!(
-            control.add_component(rejected).await,
-            Err(GraphError::AdditionRejected { .. })
-        ));
-        assert_eq!(existing_cleanup.load(Ordering::SeqCst), 0);
-        assert_eq!(incoming_cleanup.load(Ordering::SeqCst), 0);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.unwrap();
-    assert_eq!(existing_cleanup.load(Ordering::SeqCst), 1);
-    assert_eq!(incoming_cleanup.load(Ordering::SeqCst), 1);
-    assert_eq!(borrowed_cleanup.load(Ordering::SeqCst), 0);
-    graph.dispose().await.unwrap();
-    assert_eq!(incoming_cleanup.load(Ordering::SeqCst), 1);
-}
-
-#[derive(Default)]
-struct GatedRejectedCleanup {
-    entered: Notify,
-    release: Notify,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl ResourceCleanup for GatedRejectedCleanup {
-    async fn shutdown(&self) -> anyhow::Result<()> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.entered.notify_one();
-        self.release.notified().await;
-        Ok(())
-    }
-}
-
-async fn cancelled_rejected_disposal_retains_the_original_cleanup() {
-    let cleanup = Arc::new(GatedRejectedCleanup::default());
-    let mut graph = Graph::builder("retained-rejection-cleanup")
-        .fixture_service(Box::new(TestService::new("existing", Arc::default())))
-        .build()
-        .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, rejected) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let addition = service("existing").with_resource(
-            resource_spec("rejected-store", ResourceOwnership::Graph),
-            ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
-                .with_cleanup(cleanup.clone()),
-        );
-        let rejected = match control.add_component(addition).await {
-            Err(GraphError::AdditionRejected { addition, .. }) => addition,
-            result => panic!("expected ownership-retaining rejection: {result:?}"),
-        };
-        control.cancel();
-        rejected
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    tokio::select! {
-        result = graph.dispose() => panic!("cleanup finished without release: {result:?}"),
-        _ = cleanup.entered.notified() => {}
-    }
-    assert_eq!(cleanup.calls.load(Ordering::SeqCst), 1);
-    assert!(
-        rejected.take().await.is_none(),
-        "cannot return ownership while cleanup is active"
+async fn addition_reports_only_graph_rejection_and_waits_report_node_failures() -> anyhow::Result<()>
+{
+    let scripts = Scripts::new();
+    let core = started(&scripts, EMPTY).await?;
+    // The object of `invalid` cannot be built, and the request is accepted.
+    scripts
+        .script("invalid")
+        .fail_next(Hook::Build, Error::permanent("not a source"));
+    core.add_source("invalid", Entry::kind(SOURCE)).await?;
+    wait_status(&core, "invalid", LifecycleState::CreationFailed).await;
+    let failure = core.component("invalid").await?.failure;
+    assert_eq!(
+        failure.map(|failure| failure.phase),
+        Some(FailurePhase::Creation)
     );
-    cleanup.release.notify_one();
-    graph.dispose().await.unwrap();
-    graph.dispose().await.unwrap();
-    assert_eq!(cleanup.calls.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        core.add_source("invalid", Entry::kind(SOURCE)).await,
+        Err(DrasiError::NameTaken { .. })
+    ));
+    assert!(core.component_entry("invalid").is_ok());
+
+    scripts
+        .script("failing")
+        .fail_next(Hook::Start, Error::permanent("injected startup failure"));
+    core.add_source("failing", Entry::kind(SOURCE)).await?;
+    wait_status(&core, "failing", LifecycleState::Failed).await;
+    let failure = core.component("failing").await?.failure;
+    assert_eq!(
+        failure.map(|failure| failure.phase),
+        Some(FailurePhase::Activation)
+    );
+
+    core.add_source("healthy", Entry::kind(SOURCE)).await?;
+    wait_status(&core, "healthy", LifecycleState::Running).await;
+    core.stop_component("healthy").await?;
+    core.start_component("healthy").await?;
+    assert_eq!(scripts.script("healthy").objects().len(), 1);
+    core.shutdown().await.result?;
+    Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn rejected_disposal_cancellation_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        cancelled_rejected_disposal_retains_the_original_cleanup(),
-    )
+/// `initialize` of `pending` does not return. Another component is added and starts
+/// meanwhile.
+async fn pending_construction(scripts: &Scripts) -> anyhow::Result<(DrasiLib, Script, Gate)> {
+    let pending = scripts.script("pending");
+    let gate = pending.hold(Hook::Initialize);
+    let core = started(scripts, EMPTY).await?;
+    core.add_source("pending", Entry::kind(SOURCE)).await?;
+    entered(&gate).await?;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        core.add_source("unrelated", Entry::kind(SOURCE)).await?;
+        wait_status(&core, "unrelated", LifecycleState::Running).await;
+        anyhow::Ok(())
+    })
     .await
-    .unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn rejected_disposal_cancellation_multi_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        cancelled_rejected_disposal_retains_the_original_cleanup(),
-    )
-    .await
-    .unwrap();
+    .expect("another component waited for `pending`")?;
+    assert_eq!(state(&core, "pending").await?, LifecycleState::Creating);
+    Ok((core, pending, gate))
 }
 
 #[tokio::test]
-async fn connecting_deferred_components_does_not_start_them_before_explicit_activation() {
-    let (_input, receiver) = mpsc::channel(1);
-    let (output, _) = mpsc::unbounded_channel();
-    let mut graph = Graph::empty("deferred").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let source = control
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new("source").unwrap(),
-                    ConstructedComponent::source(Box::new(InputSource {
-                        descriptor: descriptor("source", false, true),
-                        input: receiver,
-                        control: Arc::new(Mutex::new(None)),
-                        produced: Arc::new(AtomicUsize::new(0)),
-                        progressed: Arc::new(Notify::new()),
-                    })),
-                )
-                .bind_stream(port("out"), stream("source/out"))
-                .defer_activation(),
-            )
-            .await
-            .unwrap();
-        let reaction = control
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new("output").unwrap(),
-                    ConstructedComponent::reaction(Box::new(CountingReaction {
-                        descriptor: descriptor("output", true, false),
-                        output,
-                    })),
-                )
-                .defer_activation(),
-            )
-            .await
-            .unwrap();
-        control
-            .connect(
-                EdgeDefinition::new(
-                    Endpoint::new(id("source"), port("out")),
-                    Endpoint::new(id("output"), port("in")),
-                ),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-                RelationshipPolicy::default(),
-            )
-            .await
-            .unwrap()
-            .ensure_committed()
-            .expect("desired topology committed");
-        assert!(!source.observed().unwrap().started);
-        assert!(!reaction.observed().unwrap().started);
-        assert_eq!(
-            source.observed().unwrap().lifecycle,
-            ComponentLifecycle::Stopped
-        );
-        control
-            .start_components(control.desired_snapshot().revision, GraphSelection::All)
-            .await
-            .unwrap();
-        source.wait_started().await.unwrap();
-        reaction.wait_started().await.unwrap();
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
+async fn pending_construction_does_not_block_additions() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let (core, pending, gate) = pending_construction(&scripts).await?;
+    gate.release();
+    wait_status(&core, "pending", LifecycleState::Running).await;
+    assert_eq!(pending.objects().len(), 1);
+    core.shutdown().await.result?;
+    Ok(())
 }
 
+/// A stop request there calls no hook, and says that the component is not to run (P9).
 #[tokio::test]
-async fn an_unresolved_factory_does_not_block_unrelated_changes() {
-    let mut graph = Graph::empty("missing-factory").unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let broken = ComponentAddition {
-            definition: DesiredComponent {
-                name: ComponentName::try_new("broken").unwrap(),
-                descriptor: descriptor("broken", false, false),
-                role: ComponentRole::Service,
-                completion: None,
-                streams: BTreeMap::new(),
-                lifecycle: LifecyclePolicy::default(),
-                input_merge: InputMergePolicy::default(),
-                construction: ComponentConstruction::Factory(ComponentSpecification {
-                    descriptor: descriptor("broken", false, false),
-                    role: ComponentRole::Service,
-                    completion: None,
-                    implementation: ImplementationIdentity::try_new("test.service/missing", "1")
-                        .unwrap(),
-                    configuration_version: 1,
-                    configuration: BTreeMap::new(),
-                    dependencies: BTreeMap::new(),
-                }),
-            },
-            resources: Vec::new(),
-            bindings: TopologyBindings::default(),
-        };
-        let broken = control.add_component(broken).await.unwrap();
-        let observed = broken.observed().unwrap();
-        assert_eq!(observed.realization, RealizationState::Pending);
-        assert!(observed.build_deferred());
-        assert!(observed.failure.is_none());
-        assert_eq!(
-            observed.waiting_for,
-            vec![DependencyWait::Factory {
-                implementation: ImplementationIdentity::try_new("test.service/missing", "1")
-                    .unwrap(),
-            }]
-        );
-        let healthy = control
-            .add_component(service("healthy").auto_start(false))
-            .await
-            .unwrap();
-        healthy.wait_created().await.unwrap();
-        for component in ["healthy", "broken"] {
-            let preview = control
-                .preview(
-                    control.desired_snapshot().revision,
-                    vec![DesiredMutation::RemoveComponents {
-                        selection: GraphSelection::Exact(vec![id(component)]),
-                        policy: RemovalPolicy::Reject,
-                    }],
-                )
-                .await
-                .unwrap();
-            assert!(
-                control
-                    .reconcile(preview, TopologyBindings::default())
-                    .await
-                    .unwrap()
-                    .committed
-            );
-        }
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
+async fn pending_construction_does_not_block_additions_and_can_be_stopped() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let (core, pending, gate) = pending_construction(&scripts).await?;
+    tokio::time::timeout(Duration::from_secs(2), core.stop_component("pending"))
+        .await
+        .expect("the stop waited for `pending`")?;
+    gate.release();
+    settle(&core).await?;
+    core.remove_component("unrelated").await?;
+    settle(&core).await?;
+    assert_eq!(pending.count(Hook::Start), 0);
+    let info = core.component("pending").await?;
+    assert_eq!(info.state, LifecycleState::Stopped);
+    assert!(info.failure.is_none());
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// `orders` is removed and comes again. What the first object was given to push with is
+/// refused, and changes nothing at the second one.
+#[tokio::test]
+async fn removing_and_readding_an_id_invalidates_old_component_and_control_handles(
+) -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let orders = scripts.script("orders");
+    let core = started(&scripts, DEFINITION).await?;
+    let old = orders.outputs().await.map_err(anyhow::Error::msg)?;
+    let order = || Change::insert(Node::new("Order", "1"));
+    old.push("out", order()).await.map_err(anyhow::Error::msg)?;
+    core.stop_component("orders").await?;
+    core.remove_component("orders").await?;
+    settle(&core).await?;
+    assert!(matches!(
+        core.start_component("orders").await,
+        Err(DrasiError::NotFound { .. })
+    ));
+    let gone = scripts.script("orders").objects();
+
+    core.add_source("orders", Entry::kind(SOURCE)).await?;
+    settle(&core).await?;
+    wait_status(&core, "orders", LifecycleState::Running).await;
+    called(&orders, Hook::Run, 2).await?;
+    assert_ne!(orders.objects().last(), gone.last());
+    assert!(old.push("out", order()).await.is_err());
+    let new = orders.outputs().await.map_err(anyhow::Error::msg)?;
+    new.push("out", order()).await.map_err(anyhow::Error::msg)?;
+    assert_eq!(state(&core, "orders").await?, LifecycleState::Running);
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// `orders` and `email` are not to run. They are connected, and that starts none of them.
+#[tokio::test]
+async fn connecting_deferred_components_does_not_start_them_before_explicit_activation(
+) -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let deferred = "
+version: 1
+sources:
+  orders: { kind: test.source/scripted, autoStart: false }
+reactions:
+  email: { kind: test.reaction/scripted, bootstrap: none, autoStart: false }
+";
+    let core = started(&scripts, deferred).await?;
+    let update = core.update_component("email", |entry| entry.input("orders"));
+    update.await?;
+    settle(&core).await?;
+    let (orders, email) = (
+        core.component("orders").await?,
+        core.component("email").await?,
+    );
+    assert_eq!(email.dependencies, [orders.id]);
+    for name in ["orders", "email"] {
+        assert_eq!(state(&core, name).await?, LifecycleState::Stopped, "{name}");
+        assert_eq!(scripts.script(name).count(Hook::Start), 0, "{name}");
+    }
+    for name in ["orders", "email"] {
+        core.start_component(name).await?;
+        assert_eq!(state(&core, name).await?, LifecycleState::Running, "{name}");
+    }
+    core.shutdown().await.result?;
+    Ok(())
 }

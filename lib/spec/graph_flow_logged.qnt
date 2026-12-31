@@ -10,7 +10,7 @@
 // `component_state`, and every step of the data is an action of `lcg`. The
 // model adds only what joins them. `graph_flow.qnt` does the same for a
 // graph that logs none of its data, and this model keeps its rules G1 to G4,
-// G7 and G9. It differs where `disk` makes a difference: what a new object
+// G7, G9 and G10. It differs where `disk` makes a difference: what a new object
 // of a component begins with, what a removal does, and a crash.
 //
 // The rules LG1 to LG6 are what the rules of the two models give when they
@@ -41,7 +41,8 @@
 //   `disk` has it, and each new object goes on from there (LG2). A component
 //   whose beginning `disk` does not have begins again, with the same epoch.
 //   No operation in progress, no failure on record and no count of retries
-//   outlives the crash.
+//   outlives the crash. A component that has its place on `disk` keeps it. One
+//   that has none waits until each of its senders is built again (G10).
 // - LG5 (an assumption). The definition is not on the line of writes. Which
 //   components are in the graph, which are to run, and each switch as the
 //   user set it are kept by the configuration store at once. A crash takes
@@ -67,7 +68,7 @@
 //
 // Bounds: the instances have two or three components, one or two changes of
 // a source, `disk` at most one step behind, at most two requests, one
-// failure, one command and one crash. Each buffer keeps the size of its
+// failure, two commands and one crash. Each buffer keeps the size of its
 // definition (`mcg`, rules S8 and S9, are not joined here).
 module graph_flow_logged {
   const N: int                                // the components are 0 to N - 1
@@ -127,9 +128,12 @@ module graph_flow_logged {
     // error (S3), until the error ends, the object of the component is gone
     // or the process crashes.
     errors: Set[int],
-    // For the checks only: the components that got a new object and went
-    // on, how often the graph erased the data of a component, and the
-    // commands and crashes so far.
+    // For the checks only: the components whose last command was a stop, the
+    // components that took their place while a sender had no object (G10),
+    // the components that got a new object and went on, how often the graph
+    // erased the data of a component, and the commands and crashes so far.
+    stopped: Set[int],
+    early: Set[int],
     wentOn: Set[int],
     erasures: int,
     commands: int,
@@ -196,6 +200,16 @@ module graph_flow_logged {
     val y = F::restarted(x, c)
     { ...y, phase: y.phase.set(c, if (F::isSource(c)) "Ready" else "New") }
   }
+  // G10, as in `graph_flow`: a component that does not load from its inputs
+  // waits for the object of each of its senders before it takes its place on
+  // any of them. After a crash no component has an object (LG4).
+  def withoutAnObject(c: int): Set[int] = F::sendersOf(c).filter(d => not(g.live.contains(d)))
+  def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()
+  // What can still happen by itself in the flow, `disk` aside. This is
+  // `F::busy`, asked about the flow without the two steps that wait under
+  // G10, as in `graph_flow`.
+  def busyFlow: bool = F::busy({ ...F::w, phase: ALL.mapBy(c =>
+    if (waitsForAnObject(c) and (F::canBegin(F::w, c) or F::canFinishLoad(F::w, c))) "Waiting" else F::w.phase.get(c)) })
 
   // ------------------------------------------------------------------
   // The steps
@@ -204,8 +218,8 @@ module graph_flow_logged {
   action init = all {
     L::init,
     F::init,
-    g' = { on: ALL.exclude(OFF_AT_FIRST), live: Set(), born: ALL.mapBy(c => 0), errors: Set(), wentOn: Set(),
-           erasures: 0, commands: 0, crashes: 0 },
+    g' = { on: ALL.exclude(OFF_AT_FIRST), live: Set(), born: ALL.mapBy(c => 0), errors: Set(), stopped: Set(),
+           early: Set(), wentOn: Set(), erasures: 0, commands: 0, crashes: 0 },
   }
 
   // LG6: the graph fails a component that is in error. It calls `stop` with
@@ -281,11 +295,40 @@ module graph_flow_logged {
     all { REQUESTS.contains("shutdown"), L::requestShutdown },
   }
 
+  // For the checks: a component that takes its place on a sender that has no
+  // object is noted.
+  def notedEarly(c: int): Joint =
+    if (F::sendersOf(c).exists(d => not(comp(d).object))) { ...g, early: g.early.union(Set(c)) } else g
+  // G10: the steps `begin` and `finishLoad` of `lcg`, for a component that
+  // does not wait for the object of a sender.
+  action begin = {
+    nondet c = ALL.oneOf()
+    all {
+      not(waitsForAnObject(c)), F::canBegin(F::w, c), F::mayTakeItsPlace(c),
+      F::logged(F::after(F::w, F::begun(F::w, c)), F::noting("early", F::aheadOfDisk(c))),
+      g' = notedEarly(c),
+    }
+  }
+  action finishLoad = {
+    nondet c = ALL.oneOf()
+    all {
+      not(waitsForAnObject(c)), F::canFinishLoad(F::w, c), not(FROM_PROVIDER.contains(c)) or F::mayTakeItsPlace(c),
+      F::logged(F::after(F::w, F::loaded(F::w, c)),
+        F::noting("early", FROM_PROVIDER.contains(c) and F::aheadOfDisk(c))),
+      g' = notedEarly(c),
+    }
+  }
+
   // The steps of the data: those of `lcg`, without its commands, its
   // failures, its crash, its start by a person and its changes of a size.
+  // Two of them wait under G10.
   action dataStep = any {
-    F::create, F::take, F::process, F::hold, F::begin, F::openStreams, F::finishLoad, F::restart,
-    F::finishDrain, F::tick, diskStep,
+    all {
+      any { F::create, F::take, F::process, F::hold, F::openStreams, F::restart, F::finishDrain, F::tick, diskStep },
+      g' = g,
+    },
+    begin,
+    finishLoad,
   }
 
   // G3, F2, LG5: a command sets the switch of a component of the graph, in
@@ -298,9 +341,11 @@ module graph_flow_logged {
       g.commands < MAX_COMMANDS,
       COMMANDS.contains(what),
       comp(c).state != L::NotInGraph,
-      if (what == "start") not(g.on.contains(c)) else g.on.contains(c),
+      // F2: a stop is valid while a drain runs too, and it ends the drain at once.
+      if (what == "start") not(g.on.contains(c)) else (g.on.contains(c) or (what == "stop" and flow(c) == "Draining")),
       g' = { ...g,
         on: if (what == "start") g.on.union(Set(c)) else g.on.exclude(Set(c)),
+        stopped: if (what == "stop") g.stopped.union(Set(c)) else g.stopped.exclude(Set(c)),
         commands: g.commands + 1 },
       if (runs(c)) F::logged(F::after(F::w, notCounted(F::w, F::commanded(F::w, c, what))), F::notes)
       else F::inMemory(F::w, F::notes),
@@ -340,7 +385,7 @@ module graph_flow_logged {
     if (not(inStep)) any { follow, all { diskStep, L::s' = L::s, g' = g } }
     else any {
       all { any { stateStep, request }, F::inMemory(F::w, F::notes), g' = g },
-      all { dataStep, L::s' = L::s, g' = g },
+      all { dataStep, L::s' = L::s },
       command,
     },
   }
@@ -357,6 +402,11 @@ module graph_flow_logged {
     (flow(c) == "On") == (runs(c) and g.on.contains(c)),
     flow(c) == "Draining" implies (runs(c) or comp(c).state == L::Stopping),
   })
+
+  // [F2] A stop has its effect at once, also while a drain runs. A component
+  // that is Running and whose last command was a stop has its switch
+  // off, also after a crash.
+  val aComponentThatTheUserStoppedIsOff = g.stopped.forall(c => runs(c) implies flow(c) == "Off")
 
   // [LG1] Every rule of the flow that is a rule of both graphs holds, with
   // the states of `component_state` in the place of the commands and the
@@ -378,7 +428,8 @@ module graph_flow_logged {
   // [LG1, LG4] Every property of `component_state` holds while data flows,
   // and after a crash.
   val theRulesOfTheStatesHold = and {
-    L::documentedTransitions, L::hooksOnlyWhereValid, L::initializationFailureOnlyFromCreating,
+    L::documentedTransitions, L::onlyAChangeOfAHostFailsAtRest,
+    L::hooksOnlyWhereValid, L::initializationFailureOnlyFromCreating,
     L::stateMatchesObject, L::stoppedCanStart, L::blockedWaitsForInput, L::activeHasItsInputs,
     L::failureIsShown, L::damagedObjectNeverStarted, L::retiringNeverActive, L::retriesWithinLimit,
     L::savedStateKeptUntilRemoval, L::resourceOutlivesObjects, L::shutdownLeavesNoObject,
@@ -452,7 +503,7 @@ module graph_flow_logged {
     (L::s.before.get(c) == L::Stopping and comp(c).state != L::Stopping) implies flow(c) != "Draining")
 
   // Nothing more can happen in the flow by itself, and `disk` has all.
-  def flowIsBusy: bool = F::busy(F::w) or F::line != [] or not(F::allAccepted(F::disk, F::accepted))
+  def flowIsBusy: bool = busyFlow or F::line != [] or not(F::allAccepted(F::disk, F::accepted))
 
   // [G7, L1, L3, L4] The flow never stops by itself. Whenever nothing more
   // can happen in the flow by itself, `disk` has every step, no drain is
@@ -479,6 +530,37 @@ module graph_flow_logged {
     F::above(c).exists(d => hasANamedCause(d)),
   })
 
+  // [G10] A component that does not load from its inputs takes its place on
+  // them only when each of its senders has an object, also after a crash. A
+  // component that loads from its inputs could never take it before: each
+  // sender must run to give its state (B2, A7).
+  val aPlaceIsTakenOnlyWhenEachSenderHasAnObject = g.early == Set() and ALL.forall(c =>
+    (F::fromInputs(c) and F::w.phase.get(c) == "Loading") implies withoutAnObject(c) == Set())
+
+  // [G10, LG4] The first object of a component restarts no reader: before
+  // the component has begun, no reader has a place on it. This holds in the
+  // graph as `disk` has it too, so a crash brings no such place back.
+  val theFirstObjectOfASenderRestartsNoReader = CONNECTIONS.forall(k => and {
+    F::w.epoch.get(k._1) >= 1 or (not(F::w.placed.contains(k)) and not(F::w.lost.contains(k))),
+    F::disk.epoch.get(k._1) >= 1 or (not(F::disk.placed.contains(k)) and not(F::disk.lost.contains(k))),
+  })
+
+  // The component is Running with its switch on, and waits under G10.
+  def waitsToBegin(c: int): bool = and {
+    runs(c), flow(c) == "On", F::w.phase.get(c) != "Ready", not(F::inError(F::w, c)), waitsForAnObject(c) }
+
+  // [G7, G10] The graph names the cause of a wait for an object. When nothing
+  // more can happen by itself and a component waits for the object of a
+  // sender, each sender without an object has a cause that the graph names.
+  val aWaitForAnObjectHasThatSenderAsItsCause = atRest implies ALL.forall(c =>
+    waitsToBegin(c) implies withoutAnObject(c).forall(d => hasANamedCause(d)))
+
+  // [S1, G10] The notice goes on down the graph, also while a component waits
+  // for the object of a sender. The check of `lcg` with this name says
+  // nothing about such a moment: there a component that can begin is busy.
+  val theNoticeGoesOnAlsoDuringAWaitForAnObject =
+    busyFlow or ALL.forall(r => F::sendersOf(r).forall(s => F::w.since.get(s) == -1) or F::w.since.get(r) != -1)
+
   def allRun: bool = ALL.forall(c => runs(c))
   def allDone: bool = ALL.forall(c => F::upToDate(F::w, c))
 
@@ -498,7 +580,9 @@ module graph_flow_logged {
     aComponentWithoutAnObjectHasReadNothing, aComponentThatLeftTheGraphHoldsNoPlace, aNewObjectGoesOn,
     theFlowNeverStopsByItself, everyWaitHasACauseThatTheGraphNames, theGraphGetsItsData, noDrainIsStuck,
     stopReturnsOnlyAfterTheDrain, theFlowHasTheBeginningOfEachObject,
-    aComponentThatFailedForItsErrorIsNamed, onlyARequestOfTheUserEndsAnError,
+    aComponentThatFailedForItsErrorIsNamed, onlyARequestOfTheUserEndsAnError, aComponentThatTheUserStoppedIsOff,
+    aPlaceIsTakenOnlyWhenEachSenderHasAnObject, theFirstObjectOfASenderRestartsNoReader,
+    aWaitForAnObjectHasThatSenderAsItsCause, theNoticeGoesOnAlsoDuringAWaitForAnObject,
   }
 
   // ------------------------------------------------------------------
@@ -519,7 +603,7 @@ module graph_flow_logged {
         },
         F::inMemory(F::w, F::notes), g' = g,
       },
-      all { dataStep, L::s' = L::s, g' = g },
+      all { dataStep, L::s' = L::s },
     }
 
   def quiet: bool = inStep and not(flowIsBusy) and not(L::changing)
@@ -590,10 +674,28 @@ module graph_flow_logged {
   val noFollowingWaitsForDisk = not(not(inStep) and AHEAD > 0 and F::line.length() == AHEAD)
   // G4, L2. A drain goes on while `disk` is behind.
   val noDrainWhileDiskIsBehind = not(ALL.exists(c => flow(c) == "Draining") and F::line != [])
+  // F2. A stop ends a drain: a component is Running and stopped, and it has not
+  // processed a record that was logged before the drain was asked for.
+  val noStopEndsADrain = not(ALL.exists(c => g.stopped.contains(c) and runs(c) and F::inputsOf(c).exists(k =>
+    if (F::w.placed.contains(k) and F::w.done.get(k) < F::end(F::w, F::portOf(k)))
+      F::recordOf(F::w, k, F::w.done.get(k) + 1).at < F::w.drainAt.get(c)
+    else false)))
   // G2, S1. A reader is Running with its switch on and waits for a sender
   // that does not run.
   val noReaderWaitsForASender =
     not(inStep and ALL.exists(r => runs(r) and flow(r) == "On" and F::w.mode.get(r) == "Held"))
+  // G10. A component is Running and waits for the object of a sender.
+  val noReaderWaitsForTheObjectOfASender = not(inStep and ALL.exists(c => waitsToBegin(c)))
+  // G10, LG4. The same after a crash.
+  val noReaderWaitsForTheObjectOfASenderAfterACrash =
+    not(inStep and g.crashes >= 1 and ALL.exists(c => waitsToBegin(c)))
+  // G10. A wait for an object ends. The last step of a state gave a sender
+  // its first object. Its reader was Running before that step, so it waited,
+  // and now it has its place.
+  val noWaitForAnObjectEnds =
+    not(inStep and g.crashes == 0 and CONNECTIONS.exists(k => and {
+      not(F::fromInputs(k._3)), runs(k._3), F::w.placed.contains(k), F::w.epoch.get(k._1) == 1,
+      L::s.before.get(k._1) == L::Creating, comp(k._1).object }))
   // The work is done after a stop and a start.
   val noWorkIsDoneAfterAStopAndAStart = not(inStep and L::s.requests >= 2 and allRun and allDone and F::line == [])
   // The work is done after a failure.
@@ -644,6 +746,23 @@ module graph_flow_logged_stop {
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2), AHEAD = 1, REACTIONS = Set(1),
     AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0, MAX_CRASHES = 1
+  ).*
+}
+
+// The same pair. The user gives up to two commands for a switch: a drain or a
+// stop. So a stop can come while a drain runs. The process can crash once.
+// check: graph_flow_logged_drain_stop invariant allTheRulesHold holds
+// check: graph_flow_logged_drain_stop temporal onlyStepsOfTheStatesOrACrash holds
+// check: graph_flow_logged_drain_stop temporal everyStopReturns holds
+// check: graph_flow_logged_drain_stop temporal theGraphComesToRest holds
+// check: graph_flow_logged_drain_stop temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: graph_flow_logged_drain_stop invariant noStopEndsADrain violated -- witness: `email` drains, the user stops it, and a record from before the drain is still to process
+module graph_flow_logged_drain_stop {
+  import graph_flow_logged(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2), AHEAD = 1, REACTIONS = Set(1),
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set("drain", "stop"), MAX_COMMANDS = 2, MAX_CRASHES = 1
   ).*
 }
 
@@ -710,6 +829,28 @@ module graph_flow_logged_chain {
   import graph_flow_logged(
     N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(),
     WINDOW = 0, CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1), AHEAD = 1, REACTIONS = Set(2),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0, MAX_CRASHES = 1
+  ).*
+}
+
+// `orders` (0) is read by `audit` (1), which starts empty (B1), and by
+// `email` (2), a reaction that starts from a bootstrap provider (B3). `disk`
+// may be one step behind. The components are added, and the process can
+// crash once at any moment: also while a reader waits for the object of
+// `orders`, and before `disk` has the beginning of `orders`.
+// check: graph_flow_logged_empty_readers invariant allTheRulesHold holds
+// check: graph_flow_logged_empty_readers temporal everyStopReturns holds
+// check: graph_flow_logged_empty_readers temporal theGraphComesToRest holds
+// check: graph_flow_logged_empty_readers temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: graph_flow_logged_empty_readers invariant noReaderWaitsForTheObjectOfASender violated -- witness: `audit` is Running before `orders` has an object, and reads nothing
+// check: graph_flow_logged_empty_readers invariant noReaderWaitsForTheObjectOfASenderAfterACrash violated -- witness: after the crash `audit` waits until `orders` is built again
+// check: graph_flow_logged_empty_readers invariant noWaitForAnObjectEnds violated -- witness: `orders` gets its first object, and `audit` takes its place
+// check: graph_flow_logged_empty_readers invariant noWorkIsDoneAfterACrash violated -- witness
+module graph_flow_logged_empty_readers {
+  import graph_flow_logged(
+    N = 3, CONNECTIONS = Set((0, 0, 1), (0, 0, 2)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(1), FROM_PROVIDER = Set(2), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1), AHEAD = 1, REACTIONS = Set(2),
     AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 0, MAX_FAULTS = 0,
     REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0, MAX_CRASHES = 1
   ).*

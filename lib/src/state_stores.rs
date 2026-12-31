@@ -15,13 +15,16 @@
 //! # Query storage
 //!
 //! A query keeps its indexes, checkpoints, outbox and live results in a
-//! state store. [`StateStoreRef`] on a query selects it:
+//! state store. The `stateStore` of its entry names it
+//! ([`crate::Query::state_store`]): a store that the definition declares, or
+//! `memory`, the default, which keeps everything in the process. A store that
+//! the definition declares as `drasi.state-store/application` is the one that
+//! the program gives under that name with
+//! [`crate::builder::DrasiLibBuilder::with_state_store`].
 //!
-//! - **Inline memory** (`kind: drasi.state-store/memory`, the default): volatile in-process
-//!   indexes owned by the query. `enableArchive` keeps element history.
-//! - **Named**: a state store registered on the instance under that name
-//!   with [`crate::builder::DrasiLibBuilder::with_state_store`] or
-//!   [`crate::builder::DrasiLibBuilder::with_default_state_store`].
+//! That is so in a memory graph. In a logged graph no component has a store of its own:
+//! `graph` names the one store of the graph, and its log has the data of every component. A
+//! store that can keep a log says so with [`StateStore::graph_log_store`].
 //!
 //! State stores are static-only plugins: a state store plugin (for example
 //! `drasi_state_store_rocksdb::provider::plugin()`) publishes a factory that
@@ -36,38 +39,24 @@
 //! A query on a persistent store publishes its results atomically with its
 //! input; the store must prove that shared transaction.
 //!
-//! The `stateStore` setting of a query, in its two forms:
-//!
-//! ```yaml
-//! stateStore: rocks        # a registered state store
-//! ```
-//!
-//! ```yaml
-//! stateStore:
-//!   kind: drasi.state-store/memory
-//!   enableArchive: true
-//! ```
-//!
 //! ```no_run
 //! use drasi_state_store_rocksdb::{
 //!     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 //! };
+//! use drasi_continuous_model_query::continuous_query::ContinuousQuery;
 //! use drasi_lib::{DrasiLib, Query};
 //! use std::sync::Arc;
 //!
-//! # async fn example(
-//! #     factories: drasi_lib::graph::FactoryRegistry,
-//! # ) -> anyhow::Result<()> {
+//! # async fn example() -> anyhow::Result<()> {
 //! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
 //! let store = RocksDbGraphStateStore::new(
 //!     "/data/drasi",
 //!     RocksIndexOptions::new(false, false, budget),
 //! );
-//! // `factories` registers the query plugin's `drasi.continuous-model/query` kind.
 //! // The definition declares the store `rocks`, and `with_state_store`
 //! // supplies it.
 //! let core = DrasiLib::builder()
-//!     .with_component_factories(factories)
+//!     .with_component::<ContinuousQuery>()
 //!     .with_definition_yaml(
 //!         "version: 1\nstateStores:\n  rocks: {kind: drasi.state-store/application}\n",
 //!     )
@@ -86,31 +75,7 @@
 //! # }
 //! ```
 
-pub mod config;
 mod registered;
 
-pub use config::{StateStoreRef, StateStoreSpec};
 pub use drasi_core::graph::StateStore;
-pub use registered::{StateStores, UnknownStateStore};
-
-#[cfg(test)]
-pub(crate) fn operation_error(
-    query: &crate::ComponentId,
-    operation: &str,
-    error: drasi_core::interface::IndexError,
-) -> drasi_core::interface::IndexError {
-    drasi_core::interface::IndexError::Other(
-        anyhow::Error::new(error)
-            .context(format!("Query '{query}' failed to {operation}"))
-            .into_boxed_dyn_error(),
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn check_clear(
-    query: &crate::ComponentId,
-    operation: &str,
-    result: Result<(), drasi_core::interface::IndexError>,
-) -> Result<(), drasi_core::interface::IndexError> {
-    result.map_err(|error| operation_error(query, operation, error))
-}
+pub use registered::StateStores;

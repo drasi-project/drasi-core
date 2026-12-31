@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: df8a25c146002aad
+// Digest: e5e209438c07932a
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -27,8 +27,6 @@ pub struct ContinuousQuery {
     pub joins: Option<Vec<drasi_plugin_sdk::settings::Value>>,
     /// Query language: cypher (default) or gql.
     pub language: Option<String>,
-    /// Input-local middleware applied before evaluation.
-    pub middleware: Option<Vec<drasi_plugin_sdk::settings::Value>>,
     /// Committed outputs retained for replay and restart delivery.
     ///
     /// Default: `1000`.
@@ -59,7 +57,6 @@ impl ContinuousQuery {
         Self {
             joins: None,
             language: None,
-            middleware: None,
             outbox_capacity: 1000,
             query: query.into(),
             recovery: None,
@@ -75,8 +72,8 @@ impl ContinuousQuery {
         Entry::kind(Self::KIND).version(Self::VERSION).config(self)
     }
 
-    /// Returns the entry of these settings with the input `producer`: a
-    /// producer's name, or `name.port`. Add further inputs to the entry.
+    /// Returns the entry of these settings with the input `producer`:
+    /// the name of a component. Add further inputs to the entry.
     pub fn input(self, producer: impl Into<String>) -> Entry {
         self.entry().input(producer)
     }
@@ -87,7 +84,6 @@ impl Serialize for ContinuousQuery {
         let mut settings = Writer::new(serializer)?;
         settings.optional("joins", &self.joins)?;
         settings.optional("language", &self.language)?;
-        settings.optional("middleware", &self.middleware)?;
         settings.unless("outboxCapacity", &self.outbox_capacity, &1000)?;
         settings.required("query", &self.query)?;
         settings.optional("recovery", &self.recovery)?;

@@ -17,36 +17,35 @@
 
 mod compatibility;
 mod compile;
-mod error;
+pub(crate) mod error;
 mod export;
-mod fingerprint;
 mod load;
 mod registry;
 mod schema;
 mod settings;
+mod without_plugin;
 
 pub(crate) use error::Location;
 pub(crate) use settings::{check_stored_settings, resolved_instance};
 
-/// The fixture factories definition tests compile against.
+/// The fixture component types definition tests compile against.
 #[cfg(test)]
 pub(crate) use compile::tests as fixtures;
 
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
 
-pub(crate) use compatibility::{
-    check_build, refusals as compatibility_refusals, scope_resources, starts_after_subscribers,
-    stored_declaration, CheckPoint, Declarations, Scope,
-};
+pub(crate) use compatibility::{check_build, refusals as compatibility_refusals, Scope};
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
+    compile_merge, default_store, for_check, losing_a_store_in_memory, match_with_plugins,
+    BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};
 pub(crate) use export::{export_component, export_owned, frame, ComponentExport};
-pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry, ProviderValidate};
 pub use schema::definition_schema;
+use without_plugin::has_no_plugin;
+pub(crate) use without_plugin::{connect_without_plugins, without_plugin};

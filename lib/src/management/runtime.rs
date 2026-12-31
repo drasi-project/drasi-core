@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -13,12 +13,15 @@ use anyhow::{Context, Result};
 use futures::future::BoxFuture;
 use tokio::sync::{mpsc, oneshot, watch, RwLock};
 
+use super::keeping::KeepingSession;
 use super::*;
 use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
-use drasi_contracts::configuration_change::{AcceptedPlan, ChangeDirective, ConfigurationChange};
+use crate::status::Persistence;
+use drasi_contracts::configuration_change::{ChangeDirective, ChangeMode, ConfigurationChange};
 
 mod apply;
+mod basis;
 mod prepare;
 mod update_planning;
 
@@ -27,14 +30,37 @@ mod driver;
 mod handle;
 mod hosted;
 mod isolated;
+mod open_change;
+mod serve;
 
+use basis::Basis;
 use definitions::*;
 pub(crate) use definitions::{compose_definition, equivalent};
 pub(super) use definitions::{normalize, normalize_for_store};
 use driver::*;
+use open_change::OpenState;
+pub(crate) use open_change::{put_back_of, put_back_what_is_open};
+use serve::*;
+
+/// How a request is carried out (rule 28). The default is best effort.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RequestMode {
+    /// The time limit of the change, when it is all-or-nothing.
+    pub(crate) all_or_nothing: Option<std::time::Duration>,
+    /// Whether the instance may keep its configuration on disk no longer after it (rule 47).
+    pub(crate) ending_persistence: bool,
+}
+
+impl RequestMode {
+    fn change_mode(self) -> ChangeMode {
+        match self.all_or_nothing {
+            Some(_) => ChangeMode::AllOrNothing,
+            None => ChangeMode::BestEffort,
+        }
+    }
+}
 
 pub(crate) enum AuthoringOperation {
-    Definitions(ConfigurationRequest),
     /// A graph definition applied, or the selected references of the
     /// current configuration made permanent (8.2).
     Definition(super::DefinitionRequest),
@@ -45,23 +71,6 @@ pub(crate) enum AuthoringOperation {
     Directed {
         input: ConfigurationRequest,
         directives: Vec<ChangeDirective>,
-        /// The parent's plans for components the child runs (4.6).
-        plans: BTreeMap<ComponentId, AcceptedPlan>,
-    },
-    Topology(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<DesiredTopology> + Send>),
-    Scoped(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<ComponentBatch> + Send>),
-    Provided(ComponentBatch),
-    QueryUpdate {
-        id: ComponentId,
-        generation: ComponentGeneration,
-        configuration: crate::config::AssignedQueryConfig,
-    },
-    /// Query declarations, each assembled into a process-local component
-    /// batch, for `DrasiLib::add_continuous_model`.
-    Queries(Vec<crate::config::QueryConfig>),
-    Initial {
-        graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
-        graph_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
     },
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,
@@ -80,6 +89,9 @@ pub(crate) struct Previewed {
     pub(crate) change: ConfigurationChange,
     pub(crate) findings: super::Findings,
     pub(crate) authored: Vec<crate::status::Cause>,
+    pub(crate) loses: Vec<super::PlannedLoss>,
+    /// Whether the instance would keep its configuration on disk no longer.
+    pub(crate) ends_persistence: bool,
 }
 
 enum Command {
@@ -96,6 +108,7 @@ enum Command {
         expected: Option<u64>,
         request: Option<String>,
         operation: AuthoringOperation,
+        mode: RequestMode,
         activation: crate::graph::instance::StartupCancellation,
         reply: oneshot::Sender<Result<(AcceptanceReceipt, super::Findings)>>,
     },
@@ -103,23 +116,28 @@ enum Command {
         name: String,
         expected: u64,
         request: String,
+        mode: RequestMode,
         reply: oneshot::Sender<Result<(AcceptanceReceipt, super::Findings)>>,
     },
+    /// Puts the open change of this revision back.
+    Withdraw(u64, oneshot::Sender<Result<u64>>),
     /// The change a definition request would make, without committing it.
     Preview {
         request: super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
+        mode: RequestMode,
         reply: oneshot::Sender<Result<Previewed>>,
     },
     Reconcile(
         crate::graph::instance::StartupCancellation,
         oneshot::Sender<Result<ManagementStatus>>,
     ),
+    /// Has the graph make the retry of one component that a person asked for.
+    Retry(oneshot::Sender<Result<ManagementStatus>>),
     /// Resolves the stored references with the values of this run before
     /// the instance starts.
     ResolveForStart(oneshot::Sender<Result<()>>),
-    Register(Arc<dyn ComponentFactory>, oneshot::Sender<Result<()>>),
     Receipt(String, oneshot::Sender<Result<Option<AcceptanceReceipt>>>),
     /// The journaled changes after a revision.
     ConfigurationChanges(u64, oneshot::Sender<Result<Vec<ConfigurationChange>>>),
@@ -145,19 +163,16 @@ enum Command {
 pub(crate) struct Management {
     commands: mpsc::Sender<Command>,
     desired: watch::Receiver<CommittedConfiguration>,
-    /// The registered component factories, published again whenever one
-    /// is registered.
-    factories: watch::Receiver<FactoryRegistry>,
+    /// The component types of the driver, as it published them last.
+    component_types: watch::Receiver<ComponentTypeRegistry>,
     /// What compiling, normalizing and exporting a definition read besides
-    /// the factories.
+    /// the component types.
     definitions: DefinitionContext,
     status: watch::Receiver<ManagementStatus>,
     task: tokio::sync::Mutex<ManagementTask>,
     graph: Arc<InstanceGraph>,
     running: Arc<RwLock<bool>>,
     confirmed: Arc<AtomicBool>,
-    guarantees: StoreFacts,
-    runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
     /// The orphan inventory and pruning of each start (7.2).
     pruner: Arc<super::pruning::Pruner>,
 }
@@ -260,8 +275,6 @@ pub(crate) struct ManagedResource {
     pub(super) entry: crate::graph::ResourceEntry,
     /// Gives a temporary store its location; `None` outside an instance.
     pub(super) temporary: Option<super::temporary::TemporaryStores>,
-    /// The graph's own objects; `None` outside an instance.
-    pub(super) graph: Option<GraphObjects>,
     /// The builder's named state stores; `None` outside an instance.
     pub(super) application_stores: Option<ApplicationStores>,
 }
@@ -272,16 +285,6 @@ pub(crate) struct ManagedResource {
 /// resolver.
 pub(crate) type ApplicationStores = Arc<BTreeMap<String, Arc<dyn drasi_core::graph::StateStore>>>;
 
-/// The objects of the running instance that DrasiLib builds its own entries
-/// from: `inspection` from the inspector, `configurationJournal` from the
-/// configuration store and the committed revisions. None holds a component or the
-/// graph's controller.
-#[derive(Clone)]
-pub(super) struct GraphObjects {
-    pub(super) inspector: crate::graph::GraphInspector,
-    pub(super) journal: super::ConfigurationJournal,
-}
-
 impl ManagedResource {
     /// The entries only DrasiLib has the objects for; `None` for an entry
     /// the host's resolver resolves.
@@ -290,42 +293,20 @@ impl ManagedResource {
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Option<Result<ResourceHandle>> {
         use crate::graph::{ResourceEntry, ResourcePurpose};
-        let expect = |purpose: ResourcePurpose| {
-            anyhow::ensure!(
-                dependencies.is_empty() && self.specification.purpose == purpose,
-                "a `{}` entry is a {purpose:?} resource without dependencies",
-                self.entry.kind_name()
-            );
-            self.graph.as_ref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "a `{}` entry is resolved by the DrasiLib instance whose graph it reads",
-                    self.entry.kind_name()
-                )
-            })
-        };
         Some(match &self.entry {
-            // A component's queue of scheduled work is DrasiLib's own object.
-            ResourceEntry::Scheduling { .. } => {
+            ResourceEntry::MemoryStateStore { enable_archive } => {
                 if dependencies.is_empty()
-                    && self.specification.purpose == ResourcePurpose::FutureQueue
+                    && self.specification.purpose == ResourcePurpose::StateStore
                 {
-                    Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource())
+                    Ok(crate::graph::QueryStateStoreResource::handle(
+                        ResourcePurpose::StateStore,
+                        crate::graph::StoreInMemory::shared(*enable_archive),
+                    ))
                 } else {
                     Err(anyhow::anyhow!(
-                        "a `scheduling` entry is a FutureQueue resource without dependencies"
+                        "a store in memory is a state store resource without dependencies"
                     ))
                 }
-            }
-            ResourceEntry::Inspection {} => expect(ResourcePurpose::Inspection).map(|graph| {
-                ResourceHandle::new(
-                    ResourcePurpose::Inspection,
-                    Arc::new(crate::graph::GraphInspectionResource(
-                        graph.inspector.clone(),
-                    )),
-                )
-            }),
-            ResourceEntry::ConfigurationJournal {} => {
-                expect(ResourcePurpose::Inspection).map(|graph| graph.journal.clone().resource())
             }
             ResourceEntry::StateStore {
                 provider: drasi_contracts::resources::ProviderReference::Instance(name),

@@ -15,16 +15,13 @@ use crate::data::{ComponentId, ResourceId};
 use crate::{ImplementationIdentity, QueryPublicationMode};
 
 mod providers;
-mod qos;
 mod services;
 #[cfg(test)]
 mod tests;
 
 pub use providers::{ProviderReference, ProviderSelector};
-pub use qos::{QosChannelSettings, QosRecovery, QosRetention, SharedQos, DEFAULT_MAX_ENTRY_BYTES};
 pub use services::{
-    DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, SourceTimeMergeStorage,
-    SOURCE_TIME_MERGE_STORAGE_KIND,
+    OutputSnapshotSelector, OutputSnapshots, SourceTimeMergeStorage, SOURCE_TIME_MERGE_STORAGE_KIND,
 };
 
 fn is_false(value: &bool) -> bool {
@@ -91,19 +88,6 @@ pub enum ResourceEntry {
     /// The resolver for environment references. It has no settings, so the
     /// stored state never holds a secret value.
     Configuration {},
-    /// A QoS channel.
-    Qos {
-        /// The channel's stream and retention settings.
-        channel: QosChannelSettings,
-        /// The host state store instance that stores a durable channel.
-        /// Without one, a durable channel is stored in the entry's single
-        /// resource dependency, a store of purpose `StateStore`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        provider: Option<String>,
-        /// Client admission or output replay receipts.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        recovery: Option<QosRecovery>,
-    },
     /// A component's saved input positions.
     SourceProgress {
         /// The component whose input positions are saved.
@@ -114,50 +98,12 @@ pub enum ResourceEntry {
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         state_store: ResourceId,
     },
-    /// Delivery tracking for a reaction.
-    DeliveryReaction(DeliveryReaction),
     /// Readers of current output.
     OutputSnapshots(OutputSnapshots),
     /// The middleware registry.
     Middleware {},
-    /// The transactional continuous model registry.
-    TransactionalContinuousModels {},
     /// A time merge's durable buffer.
     SourceTimeMergeStorage(SourceTimeMergeStorage),
-    /// The history a `retained` pipe keeps. A durable history is stored in
-    /// the entry's single resource dependency, a store of role
-    /// `StateStore`; a volatile one is kept in memory and has none.
-    RetainedHistory {
-        /// The number of entries kept.
-        capacity: std::num::NonZeroUsize,
-        /// What the history does when it is full.
-        retention: QosRetention,
-        /// Whether the history is kept in a durable store.
-        durable: bool,
-    },
-    /// The graph's own inspector. DrasiLib resolves this kind itself.
-    Inspection {},
-    /// The instance's journal of configuration changes. DrasiLib resolves
-    /// this kind itself.
-    ConfigurationJournal {},
-    /// A component's queue of scheduled work. DrasiLib resolves this kind
-    /// itself.
-    Scheduling {
-        /// The component whose scheduled work is queued.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        component: ComponentId,
-    },
-    /// Storage shared by a producer and its QoS journals in one transaction
-    /// group, from a named host state store.
-    SharedStorage {
-        /// The host state store instance.
-        provider: String,
-        /// The producer that owns the group.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        component: ComponentId,
-    },
-    /// A QoS journal in a shared storage group.
-    SharedQos(SharedQos),
     /// A host's own kind. DrasiLib stores it without reading `config`.
     Custom {
         /// The qualified kind name, `<family>/<name>`.
@@ -228,29 +174,11 @@ impl ResourceEntry {
             Self::SecretStore { .. } => "secretStore",
             Self::IdentityProvider { .. } => "identityProvider",
             Self::Configuration {} => "configuration",
-            Self::Qos { .. } => "qos",
             Self::SourceProgress { .. } => "sourceProgress",
-            Self::DeliveryReaction(_) => "deliveryReaction",
             Self::OutputSnapshots(_) => "outputSnapshots",
             Self::Middleware {} => "middleware",
-            Self::TransactionalContinuousModels {} => "transactionalContinuousModels",
             Self::SourceTimeMergeStorage(_) => "sourceTimeMergeStorage",
-            Self::RetainedHistory { .. } => "retainedHistory",
-            Self::Inspection {} => "inspection",
-            Self::ConfigurationJournal {} => "configurationJournal",
-            Self::Scheduling { .. } => "scheduling",
-            Self::SharedStorage { .. } => "sharedStorage",
-            Self::SharedQos(_) => "sharedQos",
             Self::Custom { name, .. } => name,
         }
-    }
-
-    /// Whether the entry describes an object only DrasiLib has, which
-    /// DrasiLib resolves itself and never passes to a host's resolver.
-    pub fn resolved_by_drasi_lib(&self) -> bool {
-        matches!(
-            self,
-            Self::Inspection {} | Self::ConfigurationJournal {} | Self::Scheduling { .. }
-        )
     }
 }

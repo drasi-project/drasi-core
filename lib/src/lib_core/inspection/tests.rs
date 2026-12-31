@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::builder::QueryConfigBuilder;
 use crate::error::DrasiError;
 use crate::graph::LifecycleState;
 use crate::lib_core::DrasiLib;
 use crate::status::LogSelector;
-use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
+use crate::test_fixtures::scripted;
+use drasi_scripted_components::Scripts;
 use futures::StreamExt as _;
 
 // ========================================================================
@@ -25,10 +25,7 @@ use futures::StreamExt as _;
 // ========================================================================
 
 async fn build_and_start() -> DrasiLib {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("test")
-        .with_allow_external_component_ids(true)
+    let core = scripted::builder(&Scripts::of("test"))
         .build()
         .await
         .unwrap();
@@ -37,21 +34,10 @@ async fn build_and_start() -> DrasiLib {
 }
 
 async fn build_with_source_and_query() -> DrasiLib {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("test")
-        .with_graph_source("test-source")
-        .build_with_queries([QueryConfigBuilder::cypher(
-            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .query("MATCH (n:Test) RETURN n")
-        .enable_bootstrap(false)
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("test-source")
-                .expect("fixture component name"),
-        )
-        .auto_start(false)
-        .build()])
+    let core = scripted::builder(&Scripts::of("test"))
+        .with_source("test-source", scripted::source(true))
+        .with_continuous_model("q1", scripted::model(&["test-source"], false))
+        .build()
         .await
         .unwrap();
     core.start().await.unwrap();
@@ -77,8 +63,8 @@ async fn list_sources_empty() {
 #[tokio::test]
 async fn list_sources_after_adding() {
     let core = build_and_start().await;
-    core.add_graph_source("src-a").await.unwrap();
-    core.add_graph_source("src-b").await.unwrap();
+    scripted::add_source(&core, "src-a", true).await.unwrap();
+    scripted::add_source(&core, "src-b", true).await.unwrap();
 
     let sources = core
         .components(crate::status::ComponentFilter::role(
@@ -97,10 +83,8 @@ async fn list_sources_after_adding() {
 
 #[tokio::test]
 async fn get_source_status_found() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("test")
-        .with_graph_source("status-src")
+    let core = scripted::builder(&Scripts::of("test"))
+        .with_source("status-src", scripted::source(true))
         .build()
         .await
         .unwrap();
@@ -188,8 +172,7 @@ async fn list_reactions_empty() {
 #[tokio::test]
 async fn list_reactions_after_adding() {
     let core = build_with_source_and_query().await;
-    let (_reaction, _output) = core
-        .add_application_reaction("r1", &["q1"], false)
+    scripted::add_reaction(&core, "r1", &["q1"], false)
         .await
         .unwrap();
 
@@ -210,8 +193,7 @@ async fn list_reactions_after_adding() {
 #[tokio::test]
 async fn get_reaction_status_found() {
     let core = build_with_source_and_query().await;
-    let (_reaction, _output) = core
-        .add_application_reaction("r1", &["q1"], false)
+    scripted::add_reaction(&core, "r1", &["q1"], false)
         .await
         .unwrap();
 
@@ -280,7 +262,7 @@ async fn get_current_config_empty_queries() {
 #[tokio::test]
 async fn subscribe_source_logs_returns_history_and_receiver() {
     let core = build_and_start().await;
-    core.add_graph_source("log-src").await.unwrap();
+    scripted::add_source(&core, "log-src", true).await.unwrap();
 
     let mut lines = Box::pin(
         core.logs(LogSelector::Component("log-src".into()))

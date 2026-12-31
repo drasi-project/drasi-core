@@ -17,10 +17,12 @@
 // reads `big-orders`.
 //
 // What it describes:
-// - UF1. The flow follows the states, as in `graph_flow.qnt` (G1, G4, G5).
+// - UF1. The flow follows the states, as in `graph_flow.qnt` (G1, G4, G5, G10).
 //   Data flows through a component only while it is Running. A `stop` with
 //   `StopMode::Drain` is the drain of the flow, and it returns when the
-//   drain is over. A component without an object has no position.
+//   drain is over. A component without an object has no position. A
+//   component that starts empty takes its place on its inputs only when each
+//   of its senders has an object (G10).
 // - UF2. A switch (`graph_flow`, rule G6). Before a planned change the
 //   component is asked what gets lost by the change. When the staged
 //   object becomes the object of the node (`unit_change`, rule H2), the
@@ -34,7 +36,8 @@
 //   change that is put back puts the settings back, and the data only of a
 //   component that keeps its data.
 // - UF3. A staged object takes no part in the flow. It reads nothing and
-//   sends nothing before the switch (H3).
+//   sends nothing before the switch (H3). A sender that has only a staged
+//   object has no object yet (G10).
 // - UF4. An update on the same object changes nothing in the flow. The
 //   component goes on from where it was. A component begins again only
 //   with a new object that does not keep the data, or when its sender began
@@ -143,6 +146,9 @@ module unit_flow {
     // again (B7).
     begun: int -> int,
     senderBegan: Set[int],
+    // For the checks only: the components that took their place while a
+    // sender had no object (G10 of `graph_flow`).
+    early: Set[int],
   }
   var g: Joint
 
@@ -199,6 +205,17 @@ module unit_flow {
     val y = F::restarted(x, c)
     { ...y, phase: y.phase.set(c, if (F::isSource(c)) "Ready" else "New") }
   }
+  // UF1, as G10 in `graph_flow`: a component that does not load from its
+  // inputs waits for the object of each of its senders before it takes its
+  // place on any of them. A staged object is not yet the object of its node
+  // (UF3), so a sender that has only a staged object has none here.
+  def withoutAnObject(c: int): Set[int] = F::sendersOf(c).filter(d => not(g.live.contains(d)))
+  def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()
+  // What can still happen by itself in the flow. This is `F::busy`, asked
+  // about the flow without the step that waits under G10, as in
+  // `graph_flow`. No component starts from a provider here.
+  def busyFlow: bool = F::busy({ ...F::w, phase: ALL.mapBy(c =>
+    if (waitsForAnObject(c) and F::canBegin(F::w, c)) "Waiting" else F::w.phase.get(c)) })
 
   // ------------------------------------------------------------------
   // The steps
@@ -208,7 +225,7 @@ module unit_flow {
     U::init,
     F::init,
     g' = { live: Set(), seen: ALL.mapBy(_ => (0, 0)), fresh: Set(), errors: Set(), switched: Set(), kept: Set(),
-           begun: ALL.mapBy(_ => 0), senderBegan: Set() },
+           begun: ALL.mapBy(_ => 0), senderBegan: Set(), early: Set() },
   }
 
   // The flow follows the state of one component, at once: no other step is
@@ -245,6 +262,7 @@ module unit_flow {
         kept: if (o == "exchanged" and not(begins)) g.kept.union(Set(c)) else g.kept,
         begun: if (begins) g.begun.setBy(c, n => n + 1) else g.begun,
         senderBegan: g.senderBegan.union(lostNow),
+        early: g.early,
       },
       if (fails) U::failsForAnErrorOfTheFlow(c) else U::nothingChanges,
     }
@@ -254,22 +272,40 @@ module unit_flow {
   // more: its drain is over, or the stop ended the processing at once.
   def free: Set[int] = ALL.filter(c => flow(c) == "Off")
 
-  // The steps of the data: those of `mcg`, without its commands, its
-  // failures, its restart of the process, its start by a person and its
-  // changes of a size.
-  action dataStep = any {
-    F::create, F::take, F::process, F::hold, F::begin, F::openStreams, F::finishLoad, F::restart,
-    F::finishDrain, F::tick,
-  }
-
   // The record for the checks after a step that is no switch.
   def noted: Joint = { ...g, senderBegan: g.senderBegan.union(lostNow) }
+
+  // UF1, G10: the step `begin` of `mcg`, for a component that does not wait
+  // for the object of a sender. For the checks, the step notes a component
+  // that takes its place on a sender that has no object.
+  action begin = {
+    nondet c = ALL.oneOf()
+    all {
+      not(waitsForAnObject(c)),
+      F::canBegin(F::w, c),
+      F::w' = F::after(F::w, F::begun(F::w, c)),
+      g' = if (F::sendersOf(c).exists(d => not(U::hasObject(d)))) { ...noted, early: g.early.union(Set(c)) } else noted,
+    }
+  }
+
+  // The steps of the data: those of `mcg`, without its commands, its
+  // failures, its restart of the process, its start by a person and its
+  // changes of a size. One of them waits under G10.
+  action dataStep = any {
+    all {
+      any {
+        F::create, F::take, F::process, F::hold, F::openStreams, F::finishLoad, F::restart, F::finishDrain, F::tick,
+      },
+      g' = noted,
+    },
+    begin,
+  }
 
   action step =
     if (not(inStep)) follow
     else any {
       all { U::stepWhere(free), F::w' = F::w, g' = noted },
-      all { dataStep, U::nothingChanges, g' = noted },
+      all { dataStep, U::nothingChanges },
     }
 
   // ------------------------------------------------------------------
@@ -352,10 +388,10 @@ module unit_flow {
   // the flow by itself, no drain is still running, and each component has
   // processed everything or has, at or before it, a component whose flow
   // is not on.
-  val theFlowNeverStopsByItself = not(inStep) or F::busy(F::w) or F::workIsDone(F::w)
+  val theFlowNeverStopsByItself = not(inStep) or busyFlow or F::workIsDone(F::w)
 
   // Nothing more can happen by itself, here or in the flow.
-  def atRest: bool = inStep and not(F::busy(F::w)) and U::atRest
+  def atRest: bool = inStep and not(busyFlow) and U::atRest
 
   // The graph names why. When nothing more can happen by itself, each
   // component has processed everything, or a component at or before it
@@ -365,6 +401,34 @@ module unit_flow {
     F::upToDate(F::w, c),
     F::above(c).exists(d => not(runs(d)) and U::hasACause(d)),
   })
+
+  // [UF1, UF3] A component that starts empty takes its place on its inputs
+  // only when each of its senders has an object, and a staged object does
+  // not count (`graph_flow`, rule G10). A component that loads from its
+  // inputs could never take it before: each sender must run to give its
+  // state (`mcg`, B2 and A7).
+  val aPlaceIsTakenOnlyWhenEachSenderHasAnObject = g.early == Set() and ALL.forall(c =>
+    (F::fromInputs(c) and F::w.phase.get(c) == "Loading") implies withoutAnObject(c) == Set())
+
+  // [UF1] The first object of a component restarts no reader: before it, no
+  // reader has a place on the component, so none has a place to lose.
+  val theFirstObjectOfASenderRestartsNoReader = CONNECTIONS.forall(k =>
+    F::w.epoch.get(k._1) >= 1 or (not(F::w.placed.contains(k)) and not(F::w.lost.contains(k))))
+
+  // The component is Running with its switch on, and waits under G10.
+  def waitsToBegin(c: int): bool = and {
+    runs(c), flow(c) == "On", F::w.phase.get(c) != "Ready", not(F::inError(F::w, c)), waitsForAnObject(c) }
+
+  // [UF1] The graph names the cause of a wait for an object: each sender
+  // without an object, when nothing more can happen by itself.
+  val aWaitForAnObjectHasThatSenderAsItsCause = atRest implies ALL.forall(c =>
+    waitsToBegin(c) implies withoutAnObject(c).forall(d => not(runs(d)) and U::hasACause(d)))
+
+  // [UF1] The notice of S1 goes on down the graph, also while a component
+  // waits for the object of a sender. The check of `mcg` with this name says
+  // nothing about such a moment: there a component that can begin is busy.
+  val theNoticeGoesOnAlsoDuringAWaitForAnObject =
+    busyFlow or ALL.forall(r => F::sendersOf(r).forall(s => F::w.since.get(s) == -1) or F::w.since.get(r) != -1)
 
   def allRun: bool = ALL.forall(c => runs(c))
   def allDone: bool = ALL.forall(c => F::upToDate(F::w, c))
@@ -377,7 +441,7 @@ module unit_flow {
 
   // [UF1] No drain is stuck. Whenever no step of the data can be taken, no
   // `stop` still waits for its drain.
-  val noDrainIsStuck = (inStep and not(F::busy(F::w))) implies
+  val noDrainIsStuck = (inStep and not(busyFlow)) implies
     ALL.forall(c => not(U::stops(c) and not(U::stopHasFailed(c)) and flow(c) != "Off"))
 
   // [UF1] `stop` returns only after the drain: a component that left
@@ -393,6 +457,8 @@ module unit_flow {
     aComponentThatFailedForItsErrorStaysFailed,
     theFlowNeverStopsByItself, everyWaitHasACauseThatTheGraphNames, theGraphHasItsDataAfterAChange,
     noDrainIsStuck, stopReturnsOnlyAfterTheDrain,
+    aPlaceIsTakenOnlyWhenEachSenderHasAnObject, theFirstObjectOfASenderRestartsNoReader,
+    aWaitForAnObjectHasThatSenderAsItsCause, theNoticeGoesOnAlsoDuringAWaitForAnObject,
   }
 
   // ------------------------------------------------------------------
@@ -405,14 +471,14 @@ module unit_flow {
     if (not(inStep)) follow
     else any {
       all { U::ownStepWhere(free), F::w' = F::w, g' = noted },
-      all { dataStep, U::nothingChanges, g' = noted },
+      all { dataStep, U::nothingChanges },
     }
   // H7: the time limit of an open change passes.
   action limitPasses = all { inStep, U::limitPasses, F::w' = F::w, g' = noted }
 
   // Nothing is in progress: the flow has followed the states, no step of
   // the data can be taken, and DrasiLib and the graph have no step to take.
-  def quiet: bool = inStep and not(F::busy(F::w)) and not(U::changing)
+  def quiet: bool = inStep and not(busyFlow) and not(U::changing)
 
   // [UF1] Every stop returns. A component whose `stop` is running leaves
   // Stopping, or its `stop` has failed. So the drain of every switch ends.
@@ -500,6 +566,8 @@ module unit_flow {
   // UF5. A component that keeps its data lost its place while it was
   // stopped for its switch, and the graph fails it with its new object.
   val noComponentThatKeptItsDataFailsForItsError = not(g.kept.exists(c => g.errors.contains(c)))
+  // UF1. A component is Running and waits for the object of a sender.
+  val noReaderWaitsForTheObjectOfASender = not(inStep and ALL.exists(c => waitsToBegin(c)))
   // UF4. A component gets new settings on the same object, and the whole
   // work is done with no component begun again.
   val noUpdateOnTheSameObjectKeepsTheFlow =
@@ -690,5 +758,30 @@ module unit_flow_keeps_finish {
     AUTO_START = Set(0, 1), RETRY_LIMIT = 0, MAX_REQUESTS = 4, MAX_FAULTS = 0,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
     ALLOWED = Set("apply", "allOrNothing", "limit"), MAX_CHANGES = 1, KEEPS = Set(0, 1)
+  ).*
+}
+
+// The pair again, where `big-orders` starts empty (B1). The host gives one
+// all-or-nothing definition, a component can fail once, and the time limit
+// does not pass. `big-orders` can be Running before `orders` has an object:
+// it then waits, and the first object of `orders` restarts nothing. A
+// switch of `orders` still restarts it.
+// check: unit_flow_empty_reader invariant allTheRulesHold holds
+// check: unit_flow_empty_reader invariant theBoundHoldsNothingBack holds
+// check: unit_flow_empty_reader temporal onlyStepsOfAChange holds
+// check: unit_flow_empty_reader temporal everyStopReturns holds
+// check: unit_flow_empty_reader temporal everyChangeEnds holds
+// check: unit_flow_empty_reader temporal theGraphComesToRest holds
+// check: unit_flow_empty_reader temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: unit_flow_empty_reader invariant noReaderWaitsForTheObjectOfASender violated -- witness: `big-orders` is Running before `orders` has an object, and reads nothing
+// check: unit_flow_empty_reader invariant noWorkIsDone violated -- witness: both are Running and `big-orders` has processed every change
+// check: unit_flow_empty_reader invariant noReaderBeginsAgainBehindASwitch violated -- witness: `orders` is switched, and `big-orders` restarts completely
+module unit_flow_empty_reader {
+  import unit_flow(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(1), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1), RETRY_LIMIT = 0, MAX_REQUESTS = 4, MAX_FAULTS = 1,
+    VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
+    ALLOWED = Set("apply", "allOrNothing"), MAX_CHANGES = 1, KEEPS = Set()
   ).*
 }

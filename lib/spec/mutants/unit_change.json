@@ -283,5 +283,13 @@
     "property": "theGraphSettles",
     "kind": "temporal",
     "note": "DrasiLib never stops a component for its switch, so the change does not end and the graph does not settle"
+  },
+  {
+    "rule": "H3",
+    "find": "    if (u.damagedKept.contains(c)) switchedBackToDamaged(c) else switchedNode(c)",
+    "replace": "    switchedBackToDamaged(c)",
+    "instance": "unit_change_best_effort",
+    "property": "lifecycleStillHolds",
+    "note": "a switch to a new object makes a component at rest Failed, and no damaged object comes back"
   }
 ]

@@ -27,7 +27,7 @@ use drasi_lib::{
     config::ComponentId,
     definition::GraphDefinition,
     graph::{
-        BoundedPipeConfig, ChangeOperation, ComponentBatch, ComponentName, EdgeDefinition,
+        ChangeOperation, ComponentBatch, ComponentName, EdgeDefinition,
         Endpoint, FactoryRegistry, PortId, QueryChangeCodec, StreamId,
     },
     management::Request,
@@ -197,7 +197,6 @@ async fn main() -> Result<()> {
                         Endpoint::new(query_id, PortId::try_new("out")?),
                         reaction_input,
                     ),
-                    Box::new(BoundedPipeConfig { capacity: 64 }),
                 )
                 .build()?,
         )

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Export and normal form against the fixture factories: one test for each
+//! Export and normal form against the fixture component types: one test for each
 //! rule of 3.13, the refusals of 6.2, and that an export never holds a
 //! resolved value. Each round trip also asserts laws 1 and 3 (6.4).
 
@@ -11,16 +11,14 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::{export, export_component, ComponentExport, ExportOptions};
-use crate::definition::compile::tests::{factories, providers, INSTANCE};
-use crate::definition::{
-    compile, normalize, CompileContext, GraphDefinition, GraphDefinitionExt, InputEntry,
-};
+use crate::definition::compile::tests::{component_types, providers, INSTANCE};
+use crate::definition::{compile, normalize, CompileContext, GraphDefinition, GraphDefinitionExt};
 use crate::graph::*;
 use crate::management::DesiredInstance;
 
 /// What the tests compile and export against.
 struct Host {
-    factories: FactoryRegistry,
+    component_types: ComponentTypeRegistry,
     providers: crate::definition::ProviderRegistry,
     host: crate::definition::HostFacts,
     parameters: BTreeMap<String, Value>,
@@ -29,17 +27,11 @@ struct Host {
 impl Host {
     fn new() -> Self {
         Self {
-            factories: factories(),
+            component_types: component_types(),
             providers: providers(),
             host: crate::definition::HostFacts::new(),
             parameters: BTreeMap::new(),
         }
-    }
-
-    fn applications(mut self, names: &[&str]) -> Self {
-        self.host =
-            std::mem::take(&mut self.host).with_application_components(names.iter().copied());
-        self
     }
 
     fn parameter(mut self, name: &str, value: Value) -> Self {
@@ -48,7 +40,7 @@ impl Host {
     }
 
     fn context(&self) -> CompileContext<'_> {
-        CompileContext::new(&self.factories, INSTANCE)
+        CompileContext::new(&self.component_types, INSTANCE)
             .with_provider_registry(&self.providers)
             .with_host_facts(&self.host)
             .with_parameters(&self.parameters)
@@ -179,7 +171,7 @@ sources:
   b: {kind: test.source/feed}
 reactions:
   sink:
-    kind: test.reaction/plain
+    kind: test.reaction/reaction
     inputs: [c, a, b]
     description: Reads three feeds.
 "#,
@@ -194,7 +186,7 @@ reactions:
             .unwrap_or_else(|| panic!("no {key} in\n{text}"))
     };
     assert!(at("description:") < at("inputs:"), "{text}");
-    assert!(at("inputs:") < at("kind: test.reaction/plain"), "{text}");
+    assert!(at("inputs:") < at("kind: test.reaction/reaction"), "{text}");
 }
 
 #[test]
@@ -260,7 +252,7 @@ const LATE: &str = "00000000-0000-4000-8000-0000000000a1";
 /// and a definition that writes none inherits them all.
 fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)> {
     vec![
-        ("instance", "", "feedbackShutdown", json!(false)),
+        ("graph", "", "kind", json!("memory")),
         ("instance", "", "shutdownTimeoutMs", json!(60000)),
         (
             "instance",
@@ -270,64 +262,20 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
         ),
         ("defaults", "", "stateStore", json!("memory")),
         ("defaults", "", "autoStart", json!(true)),
-        ("defaults", "", "pipeCapacity", json!(32)),
-        ("defaults", "", "snapshots", json!({"maxReaders": 16})),
+        ("defaults", "", "buffer", json!(1000)),
+        ("defaults", "", "reorderWindowMs", json!(0)),
         ("stateStores", "main", "temporary", json!(false)),
         ("sources", "orders", "autoStart", json!(true)),
-        ("sources", "orders", "waitForSubscribers", json!(false)),
         ("continuousModels", "late", "stateStore", json!("memory")),
-        ("continuousModels", "late", "publication", json!("atomic")),
-        ("continuousModels", "late", "inputMerge", json!("arrival")),
+        (
+            "continuousModels",
+            "late",
+            "ports",
+            json!({"out": {"buffer": 1000}}),
+        ),
+        ("continuousModels", "late", "reorderWindowMs", json!(0)),
         ("continuousModels", "late", "identity", json!("none")),
-        (
-            "continuousModels",
-            "late",
-            "snapshots",
-            json!({"timeoutMs": 300000}),
-        ),
         ("continuousModels", "late", "bootstrap", json!("inputs")),
-        (
-            "continuousModels",
-            "late",
-            "streams",
-            json!({"out": format!("{LATE}/out")}),
-        ),
-        (
-            "continuousModels",
-            "late",
-            "inputs",
-            json!([{
-                "from": "orders",
-                "pipe": {"kind": "bounded", "capacity": 32},
-                "policy": {
-                    "requiredForBinding": true,
-                    "activation": "independent",
-                    "stateTransfer": "stream",
-                    "bootstrapWindow": {"maxEnvelopes": 1024}
-                }
-            }]),
-        ),
-        (
-            "reactions",
-            "notify",
-            "inputs",
-            json!([{"from": "late", "as": "late"}]),
-        ),
-        (
-            "continuousModels",
-            "watch",
-            "inputs",
-            json!([{
-                "from": "late",
-                "pipe": {
-                    "kind": "qos",
-                    "stateStore": "main",
-                    "capacity": 10,
-                    "maxEntryBytes": drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES.get(),
-                    "recovery": {"kind": "replay", "receiptCapacity": 8}
-                }
-            }]),
-        ),
     ]
 }
 
@@ -382,17 +330,9 @@ fn rule_5_a_structural_field_the_author_wrote_is_written_back_even_when_it_is_th
         // Written equal to its default, it says the same as an inherited
         // value: the stored state differs only in what it records.
         let inherited = host.round_definition(&written(&[]));
-        let bare = match *field {
-            "inputs" => written(&[])
-                .components()
-                .find(|(_, each, _)| each.as_str() == *name)
-                .map(|(_, _, entry)| serde_json::to_value(&entry.inputs).unwrap())
-                .unwrap(),
-            _ => Value::Null,
-        };
         assert_eq!(
             exported_field(&inherited, section, name, field),
-            bare,
+            Value::Null,
             "{section}.{name}.{field} is omitted where the author did not write it"
         );
     }
@@ -427,7 +367,7 @@ stateStores:
 sources:
   orders: {kind: test.source/source}
 continuousModels:
-  late: {kind: test.continuous-model/stateful, stateStore: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
+  late: {kind: test.continuous-model/stateful, stateStore: memory, ports: {out: {buffer: 32}}, inputs: [orders]}
   other: {kind: test.continuous-model/stateful, inputs: [orders]}
 "#,
     );
@@ -444,57 +384,27 @@ continuousModels:
     // the default moves.
     let mut edited = exported.clone();
     edited.defaults =
-        Some(serde_json::from_value(json!({"stateStore": "main", "pipeCapacity": 64})).unwrap());
+        Some(serde_json::from_value(json!({"stateStore": "main", "buffer": 64})).unwrap());
     let stored = host.seed(&edited);
-    let slot_store = |name: &str| {
-        let component = stored
-            .topology
-            .components
-            .iter()
-            .find(|component| component.name.as_str() == name)
-            .unwrap();
-        let id = component.descriptor.id().clone();
-        let ComponentConstruction::Factory(specification) = &component.construction else {
-            panic!("a factory component");
-        };
-        let processing = &specification.dependencies["processing"][0];
-        stored.topology.resource_dependencies[processing]
-            .keys()
-            .map(|resource| resource.to_string())
-            .collect::<Vec<_>>()
-            .join(",")
-            + &format!(" ({id})")
-    };
-    assert!(
-        slot_store("late").starts_with("state-store/memory"),
-        "{}",
-        slot_store("late")
-    );
-    assert!(
-        slot_store("other").starts_with("state-store/main"),
-        "{}",
-        slot_store("other")
-    );
-    let capacity = |name: &str| {
-        let subscriber = stored
-            .topology
-            .components
-            .iter()
+    let component = |name: &str| {
+        let mut components = stored.topology.components.iter();
+        components
             .find(|component| component.name.as_str() == name)
             .unwrap()
-            .descriptor
-            .id()
-            .clone();
-        let relationship = stored
-            .topology
-            .relationships
-            .iter()
-            .find(|relationship| relationship.definition.to.component == subscriber)
-            .unwrap();
-        match &relationship.pipe {
-            DesiredPipe::Bounded { capacity } => *capacity,
-            other => panic!("a bounded pipe: {other:?}"),
-        }
+    };
+    let slot_store = |name: &str| {
+        let ComponentConstruction::Factory(specification) = &component(name).construction else {
+            panic!("a component of a type");
+        };
+        let state = specification.dependencies.get("state");
+        state.map(|resources| resources[0].to_string())
+    };
+    // A component of the contract keeps its indexes in memory without a store.
+    assert_eq!(slot_store("late"), None);
+    assert_eq!(slot_store("other").as_deref(), Some("state-store/main"));
+    let capacity = |name: &str| {
+        let flow = component(name).descriptor.flow();
+        flow.buffers[&PortId::try_new("out").unwrap()].get()
     };
     assert_eq!(capacity("late"), 32, "the capacity the author wrote stays");
     assert_eq!(
@@ -526,7 +436,6 @@ continuousModels:
     );
     let written = value(&exported);
     assert_eq!(written["sources"]["orders"].get("config"), None);
-    // The stored settings hold the derived ones too; an export strips them.
     assert_eq!(
         written["continuousModels"]["late"]["config"],
         json!({"query": "MATCH (o) RETURN o"})
@@ -539,44 +448,33 @@ fn rule_7_an_input_takes_its_shortest_form() {
         r#"
 version: 1
 sources:
-  wide: {kind: test.source/wide}
+  wide: {kind: test.source/source, config: {late: true}}
   feed: {kind: test.source/feed}
+  stock: {kind: test.source/feed}
   a.b: {kind: test.source/feed}
 reactions:
   notify:
     kind: test.reaction/reaction
     inputs:
-    - {from: wide, port: out}
-    - {from: wide, port: audit}
-    - {from: feed, as: totals}
+    - {from: stock, port: out, toPort: stock}
+    - {from: wide, port: late, toPort: late}
+    - {from: feed}
     - a.b
 "#,
     );
     assert_eq!(
         inputs(&exported, "notify"),
         [
-            json!("wide"),
-            json!("wide.audit"),
-            json!({"from": "feed", "as": "totals"}),
-            json!({"from": "a.b"}),
+            json!("stock"),
+            json!({"from": "wide", "port": "late", "toPort": "late"}),
+            json!("feed"),
+            json!("a.b"),
         ]
-    );
-    let entry = crate::definition::compile::input_entry(
-        crate::definition::InputSettings {
-            from: "a".into(),
-            port: Some("b".into()),
-            ..Default::default()
-        },
-        |name| name == "a.b",
-    );
-    assert!(
-        matches!(entry, InputEntry::Map(_)),
-        "`a.b` would name component `a.b`"
     );
 }
 
 #[test]
-fn rule_8_bootstrap_none_or_initial_state_false_says_which_inputs_supply_none() {
+fn rule_8_bootstrap_says_whether_the_inputs_supply_starting_state() {
     let host = Host::new();
     let none = host.round(
         r#"
@@ -586,10 +484,9 @@ sources:
   b: {kind: test.source/source}
 continuousModels:
   t:
-    kind: test.continuous-model/model
-    inputs:
-    - {from: a, initialState: false}
-    - {from: b, initialState: false}
+    kind: test.continuous-model/join
+    bootstrap: none
+    inputs: [a, b]
 "#,
     );
     assert_eq!(
@@ -605,9 +502,9 @@ sources:
   b: {kind: test.source/source}
 continuousModels:
   t:
-    kind: test.continuous-model/model
+    kind: test.continuous-model/join
     bootstrap: inputs
-    inputs: [a, {from: b, initialState: false}]
+    inputs: [a, b]
 "#,
     );
     // Written, `bootstrap: inputs` stays (rule 5).
@@ -615,75 +512,12 @@ continuousModels:
         value(&some)["continuousModels"]["t"]["bootstrap"],
         json!("inputs")
     );
-    assert_eq!(
-        inputs(&some, "t"),
-        [json!("a"), json!({"from": "b", "initialState": false})]
-    );
+    assert_eq!(inputs(&some, "t"), [json!("a"), json!("b")]);
 }
 
 #[test]
-fn an_authored_initial_state_true_is_written_back_as_authored() {
+fn rule_9_every_component_store_and_provider_of_a_kind_carries_its_version() {
     let host = Host::new();
-    let text = r#"
-version: 1
-sources:
-  a: {kind: test.source/source}
-  b: {kind: test.source/source}
-continuousModels:
-  r: {kind: test.continuous-model/relay, inputs: [a]}
-  t:
-    kind: test.continuous-model/model
-    bootstrap: none
-    inputs: [{from: a, initialState: true}, {from: r, initialState: true}, b]
-  u: {kind: test.continuous-model/model, inputs: [r]}
-"#;
-    let exported = host.round(text);
-    assert_eq!(
-        inputs(&exported, "t"),
-        [
-            json!({"from": "a", "initialState": true}),
-            json!({"from": "r", "initialState": true}),
-            json!({"from": "b", "initialState": false}),
-        ]
-    );
-    assert_eq!(
-        value(&exported)["continuousModels"]["t"].get("bootstrap"),
-        None
-    );
-    // The record keeps the inputs the author wrote it on, with a state lane
-    // (`a`) or without one (`r`), and nothing for a subscriber that did not.
-    let stored = host.seed(&GraphDefinition::from_yaml(text).unwrap());
-    let id = |name: &str| {
-        stored
-            .topology
-            .components
-            .iter()
-            .find(|component| component.name.as_str() == name)
-            .unwrap()
-            .descriptor
-            .id()
-            .clone()
-    };
-    let edge = |from: &str, to: &str| {
-        crate::definition::fixtures::relationship(&stored, from, to)
-            .definition
-            .clone()
-    };
-    assert_eq!(
-        stored.configuration.components[&id("t")].authored_initial_state,
-        BTreeSet::from([edge("a", "t"), edge("r", "t")])
-    );
-    assert!(stored
-        .configuration
-        .components
-        .get(&id("u"))
-        .is_none_or(|record| record.authored_initial_state.is_empty()));
-    assert_eq!(inputs(&exported, "u"), [json!("r")]);
-}
-
-#[test]
-fn rule_9_every_component_store_and_provider_with_a_factory_carries_its_version() {
-    let host = Host::new().applications(&["audit"]);
     let exported = host.round(
         r#"
 version: 1
@@ -695,7 +529,7 @@ stateStores:
 sources:
   orders: {kind: test.source/source}
 reactions:
-  audit: {kind: drasi.reaction/application, completion: handled, inputs: [orders]}
+  audit: {kind: test.reaction/plain, inputs: [orders]}
 "#,
     );
     let written = value(&exported);
@@ -703,11 +537,7 @@ reactions:
     assert_eq!(written["stateStores"]["main"]["version"], json!("1"));
     assert_eq!(written["secretStores"]["vault"]["version"], json!("1"));
     assert_eq!(written["stateStores"]["scratch"].get("version"), None);
-    assert_eq!(written["reactions"]["audit"].get("version"), None);
-    assert_eq!(
-        written["reactions"]["audit"]["completion"],
-        json!("handled")
-    );
+    assert_eq!(written["reactions"]["audit"]["version"], json!("1"));
 }
 
 #[test]
@@ -902,35 +732,6 @@ sources:
 }
 
 #[test]
-fn rule_12_a_generated_component_never_appears() {
-    let host = Host::new();
-    let definition = GraphDefinition::from_yaml(
-        r#"
-version: 1
-sources:
-  orders: {kind: test.source/feed}
-continuousModels:
-  windowed: {kind: test.continuous-model/scheduled, inputs: [orders]}
-"#,
-    )
-    .unwrap();
-    let stored = host.seed(&definition);
-    assert_eq!(
-        stored.topology.components.len(),
-        3,
-        "a scheduled source is generated"
-    );
-    let exported = host.export(&stored, false);
-    let names: Vec<_> = exported
-        .components()
-        .map(|(_, name, _)| name.clone())
-        .collect();
-    assert_eq!(names, ["orders", "windowed"]);
-    assert_eq!(inputs(&exported, "windowed"), [json!("orders")]);
-    assert_eq!(exported, host.normalize(&definition));
-}
-
-#[test]
 fn an_export_refuses_listing_every_item_the_format_cannot_say() {
     let host = Host::new();
     let mut stored = host.seed(
@@ -962,25 +763,14 @@ reactions:
         });
         topology.resource_configurations.insert(id, entry);
     }
-    topology.relationships[0].pipe = DesiredPipe::External {
-        binding: BindingToken::generate(),
-        capabilities: Vec::new(),
-        capacity: None,
-        resources: BTreeMap::new(),
-        exclusive_resources: Vec::new(),
-    };
     let refused = export(&stored, &host.context(), ExportOptions::default()).unwrap_err();
-    assert_eq!(refused.items.len(), 3, "{refused}");
+    assert_eq!(refused.items.len(), 2, "{refused}");
     assert!(
         refused.items[0].contains("`custom-store` is a custom `acme/vault` entry"),
         "{refused}"
     );
     assert!(
         refused.items[1].contains("`loose` has no recorded origin"),
-        "{refused}"
-    );
-    assert!(
-        refused.items[2].contains("from `orders.out` to `log.in` uses an external pipe"),
         "{refused}"
     );
 }
@@ -1012,11 +802,11 @@ reactions:
     let orders = id_of(&stored, "orders");
     let log = id_of(&stored, "log");
 
-    // A component a factory built has an entry.
+    // A component a component type built has an entry.
     let ComponentExport::Entry(entry) =
         export_component(&stored, &host.context(), &orders).unwrap()
     else {
-        panic!("a factory component has an entry");
+        panic!("a component of a type has an entry");
     };
     assert_eq!(entry.kind, "test.source/feed");
 
@@ -1029,15 +819,17 @@ reactions:
         ))
     );
 
-    // A kind that is not registered is a refusal, never "no entry".
-    let unregistered = FactoryRegistry::default();
-    let refused =
-        export_component(&stored, &CompileContext::new(&unregistered, INSTANCE), &log).unwrap_err();
-    assert!(
-        refused.items[0]
-            .contains("component `log`: kind `test.reaction/plain` version `1` is not registered"),
-        "{refused}"
+    // A component whose kind is not registered has the entry it is stored with (unit
+    // rule 26), never "no entry".
+    let unregistered = ComponentTypeRegistry::default();
+    let without_the_type =
+        export_component(&stored, &CompileContext::new(&unregistered, INSTANCE), &log).unwrap();
+    assert_eq!(
+        without_the_type,
+        export_component(&stored, &host.context(), &log).unwrap()
     );
+    assert!(matches!(without_the_type, ComponentExport::Entry(entry)
+        if entry.kind == "test.reaction/plain" && entry.version.as_deref() == Some("1")));
 
     // An object the program supplied has no kind, so no entry.
     stored
@@ -1069,7 +861,7 @@ fn an_export_never_holds_a_resolved_secret_environment_or_parameter_value() {
 version: 1
 parameters:
   TOTAL: {}
-defaults: {pipeCapacity: "${env:DRASI_EXPORT_TEST_CAPACITY}"}
+instance: {startupTimeoutMs: "${env:DRASI_EXPORT_TEST_CAPACITY}", shutdownTimeoutMs: "${param:TOTAL}"}
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:DRASI_EXPORT_TEST_KEY}"}}
 sources:
@@ -1084,26 +876,13 @@ continuousModels:
     config:
       token: "${secret:API_TOKEN}"
       query: "MATCH (o) WHERE o.total > ${param:TOTAL} RETURN o"
-    inputs:
-    - from: orders
-      pipe: {capacity: "${param:TOTAL}"}
-      policy: {stateTransfer: {temporaryFile: {maxFileBytes: "${param:TOTAL}"}}}
+    inputs: [orders]
 "#,
     );
-    let InputEntry::Map(input) = &exported.continuous_models["late"].inputs[0] else {
-        panic!("the input is a map");
-    };
     assert_eq!(
-        input
-            .policy
-            .as_ref()
-            .and_then(|policy| policy.state_transfer.clone()),
-        Some(drasi_contracts::definition::StateTransfer::TemporaryFile(
-            drasi_contracts::definition::TemporaryFileTransfer {
-                temporary_file: drasi_contracts::definition::TemporaryFileLimits {
-                    max_file_bytes: crate::definition::Setting::Reference("${param:TOTAL}".into()),
-                },
-            }
+        exported.instance.as_ref().unwrap().shutdown_timeout_ms,
+        Some(crate::definition::Setting::Reference(
+            "${param:TOTAL}".into()
         ))
     );
     let text = exported.to_yaml();
@@ -1150,7 +929,7 @@ reactions:
             .find(|component| component.name.as_str() == name)
             .unwrap();
         let ComponentConstruction::Factory(specification) = &component.construction else {
-            panic!("`{name}` has a factory");
+            panic!("`{name}` has a type");
         };
         assert_eq!(
             specification.configuration["target"],
@@ -1169,7 +948,7 @@ reactions:
 #[test]
 fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     let host = Host::new();
-    let schema = crate::definition::definition_schema(&host.factories, &host.providers);
+    let schema = crate::definition::definition_schema(&host.component_types, &host.providers);
     let branch = |definition: &str, kind: &str| {
         schema["definitions"][definition]["allOf"]
             .as_array()
@@ -1181,21 +960,8 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     };
     let model = branch("ComponentEntry", "test.continuous-model/model");
     let config = &model["then"]["properties"]["config"]["properties"];
-    for derived in [
-        "inputs",
-        "stream",
-        "bootstrap",
-        "volatile",
-        "publication",
-        "componentId",
-        "instanceId",
-        "graphId",
-    ] {
-        assert!(
-            config.get(derived).is_none(),
-            "derived `{derived}` is in {config}"
-        );
-    }
+    let settings: Vec<_> = config.as_object().unwrap().keys().collect();
+    assert_eq!(settings, ["query", "token"]);
     assert_eq!(config["token"]["writeOnly"], true);
     let versions = branch("ComponentEntry", "test.source/versioned");
     assert_eq!(
@@ -1204,7 +970,6 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
             .map(Vec::len),
         Some(2)
     );
-    assert!(schema["definitions"]["StepEntry"]["properties"]["kind"].is_object());
     branch("StoreEntry", "test.state-store/indexes");
     branch("SecretStoreEntry", "test.secret-store/secrets");
     branch("IdentityProviderEntry", "test.identity-provider/identity");
@@ -1219,7 +984,7 @@ fn a_definition_schema_takes_a_reference_wherever_a_setting_does_and_nowhere_els
     let schema = jsonschema::JSONSchema::options()
         .with_draft(jsonschema::Draft::Draft7)
         .compile(&crate::definition::definition_schema(
-            &host.factories,
+            &host.component_types,
             &host.providers,
         ))
         .unwrap();
@@ -1227,8 +992,7 @@ fn a_definition_schema_takes_a_reference_wherever_a_setting_does_and_nowhere_els
         r#"
 version: 1
 parameters: {P: {default: 1}}
-instance: {startupTimeoutMs: "${param:P}", telemetry: {traceDirectives: "info,${param:P}"}}
-defaults: {pipeCapacity: "${env:CAP:-32}"}
+instance: {startupTimeoutMs: "${param:P}", shutdownTimeoutMs: "${env:LIMIT:-32}", telemetry: {traceDirectives: "info,${param:P}"}}
 secretStores:
   vault: {kind: test.secret-store/secrets, config: {path: "${env:VAULT_PATH:-/run}", key: "${env:VAULT_KEY}"}}
 stateStores:
@@ -1272,7 +1036,7 @@ continuousModels:
             "/instance/telemetry/traceDirectives",
             json!("info,${env:LEVEL}"),
         ),
-        ("/defaults/pipeCapacity", json!("${env-json:CAP}")),
+        ("/instance/shutdownTimeoutMs", json!("${env-json:LIMIT}")),
         ("/sources/s/kind", json!("${env:KIND}")),
         ("/continuousModels/t/inputs/0", json!("${param:P}")),
     ] {
@@ -1283,4 +1047,28 @@ continuousModels:
             "{value} is accepted at {pointer}"
         );
     }
+}
+
+/// M1: the choice for the whole graph is stored and exported as its author wrote it. What a
+/// merge starts from has it too.
+#[test]
+fn m1_the_choice_for_the_whole_graph_comes_back_as_written() {
+    let host = Host::new();
+    for written in [
+        json!({"kind": "memory"}),
+        json!({"kind": "logged", "stateStore": "main"}),
+        json!({"kind": "logged", "stateStore": "main", "stepsBehind": 0}),
+        json!({"kind": "logged", "stateStore": "main", "stepsBehind": 100}),
+    ] {
+        let mut definition = self::written(&[]);
+        definition.graph = Some(serde_json::from_value(written.clone()).unwrap());
+        let exported = host.round_definition(&definition);
+        assert_eq!(value(&exported)["graph"], written);
+        let stored = host.seed(&definition);
+        assert_eq!(serde_json::to_value(&stored).unwrap()["graph"], written);
+        let frame = super::frame(&stored, &host.context());
+        assert_eq!(value(&frame)["graph"], written);
+    }
+    let nothing_said = host.round_definition(&self::written(&[]));
+    assert_eq!(value(&nothing_said).get("graph"), None);
 }

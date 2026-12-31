@@ -1,0 +1,144 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Building Comfort in a graph that logs all its data.
+version: 1
+
+graph: { kind: logged, stateStore: durable }
+
+stateStores:
+  durable:
+    kind: drasi.state-store/application  # the program gives the store
+
+sources:
+  building-facilities:
+    kind: test.source/scripted           # the tables Building, Floor and Room
+
+continuousModels:
+  # Query 1: shared room comfort and hierarchy for rollups, alerts and display.
+  room-comfort:
+    kind: drasi.continuous-model/query
+    inputs: [building-facilities]
+    config:
+      query: |
+        MATCH
+          (r:Room)-[:PART_OF_FLOOR]->(f:Floor)-[:PART_OF_BUILDING]->(b:Building)
+        WITH
+          r, f, b,
+          floor( 50 + (r.temperature - 72) + (r.humidity - 42) + CASE WHEN r.co2 > 500 THEN (r.co2 - 500) / 25 ELSE 0 END ) AS ComfortLevel
+        RETURN
+          r.id AS RoomId,
+          r.name AS RoomName,
+          f.id AS FloorId,
+          f.name AS FloorName,
+          b.id AS BuildingId,
+          b.name AS BuildingName,
+          r.temperature AS Temperature,
+          r.humidity AS Humidity,
+          r.co2 AS CO2,
+          ComfortLevel
+      joins:
+        - id: PART_OF_FLOOR
+          keys:
+            - {label: Room, property: floor_id}
+            - {label: Floor, property: id}
+        - id: PART_OF_BUILDING
+          keys:
+            - {label: Floor, property: building_id}
+            - {label: Building, property: id}
+      result:
+        label: RoomComfort
+
+  # Query 2: per-floor comfort, calculated from shared room results.
+  floor-comfort-level-calc:
+    kind: drasi.continuous-model/query
+    inputs: [room-comfort]
+    config:
+      query: |
+        MATCH (r:RoomComfort)
+        RETURN
+          r.FloorId AS FloorId,
+          r.FloorName AS FloorName,
+          r.BuildingId AS BuildingId,
+          r.BuildingName AS BuildingName,
+          avg(r.ComfortLevel) AS ComfortLevel
+      result:
+        label: FloorComfort
+
+  # Query 3: overall building comfort (avg of floor averages, not room-weighted).
+  building-comfort-level-calc:
+    kind: drasi.continuous-model/query
+    inputs: [floor-comfort-level-calc]
+    config:
+      query: |
+        MATCH (f:FloorComfort)
+        RETURN
+          f.BuildingId AS BuildingId,
+          f.BuildingName AS BuildingName,
+          avg(f.ComfortLevel) AS ComfortLevel
+      result:
+        label: BuildingComfort
+
+  # Query 4: rooms outside the comfortable band (40-50).
+  room-alert:
+    kind: drasi.continuous-model/query
+    inputs: [room-comfort]
+    config:
+      query: |
+        MATCH (r:RoomComfort)
+        WHERE r.ComfortLevel < 40 OR r.ComfortLevel > 50
+        RETURN
+          r.RoomId AS RoomId,
+          r.RoomName AS RoomName,
+          r.ComfortLevel AS ComfortLevel
+      result:
+        label: RoomAlert
+
+  # Query 5: floors whose average comfort is outside 40-50.
+  floor-alert:
+    kind: drasi.continuous-model/query
+    inputs: [floor-comfort-level-calc]
+    config:
+      query: |
+        MATCH (f:FloorComfort)
+        WHERE f.ComfortLevel < 40 OR f.ComfortLevel > 50
+        RETURN
+          f.FloorId AS FloorId,
+          f.FloorName AS FloorName,
+          f.ComfortLevel AS ComfortLevel
+      result:
+        label: FloorAlert
+
+  # Query 6: the building when its overall comfort is outside 40-50.
+  building-alert:
+    kind: drasi.continuous-model/query
+    inputs: [building-comfort-level-calc]
+    config:
+      query: |
+        MATCH (b:BuildingComfort)
+        WHERE b.ComfortLevel < 40 OR b.ComfortLevel > 50
+        RETURN
+          b.BuildingId AS BuildingId,
+          b.BuildingName AS BuildingName,
+          b.ComfortLevel AS ComfortLevel
+      result:
+        label: BuildingAlert
+
+reactions:
+  dashboard:
+    kind: drasi.reaction/results-view
+    inputs:
+      - room-comfort
+      - floor-comfort-level-calc
+      - building-comfort-level-calc
+      - room-alert
+      - floor-alert
+      - building-alert
+  console-log:
+    kind: test.reaction/scripted
+    config: { inputs: [room, floor, building] }
+    inputs:
+      - { from: room-alert, toPort: room }
+      - { from: floor-alert, toPort: floor }
+      - { from: building-alert, toPort: building }
+    bootstrap: none

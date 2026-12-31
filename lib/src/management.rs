@@ -12,10 +12,9 @@
 //! [`crate::DrasiLib::status`] reports how far it got, and
 //! [`crate::DrasiLib::settled`] waits for it.
 //!
-//! The embedding host supplies the component factories
-//! ([`crate::DrasiLibBuilder::with_component_factories`]), resource resolution
-//! ([`ManagementResourceResolver`],
-//! [`crate::DrasiLibBuilder::with_management_resources`]) and durable storage
+//! The embedding host supplies the component types
+//! and the resource resolution ([`ManagementResourceResolver`]) with its plugins
+//! ([`crate::DrasiLibBuilder::with_plugins`]), and durable storage
 //! ([`crate::DrasiLibBuilder::with_configuration_store`]); plugin loading
 //! stays outside DrasiLib.
 
@@ -23,55 +22,52 @@ pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
 pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
 mod findings;
-pub(crate) use findings::findings;
 pub use findings::Findings;
+pub(crate) use findings::{findings, UnmetNeeds};
+mod warnings;
+pub(crate) use warnings::warnings;
+pub use warnings::{Concern, Warning};
 pub(crate) mod request;
-pub use request::{ChangeRequest, Preview, Request, Validation};
+pub use request::{ChangeRequest, PlannedLoss, Preview, Request, Validation};
 mod store;
-pub use store::persistent_configuration_claims;
-pub(crate) use store::StoreFacts;
 pub use store::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentIdentity,
     CommittedConfiguration, ComponentIdAllocation, ConfigurationSeed, ConfigurationSession,
     ConfigurationSnapshotSummary, ConfigurationStore, InitialConfiguration, ManagementError,
+    OpenChange,
 };
 mod authoring;
 mod change;
-mod change_source;
 pub(crate) mod creation;
-pub(crate) use change_source::ConfigurationJournal;
-pub use change_source::{
-    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES_KIND,
-};
-#[cfg(feature = "test-support")]
-pub mod intents;
-pub use change::{apply_change, configuration_records, diff, diff_in_run};
+pub use change::{apply_change, configuration_records, diff};
 pub(crate) mod hosted;
 pub use hosted::HostChange;
 pub mod journal;
 pub use journal::{configuration_change, StoredConfiguration};
+mod keeping;
 pub(crate) mod memory;
-pub use authoring::{ConfigurationRequest, NewComponentDefinition};
-mod transitions;
-pub use transitions::{validate_recovery_resource_changes, RecoveryTransitionRequired};
+
+pub(crate) use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod pruning;
 pub use pruning::{
-    resource_owner_id, KeptReason, Orphan, OrphanLocation, OrphanOutcome, PruningPhase,
-    PruningStatus, StoreListing,
+    Orphan, OrphanLocation, OrphanOutcome, PruningPhase, PruningStatus, StoreListing,
 };
 mod runtime;
-pub(crate) use runtime::{AuthoringOperation, Management, Previewed};
+pub(crate) use runtime::{
+    put_back_of, put_back_what_is_open, AuthoringOperation, Management, Previewed, RequestMode,
+};
 mod declarations;
 pub mod isolation;
 mod record;
+mod removed;
 pub(crate) use record::{
-    authored_input, awaited_parts, awaited_producer, awaited_store, names_present,
-    provider_dependencies, provider_resource, scope_resource, scope_role, written_awaited,
+    authored_input, awaited_parts, log_of, provider_dependencies, provider_resource,
+    scope_resource, scope_role, written_awaited,
 };
+pub(crate) use record::{AuthoredField, AwaitedInput, Awaiting, InputField};
 pub use record::{
-    AuthoredField, AuthoredInput, AwaitedInput, Awaiting, ComponentBindings, ComponentRecord,
-    ConfigurationRecord, ConnectionSetting, GeneratedFor, IdentityBinding, InputField,
-    ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,
+    AuthoredInput, ComponentBindings, ComponentRecord, ConfigurationRecord, GeneratedFor,
+    IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin,
 };
 pub(crate) mod references;
 pub(crate) mod seed;
@@ -80,7 +76,7 @@ pub(crate) mod temporary;
 mod updates;
 pub use updates::{
     AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion,
-    ComponentUpdateDefinition, DirectiveAction,
+    ComponentUpdateDefinition, DirectiveAction, UpdatePlan,
 };
 
 use std::{
@@ -93,16 +89,15 @@ pub(crate) use runtime::{compose_definition, equivalent};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::graph::{
-    ComponentId, ComponentName, ConfigurationValue, DesiredTopology, FactoryRegistry,
+    ComponentId, ComponentName, ComponentTypeRegistry, ConfigurationValue, DesiredTopology,
     ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
 };
 use drasi_contracts::definition::{
-    ComponentEntry, Defaults, InstanceSettings, IsolationGroup, ParameterDefinition, ResourceRole,
-    RoleSection,
+    ComponentEntry, Defaults, GraphEntry, InstanceSettings, IsolationGroup, ParameterDefinition,
+    ResourceRole, RoleSection,
 };
 
-/// A new component for the partial edits ([`crate::DrasiLib::create_managed_component`],
-/// [`ConfigurationRequest::additions`]): a definition's component entry (7.1)
+/// A new component for a partial edit: a definition's component entry (7.1)
 /// under its name, in its role section, so that a partial edit and a
 /// definition share one authoring type. It is applied as a merge of that one
 /// entry (7.1, 7.8): its inputs, store and identity may name the instance's
@@ -111,7 +106,7 @@ use drasi_contracts::definition::{
 ///
 /// Management assigns the component's UUID, unless the entry gives an `id`
 /// the instance allows, and commits it with the request receipt before any
-/// factory runs.
+/// component type runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentDefinition {
@@ -159,6 +154,10 @@ pub struct DesiredInstance {
     /// authored; at most one per section and name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<DesiredProvider>,
+    /// The authored `graph`, as written: whether the graph logs its data. None is a memory
+    /// graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<GraphEntry>,
     /// The authored `defaults`, in normal form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<Defaults>,
@@ -218,6 +217,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
             "version",
             "topology",
             "providers",
+            "graph",
             "defaults",
             "instance",
             "parameters",
@@ -246,6 +246,7 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 let mut version = None;
                 let mut topology = None;
                 let mut providers = None;
+                let mut graph = None;
                 let mut defaults = None;
                 let mut instance = None;
                 let mut parameters = None;
@@ -261,19 +262,26 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                             }
                             version = Some(DESIRED_INSTANCE_VERSION);
                         }
-                        "topology" if topology.is_none() => topology = Some(map.next_value()?),
+                        "topology" if topology.is_none() => {
+                            topology = Some(map.next_value::<serde_json::Value>()?)
+                        }
                         "providers" if providers.is_none() => providers = Some(map.next_value()?),
-                        "defaults" if defaults.is_none() => defaults = Some(map.next_value()?),
-                        "instance" if instance.is_none() => instance = Some(map.next_value()?),
+                        "graph" if graph.is_none() => graph = Some(map.next_value()?),
+                        "defaults" if defaults.is_none() => {
+                            defaults = Some(map.next_value::<serde_json::Value>()?)
+                        }
+                        "instance" if instance.is_none() => {
+                            instance = Some(map.next_value::<serde_json::Value>()?)
+                        }
                         "parameters" if parameters.is_none() => {
                             parameters = Some(map.next_value()?)
                         }
                         "isolation" if isolation.is_none() => isolation = Some(map.next_value()?),
                         "configuration" if configuration.is_none() => {
-                            configuration = Some(map.next_value()?)
+                            configuration = Some(map.next_value::<serde_json::Value>()?)
                         }
-                        "topology" | "providers" | "defaults" | "instance" | "parameters"
-                        | "isolation" | "configuration" => {
+                        "topology" | "providers" | "graph" | "defaults" | "instance"
+                        | "parameters" | "isolation" | "configuration" => {
                             return Err(A::Error::custom(format!("duplicate field `{key}`")));
                         }
                         _ => {
@@ -286,15 +294,36 @@ impl<'de> Deserialize<'de> for DesiredInstance {
                 if let Some(key) = unknown {
                     return Err(A::Error::unknown_field(&key, FIELDS));
                 }
+                let topology = topology.ok_or_else(|| A::Error::missing_field("topology"))?;
+                if let Some(refusal) = removed::of_stored_topology(&topology) {
+                    return Err(A::Error::custom(refusal));
+                }
+                let topology: crate::graph::DesiredTopology =
+                    serde_json::from_value(topology).map_err(A::Error::custom)?;
+                if let Some(refusal) = removed::removed_key(
+                    &topology,
+                    defaults.as_ref(),
+                    instance.as_ref(),
+                    configuration.as_ref(),
+                ) {
+                    return Err(A::Error::custom(refusal));
+                }
+                fn read<T: serde::de::DeserializeOwned + Default, E: Error>(
+                    held: Option<serde_json::Value>,
+                ) -> Result<T, E> {
+                    held.map_or_else(|| Ok(T::default()), serde_json::from_value)
+                        .map_err(E::custom)
+                }
                 Ok(DesiredInstance {
                     version,
-                    topology: topology.ok_or_else(|| A::Error::missing_field("topology"))?,
+                    topology,
                     providers: providers.unwrap_or_default(),
-                    defaults: defaults.unwrap_or_default(),
-                    instance: instance.unwrap_or_default(),
+                    graph: graph.unwrap_or_default(),
+                    defaults: read(defaults)?,
+                    instance: read(instance)?,
                     parameters: parameters.unwrap_or_default(),
                     isolation: isolation.unwrap_or_default(),
-                    configuration: configuration.unwrap_or_default(),
+                    configuration: read(configuration)?,
                 })
             }
         }
@@ -310,6 +339,7 @@ impl Default for DesiredInstance {
         Self {
             version: DESIRED_INSTANCE_VERSION,
             providers: Vec::new(),
+            graph: None,
             defaults: None,
             instance: None,
             parameters: BTreeMap::new(),
@@ -335,6 +365,7 @@ impl From<DesiredTopology> for DesiredInstance {
             version: DESIRED_INSTANCE_VERSION,
             topology,
             providers: Vec::new(),
+            graph: None,
             defaults: None,
             instance: None,
             parameters: BTreeMap::new(),
@@ -346,7 +377,7 @@ impl From<DesiredTopology> for DesiredInstance {
 
 impl DesiredInstance {
     /// Validates reconstructibility and canonicalizes declaration ordering
-    /// without invoking factories or providers.
+    /// without invoking component types or providers.
     ///
     /// Hosts seeding a configuration store must store this form, the one
     /// desired-state acceptance stores.
@@ -363,8 +394,7 @@ impl DesiredInstance {
 /// Resolves persisted resource entries into resource handles for the graph.
 ///
 /// Every resolver resolves the shared entry kinds it supports and refuses any
-/// other kind by its name ([`ResourceEntry::kind_name`]), including the kinds
-/// only DrasiLib resolves ([`ResourceEntry::resolved_by_drasi_lib`]).
+/// other kind by its name ([`ResourceEntry::kind_name`]).
 ///
 /// Implementations keep plugin loading, secret and backend-specific policy
 /// outside DrasiLib. Successful resources transfer
@@ -379,14 +409,12 @@ pub trait ManagementResourceResolver: Send + Sync {
     ///
     /// This is the provider owner's pure configuration assessment, not permission
     /// from its subscribers. Both topologies include the provider's prerequisites.
-    /// A resolver plans an entry built from a provider factory from the change
-    /// of its fingerprints ([`crate::graph::resource_update_plan`]). DrasiLib
-    /// accepts only `Recreate` with `Preserve`: reconciliation retires old users
-    /// and ownership before constructing the accepted target, and the users
-    /// keep their state. A plan that does not preserve data (a state change of
-    /// a store) is refused, so it needs the `retire` directive. Borrowed
-    /// providers cannot be updated through this contract. The separate
-    /// `validate_transition` recovery-domain policy still applies.
+    /// The answer is what the change loses, as a component type says it.
+    /// DrasiLib accepts only [`Loss::Object`](drasi_contracts::contract::Loss):
+    /// reconciliation retires old users and ownership before constructing the
+    /// accepted target, and the users keep their state. A change that loses
+    /// data (a state change of a store) is refused. Borrowed providers cannot
+    /// be updated through this contract.
     ///
     /// # Errors
     ///
@@ -396,33 +424,18 @@ pub trait ManagementResourceResolver: Send + Sync {
         resource: &ResourceId,
         _previous: &DesiredTopology,
         _desired: &DesiredTopology,
-    ) -> anyhow::Result<crate::graph::ComponentUpdatePlan> {
+    ) -> anyhow::Result<drasi_contracts::contract::Loss> {
         anyhow::bail!("resource {resource} owner does not support live recipe updates")
     }
 
-    /// Validates a desired-topology change before it is accepted.
-    ///
-    /// It runs also when old resources could not be reconstructed. Resolvers
-    /// offering persistent processing services must protect their recovery
-    /// domains; wrappers must forward this policy. Never assume that a missing
-    /// live handle means storage is empty. The default accepts every change.
-    fn validate_transition(
-        &self,
-        _previous: &DesiredTopology,
-        _desired: &DesiredTopology,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    /// The store objects this resolver supplies, by name, with what each
-    /// provides at itself (a store's durability mapped to `persistence`): an
-    /// `indexes` entry naming a host instance, which is what a definition's
+    /// The names of the store objects this resolver supplies: a `stateStore`
+    /// entry naming a host instance, which is what a definition's
     /// `drasi.state-store/application` store compiles to. A start refuses a
     /// configuration with an application store that neither this resolver
     /// nor the builder's state stores supply (R3). The default supplies
     /// none; wrappers must forward it.
-    fn application_stores(&self) -> BTreeMap<String, Vec<drasi_contracts::Claim>> {
-        BTreeMap::new()
+    fn application_stores(&self) -> BTreeSet<String> {
+        BTreeSet::new()
     }
 
     /// Constructs the resource for `specification` from its persisted
@@ -457,40 +470,15 @@ pub trait ManagementResourceResolver: Send + Sync {
     }
 }
 
-/// Returns a resource constructor that resolves an entry through `resolver` later.
-///
-/// Nothing is acquired now: the graph constructs the resource after its
-/// dependencies exist and previous owners have completed cleanup.
-pub fn resource_constructor(
-    resolver: Arc<dyn ManagementResourceResolver>,
-    instance_id: impl Into<String>,
-    graph_id: impl Into<String>,
-    specification: ResourceSpecification,
-    entry: ResourceEntry,
-) -> Arc<dyn crate::graph::ResourceConstructor> {
-    Arc::new(runtime::ManagedResource {
-        resolver,
-        instance_id: instance_id.into(),
-        graph_id: graph_id.into(),
-        specification,
-        entry,
-        temporary: None,
-        graph: None,
-        application_stores: None,
-    })
-}
-
 /// A resolver's refusal of a resource entry whose kind it does not resolve.
 ///
 /// Resolvers return it inside their `anyhow` error so callers can match the
 /// refused kind with `downcast_ref`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}", unsupported_message(.kind, *.resolved_by_drasi_lib))]
+#[error("this resolver does not resolve resource entries of kind `{kind}`")]
 pub struct UnsupportedResourceEntry {
     /// The refused kind ([`ResourceEntry::kind_name`]).
     pub kind: String,
-    /// Whether the kind is one DrasiLib resolves itself.
-    pub resolved_by_drasi_lib: bool,
 }
 
 impl UnsupportedResourceEntry {
@@ -498,16 +486,7 @@ impl UnsupportedResourceEntry {
     pub fn new(entry: &ResourceEntry) -> Self {
         Self {
             kind: entry.kind_name().to_owned(),
-            resolved_by_drasi_lib: entry.resolved_by_drasi_lib(),
         }
-    }
-}
-
-fn unsupported_message(kind: &str, resolved_by_drasi_lib: bool) -> String {
-    if resolved_by_drasi_lib {
-        format!("resource entry kind `{kind}` is resolved by DrasiLib, not by a host resolver")
-    } else {
-        format!("this resolver does not resolve resource entries of kind `{kind}`")
     }
 }
 
@@ -537,7 +516,7 @@ impl ManagementResourceResolver for NoManagementResources {
 /// Construction and persistence services. An omitted backend selects the
 /// instance's private memory store; it does not disable configuration ownership.
 pub(crate) struct ManagementOptions {
-    pub(crate) factories: FactoryRegistry,
+    pub(crate) component_types: ComponentTypeRegistry,
     pub(crate) resources: Arc<dyn ManagementResourceResolver>,
     pub(crate) store: Option<Arc<dyn ConfigurationStore>>,
     /// A session the builder already opened on `store`, to seed it, and the
@@ -551,8 +530,11 @@ pub(crate) struct ManagementOptions {
     pub(crate) temporary: temporary::TemporaryStores,
     /// What the builder did with the instance's configuration.
     pub(crate) outcome: SeedOutcome,
-    /// The constructors of application components.
-    pub(crate) applications: crate::application::ApplicationComponents,
+    /// What the program gave for its own components.
+    pub(crate) program: crate::application::Program,
+    /// The objects that the program gave the builder; their types are among
+    /// `component_types`.
+    pub(crate) supplied: Vec<crate::application::supplied::SuppliedObject>,
     /// The builder's named state stores, which supply the definition's
     /// `drasi.state-store/application` stores of the same names.
     pub(crate) application_stores: runtime::ApplicationStores,
@@ -560,15 +542,12 @@ pub(crate) struct ManagementOptions {
     pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
     /// The hosts that add components of their own (4.7).
     pub(crate) host_owners: BTreeSet<String>,
-    /// Whether a new component without an `id` gets an ID derived from its
-    /// state fingerprint and graph facts (7.2).
-    pub(crate) predictable_component_ids: bool,
 }
 
 impl Default for ManagementOptions {
     fn default() -> Self {
         Self {
-            factories: FactoryRegistry::standard(),
+            component_types: ComponentTypeRegistry::default(),
             resources: Arc::new(NoManagementResources),
             store: None,
             session: None,
@@ -579,11 +558,11 @@ impl Default for ManagementOptions {
                 providers: crate::definition::ProviderRegistry::new(),
             },
             outcome: SeedOutcome::NoDefinition,
-            applications: Default::default(),
+            program: Default::default(),
+            supplied: Vec::new(),
             application_stores: Default::default(),
             isolation: None,
             host_owners: BTreeSet::new(),
-            predictable_component_ids: false,
         }
     }
 }
@@ -593,14 +572,22 @@ impl Default for ManagementOptions {
 pub struct ManagementStatus {
     /// The accepted configuration revision this status describes.
     pub revision: u64,
-    /// Whether accepted configuration is kept in a persistent store.
-    pub persistent: bool,
+    /// The revision of the all-or-nothing change that is open, if one is. The other facts of
+    /// this status are then those of the configuration from before that change, which the
+    /// graph has until the change is prepared, and an error can be one of a step of the change
+    /// that is tried again.
+    pub open_change: Option<u64>,
+    /// Where the accepted configuration is kept.
+    pub persistence: crate::status::Persistence,
     /// A newer revision was accepted and is not yet applied.
     pub reconciling: bool,
     /// The last apply or confirmation failure, if any.
     pub error: Option<String>,
     /// The revision's desired topology was applied to the graph.
     pub applied: bool,
+    /// The change is not applied and waits for a component whose `stop` or `dispose` failed.
+    /// The component names the failure, so it is no `error`.
+    pub waits_for_a_clean_up: bool,
     /// The observed graph matches the applied topology: every desired
     /// component and resource is realized in its desired state and no
     /// component update is pending. It does not consider `reconciling`,
@@ -623,81 +610,7 @@ impl ManagementStatus {
     }
 }
 
-/// Options for [`crate::DrasiLib::remove_component`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ComponentRemoval {
-    /// Idempotency key. A retry with the same ID and options returns the
-    /// original receipt; a different operation under the same ID conflicts.
-    /// `None` allocates a fresh request ID.
-    pub request_id: Option<String>,
-    /// Reject the removal unless the accepted configuration is at this revision.
-    /// `None` uses the current revision.
-    pub expected_revision: Option<u64>,
-}
-
 impl crate::DrasiLib {
-    /// Removes a component by UUID through the configuration owner and waits
-    /// until it has stopped and everything it holds is erased: its stored
-    /// state, checkpoints, progress, read positions and recovery metadata,
-    /// and the external state its plugin owns.
-    ///
-    /// Components that other components depend on are rejected, except a
-    /// host's own component (4.7): it keeps that input, which waits for the
-    /// removed name, and is recreated when it runs and binds its own inputs. Retries with the
-    /// same [`ComponentRemoval::request_id`] are safe after success or failure.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized, no source, query
-    /// or reaction has this UUID, other components depend on it, the expected
-    /// revision is stale, the request ID was used for another operation, or
-    /// stopping or erasing fails.
-    #[doc(hidden)]
-    pub async fn remove_component_by_id(
-        &self,
-        id: &ComponentId,
-        removal: ComponentRemoval,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.state_guard.require_initialized()?;
-        self.graph_runtime
-            .remove_requested(id, removal)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Accepts a reconstructible recipe batch whose UUIDs the callback allocates.
-    ///
-    /// The callback prepares definitions only: component and resource
-    /// constructors run after acceptance. Retries with the same request ID
-    /// replay the stored allocation, so they get the same UUIDs.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_configuration`](Self::apply_configuration); also when the
-    /// callback fails.
-    pub async fn create_managed_components(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        construct: impl FnOnce(&mut crate::graph::ComponentIds) -> crate::graph::GraphResult<DesiredTopology>
-            + Send
-            + 'static,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .accept(
-                expected_revision,
-                request_id.into(),
-                AuthoringOperation::Topology(Box::new(construct)),
-            )
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Returns whether accepted configuration is kept in an external durable store.
-    pub fn configuration_is_persistent(&self) -> bool {
-        self.management.get().is_some_and(Management::persistent)
-    }
-
     pub(crate) fn management(&self) -> crate::Result<&Management> {
         self.management.get().ok_or_else(|| {
             crate::DrasiError::invalid_state(
@@ -711,16 +624,14 @@ impl crate::DrasiLib {
     /// committed configuration, which must be at `expected_revision`, into
     /// the configuration they describe. A child instance of an isolation
     /// group receives its share this way; the parent assigned every ID and
-    /// name. The plan of an `updated` component operation is the parent's:
-    /// a rebuild that another instance causes (7.3), applied as planned to
-    /// a component built here that holds what it rebuilds.
+    /// name. This instance plans each update itself.
     ///
     /// # Errors
     ///
     /// Returns an error if the configuration is not at `expected_revision`,
     /// an operation does not match the configuration
     /// ([`apply_change`]), a directive names what the change does not do,
-    /// or the request is refused as [`apply_configuration`](Self::apply_configuration)
+    /// or the request is refused as one of [`apply`](Self::apply)
     /// is.
     pub async fn apply_operations(
         &self,
@@ -740,34 +651,18 @@ impl crate::DrasiLib {
             )));
         }
         let desired = apply_change(&current.desired, operations)?;
-        let plans = operations
-            .iter()
-            .filter_map(|operation| match operation {
-                drasi_contracts::configuration_change::ConfigurationOperation::Updated {
-                    after: drasi_contracts::configuration_change::ChangeRecord::Component(after),
-                    plan: Some(plan),
-                    ..
-                } => Some((after.id.clone(), plan.clone())),
-                _ => None,
-            })
-            .collect();
         management
-            .apply_directed(
-                expected_revision,
-                request_id.into(),
-                desired,
-                directives,
-                plans,
-            )
+            .apply_directed(expected_revision, request_id.into(), desired, directives)
             .await
             .map_err(Into::into)
     }
 
-    /// Exports the stored configuration as a graph definition in normal form
+    /// Exports the accepted configuration as a graph definition in normal form
     /// (6.1).
     ///
-    /// The export reads only the stored desired state, never the running
-    /// graph. It writes each component by name with its `kind`, `version`
+    /// The export reads only the desired state, in the form that this program
+    /// uses. It asks the running graph for one thing: whether it still has an
+    /// object that the program supplied. It writes each component by name with its `kind`, `version`
     /// and `config`, its inputs and each setting that differs from its
     /// default; every environment and parameter reference as written, never
     /// the value it last resolved to; and no secret, because the stored
@@ -782,8 +677,10 @@ impl crate::DrasiLib {
     /// [`crate::DrasiError::InvalidConfig`] carrying
     /// [`crate::definition::ExportRefused`], which lists every item, when the
     /// stored state holds something only the low-level API can store: a
-    /// custom resource entry, a resource with no recorded origin or an
-    /// external pipe (6.2).
+    /// custom resource entry or a resource with no recorded origin (6.2).
+    /// [`crate::DrasiError::HoldsSuppliedObject`] while the instance holds an
+    /// object that the program supplied ([`crate::Entry::object`]), which no
+    /// text can have: also while its component leaves, until it is gone.
     pub async fn export_definition(
         &self,
         options: crate::definition::ExportOptions,
@@ -793,9 +690,15 @@ impl crate::DrasiLib {
             crate::DrasiError::invalid_state("the configuration cannot be confirmed")
                 .with_cause(error)
         })?;
-        let (factories, context) = management.definition_context();
-        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
-            .with_provider_registry(&context.providers);
+        let graph = self.graph_runtime.control()?.registry_snapshot();
+        let components = apply::held_supplied(&committed.desired, &graph.desired);
+        if !components.is_empty() {
+            return Err(crate::DrasiError::HoldsSuppliedObject { components });
+        }
+        let (component_types, context) = management.definition_context();
+        let compile =
+            crate::definition::CompileContext::new(&component_types, &context.instance_id)
+                .with_provider_registry(&context.providers);
         crate::definition::export(&committed.desired, &compile, options).map_err(|refused| {
             crate::DrasiError::invalid_config(refused.to_string()).with_cause(refused)
         })
@@ -812,33 +715,23 @@ impl crate::DrasiLib {
     ) -> crate::Result<crate::definition::ComponentExport> {
         let management = self.management()?;
         let committed = management.configuration()?;
-        let (factories, context) = management.definition_context();
-        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
-            .with_provider_registry(&context.providers);
+        let (component_types, context) = management.definition_context();
+        let compile =
+            crate::definition::CompileContext::new(&component_types, &context.instance_id)
+                .with_provider_registry(&context.providers);
         crate::definition::export_component(&committed.desired, &compile, id).map_err(|refused| {
             crate::DrasiError::invalid_config(refused.to_string()).with_cause(refused)
         })
     }
 
-    /// The normal form of `definition` (3.13), with each omitted `version`
-    /// filled from this instance's registered factories.
-    ///
-    /// Normalizing compiles the definition against the instance's
-    /// factories, provider factories and the parameter values of this run,
-    /// and changes nothing. It needs nothing the program supplies at a run:
-    /// application components and a temporary directory.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::DrasiError::InvalidState`] if the instance is not
-    /// initialized, and [`crate::DrasiError::InvalidConfig`] carrying the
-    /// [`crate::definition::DefinitionError`] when the definition does not
-    /// compile.
-    pub fn normalize_definition(
+    /// The normal form of `definition` (3.13), compiled against the
+    /// instance's component types, provider factories and the parameter values of
+    /// this run ([`Preview::normal_form`]).
+    pub(crate) fn normal_form(
         &self,
-        definition: crate::definition::GraphDefinition,
+        definition: &crate::definition::GraphDefinition,
     ) -> crate::Result<crate::definition::GraphDefinition> {
-        let (factories, context) = self.management()?.definition_context();
+        let (component_types, context) = self.management()?.definition_context();
         // A value is given only for a parameter the definition declares.
         let parameters: BTreeMap<String, serde_json::Value> = context
             .parameters
@@ -846,11 +739,12 @@ impl crate::DrasiLib {
             .filter(|(name, _)| definition.parameters.contains_key(*name))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
-            .with_provider_registry(&context.providers)
-            .with_parameters(&parameters)
-            .with_host_owners(&context.host_owners);
-        crate::definition::normalize(&definition, &compile).map_err(|error| {
+        let compile =
+            crate::definition::CompileContext::new(&component_types, &context.instance_id)
+                .with_provider_registry(&context.providers)
+                .with_parameters(&parameters)
+                .with_host_owners(&context.host_owners);
+        crate::definition::normalize(definition, &compile).map_err(|error| {
             crate::DrasiError::invalid_config(format!("invalid graph definition: {error}"))
                 .with_cause(error)
         })
@@ -859,55 +753,16 @@ impl crate::DrasiLib {
     /// The JSON Schema of a graph definition for this instance (8.3): the
     /// format's schema, with one `if kind / then config` branch for each
     /// registered component, store, secret store and identity provider kind
-    /// whose `config` schema has its derived settings removed, its positions
-    /// that name components typed as names, and its nested positions typed as
-    /// steps or as a definition. Before the instance is initialized it is the
+    /// whose `config` schema has its derived settings removed, and its
+    /// positions that name components typed as names. Before the instance is initialized it is the
     /// format's schema alone.
     pub fn definition_schema(&self) -> serde_json::Value {
         match self.management() {
             Ok(management) => {
-                let (factories, context) = management.definition_context();
-                crate::definition::definition_schema(&factories, &context.providers)
+                let (component_types, context) = management.definition_context();
+                crate::definition::definition_schema(&component_types, &context.providers)
             }
             Err(_) => drasi_contracts::definition::graph_definition_schema(),
-        }
-    }
-
-    /// Runs a reconciliation pass towards the accepted configuration and
-    /// returns the resulting status.
-    ///
-    /// Inspect [`ManagementStatus::converged`] and the components' own status
-    /// for creation and activation failures; they are not errors of this call.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized, its configuration
-    /// owner has closed, or the pass could not run.
-    pub async fn reconcile_desired_state(&self) -> crate::Result<ManagementStatus> {
-        self.management()?.reconcile().await.map_err(Into::into)
-    }
-
-    /// Registers a component factory for existing and later declarations.
-    ///
-    /// Declarations waiting for this factory kind resume; the factory is kept
-    /// for later reconciliation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or the factory
-    /// conflicts with a registered one.
-    pub async fn register_component_factory(
-        &self,
-        factory: Arc<dyn crate::graph::ComponentFactory>,
-    ) -> crate::Result<()> {
-        self.state_guard.require_initialized()?;
-        if let Some(management) = self.management.get() {
-            management.register(factory).await.map_err(Into::into)
-        } else {
-            self.graph_control()?
-                .register_factory(factory)
-                .await
-                .map_err(|error| crate::DrasiError::Internal(error.into()))
         }
     }
 
@@ -991,7 +846,7 @@ mod tests {
 
     fn component(name: &str) -> crate::graph::DesiredComponent {
         let id = ComponentId::generate();
-        crate::graph::ComponentAddition::declaration(
+        crate::graph::DesiredComponent::declaration(
             ComponentName::try_new(name).unwrap(),
             crate::graph::ComponentSpecification {
                 descriptor: crate::graph::ComponentDescriptor::try_new(id, Vec::new()).unwrap(),
@@ -1007,13 +862,12 @@ mod tests {
                 dependencies: BTreeMap::new(),
             },
         )
-        .definition
     }
 
     /// Every authored fact of 5.2 that has a new home.
     fn authored() -> DesiredInstance {
         use drasi_contracts::definition::{
-            Delivery, Publication, StateStoreDefault, TelemetryEntry, TelemetryProfileName,
+            StateStoreDefault, TelemetryEntry, TelemetryProfileName,
         };
         let environment = ResourceId::try_new("environment").unwrap();
         let store = ResourceId::try_new("main-indexes").unwrap();
@@ -1028,11 +882,6 @@ mod tests {
                     bindings: ComponentBindings {
                         state_store: Some("main".into()),
                         identity: Some(IdentityBinding::None),
-                        delivery: Some(Delivery {
-                            max_streams: 4.into(),
-                            receipts_per_stream: 16.into(),
-                        }),
-                        publication: Some(Publication::NonAtomic),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1098,6 +947,7 @@ mod tests {
                 )])),
             },
         ];
+        desired.graph = Some(GraphEntry::default());
         desired.defaults = Some(Defaults {
             state_store: Some(StateStoreDefault::All("main".into())),
             identity: Some("db-login".into()),

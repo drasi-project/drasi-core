@@ -33,6 +33,25 @@ pub enum PushType {
 
 /// The queue of scheduled future re-evaluations of a query, ordered by due
 /// time.
+///
+/// # During a step
+///
+/// A step is an open session of the [`SessionControl`](super::SessionControl)
+/// that belongs to the queue. Every read of the queue during a step sees what
+/// the same step has written: [`peek_due_time`](Self::peek_due_time),
+/// [`pop`](Self::pop) and the check of [`PushType::IfNotExists`] count what the
+/// step pushed, and do not count what it replaced, removed or popped. So a step
+/// can ask at its end for the time of its next notice, and can pop for as long as
+/// the first due time has passed.
+///
+/// [`clear`](Self::clear) is a write of the step as the others are.
+///
+/// After a rollback the queue is as it was before the step. When no session is
+/// open, `peek_due_time` answers from what was committed and `clear` acts at once.
+/// A persistent store refuses `push`, `remove` and `pop` then.
+///
+/// The shared conformance tests (`shared_tests::index::future_queue`) check this
+/// for every store.
 #[async_trait]
 pub trait FutureQueue: Send + Sync {
     /// Schedules a re-evaluation of `element_ref` for the function at
@@ -57,10 +76,11 @@ pub trait FutureQueue: Send + Sync {
     /// Removes and returns the earliest due re-evaluation.
     async fn pop(&self) -> Result<Option<FutureElementRef>, IndexError>;
 
-    /// Returns the due time of the earliest re-evaluation.
+    /// Returns the due time of the earliest re-evaluation: of the one that
+    /// [`pop`](Self::pop) would return now. It needs no open session.
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError>;
 
-    /// Removes every scheduled re-evaluation.
+    /// Removes every scheduled re-evaluation, also those that the open session pushed.
     async fn clear(&self) -> Result<(), IndexError>;
 }
 

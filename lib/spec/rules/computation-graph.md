@@ -21,17 +21,17 @@ The example: `orders` is a source. `big-orders` and `rush-orders` read `orders`,
 
 - **P1. One state.** A component has one state at a time. The states are Pending, Creating, CreationFailed, Blocked, Stopped, Starting, Running, Quiescing, Quiesced, Stopping, Failed and Disposing. Pending means that the component cannot be built yet. Blocked means that it is built, and a part that it connects to is missing or does not fit. Stopped means that it can start. Health is not a state.
 - **P2. Hooks.** A component has six hooks: initialize, start, pause, resume, stop and dispose. The graph calls a hook only in the states that are listed for it, and a component moves only along the listed changes of state.
-- **P3. The graph decides the state.** A component runs the hook that it is given, and answers with success or an error. A failure of a started component stops it at once, without a drain, and it is then Failed. An object that a failure damaged is never started again. A component leaves the graph only from Disposing.
+- **P3. The graph decides the state.** A component runs the hook that it is given, and answers with success or an error. A failure of a started component stops it at once, without a drain, and it is then Failed. A component at rest, Stopped or Blocked, becomes Failed directly, with no hook, in two cases: its object refuses a new setting, or its damaged object comes back when a change is put back. An object that a failure damaged is never started again. A component leaves the graph only from Disposing.
 - **P4. What a component depends on.** A component depends on the resources that the graph provides for it, and on its producers being in the graph. It never depends on a subscriber. What a producer does is not a dependency: a producer that is not built, has stopped or has failed changes nothing in the state of its subscribers. A subscriber stays Running and waits for its data, and it can be Running before its producer is.
-- **P5. A producer leaves the graph.** Each of its subscribers that is started finishes its work, is stopped, and is Blocked. It starts again when the producer is in the graph again.
+- **P5. A producer leaves the graph.** Each of its subscribers that is started finishes its work, is stopped, and is Blocked. This holds from the moment the removal of the producer begins, and also while the removal waits for a clean-up that failed. It starts again when the producer is in the graph again.
 - **P6. A resource goes away.** A component that is built with a resource is disposed before the resource is released, and waits in Pending. The resource is released only when no object that was built with it is left. So a component whose clean-up waits for a person holds the resource, and every other user of it waits. This is the one way in which a subscriber can hold back its producer.
 - **P7. A connection that does not fit** is accepted. The subscriber is Blocked, and its producer is not held back.
 - **P8. Retries.** One setting gives the number of retries. The graph retries a failed creation, a failure of a started component and a failed stop or dispose by itself, up to that number. After that the component waits for a request.
-- **P9. Requests.** A request is valid only in the states that are listed for it, and every other request is refused. A start or a stop for a component that is Blocked or not built yet calls no hook: it records whether the component is to run. After a failed creation neither is valid, and the request there is to create again.
+- **P9. Requests.** A request is valid only in the states that are listed for it, and every other request is refused. A request for what is already so is valid, calls no hook and changes nothing: a start for a component that starts or runs, and a stop for a component that is at rest or not built yet and is not to run. A start or a stop for a component that is Blocked or not built yet calls no hook: it records whether the component is to run. After a failed creation neither is valid, and the request there is to create again.
 - **P10. What a component keeps.** The saved state of a component is kept through every stop, failure, replacement and shutdown. Only the removal of the component erases it.
 - **P11. A node that waits for its change.** A change that is applied as a whole adds the node of a new component at once, and builds nothing for it until the change is applied. Until then the node is Pending and the graph takes no step for it. For its subscribers it is not in the graph yet.
 - **P12. The status of the graph** is Changing while the graph has a step of its own to take, and Settled otherwise. Settled does not mean that the graph works.
-- **P13. What needs fixing.** For every component that does not run, the graph can say why: a problem at the component itself, a producer that is not in the graph, or a component that holds the resource that it waits for. Each problem names the request that fixes it, and that request is valid. A component that is started has no cause. When the graph is Settled and nothing needs fixing, every component that is to run is Running.
+- **P13. What needs fixing.** For every component that does not run, the graph can say why: a problem at the component itself, a producer that is not in the graph or is leaving it, or a component that holds the resource that it waits for. Each problem names the request that fixes it, and that request is valid. A component that is started has no cause. When the graph is Settled and nothing needs fixing, every component that is to run is Running.
 - **P14. Shutdown.** After a shutdown no object is left, apart from one whose clean-up waits for a request.
 
 ## 2. What a graph is made of, and a change of it
@@ -67,7 +67,7 @@ The example: `orders` is a source. `big-orders` and `rush-orders` read `orders`,
 - **C2. The buffer of an OUT port.** A component pushes a record onto the buffer of an OUT port. Nothing asks a component for its next record. The record is stored once, and each reader has its own position in the buffer. A record leaves the buffer when every reader is past it.
 - **C3. What an OUT port carries.** An OUT port can have a schema and a chain of transforms. The component creates the data, the transforms run, and the result is checked against the schema. Every reader of the port gets the record in that form. A record that does not match does not go onto the buffer. The component gets the error at once, and must fail or send the record in the right form.
 - **C4. An IN port** can have a chain of transforms for the records that come in.
-- **C5. The join.** Every component has a join, which the system provides. It takes the next record from across the IN ports and puts it into one inside buffer. It keeps the order of each sender. It waits up to a window, which can be set, for another sender that lags. A record that comes after its place in the time order has passed is still delivered, marked late and counted. The component processes strictly from the inside buffer.
+- **C5. The join.** Every component has a join, which the system provides. It takes the next record from across the IN ports and puts it into one inside buffer. It keeps the order of each sender. When another sender lags, a record waits at most one window, which can be set, counted from when it arrived. `left` is quiet and the window is 200 milliseconds: each record of `right` reaches `joined` 200 milliseconds after it arrived, however many there are. When `joined` itself did not work in that time, the window counts from when it works again. So `left`, which comes back with it, has one window to give its first record. A record that comes after its place in the time order has passed is still delivered, marked late and counted. The component processes strictly from the inside buffer.
 - **C6. One step.** A component reads one record, changes its state and sends to its OUT ports, all as one transaction. For each record in, it sends zero or one record to each OUT port, by its own logic.
 - **C7. Stores.** A component can use a state store and an index store, or none.
 - **C8. Two times.** Source Time is the time in a change. Graph Time is the current time.
@@ -101,7 +101,7 @@ The user chooses one of three ways for each component.
 ## 7. The switch
 
 - **F1. Plumbing and flow are separate.** Building and connecting a component is one thing. Whether data flows through it is a switch. Data flows through a component only when it is Running and its switch is on.
-- **F2. Three commands** set the switch: start, stop and drain-then-stop. A drain processes what was waiting when it was asked for, and then the switch is off.
+- **F2. Three commands** set the switch: start, stop and drain-then-stop. A drain processes what was waiting when it was asked for, and then the switch is off. A stop is valid during a drain: it ends the drain at once, the component gives back what it read and has not processed, and the switch is off.
 - **F3. No retry at a port.** A push by a component whose switch is off is refused with the reason. The port keeps nothing and tries nothing again.
 
 ## 8. The two graphs
@@ -138,7 +138,7 @@ The owner accepted these with the two models on 2026-12-28, as a part of them. H
 ## 10. Plumbing and flow together
 
 - **G1. Who takes part in the flow.** Data flows through a component only while it is Running and its switch is on (F1). In every other state it has ceased processing, and the single rule (S1) applies to its readers (S6).
-- **G2. A sender that does not run.** A sender that is not built yet, has stopped or has failed changes nothing in the state of its readers (P4). A reader stays Running, no hook is called on it, and it waits under S1. It goes on by itself when the sender runs again. A reader can be Running before its sender is.
+- **G2. A sender that does not run.** A sender that is not built yet, has stopped or has failed changes nothing in the state of its readers (P4). A reader stays Running, no hook is called on it, and it waits: under S1, or until it can begin when it has no place yet (B2, G10). It goes on by itself when the sender runs again. A reader can be Running before its sender is.
 - **G3. The switch is the user's.** A command sets the switch of a component in any state, and it has its effect while the component is Running (F1, F2). A stop, a failure and a new start of the component leave the switch as the user set it.
 - **† G4. A stop with a drain.** When the graph stops a component in the normal way, the component drains as under F2: it processes the records that were logged before the stop was asked for, and the stop is over when the drain is over. A stop after a failure ends the processing at once. In both cases the component gives back what it had read (A11).
 - **† G5. A component that is gone.** A component whose object is disposed has no position, and no sender keeps a record for it. The buffers of its OUT ports stay for its readers, which finish the records that were logged before it ceased (S1). So a subscriber of a removed producer finishes what it can, and is then Blocked (P5). A reader that waits when its sender is removed cannot finish: a record that it had not processed is lost with the sender. That loss is accepted.
@@ -146,21 +146,22 @@ The owner accepted these with the two models on 2026-12-28, as a part of them. H
 - **G7. Every wait has a cause.** When nothing more can happen by itself, each component has processed everything, or the graph names a component at or before it that does not process: one that is not Running, with its cause under P13, or one whose switch the user has off. The flow never stops by itself.
 - **G8. Why a graph has no cycle.** Two components that read each other never get their starting data: each waits for the state of the other (B2, A7). Both are Running and nothing needs fixing, so nothing would name the cause. This is why the graph refuses a cycle (K6, T1).
 - **G9. A reader in error is Failed.** When a component that is Running has lost its place (S3), the graph fails it: it calls `stop` with `StopMode::Abort`, the component is Failed with a failure that the graph does not retry, and the list of what needs fixing names it. A start request of the user ends the error: when the component is Running again, it starts completely (B6). A component that is not Running when it loses its place is failed in this way when it is Running again (S5). So a reader that the user stopped, and that its sender pushed off meanwhile, is Failed first when the user starts it, and a second start request ends the error: the user always sees the failure and its cause before the reader loads everything again. The error ends too when the object of the component is gone (G5).
+- **G10. When a component takes its place.** A component that does not load its starting data from its inputs (B1, B3) takes its place on its inputs (A9) only when each of its senders has an object. Until then it reads nothing, also from a sender that runs, and the graph names the cause of the wait: the sender without an object (G7). So the first object of a sender restarts no reader. A later new object of a component that lost its data still begins again, and its readers restart (G6). The price: a reader of two senders waits until both have an object.
 
-In a graph that logs its data the two together are `graph_flow_logged.qnt`. It keeps G1 to G4, G7 and G9, and it has these rules where `disk` makes a difference.
+In a graph that logs its data the two together are `graph_flow_logged.qnt`. It keeps G1 to G4, G7, G9 and G10, and it has these rules where `disk` makes a difference.
 
 - **† LG1. The flow follows the states through the line of writes.** Each change of the flow that follows a state goes onto the line of writes, as a command does (G1, G3, G4, A14). While the flow has not followed the states, only `disk` takes a step.
 - **† LG2. A new object goes on.** The data of a component outlives its object (P10, L4). A new object of a component that stayed in the graph goes on from the positions, the buffers and the numbers that the graph has for it. It begins no new epoch, and no reader loses its place.
 - **† LG3. Only a removal erases.** When a component leaves the graph, the graph releases its positions, through the line of writes. A component that is added again begins again, with a new epoch.
-- **† LG4. A crash.** After a crash no component has an object: every node of the graph is Pending, is built again, and starts if it is to run. The data is as `disk` has it, and each new object goes on from there (LG2). A component whose beginning `disk` does not have begins again, with the same epoch. No operation in progress, no failure on record and no count of retries outlives the crash.
+- **† LG4. A crash.** After a crash no component has an object: every node of the graph is Pending, is built again, and starts if it is to run. The data is as `disk` has it, and each new object goes on from there (LG2). A component whose beginning `disk` does not have begins again, with the same epoch. No operation in progress, no failure on record and no count of retries outlives the crash. A component that has its place on `disk` keeps it. One that has none waits until each of its senders is built again (G10).
 - **† LG5. The definition is not on the line of writes.** Which components are in the graph, which are to run and each switch as the user set it are kept by the configuration store at once. A crash takes none of that back.
 - **† LG6. A reader in error, in a logged graph.** G9 holds. The end of the error goes onto the line of writes (A14). The error is a part of the data of the component: a new object does not end it, a removal does, and after a crash it is as `disk` has it. The failure on record does not outlive the object or the crash, so the graph fails the component again when it is Running again.
 
 A change of a host while data flows is `unit_flow.qnt`: the changes of section 11 with the memory graph.
 
-- **† UF1. The flow follows the states**, as G1, G4 and G5. A `stop` with `StopMode::Drain` is the drain of the flow, and a component without an object has no position.
+- **† UF1. The flow follows the states**, as G1, G4, G5 and G10. A `stop` with `StopMode::Drain` is the drain of the flow, and a component without an object has no position.
 - **† UF2. A switch.** When the staged object becomes the object of the node, the component keeps its data or begins again, as it answered for the change (G6). A switch back, when a change is put back, follows the same answer: a component that keeps its data goes on from where the new object stopped, and any other component begins again once more.
-- **† UF3. A staged object takes no part in the flow.** It reads nothing and sends nothing before the switch.
+- **† UF3. A staged object takes no part in the flow.** It reads nothing and sends nothing before the switch. A sender that has only a staged object has no object yet (G10).
 - **† UF4. An update on the same object changes nothing in the flow.** The component goes on from where it was.
 - **† UF5. A reader in error, at a change.** The graph fails it as under G9. A component that a change stopped for a switch can lose its place meanwhile. The error ends when the component begins again with a new object. A new object that keeps the data keeps the error too.
 
@@ -189,7 +190,7 @@ Some parts of rules that do have checks are also not checked:
 - S1: in the models the notice reaches a reader in the same step in which its sender ceased. So at the moment a reader begins to wait it has read nothing that it must give back. The giving back is checked for a stop, a failure and a lost place. A reader whose sender is normal again before the reader has finished the earlier records goes on without a wait: the wait would end at once.
 - S4 and S7: the models have no speeds, so the number of records a second is not in them. They have the position of each reader and what it is doing. In them the graph calls a reader slow when it processes and has not processed the oldest record of a full buffer.
 - S8 and S9: in `mcg.qnt` and `lcg.qnt` a component that checks before a push makes its buffer one record larger each time the push would take a place. What else a component does with the check is its own logic. In the three joins a buffer keeps the size of its definition.
-- G1 to G9: `graph_flow.qnt` joins the states with the memory graph. `graph_flow_logged.qnt` joins them with the logged graph and a crash, and `unit_flow.qnt` joins a change of a host with the memory graph. `rules.py` reads the checks of `graph_flow.qnt` only: the checks of the two other joins name their rules (LG1 to LG6, UF1 to UF5) in the same way, and `check.py` runs them. No model joins a change of a host with the logged graph.
+- G1 to G10: `graph_flow.qnt` joins the states with the memory graph. `graph_flow_logged.qnt` joins them with the logged graph and a crash, and `unit_flow.qnt` joins a change of a host with the memory graph. `rules.py` reads the checks of `graph_flow.qnt` only: the checks of the two other joins name their rules (LG1 to LG6, UF1 to UF5) in the same way, and `check.py` runs them. No model joins a change of a host with the logged graph.
 - G6: the question to the component is not a step of a model. In `unit_flow.qnt` an example says which components keep their data. `graph_flow.qnt` has no planned change, so every new object begins again there.
 - G9 in `unit_flow.qnt`: that model has no start request of a host, so no start request ends an error there.
 - G4: a pause for an update in place ends the processing at once in the model. It has no drain there.
@@ -203,6 +204,8 @@ The numbers are the lines of Part 1 of `decisions.md`.
 | Rule | Lines |
 |---|---|
 | P1 | 35 |
+| P2 | 106 |
+| P3 | 95, 106 |
 | P4 | 33, 77 |
 | P5 | 34, 77 |
 | W3 | 35, 77 |
@@ -210,7 +213,7 @@ The numbers are the lines of Part 1 of `decisions.md`.
 | C2 | 11, 13, 18, 20, 60 |
 | C3 | 19, 63, 64, 65, 66 |
 | C4 | 63 |
-| C5 | 27, 28, 54, 55, 56, 57, 63 |
+| C5 | 27, 28, 54, 55, 56, 57, 63, 105 |
 | C6 | 21, 63, 66 |
 | C7 | 41, 63 |
 | C8 | 64 |
@@ -246,6 +249,7 @@ The numbers are the lines of Part 1 of `decisions.md`.
 | G5 | 34, 98 |
 | G6 | 96, 97 |
 | G9 | 82, 100 |
+| G10 | 104 |
 
 The other rules of sections 1 to 3 are the owner's decisions of 2026-12-19 to 2026-12-21, which were made before that file began. The accepted models `component_state.qnt`, `graph_topology.qnt` and `dependency_wait.qnt` hold them. G4 and G5 are Claude's (†); the last two sentences of G5 are line 98. G7 applies P13 and D1 to the flow, and G8 is what `graph_flow.qnt` shows for a cycle. The rules LG1 to LG6 and UF1 to UF5 are Claude's (†); UF2 follows line 96, and LG6 and UF5 follow line 100.
 

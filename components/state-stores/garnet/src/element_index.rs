@@ -35,7 +35,6 @@ use tokio::sync::RwLock;
 use crate::{
     session_state::{BufferReadResult, GarnetSessionState},
     storage_models::{StoredElement, StoredElementContainer, StoredElementReference, StoredValue},
-    ClearByPattern,
 };
 
 use redis::{aio::MultiplexedConnection, AsyncCommands, ToRedisArgs};
@@ -47,11 +46,15 @@ mod archive_index;
 /// Redis key structure (hash-tagged for cluster compatibility):
 ///
 /// ```text
-/// ei:{<storage_key>}:{source_id}:{element_id} -> StoredElement              # Element
-/// ei:{<storage_key>}:$in:{source_id}:{element_id}:{slot} -> [element_ref]   # Inverted index to inbound elements
-/// ei:{<storage_key>}:$out:{source_id}:{element_id}:{slot} -> [element_ref]  # Inverted index to outbound elements
-/// ei:{<storage_key>}:$partial:{join_label}:{field_value}:{node_label}:{property} -> [element_ref] # Partial join index to track source joins
+/// ei:{<storage_key>}:{element_ref} -> StoredElement                # Element
+/// ei:{<storage_key>}:$in:{element_ref}:{slot} -> [element_ref]     # Inverted index to inbound elements
+/// ei:{<storage_key>}:$out:{element_ref}:{slot} -> [element_ref]    # Inverted index to outbound elements
+/// ei:{<storage_key>}:$partial:{part(join_label)}:{hash(field_value)}:{part(node_label)}:{property} -> [StoredElementReference] # Partial join index to track source joins
 /// ```
+///
+/// An `element_ref` is `{part(source_id)}:{element_id}`. A `part` is the length of a text
+/// and the text (`6:orders`): a text can hold a colon itself, so without its length two
+/// identities could have one key.
 #[allow(clippy::type_complexity)]
 pub struct GarnetElementIndex {
     storage_key: Arc<str>,
@@ -278,7 +281,23 @@ impl GarnetElementIndex {
         Ok(result)
     }
 
-    async fn update_source_joins(&self, new_element: &StoredElement) -> Result<(), IndexError> {
+    /// Whether the element is a node with a label that a join reads.
+    async fn has_join_label(&self, element: &StoredElement) -> bool {
+        let StoredElement::Node(node) = element else {
+            return false;
+        };
+        let join_spec_by_label = self.join_spec_by_label.read().await;
+        let mut labels = node.metadata.labels.iter();
+        labels.any(|label| join_spec_by_label.contains_key(label))
+    }
+
+    /// Moves a node between the joins. `old_element` is what the session had before
+    /// `new_element`: an earlier change of the same step counts.
+    async fn update_source_joins(
+        &self,
+        old_element: Option<&StoredElement>,
+        new_element: &StoredElement,
+    ) -> Result<(), IndexError> {
         match new_element {
             StoredElement::Node(n) => {
                 let join_spec_by_label = self.join_spec_by_label.read().await;
@@ -295,18 +314,7 @@ impl GarnetElementIndex {
 
                             match n.properties.get(&qjk.property) {
                                 Some(new_value) => {
-                                    let element_key = self
-                                        .key_formatter
-                                        .get_stored_element_key(&n.metadata.reference);
-                                    // Read from committed Redis to get the OLD element state.
-                                    // The new element was already written to the buffer, so
-                                    // reading through get_element_internal would return the
-                                    // new value and the property comparison below would
-                                    // always see "no change".
-                                    let old_element =
-                                        self.get_element_from_committed(&element_key).await?;
-
-                                    if let Some(StoredElement::Node(old)) = &old_element {
+                                    if let Some(StoredElement::Node(old)) = old_element {
                                         if let Some(old_value) = old.properties.get(&qjk.property) {
                                             if old_value == new_value {
                                                 continue;
@@ -335,7 +343,7 @@ impl GarnetElementIndex {
 
                                     if did_insert {
                                         //remove old partial joins
-                                        if let Some(old_element) = &old_element {
+                                        if let Some(old_element) = old_element {
                                             if let StoredElement::Node(old) = old_element {
                                                 if let Some(old_value) =
                                                     old.properties.get(&qjk.property)
@@ -385,12 +393,7 @@ impl GarnetElementIndex {
                                 None => {
                                     // The node no longer has the join property: leave the
                                     // join it had through its old value.
-                                    let element_key = self
-                                        .key_formatter
-                                        .get_stored_element_key(&n.metadata.reference);
-                                    if let Some(StoredElement::Node(old)) =
-                                        self.get_element_from_committed(&element_key).await?
-                                    {
+                                    if let Some(StoredElement::Node(old)) = old_element {
                                         if let Some(old_value) = old.properties.get(&qjk.property) {
                                             self.delete_source_join(
                                                 &old.metadata.reference,
@@ -546,6 +549,12 @@ impl GarnetElementIndex {
             }
         };
 
+        let old_element = if self.has_join_label(&element).await {
+            self.get_element_internal(&element_key).await?
+        } else {
+            None
+        };
+
         let new_slots = slot_affinity.iter().copied().collect::<BitSet>();
         let slots_bytes = new_slots.clone().into_bit_vec().to_bytes();
 
@@ -619,7 +628,8 @@ impl GarnetElementIndex {
             }
         }
 
-        self.update_source_joins(&element).await?;
+        self.update_source_joins(old_element.as_ref(), &element)
+            .await?;
 
         if self.archive_enabled {
             self.insert_archive(element.metadata(), &element_as_redis_args)
@@ -682,12 +692,7 @@ impl GarnetElementIndex {
         self.get_element_from_committed(element_key).await
     }
 
-    /// Reads an element directly from Redis, bypassing the session buffer.
-    ///
-    /// Used by `update_source_joins` to get the OLD element state for diff
-    /// comparison. The new element was already written to the buffer, so
-    /// reading through `get_element_internal` would return the new value
-    /// and the property comparison would always see "no change".
+    /// Reads an element as it was committed, for [`Self::get_element_internal`].
     async fn get_element_from_committed(
         &self,
         element_key: &str,
@@ -967,9 +972,8 @@ impl ElementIndex for GarnetElementIndex {
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        self.connection
-            .clear(format!("ei:{{{}}}:*", self.storage_key))
-            .await
+        let prefix = format!("ei:{{{}}}:", self.storage_key);
+        self.session_state.clear(&prefix).await
     }
 
     async fn set_joins(&self, joins: &[IndexJoin]) -> Result<(), IndexError> {
@@ -990,21 +994,11 @@ impl KeyFormatter {
     }
 
     fn get_element_key(&self, element_ref: &ElementReference) -> String {
-        format!(
-            "ei:{{{}}}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.namespace.as_ref(),
-            element_ref.element_id.as_ref()
-        )
+        self.get_element_key_from_ref_string(&ref_string(element_ref))
     }
 
     fn get_stored_element_key(&self, element_ref: &StoredElementReference) -> String {
-        format!(
-            "ei:{{{}}}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.source_id,
-            element_ref.element_id
-        )
+        self.get_element_key_from_ref_string(&self.get_stored_element_ref_string(element_ref))
     }
 
     fn get_element_key_from_ref_string(&self, element_ref: &str) -> String {
@@ -1012,47 +1006,40 @@ impl KeyFormatter {
     }
 
     fn get_inbound_key(&self, element_ref: &ElementReference, slot: usize) -> String {
-        format!(
-            "ei:{{{}}}:$in:{}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.namespace.as_ref(),
-            element_ref.element_id.as_ref(),
-            slot
-        )
+        self.get_slot_key("$in", &ref_string(element_ref), slot)
     }
 
     fn get_outbound_key(&self, element_ref: &ElementReference, slot: usize) -> String {
-        format!(
-            "ei:{{{}}}:$out:{}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.namespace.as_ref(),
-            element_ref.element_id.as_ref(),
-            slot
-        )
+        self.get_slot_key("$out", &ref_string(element_ref), slot)
     }
 
     fn get_stored_inbound_key(&self, element_ref: &StoredElementReference, slot: usize) -> String {
-        format!(
-            "ei:{{{}}}:$in:{}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.source_id,
-            element_ref.element_id,
-            slot
+        self.get_slot_key(
+            "$in",
+            &self.get_stored_element_ref_string(element_ref),
+            slot,
         )
     }
 
     fn get_stored_outbound_key(&self, element_ref: &StoredElementReference, slot: usize) -> String {
-        format!(
-            "ei:{{{}}}:$out:{}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.source_id,
-            element_ref.element_id,
-            slot
+        self.get_slot_key(
+            "$out",
+            &self.get_stored_element_ref_string(element_ref),
+            slot,
         )
     }
 
+    fn get_slot_key(&self, direction: &str, element_ref: &str, slot: usize) -> String {
+        let storage_key = self.storage_key.as_ref();
+        format!("ei:{{{storage_key}}}:{direction}:{element_ref}:{slot}")
+    }
+
     fn get_stored_element_ref_string(&self, element_ref: &StoredElementReference) -> String {
-        format!("{}:{}", element_ref.source_id, element_ref.element_id)
+        format!(
+            "{}:{}",
+            part(&element_ref.source_id),
+            element_ref.element_id
+        )
     }
 
     fn get_partial_join_key(
@@ -1066,31 +1053,41 @@ impl KeyFormatter {
         field_value.hash(&mut hasher);
         let value_hash = hasher.finish128();
         format!(
-            "ei:{{{}}}:$partial:{}:{}{}:{}:{}",
+            "ei:{{{}}}:$partial:{}:{:016x}{:016x}:{}:{}",
             self.storage_key.as_ref(),
-            join_label,
+            part(join_label),
             value_hash.0,
             value_hash.1,
-            label,
+            part(label),
             property
         )
     }
 
     fn get_archive_key(&self, element_ref: &ElementReference) -> String {
-        format!(
-            "archive:{{{}}}:{}:{}",
-            self.storage_key.as_ref(),
-            element_ref.namespace.as_ref(),
-            element_ref.element_id.as_ref()
-        )
+        self.get_archive_key_from_ref_string(&ref_string(element_ref))
     }
 
     fn get_stored_archive_key(&self, element_ref: &StoredElementReference) -> String {
-        format!(
-            "archive:{{{}}}:{}:{}",
-            self.storage_key.as_ref(),
-            &element_ref.source_id,
-            &element_ref.element_id
-        )
+        self.get_archive_key_from_ref_string(&self.get_stored_element_ref_string(element_ref))
+    }
+
+    fn get_archive_key_from_ref_string(&self, element_ref: &str) -> String {
+        format!("archive:{{{}}}:{}", self.storage_key.as_ref(), element_ref)
     }
 }
+
+/// A text of any characters as one part of a key: its length comes before it.
+fn part(text: &str) -> String {
+    format!("{}:{text}", text.len())
+}
+
+fn ref_string(element_ref: &ElementReference) -> String {
+    format!(
+        "{}:{}",
+        part(&element_ref.namespace),
+        element_ref.element_id
+    )
+}
+
+#[cfg(test)]
+mod tests;

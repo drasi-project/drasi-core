@@ -39,16 +39,10 @@ pub fn dataset_namespace(
 pub enum ReplayRejection {
     #[error("output replay requires explicit persistent immediate-producer progress")]
     MissingProgress,
-    #[error("output belongs to a different producer or query generation")]
-    ProducerChanged,
     #[error("logical output {0} is outside the retained receipt window")]
     ReceiptExpired(u64),
     #[error("logical output {0} was already accepted with different content")]
     PayloadConflict(u64),
-    #[error(
-        "new logical output must advance transport sequence beyond {previous}, received {received}"
-    )]
-    TransportSequence { previous: u64, received: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,12 +282,6 @@ fn content_digest(
 /// the only failure for which an at-least-once derivation may be attempted.
 pub fn is_missing_progress(error: &anyhow::Error) -> bool {
     error.downcast_ref::<ReplayRejection>() == Some(&ReplayRejection::MissingProgress)
-}
-
-impl From<ReplayRejection> for crate::PipeError {
-    fn from(error: ReplayRejection) -> Self {
-        crate::PipeError::Backend(error.into())
-    }
 }
 
 #[cfg(test)]

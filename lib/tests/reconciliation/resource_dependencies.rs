@@ -1,30 +1,66 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use crate::support::query as query_support;
+//! Resources that depend on one another: the identity provider `a-leaf` is made with a
+//! secret of the secret store `m-middle`, which is made with a value of the environment.
+//! The environment is the resource `configuration`. The reaction `email` uses `a-leaf`.
 
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
 use std::{
     collections::BTreeMap,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, Weak,
     },
+    time::Duration,
 };
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_lib::{graph::*, management::*, DrasiLib};
+use drasi_contracts::contract::Loss;
+use drasi_lib::{
+    definition::{ProviderDescriptor, ProviderRegistry, ResourceRole},
+    graph::*,
+    management::ManagementResourceResolver,
+    status::{Fix, Problem},
+    DrasiLib, DrasiLibBuilder,
+};
+use drasi_scripted_components::Scripts;
 use tokio::sync::Notify;
 
-fn id(value: &str) -> ResourceId {
-    ResourceId::try_new(value).expect("resource ID")
+use crate::support::scripted_instance::{builder, in_time, settle, yaml};
+use crate::support::{apply_desired, declared_id, wait_status};
+
+const LEAF: &str = "a-leaf";
+const MIDDLE: &str = "m-middle";
+
+const ROOT: &str = "configuration";
+const OPENED: [&str; 3] = ["open:configuration", "open:m-middle", "open:a-leaf"];
+const CLOSED: [&str; 3] = ["close:a-leaf", "close:m-middle", "close:configuration"];
+
+/// The name in a definition of a declared resource.
+fn name_of(resource: &ResourceId) -> &str {
+    resource
+        .as_str()
+        .split_once('/')
+        .map_or(resource.as_str(), |(_, name)| name)
+}
+
+/// The resource with this name.
+fn id(name: &str) -> ResourceId {
+    let id = match name {
+        LEAF => format!("identity-provider/{name}"),
+        ROOT => name.to_owned(),
+        _ => format!("secret-store/{name}"),
+    };
+    ResourceId::try_new(id).expect("resource ID")
 }
 
 #[derive(Default)]
 struct State {
     calls: Mutex<Vec<String>>,
-    latest: Mutex<BTreeMap<ResourceId, Weak<Owner>>>,
+    latest: Mutex<BTreeMap<String, Weak<Owner>>>,
     fail_create: AtomicBool,
     fail_cleanup: AtomicBool,
     gate_create: AtomicBool,
@@ -36,11 +72,9 @@ struct State {
 }
 
 impl State {
-    fn record(&self, operation: &str, resource: &ResourceId) {
-        self.calls
-            .lock()
-            .expect("calls")
-            .push(format!("{operation}:{resource}"));
+    fn record(&self, operation: &str, name: &str) {
+        let call = format!("{operation}:{name}");
+        self.calls.lock().expect("calls").push(call);
     }
 
     fn calls(&self) -> Vec<String> {
@@ -48,16 +82,21 @@ impl State {
     }
 
     fn owner(&self, name: &str) -> Arc<Owner> {
-        self.latest.lock().expect("owners")[&id(name)]
+        self.latest.lock().expect("owners")[name]
             .upgrade()
             .expect("live owner")
     }
+
+    fn live(&self) -> usize {
+        self.created.load(Ordering::SeqCst) - self.dropped.load(Ordering::SeqCst)
+    }
 }
 
+/// The object of a resource. A secret store has one secret, `key`.
 struct Owner {
-    id: ResourceId,
+    name: String,
     state: Arc<State>,
-    dependencies: BTreeMap<ResourceId, Arc<Owner>>,
+    dependencies: Vec<Arc<Owner>>,
     closed: AtomicBool,
 }
 
@@ -68,17 +107,27 @@ impl Drop for Owner {
 }
 
 #[async_trait]
+impl ConfigurationResolver for Owner {
+    fn validate_reference(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+    async fn resolve(&self, _: &str) -> Result<serde_json::Value> {
+        Ok("a-key".into())
+    }
+}
+
+#[async_trait]
 impl ResourceCleanup for Owner {
     async fn shutdown(&self) -> Result<()> {
         anyhow::ensure!(!self.closed.load(Ordering::Acquire), "duplicate cleanup");
         anyhow::ensure!(
             self.dependencies
-                .values()
+                .iter()
                 .all(|owner| !owner.closed.load(Ordering::Acquire)),
             "dependency was closed before its user"
         );
-        self.state.record("close", &self.id);
-        if self.id == id("a-leaf") {
+        self.state.record("close", &self.name);
+        if self.name == LEAF {
             if self.state.gate_cleanup.load(Ordering::Acquire) {
                 self.state.entered.notify_one();
                 self.state.release.notified().await;
@@ -95,28 +144,28 @@ impl ResourceCleanup for Owner {
 
 struct Resolver(Arc<State>);
 
-/// This test's own resource kind, opaque to DrasiLib.
-fn fixture_entry(config: serde_json::Value) -> ResourceEntry {
-    ResourceEntry::custom("test.lib/owner", config).expect("qualified fixture kind")
-}
-
 #[async_trait]
 impl ManagementResourceResolver for Resolver {
+    /// A changed secret store or identity provider is made again.
+    fn plan_update(
+        &self,
+        _: &ResourceId,
+        _: &DesiredTopology,
+        _: &DesiredTopology,
+    ) -> Result<Loss> {
+        Ok(Loss::Object)
+    }
+
     async fn resolve(
         &self,
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &ResourceEntry,
+        entry: &ResourceEntry,
     ) -> Result<ResourceHandle> {
-        self.resolve_with_dependencies(
-            instance,
-            graph,
-            specification,
-            configuration,
-            &BTreeMap::new(),
-        )
-        .await
+        let none = BTreeMap::new();
+        self.resolve_with_dependencies(instance, graph, specification, entry, &none)
+            .await
     }
 
     async fn resolve_with_dependencies(
@@ -127,8 +176,9 @@ impl ManagementResourceResolver for Resolver {
         _: &ResourceEntry,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
-        self.0.record("open", &specification.id);
-        if specification.id == id("m-middle") {
+        let name = name_of(&specification.id);
+        self.0.record("open", name);
+        if name == MIDDLE {
             if self.0.gate_create.load(Ordering::Acquire) {
                 self.0.entered.notify_one();
                 self.0.release.notified().await;
@@ -138,171 +188,197 @@ impl ManagementResourceResolver for Resolver {
                 "injected creation failure"
             );
         }
-        let dependencies: BTreeMap<_, _> = dependencies
-            .iter()
-            .map(|(id, handle)| Ok((id.clone(), handle.get::<Owner>()?)))
-            .collect::<Result<_>>()?;
-        for (id, owner) in &dependencies {
+        let mut owners = Vec::new();
+        for (id, handle) in dependencies {
+            let owner = self.0.owner(name_of(id));
+            let given = handle.get::<ConfigurationResolverResource>()?;
             anyhow::ensure!(
-                Arc::ptr_eq(owner, &self.0.owner(id.as_str())),
+                std::ptr::addr_eq(Arc::as_ptr(&given.0), Arc::as_ptr(&owner)),
                 "not the actual dependency"
             );
             anyhow::ensure!(
                 !owner.closed.load(Ordering::Acquire),
                 "dependency is closed"
             );
+            owners.push(owner);
         }
         let owner = Arc::new(Owner {
-            id: specification.id.clone(),
+            name: name.to_owned(),
             state: self.0.clone(),
-            dependencies,
+            dependencies: owners,
             closed: AtomicBool::new(false),
         });
         self.0.created.fetch_add(1, Ordering::SeqCst);
-        self.0
-            .latest
-            .lock()
-            .expect("owners")
-            .insert(specification.id.clone(), Arc::downgrade(&owner));
-        Ok(ResourceHandle::new(specification.purpose, owner.clone()).with_cleanup(owner))
-    }
-}
-
-fn definition(revision: u32) -> DesiredInstance {
-    let mut desired = DesiredInstance::default();
-    for name in ["a-leaf", "m-middle", "z-root"] {
-        desired.topology.resources.push(ResourceSpecification {
-            id: id(name),
-            purpose: ResourcePurpose::State,
-            ownership: ResourceOwnership::Graph,
-            binding: name.into(),
-        });
-        desired.topology.resource_configurations.insert(
-            id(name),
-            fixture_entry(
-                serde_json::json!({"revision": if name == "z-root" { revision } else { 0 }}),
+        let mut latest = self.0.latest.lock().expect("owners");
+        latest.insert(name.to_owned(), Arc::downgrade(&owner));
+        let purpose = specification.purpose;
+        let handle = match purpose {
+            ResourcePurpose::SecretStore => ResourceHandle::new(
+                purpose,
+                Arc::new(ConfigurationResolverResource(owner.clone())),
             ),
-        );
+            _ => ResourceHandle::new(purpose, owner.clone()),
+        };
+        Ok(handle.with_cleanup(owner))
     }
-    desired.topology.resource_dependencies = BTreeMap::from([
-        (
-            id("a-leaf"),
-            BTreeMap::from([(id("m-middle"), ResourcePurpose::State)]),
-        ),
-        (
-            id("m-middle"),
-            BTreeMap::from([(id("z-root"), ResourcePurpose::State)]),
-        ),
-    ]);
-    desired
 }
 
-/// The resources of the graph whose realization failed or waits for a
-/// resource it depends on, with the reason: read through the graph-level
-/// interface, because these graphs hold resources and no component, so
-/// that no component's list of what needs fixing can name them.
-fn resource_errors(core: &DrasiLib) -> Result<BTreeMap<ResourceId, String>> {
-    let control = core.graph_control()?;
-    let desired = control.desired_snapshot();
-    let observed = control.observed();
-    let usable = |id: &ResourceId| {
-        observed.resources.get(id).is_some_and(|state| {
-            state.realization == ResourceRealization::Created && state.failure.is_none()
+/// The kinds of the program: both take a `key` that is a secret, and a `revision`.
+fn kinds() -> Result<ProviderRegistry> {
+    let kind = |role, name: &str| -> Result<ProviderDescriptor> {
+        let field = |value_type, secret| ConfigurationField {
+            constraint: None,
+            value_type,
+            required: false,
+            secret,
+        };
+        Ok(ProviderDescriptor {
+            role,
+            implementation: ImplementationIdentity::try_new(name, "1")?,
+            configuration_version: 1,
+            configuration: ConfigurationSchema {
+                fields: BTreeMap::from([
+                    (Arc::from("key"), field(ConfigurationType::String, true)),
+                    (Arc::from("revision"), field(ConfigurationType::Json, false)),
+                ]),
+                allow_additional: false,
+            },
+            json_schema: None,
+            kind_capabilities: drasi_contracts::KindCapabilities::new(),
+            declare: None,
+            validate: None,
         })
     };
-    Ok(observed
-        .resources
-        .iter()
-        .filter(|(id, _)| desired.resources.contains_key(*id))
-        .filter_map(|(id, state)| {
-            let reason = state
-                .failure
-                .as_ref()
-                .map(|failure| failure.cause.to_string())
-                .or_else(|| {
-                    let missing: Vec<_> = desired
-                        .resource_dependencies
-                        .get(id)
-                        .into_iter()
-                        .flat_map(|dependencies| dependencies.keys())
-                        .filter(|dependency| !usable(dependency))
-                        .map(|dependency| format!("resource '{dependency}'"))
-                        .collect();
-                    (!missing.is_empty()).then(|| format!("Waiting for {}", missing.join(", ")))
-                });
-            reason.map(|reason| (id.clone(), reason))
-        })
-        .collect())
+    ProviderRegistry::with([
+        kind(ResourceRole::SecretStore, "test.secret-store/owner")?,
+        kind(
+            ResourceRole::IdentityProvider,
+            "test.identity-provider/owner",
+        )?,
+    ])
 }
 
-/// Waits until the graph records a resource error, and returns them.
-async fn failing(core: &DrasiLib) -> Result<BTreeMap<ResourceId, String>> {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let errors = resource_errors(core)?;
-            if !errors.is_empty() {
-                return Ok(errors);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    })
-    .await?
+const EMAIL: &str = "reactions:
+  email: { kind: test.reaction/scripted, bootstrap: none, identity: a-leaf, config: { needs: [identity] } }
+";
+const LEAF_ENTRY: &str = "identityProviders:
+  a-leaf: { kind: test.identity-provider/owner, config: { key: '${secret:m-middle/key}' } }
+";
+
+/// The resources, without a component.
+fn resources(revision: u32) -> String {
+    format!(
+        "version: 1
+{LEAF_ENTRY}secretStores:
+  m-middle: {{ kind: test.secret-store/owner, config: {{ key: '${{env:PATH}}', revision: {revision} }} }}
+"
+    )
 }
 
+/// The resources and `email`.
+fn definition(revision: u32) -> String {
+    resources(revision) + EMAIL
+}
+
+/// What each resource is made with.
+fn dependencies() -> BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>> {
+    let on = |name| BTreeMap::from([(id(name), ResourcePurpose::SecretStore)]);
+    BTreeMap::from([(id(LEAF), on(MIDDLE)), (id(MIDDLE), on(ROOT))])
+}
+
+fn builder_of(
+    scripts: &Scripts,
+    definition: &str,
+    resolver: impl ManagementResourceResolver + 'static,
+) -> Result<DrasiLibBuilder> {
+    Ok(builder(scripts, definition)
+        .with_plugins(&Plugins::new(Arc::new(resolver)).providers(kinds()?)))
+}
+
+/// An instance that runs, with nothing in it.
 async fn open(state: &Arc<State>) -> Result<DrasiLib> {
-    Ok(DrasiLib::builder()
-        .with_component_factories(query_support::registry())
-        .with_id("resource-dependencies")
-        .with_management_resources(Arc::new(Resolver(state.clone())))
-        .build()
-        .await?)
+    let resolver = Resolver(state.clone());
+    let core = builder_of(&Scripts::new(), "version: 1", resolver)?;
+    let core = core.build().await?;
+    core.start().await?;
+    Ok(core)
 }
+
+/// Accepts the definition and waits until the graph has carried it out.
+async fn apply(core: &DrasiLib, text: &str) -> Result<()> {
+    core.apply(yaml(text)?).await?;
+    settle(core).await
+}
+
+/// The resources of the graph that failed, with the reason: read from the graph, because
+/// the list of what needs fixing names components only.
+fn resource_errors(core: &DrasiLib) -> Result<BTreeMap<ResourceId, String>> {
+    let observed = core.graph_control()?.observed();
+    let failures = observed.resources.iter().filter_map(|(id, state)| {
+        let failure = state.failure.as_ref()?;
+        Some((id.clone(), failure.cause.to_string()))
+    });
+    Ok(failures.collect())
+}
+
+/// Waits until the graph records the failure of a resource.
+async fn failing(core: &DrasiLib) -> Result<()> {
+    let mut observed = core.graph_control()?.subscribe_observed();
+    let failed = observed.wait_for(|graph| {
+        let mut resources = graph.resources.values();
+        resources.any(|state| state.failure.is_some())
+    });
+    in_time("the failure", failed).await?;
+    Ok(())
+}
+
+/// The names of the resources that `email` waits for because they could not be made.
+async fn missing(core: &DrasiLib) -> Result<Vec<String>> {
+    let causes = core.needs_fixing().await?;
+    let mut missing = Vec::new();
+    for cause in causes {
+        assert_eq!(cause.component, "email", "{cause:?}");
+        assert_eq!(cause.fix, Fix::ProvideResource);
+        assert_eq!(cause.holds_back, ["email"]);
+        match cause.problem {
+            Problem::ResourceMissing { resource } => missing.push(resource),
+            other => anyhow::bail!("not a missing resource: {other:?}"),
+        }
+    }
+    missing.sort();
+    Ok(missing)
+}
+
+const BOTH_MISSING: [&str; 2] = ["identity provider `a-leaf`", "secret store `m-middle`"];
 
 #[tokio::test]
 async fn actual_dependencies_order_construction_replacement_and_shutdown() -> Result<()> {
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
-    assert_eq!(
-        state.calls(),
-        ["open:z-root", "open:m-middle", "open:a-leaf"]
-    );
-    let old = state.owner("z-root");
-    assert_eq!(state.owner("a-leaf").dependencies.len(), 1);
-    let snapshot = core.graph_control()?.configuration_snapshot()?;
-    let topology = &snapshot.topology;
-    assert_eq!(
-        topology.resource_dependencies,
-        definition(0).topology.resource_dependencies
-    );
+    apply(&core, &definition(0)).await?;
+    assert_eq!(state.calls(), OPENED);
+    let old = state.owner(MIDDLE);
+    let root = state.owner(ROOT);
+    assert_eq!(state.owner(LEAF).dependencies.len(), 1);
+    let topology = core
+        .graph_control()?
+        .desired_snapshot()
+        .select(GraphSelection::All)?;
+    assert_eq!(topology.resource_dependencies, dependencies());
     assert_eq!(
         DesiredTopology::from_json(&topology.to_json()?)?.resource_dependencies,
         topology.resource_dependencies
     );
 
-    crate::support::apply_desired(&core, 1, "replace-root", definition(1)).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    apply(&core, &definition(1)).await?;
     assert!(old.closed.load(Ordering::Acquire));
-    assert!(!Arc::ptr_eq(&old, &state.owner("z-root")));
+    assert!(!Arc::ptr_eq(&old, &state.owner(MIDDLE)));
+    assert!(Arc::ptr_eq(&root, &state.owner(ROOT)));
     core.shutdown().await.result?;
-    assert_eq!(
-        state.calls(),
-        [
-            "open:z-root",
-            "open:m-middle",
-            "open:a-leaf",
-            "close:a-leaf",
-            "close:m-middle",
-            "close:z-root",
-            "open:z-root",
-            "open:m-middle",
-            "open:a-leaf",
-            "close:a-leaf",
-            "close:m-middle",
-            "close:z-root",
-        ]
-    );
+    let mut expected = OPENED.to_vec();
+    expected.extend(["close:a-leaf", "close:m-middle", "open:m-middle", "open:a-leaf"]);
+    expected.extend(CLOSED);
+    assert_eq!(state.calls(), expected);
     Ok(())
 }
 
@@ -310,29 +386,39 @@ async fn actual_dependencies_order_construction_replacement_and_shutdown() -> Re
 async fn failed_cleanup_retains_all_dependencies_until_retry() -> Result<()> {
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
-    let root = state.owner("z-root");
+    apply(&core, &definition(0)).await?;
+    let middle = state.owner(MIDDLE);
     state.fail_cleanup.store(true, Ordering::Release);
-    crate::support::apply_desired(&core, 1, "replace", definition(1)).await?;
-    assert!(!resource_errors(&core)?.is_empty());
-    assert!(!root.closed.load(Ordering::Acquire));
-    assert!(!state
-        .calls()
-        .iter()
-        .any(|call| call == "close:m-middle" || call == "close:z-root"));
-    assert_eq!(
-        state
-            .calls()
-            .iter()
-            .filter(|call| call.starts_with("open:"))
-            .count(),
-        3
-    );
+    core.apply(yaml(&definition(1))?).await?;
+    failing(&core).await?;
+    assert!(!middle.closed.load(Ordering::Acquire));
+    let mut expected = OPENED.to_vec();
+    expected.push("close:a-leaf");
+    assert_eq!(state.calls(), expected);
     state.fail_cleanup.store(false, Ordering::Release);
-    assert!(core.reconcile_desired_state().await?.converged());
-    assert!(root.closed.load(Ordering::Acquire));
+    assert!(core.reconcile().await?.converged());
+    assert!(middle.closed.load(Ordering::Acquire));
+    wait_status(&core, "email", LifecycleState::Running).await;
     core.shutdown().await.result?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_cleanup_is_in_the_list_of_what_needs_fixing() -> Result<()> {
+    let state = Arc::new(State::default());
+    let core = open(&state).await?;
+    apply(&core, &definition(0)).await?;
+    state.fail_cleanup.store(true, Ordering::Release);
+    core.apply(yaml(&definition(1))?).await?;
+    // The change ends with an error, because the clean-up did not end.
+    assert!(settle(&core).await.is_err());
+    let causes = core.needs_fixing().await?;
+    state.fail_cleanup.store(false, Ordering::Release);
+    core.shutdown().await.result?;
+    assert!(
+        causes.iter().any(|cause| cause.component == "email"),
+        "{causes:?}"
+    );
     Ok(())
 }
 
@@ -340,31 +426,17 @@ async fn sustained_dependency_churn() -> Result<()> {
     const CYCLES: u32 = 128;
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    let mut revision = 0;
     for cycle in 0..CYCLES {
         state.calls.lock().expect("calls").clear();
-        crate::support::apply_desired(&core, revision, &format!("add-{cycle}"), definition(cycle))
-            .await?;
-        revision += 1;
-        assert!(core.reconcile_desired_state().await?.converged());
-        let old: Vec<_> = ["a-leaf", "m-middle", "z-root"]
+        apply(&core, &resources(cycle)).await?;
+        let old: Vec<_> = [LEAF, MIDDLE]
             .into_iter()
             .map(|name| Arc::downgrade(&state.owner(name)))
             .collect();
-        assert_eq!(
-            state.created.load(Ordering::SeqCst) - state.dropped.load(Ordering::SeqCst),
-            3
-        );
+        assert_eq!(state.live(), 3);
 
         state.fail_cleanup.store(true, Ordering::Release);
-        crate::support::apply_desired(
-            &core,
-            revision,
-            &format!("replace-{cycle}"),
-            definition(cycle + CYCLES),
-        )
-        .await?;
-        revision += 1;
+        core.apply(yaml(&resources(cycle + CYCLES))?).await?;
         state.entered.notified().await;
         failing(&core).await?;
         assert!(old.iter().all(|owner| {
@@ -373,23 +445,15 @@ async fn sustained_dependency_churn() -> Result<()> {
                 .is_some_and(|owner| !owner.closed.load(Ordering::Acquire))
         }));
         assert_eq!(
-            state.created.load(Ordering::SeqCst) - state.dropped.load(Ordering::SeqCst),
+            state.live(),
             3,
             "failed cleanup must not construct a replacement generation"
         );
         state.fail_cleanup.store(false, Ordering::Release);
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(core.reconcile().await?.converged());
         assert!(old.iter().all(|owner| owner.upgrade().is_none()));
 
-        crate::support::apply_desired(
-            &core,
-            revision,
-            &format!("remove-{cycle}"),
-            DesiredInstance::default(),
-        )
-        .await?;
-        revision += 1;
-        assert!(core.reconcile_desired_state().await?.converged());
+        apply(&core, "version: 1").await?;
         assert!(state
             .latest
             .lock()
@@ -398,31 +462,18 @@ async fn sustained_dependency_churn() -> Result<()> {
             .all(|owner| owner.upgrade().is_none()));
         assert_eq!(
             state.created.load(Ordering::SeqCst),
-            (cycle as usize + 1) * 6
+            (cycle as usize + 1) * 5
         );
         assert_eq!(
-            state.created.load(Ordering::SeqCst),
-            state.dropped.load(Ordering::SeqCst),
+            state.live(),
+            0,
             "resource owners accumulated after cycle {cycle}"
         );
-        assert_eq!(
-            state.calls(),
-            [
-                "open:z-root",
-                "open:m-middle",
-                "open:a-leaf",
-                "close:a-leaf",
-                "close:a-leaf",
-                "close:m-middle",
-                "close:z-root",
-                "open:z-root",
-                "open:m-middle",
-                "open:a-leaf",
-                "close:a-leaf",
-                "close:m-middle",
-                "close:z-root",
-            ]
-        );
+        let mut expected = OPENED.to_vec();
+        expected.extend(["close:a-leaf", "close:a-leaf", "close:m-middle"]);
+        expected.extend(["open:m-middle", "open:a-leaf"]);
+        expected.extend(CLOSED);
+        assert_eq!(state.calls(), expected);
     }
     core.shutdown().await.result?;
     Ok(())
@@ -430,28 +481,21 @@ async fn sustained_dependency_churn() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn sustained_dependency_churn_current_thread() -> Result<()> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        sustained_dependency_churn(),
-    )
-    .await?
+    tokio::time::timeout(Duration::from_secs(60), sustained_dependency_churn()).await?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sustained_dependency_churn_multi_thread() -> Result<()> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        sustained_dependency_churn(),
-    )
-    .await?
+    tokio::time::timeout(Duration::from_secs(60), sustained_dependency_churn()).await?
 }
 
 #[tokio::test]
 async fn managed_startup_failure_reports_each_typed_cause() -> Result<()> {
     let state = Arc::new(State::default());
     state.fail_create.store(true, Ordering::Release);
-    let core = open(&state).await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
+    let resolver = Resolver(state.clone());
+    let core = builder_of(&Scripts::new(), &definition(0), resolver)?;
+    let core = core.build().await?;
     let error = core
         .start()
         .await
@@ -472,11 +516,10 @@ async fn managed_startup_failure_reports_each_typed_cause() -> Result<()> {
     }
     let message = format!("{error:#}");
     assert!(
-        message.contains("starting managed resource m-middle")
-            && message.contains("injected creation failure"),
+        message.contains("m-middle") && message.contains("injected creation failure"),
         "{message}"
     );
-    assert!(core.status().await.expect("status").running);
+    assert!(core.status().await?.running);
     core.shutdown().await.result?;
     Ok(())
 }
@@ -486,39 +529,19 @@ async fn failed_dependency_blocks_only_its_descendants_and_retry_reuses_parent()
     let state = Arc::new(State::default());
     state.fail_create.store(true, Ordering::Release);
     let core = open(&state).await?;
-    let mut desired = definition(0);
-    desired.topology.resources.push(ResourceSpecification {
-        id: id("zz-unrelated"),
-        purpose: ResourcePurpose::State,
-        ownership: ResourceOwnership::Graph,
-        binding: "unrelated".into(),
-    });
-    desired
-        .topology
-        .resource_configurations
-        .insert(id("zz-unrelated"), fixture_entry(serde_json::json!({})));
-    crate::support::apply_desired(&core, 0, "initial", desired).await?;
-    let errors = resource_errors(&core)?;
-    assert!(errors.contains_key(&id("m-middle")));
-    assert!(errors.contains_key(&id("a-leaf")));
+    let unrelated = "  zz-unrelated: { kind: test.secret-store/owner }\n";
+    apply(&core, &(resources(0) + unrelated + EMAIL)).await?;
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
     assert_eq!(
         state.calls(),
-        ["open:z-root", "open:m-middle", "open:zz-unrelated"]
+        ["open:configuration", "open:m-middle", "open:zz-unrelated"]
     );
-    let root = state.owner("z-root");
+    let root = state.owner(ROOT);
     state.fail_create.store(false, Ordering::Release);
-    assert!(core.reconcile_desired_state().await?.converged());
-    assert!(Arc::ptr_eq(&root, &state.owner("z-root")));
-    assert_eq!(
-        state.calls(),
-        [
-            "open:z-root",
-            "open:m-middle",
-            "open:zz-unrelated",
-            "open:m-middle",
-            "open:a-leaf"
-        ]
-    );
+    assert!(core.reconcile().await?.converged());
+    assert!(Arc::ptr_eq(&root, &state.owner(ROOT)));
+    assert_eq!(state.calls()[3..], ["open:m-middle", "open:a-leaf"]);
+    wait_status(&core, "email", LifecycleState::Running).await;
     core.shutdown().await.result?;
     Ok(())
 }
@@ -529,77 +552,46 @@ async fn dependency_construction_timeout_keeps_parent_and_does_not_construct_des
     let state = Arc::new(State::default());
     state.gate_create.store(true, Ordering::Release);
     let core = open(&state).await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
+    core.apply(yaml(&definition(0))?).await?;
     state.entered.notified().await;
-    tokio::time::advance(std::time::Duration::from_secs(31)).await;
-    assert!(!resource_errors(&core)?.is_empty());
-    assert_eq!(state.calls(), ["open:z-root", "open:m-middle"]);
-    assert!(!state.owner("z-root").closed.load(Ordering::Acquire));
+    tokio::time::advance(Duration::from_secs(31)).await;
+    failing(&core).await?;
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
+    assert_eq!(state.calls(), ["open:configuration", "open:m-middle"]);
+    assert!(!state.owner(ROOT).closed.load(Ordering::Acquire));
     state.gate_create.store(false, Ordering::Release);
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(core.reconcile().await?.converged());
+    wait_status(&core, "email", LifecycleState::Running).await;
     core.shutdown().await.result?;
     Ok(())
 }
 
+/// The program that asked for the shutdown does not wait for its end, and asks again.
 #[tokio::test]
 async fn cancelled_dispose_retains_dependencies_and_retry_finishes_in_reverse_order() -> Result<()>
 {
     let state = Arc::new(State::default());
-    let resolver = Resolver(state.clone());
-    let desired = definition(0).topology;
-    let mut bindings = TopologyBindings::default();
-    for resource in desired.resource_construction_order()? {
-        let dependencies = desired
-            .resource_dependencies
-            .get(&resource)
-            .into_iter()
-            .flat_map(|required| required.keys())
-            .map(|id| (id.clone(), bindings.resources[id].clone()))
-            .collect();
-        let spec = desired
-            .resources
-            .iter()
-            .find(|spec| spec.id == resource)
-            .expect("specification");
-        let handle = resolver
-            .resolve_with_dependencies(
-                "instance",
-                &desired.graph_id,
-                spec,
-                &fixture_entry(serde_json::json!({})),
-                &dependencies,
-            )
-            .await?;
-        bindings.resources.insert(resource, handle);
-    }
-    let mut graph = desired.build(bindings)?;
+    let core = open(&state).await?;
+    apply(&core, &definition(0)).await?;
+    let owners = [LEAF, MIDDLE, ROOT].map(|name| state.owner(name));
     state.gate_cleanup.store(true, Ordering::Release);
     tokio::select! {
-        result = graph.dispose() => panic!("cleanup unexpectedly finished: {result:?}"),
-        _ = state.entered.notified() => {}
+        outcome = core.shutdown() => panic!("cleanup unexpectedly finished: {:?}", outcome.result),
+        () = state.entered.notified() => {}
     }
-    assert!(!state.owner("z-root").closed.load(Ordering::Acquire));
-    assert!(!state.owner("m-middle").closed.load(Ordering::Acquire));
-    assert!(!state.owner("a-leaf").closed.load(Ordering::Acquire));
+    for owner in &owners {
+        assert!(!owner.closed.load(Ordering::Acquire), "{}", owner.name);
+    }
     assert_eq!(
-        state.calls(),
-        ["open:z-root", "open:m-middle", "open:a-leaf", "close:a-leaf"],
+        state.calls()[3..],
+        CLOSED[..1],
         "cancelling the waiter retains the original shutdown operation"
     );
     state.release.notify_one();
-    graph.dispose().await?;
-    assert_eq!(
-        state.calls(),
-        [
-            "open:z-root",
-            "open:m-middle",
-            "open:a-leaf",
-            "close:a-leaf",
-            "close:m-middle",
-            "close:z-root"
-        ]
-    );
-    graph.dispose().await?;
+    in_time("the shutdown", core.shutdown()).await.result?;
+    assert_eq!(state.calls()[3..], CLOSED);
+    core.shutdown().await.result?;
+    assert_eq!(state.calls()[3..], CLOSED);
     Ok(())
 }
 
@@ -607,33 +599,67 @@ async fn cancelled_dispose_retains_dependencies_and_retry_finishes_in_reverse_or
 async fn invalid_dependency_definitions_are_rejected_before_acceptance_or_effects() -> Result<()> {
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    let mut cases = Vec::new();
-    let mut cycle = definition(0);
-    cycle.topology.resource_dependencies.insert(
-        id("z-root"),
-        BTreeMap::from([(id("a-leaf"), ResourcePurpose::State)]),
-    );
-    cases.push(cycle);
-    let mut wrong_role = definition(0);
-    wrong_role
-        .topology
-        .resource_dependencies
-        .get_mut(&id("a-leaf"))
-        .expect("dependencies")
-        .insert(id("m-middle"), ResourcePurpose::StateStore);
-    cases.push(wrong_role);
-    let mut borrowed = definition(0);
-    borrowed.topology.resources[0].ownership = ResourceOwnership::Borrowed;
-    cases.push(borrowed);
-    for (number, desired) in cases.into_iter().enumerate() {
-        let request = format!("invalid-{number}");
-        assert!(crate::support::apply_desired(&core, 0, &request, desired)
-            .await
-            .is_err());
-        assert!(core.receipt(&request).await?.is_none());
+    let revision = core.configuration()?.revision;
+    for (key, location) in [
+        // A cycle, of one store and of two.
+        ("${secret:m-middle/key}", "secretStores.m-middle.config.key"),
+        ("${secret:second/key}", "secretStores.m-middle.config.key"),
+    ] {
+        let second = "  second: { kind: test.secret-store/owner, config: { key: '${secret:m-middle/key}' } }\n";
+        let text = resources(0).replace("${env:PATH}", key) + second + EMAIL;
+        match core.apply(yaml(&text)?).request_id(key).await {
+            Err(drasi_lib::DrasiError::Refused(faults)) => {
+                let mut issues = faults.issues.iter();
+                assert!(issues.any(|issue| issue.location == location), "{faults:?}");
+            }
+            other => anyhow::bail!("{key}: {other:?}"),
+        }
+        assert!(core.receipt(key).await?.is_none());
     }
     assert!(state.calls().is_empty());
-    assert_eq!(core.configuration()?.revision, 0);
+    assert_eq!(core.configuration()?.revision, revision);
+
+    // A definition cannot say these. The operations of a program can.
+    apply(&core, &definition(0)).await?;
+    let calls = state.calls();
+    let accepted = core.configuration()?;
+    for (request, fault) in [
+        ("cycle", "resource dependency cycle"),
+        (
+            "wrong-role",
+            "resource identity-provider/a-leaf dependency secret-store/m-middle has the wrong role",
+        ),
+        (
+            "borrowed",
+            "a borrowed resource cannot retain a graph-owned dependency",
+        ),
+    ] {
+        let mut desired = accepted.desired.clone();
+        let topology = &mut desired.topology;
+        let mut depend = |from, on, purpose| {
+            let of = topology.resource_dependencies.entry(id(from)).or_default();
+            of.insert(id(on), purpose);
+        };
+        match request {
+            "cycle" => depend(ROOT, LEAF, ResourcePurpose::Identity),
+            "wrong-role" => depend(LEAF, MIDDLE, ResourcePurpose::StateStore),
+            _ => {
+                let mut resources = topology.resources.iter_mut();
+                let leaf = resources.find(|resource| resource.id == id(LEAF));
+                leaf.expect("the leaf").ownership = ResourceOwnership::Borrowed;
+            }
+        }
+        match apply_desired(&core, accepted.revision, request, desired).await {
+            Err(drasi_lib::DrasiError::Internal(error)) => match error.downcast_ref() {
+                Some(GraphError::Topology { reason, .. }) => assert_eq!(reason, fault),
+                _ => anyhow::bail!("{request}: {error:?}"),
+            },
+            other => anyhow::bail!("{request}: {other:?}"),
+        }
+        assert!(core.receipt(request).await?.is_none());
+    }
+    assert_eq!(state.calls(), calls);
+    assert_eq!(core.configuration()?.revision, accepted.revision);
     core.shutdown().await.result?;
     Ok(())
 }
@@ -642,162 +668,71 @@ async fn invalid_dependency_definitions_are_rejected_before_acceptance_or_effect
 async fn missing_resource_definitions_wait_until_their_prerequisites_are_declared() -> Result<()> {
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    let mut missing = definition(0);
-    missing
-        .topology
-        .resources
-        .retain(|resource| resource.id != id("z-root"));
-    missing
-        .topology
-        .resource_configurations
-        .remove(&id("z-root"));
-    crate::support::apply_desired(&core, 0, "waiting", missing).await?;
-    assert_eq!(
-        resource_errors(&core)?[&id("m-middle")],
-        "Waiting for resource 'z-root'"
-    );
-    assert!(state.calls().is_empty());
-    crate::support::apply_desired(&core, 1, "root-arrived", definition(0)).await?;
+    apply(&core, &format!("version: 1\n{LEAF_ENTRY}{EMAIL}")).await?;
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
+    assert!(state.calls().is_empty(), "{:?}", state.calls());
+    apply(&core, &definition(0)).await?;
+    assert!(missing(&core).await?.is_empty());
     assert!(resource_errors(&core)?.is_empty());
-    let revision = core.configuration()?.revision;
-    assert!(core.settled(revision).await?.needs_fixing.is_empty());
-    assert_eq!(
-        state.calls(),
-        ["open:z-root", "open:m-middle", "open:a-leaf"]
-    );
+    assert_eq!(state.calls(), OPENED);
+    wait_status(&core, "email", LifecycleState::Running).await;
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// A removal is never refused for its users (T3): they are cleaned up first, and wait.
+#[tokio::test]
+async fn a_removed_resource_leaves_after_its_users_which_wait() -> Result<()> {
+    let state = Arc::new(State::default());
+    let core = open(&state).await?;
+    apply(&core, &definition(0)).await?;
+    let without = format!("version: 1\n{LEAF_ENTRY}{EMAIL}");
+    let preview = core.preview(yaml(&without)?).await?;
+    let mut waits = preview.findings.will_wait.iter();
+    assert!(waits.any(|cause| cause.component == "email"));
+    apply(&core, &without).await?;
+    assert_eq!(state.calls()[3..5], CLOSED[..2]);
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
+    apply(&core, &definition(0)).await?;
+    wait_status(&core, "email", LifecycleState::Running).await;
+    let before = state.calls().len();
+    apply(&core, "version: 1").await?;
+    assert_eq!(state.calls()[before..], CLOSED);
+    assert_eq!(state.live(), 0);
     core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
-async fn resource_removal_requires_dependents_to_be_removed_explicitly_or_cascaded() -> Result<()> {
+async fn selected_snapshots_and_inspection_preserve_transitive_resource_dependencies() -> Result<()>
+{
     let state = Arc::new(State::default());
     let core = open(&state).await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
-    let control = core.graph_control()?;
-    let revision = control.desired_snapshot().revision;
-    assert!(control
-        .preview(
-            revision,
-            vec![DesiredMutation::RemoveResource {
-                resource: id("z-root"),
-                policy: RemovalPolicy::Reject
-            }]
-        )
-        .await
-        .is_err());
-    let preview = control
-        .preview(
-            revision,
-            vec![DesiredMutation::RemoveResource {
-                resource: id("z-root"),
-                policy: RemovalPolicy::Cascade,
-            }],
-        )
-        .await?;
-    assert!(preview
-        .desired()
-        .resources
-        .iter()
-        .all(|resource| !["a-leaf", "m-middle", "z-root"].contains(&resource.id.as_str())));
-    assert!(preview.desired().resource_dependencies.is_empty());
-    crate::support::apply_desired(&core, 1, "remove-tree", DesiredInstance::default()).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
-    assert_eq!(
-        &state.calls()[3..],
-        ["close:a-leaf", "close:m-middle", "close:z-root"]
-    );
+    let unrelated = "  zz-unrelated: { kind: test.secret-store/owner }\n";
+    apply(&core, &(resources(0) + unrelated + EMAIL)).await?;
+    let email = declared_id(&core, "email")?;
+    let desired = core.graph_control()?.desired_snapshot();
+    let selected = desired.select(GraphSelection::Exact(vec![email]))?;
+    let mut used: Vec<_> = selected.resources.iter().map(|used| &used.id).collect();
+    used.sort();
+    assert_eq!(used, [&id(ROOT), &id(LEAF), &id(MIDDLE)]);
+    assert_eq!(selected.resource_dependencies, dependencies());
+    selected.validate_structure()?;
+    let topology = core.graph_control()?.inspector().topology();
+    for (user, used) in [(LEAF, MIDDLE), (MIDDLE, ROOT)] {
+        assert!(topology.links.contains(&GraphEntityLink {
+            from: GraphEntityId::Resource(id(user)),
+            to: GraphEntityId::Resource(id(used)),
+            kind: GraphEntityLinkKind::UsesResource,
+        }));
+    }
     core.shutdown().await.result?;
     Ok(())
 }
 
-struct UserFactory(FactoryDescriptor);
-#[async_trait]
-impl ComponentFactory for UserFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-    fn validate(&self, _: &ComponentSpecification) -> Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        _: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Err(ComponentCreationError::terminal(anyhow::anyhow!(
-            "snapshot-only fixture"
-        )))
-    }
-}
-
-#[test]
-fn selected_snapshots_and_inspection_preserve_transitive_resource_dependencies() -> Result<()> {
-    let mut desired = definition(0).topology;
-    let implementation = ImplementationIdentity::try_new("test.service/resource-user", "1")?;
-    let factory = Arc::new(UserFactory(FactoryDescriptor {
-        implementation: implementation.clone(),
-        role: ComponentRole::Service,
-        configuration_version: 1,
-        configuration: ConfigurationSchema::default(),
-        dependencies: BTreeMap::from([(
-            Arc::from("resource"),
-            ResourceRequirement::exactly_one::<Owner>(ResourcePurpose::State),
-        )]),
-    }));
-    let component = fixture_support::component_id(750);
-    let descriptor = ComponentDescriptor::try_new(component.clone(), vec![])?;
-    desired.components.push(DesiredComponent {
-        name: ComponentName::try_new("user")?,
-        descriptor: descriptor.clone(),
-        role: ComponentRole::Service,
-        completion: None,
-        streams: BTreeMap::new(),
-        lifecycle: LifecyclePolicy::default(),
-        input_merge: InputMergePolicy::default(),
-        construction: ComponentConstruction::Factory(ComponentSpecification {
-            descriptor,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation,
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::from([(Arc::from("resource"), vec![id("a-leaf")])]),
-        }),
-    });
-    let mut bindings = TopologyBindings::default();
-    bindings.factories.register(factory)?;
-    let graph = desired.build(bindings)?;
-    let selected = graph
-        .snapshot()
-        .select(GraphSelection::Exact(vec![component]))?;
-    assert_eq!(selected.resources.len(), 3);
-    assert_eq!(
-        selected.resource_dependencies,
-        desired.resource_dependencies
-    );
-    selected.validate_structure()?;
-    let topology = graph.inspector().topology();
-    assert!(topology.links.contains(&GraphEntityLink {
-        from: GraphEntityId::Resource(id("a-leaf")),
-        to: GraphEntityId::Resource(id("m-middle")),
-        kind: GraphEntityLinkKind::UsesResource,
-    }));
-    assert!(topology.links.contains(&GraphEntityLink {
-        from: GraphEntityId::Resource(id("m-middle")),
-        to: GraphEntityId::Resource(id("z-root")),
-        kind: GraphEntityLinkKind::UsesResource,
-    }));
-    Ok(())
-}
-
+/// A resolver that does not say how it makes a resource out of others.
 struct IndependentResolver(Resolver);
+
 #[async_trait]
 impl ManagementResourceResolver for IndependentResolver {
     async fn resolve(
@@ -805,126 +740,27 @@ impl ManagementResourceResolver for IndependentResolver {
         instance: &str,
         graph: &str,
         specification: &ResourceSpecification,
-        configuration: &ResourceEntry,
+        entry: &ResourceEntry,
     ) -> Result<ResourceHandle> {
-        self.0
-            .resolve(instance, graph, specification, configuration)
-            .await
+        self.0.resolve(instance, graph, specification, entry).await
     }
 }
 
 #[tokio::test]
 async fn existing_resolvers_cannot_silently_ignore_declared_dependencies() -> Result<()> {
     let state = Arc::new(State::default());
-    let core = DrasiLib::builder()
-        .with_component_factories(query_support::registry())
-        .with_management_resources(Arc::new(IndependentResolver(Resolver(state.clone()))))
-        .build()
-        .await?;
-    crate::support::apply_desired(&core, 0, "initial", definition(0)).await?;
-    let status = core.reconcile_desired_state().await?;
+    let resolver = IndependentResolver(Resolver(state.clone()));
+    let core = builder_of(&Scripts::new(), &definition(0), resolver)?;
+    let core = core.build().await?;
+    let status = core.reconcile().await?;
     assert!(!status.converged());
-    assert_eq!(state.calls(), ["open:z-root"]);
-    assert!(status.resource_errors.contains_key(&id("m-middle")));
-    assert!(status.resource_errors.contains_key(&id("a-leaf")));
+    assert_eq!(state.calls(), ["open:configuration"]);
+    assert!(status.resource_errors.contains_key(&id(MIDDLE)));
+    assert!(status.resource_errors.contains_key(&id(LEAF)));
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
     core.shutdown().await.result?;
-    assert_eq!(state.calls(), ["open:z-root", "close:z-root"]);
+    assert_eq!(state.calls(), ["open:configuration", "close:configuration"]);
     Ok(())
-}
-
-/// A source that needs the resource `a-leaf` and produces nothing.
-struct NeedsLeaf(FactoryDescriptor);
-
-impl NeedsLeaf {
-    fn new() -> Self {
-        Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test.source/needs-leaf", "1")
-                .expect("implementation"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: ConfigurationSchema::default(),
-            dependencies: BTreeMap::from([(
-                Arc::from("resource"),
-                ResourceRequirement::exactly_one::<Owner>(ResourcePurpose::State),
-            )]),
-        })
-    }
-
-    fn component(&self) -> DesiredComponent {
-        let descriptor = fixture_support::graph_fixtures::descriptor(
-            &fixture_support::component_id(751),
-            &[],
-            &["out"],
-        );
-        DesiredComponent {
-            name: ComponentName::try_new("user").expect("name"),
-            descriptor: descriptor.clone(),
-            role: ComponentRole::Source,
-            completion: None,
-            streams: BTreeMap::from([(
-                fixture_support::graph_fixtures::port("out"),
-                fixture_support::graph_fixtures::stream("user"),
-            )]),
-            lifecycle: LifecyclePolicy::default(),
-            input_merge: InputMergePolicy::default(),
-            construction: ComponentConstruction::Factory(ComponentSpecification {
-                descriptor,
-                role: ComponentRole::Source,
-                completion: None,
-                implementation: self.0.implementation.clone(),
-                configuration_version: 1,
-                configuration: BTreeMap::new(),
-                dependencies: BTreeMap::from([(Arc::from("resource"), vec![id("a-leaf")])]),
-            }),
-        }
-    }
-}
-
-#[async_trait]
-impl ComponentFactory for NeedsLeaf {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-    fn validate(&self, _: &ComponentSpecification) -> Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        context
-            .resources::<Owner>("resource")
-            .map_err(ComponentCreationError::terminal)?;
-        Ok(ConstructedComponent::source(Box::new(Quiet(
-            context.specification.descriptor.clone(),
-        ))))
-    }
-}
-
-struct Quiet(ComponentDescriptor);
-
-#[async_trait]
-impl Component for Quiet {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Source for Quiet {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        std::future::pending().await
-    }
 }
 
 /// `lib/spec/dependency_wait.qnt`, W4: a resource that cannot be made holds
@@ -936,52 +772,24 @@ impl Source for Quiet {
 async fn a_resource_that_cannot_be_made_is_a_cause_at_the_component_that_needs_it() -> Result<()> {
     let state = Arc::new(State::default());
     state.fail_create.store(true, Ordering::Release);
-    let needs_leaf = Arc::new(NeedsLeaf::new());
-    let mut factories = query_support::registry();
-    factories.register(needs_leaf.clone())?;
-    let core = DrasiLib::builder()
-        .with_component_factories(factories)
-        .with_id("resource-causes")
-        .with_allow_external_component_ids(true)
-        .with_management_resources(Arc::new(Resolver(state.clone())))
-        .build()
-        .await?;
-    let mut desired = definition(0);
-    desired.topology.components.push(needs_leaf.component());
-    crate::support::apply_desired(&core, 0, "initial", desired).await?;
-    let causes = core.needs_fixing().await?;
-    let missing: Vec<String> = causes
-        .iter()
-        .filter(|cause| cause.component == "user")
-        .filter_map(|cause| match &cause.problem {
-            drasi_lib::status::Problem::ResourceMissing { resource } => {
-                assert_eq!(cause.fix, drasi_lib::status::Fix::ProvideResource);
-                assert_eq!(cause.holds_back, ["user"]);
-                Some(resource.clone())
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(missing.contains(&"m-middle".to_owned()), "{causes:?}");
-    assert!(missing.contains(&"a-leaf".to_owned()), "{causes:?}");
+    let core = open(&state).await?;
+    apply(&core, &definition(0)).await?;
+    assert_eq!(missing(&core).await?, BOTH_MISSING);
+    wait_status(&core, "email", LifecycleState::Pending).await;
 
     state.fail_create.store(false, Ordering::Release);
-    let status = core.reconcile_desired_state().await?;
+    let status = core.reconcile().await?;
     assert!(status.resource_errors.is_empty(), "{status:?}");
     let revision = core.configuration()?.revision;
-    let settled =
-        tokio::time::timeout(std::time::Duration::from_secs(30), core.settled(revision)).await??;
+    let settled = in_time("the change", core.settled(revision)).await?;
     assert!(
         settled.needs_fixing.is_empty(),
         "{:?}",
         settled.needs_fixing
     );
-    let user = core.component("user").await?;
-    assert!(user.waiting_for.is_empty(), "{user:?}");
-    assert!(!matches!(
-        user.state,
-        LifecycleState::Pending | LifecycleState::CreationFailed
-    ));
+    wait_status(&core, "email", LifecycleState::Running).await;
+    let email = core.component("email").await?;
+    assert!(email.waiting_for.is_empty(), "{email:?}");
     core.shutdown().await.result?;
     Ok(())
 }

@@ -120,10 +120,10 @@ fn set_double_toggle_add_remove_add() {
     let mut buf = WriteBuffer::new();
     buf.set_add("s1".into(), b"m1".to_vec());
     buf.set_remove("s1".into(), b"m1".to_vec());
-    // After add→remove, member should not be in added set
+    // After add→remove, the member is gone, whatever Redis has
     assert!(matches!(
         buf.set_is_member("s1", b"m1"),
-        BufferReadResult::NotInBuffer
+        BufferReadResult::Found(false)
     ));
     // Re-add
     buf.set_add("s1".into(), b"m1".to_vec());
@@ -187,6 +187,22 @@ fn zset_add_and_get_deltas() {
 #[test]
 fn zset_remove() {
     let mut buf = WriteBuffer::new();
+    buf.zset_remove("z1".into(), b"m1".to_vec());
+    match buf.zset_get_deltas("z1") {
+        BufferReadResult::Found(deltas) => {
+            assert!(deltas.added.is_empty());
+            assert!(deltas.removed.contains(b"m1".as_slice()));
+        }
+        _ => panic!("expected Found"),
+    }
+}
+
+/// Redis can have a member that the session removed, added and removed again.
+#[test]
+fn zset_remove_of_an_added_member_removes_it_from_redis_too() {
+    let mut buf = WriteBuffer::new();
+    buf.zset_remove("z1".into(), b"m1".to_vec());
+    buf.zset_add("z1".into(), b"m1".to_vec(), 1.0);
     buf.zset_remove("z1".into(), b"m1".to_vec());
     match buf.zset_get_deltas("z1") {
         BufferReadResult::Found(deltas) => {

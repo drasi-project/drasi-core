@@ -17,36 +17,35 @@
 use super::*;
 
 pub(in crate::graph::engine) enum Command {
-    RetiredResources(oneshot::Sender<BTreeSet<super::super::ResourceId>>),
-    FreezeRecovery {
-        resources: BTreeSet<super::super::ResourceId>,
-        components: BTreeSet<ComponentId>,
-        allow_processing_failure: bool,
-        reply: oneshot::Sender<GraphResult<super::super::RecoveryFreeze>>,
-    },
+    /// Answers when the controller has handled every request before this one.
+    CaughtUp(oneshot::Sender<()>),
     #[cfg(test)]
     AutoStart,
-    #[cfg(test)]
-    SourceSchemaCaptureTestGate {
-        component: ComponentId,
-        entered: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-        reply: oneshot::Sender<GraphResult<()>>,
-    },
-    Add {
-        addition: super::super::ComponentAddition,
-        created: bool,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<(ComponentId, ComponentGeneration)>>,
-    },
     ReconcileComponents {
         previous: super::super::DesiredTopology,
         desired: super::super::DesiredTopology,
         bindings: super::super::TopologyBindings,
-        activation: BTreeMap<ComponentId, crate::graph::instance::StartupCancellation>,
+        /// Withdraws the starts that the change leads to.
+        activation: Option<crate::graph::instance::StartupCancellation>,
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
         reply: oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>,
+    },
+    /// Opens an all-or-nothing change.
+    OpenChange {
+        change: Box<super::open_change::ToOpen>,
+        reply: oneshot::Sender<GraphResult<()>>,
+    },
+    /// The open change is to be applied as soon as it is prepared.
+    ApplyChange {
+        activation: Option<crate::graph::instance::StartupCancellation>,
+        reply: oneshot::Sender<GraphResult<()>>,
+    },
+    PutBackChange {
+        reply: oneshot::Sender<GraphResult<()>>,
+    },
+    EndChange {
+        reply: oneshot::Sender<GraphResult<()>>,
     },
     CompletedUpdates {
         expected: Vec<crate::management::ComponentUpdateCompletion>,
@@ -56,41 +55,23 @@ pub(in crate::graph::engine) enum Command {
         completed: Vec<crate::management::ComponentUpdateCompletion>,
         reply: oneshot::Sender<GraphResult<()>>,
     },
-    HeldUpdates {
-        components: BTreeSet<ComponentId>,
-        reply: oneshot::Sender<
-            GraphResult<BTreeMap<ComponentId, Arc<crate::graph::ComponentSpecification>>>,
-        >,
-    },
-    ReadStartingStates {
-        components: BTreeSet<ComponentId>,
-        reply: oneshot::Sender<GraphResult<BTreeMap<ComponentId, BTreeSet<ComponentId>>>>,
-    },
-    ProtectComponents {
-        components: BTreeSet<ComponentId>,
-        resources: BTreeSet<super::super::ResourceId>,
-        reply: oneshot::Sender<GraphResult<()>>,
-    },
-    Subscriptions {
-        connections: Vec<(ComponentId, ComponentId)>,
-        subscriber: Option<(ComponentId, ComponentGeneration)>,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<()>>,
-    },
-    ControlHandler {
+    /// A person asks for a retry of the new object that could not be built, or of the
+    /// `dispose` of the old one. Answers whether there is one.
+    RetryNewObject {
         component: ComponentId,
-        generation: ComponentGeneration,
-        handler: Arc<dyn crate::graph::ControlHandler>,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<()>>,
+        reply: oneshot::Sender<bool>,
     },
-    RegisterFactory {
-        factory: Arc<dyn crate::graph::ComponentFactory>,
-        reply: oneshot::Sender<GraphResult<()>>,
+    /// The instance starts, before any of its components.
+    InstanceStarts { reply: oneshot::Sender<()> },
+    /// A person asks for the start of a component that first gets another object.
+    IsToRun {
+        component: ComponentId,
+        reply: oneshot::Sender<()>,
     },
     HandleStart {
         component: ComponentId,
         generation: ComponentGeneration,
+        asked: Asked,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
     HandleStop {
@@ -102,20 +83,10 @@ pub(in crate::graph::engine) enum Command {
         members: BTreeMap<ComponentId, ComponentGeneration>,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
-    PrepareStateRebuild {
-        component: ComponentId,
-        reply: oneshot::Sender<GraphResult<StartReport>>,
-    },
+    /// The instance stops, with these components. Which of them are to run stays.
     StopMembers {
         members: BTreeMap<ComponentId, ComponentGeneration>,
         reply: oneshot::Sender<GraphResult<StopReport>>,
-    },
-    ReadinessPolicy {
-        component: ComponentId,
-        generation: ComponentGeneration,
-        required: bool,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<()>>,
     },
     Rename {
         component: ComponentId,
@@ -124,41 +95,20 @@ pub(in crate::graph::engine) enum Command {
         management_access: bool,
         reply: oneshot::Sender<GraphResult<()>>,
     },
-    ObserveResources {
-        component: ComponentId,
-        generation: ComponentGeneration,
-        bindings: Vec<(
-            super::super::ResourceSpecification,
-            super::super::ResourceHandle,
-        )>,
-    },
     ObservePlugin {
         component: ComponentId,
         generation: ComponentGeneration,
         plugin: super::super::PluginIdentity,
-    },
-    BindStream {
-        component: ComponentId,
-        generation: ComponentGeneration,
-        port: PortId,
-        stream: crate::graph::StreamId,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<()>>,
     },
     Preview {
         revision: GraphRevision,
         changes: Vec<reconcile::DesiredMutation>,
         reply: oneshot::Sender<GraphResult<reconcile::ReconciliationPreview>>,
     },
-    RecoveryReport {
-        requirement: crate::graph::RecoveryRequirement,
-        reply: oneshot::Sender<GraphResult<crate::graph::RecoveryPathReport>>,
-    },
     Reconcile {
         preview: reconcile::ReconciliationPreview,
         bindings: super::super::TopologyBindings,
         management_access: bool,
-        activation: Option<(ComponentId, crate::graph::instance::StartupCancellation)>,
         reply: oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>,
     },
     Start {
@@ -167,19 +117,9 @@ pub(in crate::graph::engine) enum Command {
         force: bool,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
-    Stop {
-        revision: GraphRevision,
-        selection: GraphSelection,
-        reply: oneshot::Sender<GraphResult<StopReport>>,
-    },
     StopForShutdown {
         revision: GraphRevision,
         reply: oneshot::Sender<GraphResult<StopReport>>,
-    },
-    ForceCancel {
-        revision: GraphRevision,
-        selection: GraphSelection,
-        reply: oneshot::Sender<GraphResult<crate::graph::ForceCancellationReport>>,
     },
     Quiesce {
         revision: GraphRevision,
@@ -193,11 +133,6 @@ pub(in crate::graph::engine) enum Command {
         management_access: bool,
         reply: oneshot::Sender<GraphResult<GraphRevision>>,
     },
-    Health {
-        revision: GraphRevision,
-        observation: HealthObservation,
-        reply: oneshot::Sender<GraphResult<()>>,
-    },
 }
 
 impl Command {
@@ -208,6 +143,7 @@ impl Command {
             Self::ReconcileComponents {
                 desired, bindings, ..
             } => (desired.resources.clone(), bindings),
+            Self::OpenChange { change, .. } => (change.desired.resources.clone(), &change.bindings),
             Self::Reconcile {
                 preview, bindings, ..
             } => (preview.desired().resources.clone(), bindings),
@@ -218,70 +154,43 @@ impl Command {
 
     pub(super) fn reject(self, error: GraphError) {
         match self {
-            Self::Add { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
             Self::ReconcileComponents { reply, .. } | Self::Reconcile { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::FreezeRecovery { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::HandleStart { reply, .. }
             | Self::StartMembers { reply, .. }
-            | Self::PrepareStateRebuild { reply, .. }
             | Self::Start { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::HandleStop { reply, .. }
             | Self::StopMembers { reply, .. }
-            | Self::StopForShutdown { reply, .. }
-            | Self::Stop { reply, .. } => {
+            | Self::StopForShutdown { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
-            Self::ProtectComponents { reply, .. }
-            | Self::ConfirmUpdates { reply, .. }
-            | Self::Subscriptions { reply, .. }
-            | Self::ControlHandler { reply, .. }
-            | Self::RegisterFactory { reply, .. }
-            | Self::ReadinessPolicy { reply, .. }
+            Self::ConfirmUpdates { reply, .. }
             | Self::Rename { reply, .. }
-            | Self::BindStream { reply, .. }
-            | Self::Health { reply, .. } => {
+            | Self::OpenChange { reply, .. }
+            | Self::ApplyChange { reply, .. }
+            | Self::PutBackChange { reply }
+            | Self::EndChange { reply } => {
                 let _ = reply.send(Err(error));
             }
             Self::Preview { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
+            // Who asked sees that the controller has ended.
+            Self::RetryNewObject { .. } | Self::InstanceStarts { .. } | Self::IsToRun { .. } => {}
             Self::CompletedUpdates { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::HeldUpdates { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::ReadStartingStates { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::RecoveryReport { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::Quiesce { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
-            Self::ForceCancel { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
             Self::Policy { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
-            Self::RetiredResources(_)
-            | Self::ObserveResources { .. }
-            | Self::ObservePlugin { .. } => {
+            Self::CaughtUp(_) | Self::ObservePlugin { .. } => {
                 log::error!("Cannot service graph notification: {error}");
-            }
-            #[cfg(test)]
-            Self::SourceSchemaCaptureTestGate { reply, .. } => {
-                let _ = reply.send(Err(error));
             }
             #[cfg(test)]
             Self::AutoStart => {
@@ -331,7 +240,7 @@ pub(in crate::graph::engine) fn command_channel() -> (CommandSender, CommandRece
 impl CommandSender {
     pub(super) fn channel(&self, command: &Command) -> &mpsc::Sender<ContextualCommand> {
         match command {
-            Command::Add { .. } | Command::HandleStop { .. } => &self.construction,
+            Command::HandleStop { .. } => &self.construction,
             _ => &self.regular,
         }
     }
@@ -399,7 +308,7 @@ impl CommandReceiver {
     }
 
     // Mutations wait in their bounded channel, not an unbounded side queue.
-    // Independent additions and generation-fenced stops remain serviceable.
+    // Independent additions and stops of components remain serviceable.
     #[cfg(test)]
     pub(super) async fn recv_during_construction(&mut self) -> Option<Command> {
         let command = self.construction.recv().await?;

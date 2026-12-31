@@ -221,7 +221,7 @@ pub async fn clear_removes_all(
     let peek = subject.peek_due_time().await.expect("peek failed");
     assert_eq!(peek, Some(20));
 
-    // Clear everything (bypasses sessions — administrative reset)
+    // With no session open, clear acts at once.
     subject.clear().await.expect("clear failed");
 
     // Verify queue is empty
@@ -401,5 +401,226 @@ pub async fn push_overwrite(subject: &impl FutureQueue, session_control: &Arc<dy
     let pop4 = subject.pop().await.expect("pop failed");
     assert_eq!(pop4, None);
 
+    session_control.commit().await.expect("commit failed");
+}
+
+/// Adds an entry of the function 1 for this group, with the original time 10.
+async fn push(
+    subject: &(impl FutureQueue + ?Sized),
+    how: PushType,
+    group: u64,
+    due_time: u64,
+) -> bool {
+    let element = ElementReference::new("source1", "element1");
+    let pushed = subject.push(how, 1, group, &element, 10, due_time).await;
+    pushed.expect("push failed")
+}
+
+async fn first_due(subject: &(impl FutureQueue + ?Sized)) -> Option<u64> {
+    subject.peek_due_time().await.expect("peek_due_time failed")
+}
+
+async fn popped_due(subject: &impl FutureQueue) -> Option<u64> {
+    let popped = subject.pop().await.expect("pop failed");
+    popped.map(|entry| entry.due_time)
+}
+
+/// The first due time that a step reads counts what the same step has pushed, replaced
+/// and removed. A step asks for the time of its next notice by it.
+pub async fn a_step_sees_what_it_pushed(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(first_due(subject).await, None);
+    assert!(push(subject, PushType::Always, 1, 30).await);
+    assert_eq!(first_due(subject).await, Some(30));
+    assert!(push(subject, PushType::Always, 2, 20).await);
+    assert_eq!(first_due(subject).await, Some(20));
+    session_control.commit().await.expect("commit failed");
+    assert_eq!(first_due(subject).await, Some(20));
+
+    // The same over entries that an earlier step left.
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(first_due(subject).await, Some(20));
+    assert!(push(subject, PushType::Overwrite, 2, 40).await);
+    assert_eq!(first_due(subject).await, Some(30));
+    assert!(push(subject, PushType::Always, 3, 10).await);
+    assert_eq!(first_due(subject).await, Some(10));
+    subject.remove(1, 3).await.expect("remove failed");
+    subject.remove(1, 1).await.expect("remove failed");
+    assert_eq!(first_due(subject).await, Some(40));
+    session_control.commit().await.expect("commit failed");
+    assert_eq!(first_due(subject).await, Some(40));
+}
+
+/// A step that pops while the first due time has passed takes what is due and nothing
+/// more: an entry that it popped does not count any longer.
+pub async fn a_step_pops_only_what_is_due(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    session_control.begin().await.expect("begin failed");
+    for (group, due_time) in [(1, 10), (2, 20), (3, 1000)] {
+        assert!(push(subject, PushType::Always, group, due_time).await);
+    }
+    session_control.commit().await.expect("commit failed");
+
+    let now = 100;
+    let mut taken = Vec::new();
+    session_control.begin().await.expect("begin failed");
+    while taken.len() < 3 && first_due(subject).await.is_some_and(|due| due <= now) {
+        taken.push(popped_due(subject).await);
+    }
+    assert_eq!(taken, [Some(10), Some(20)]);
+    assert_eq!(first_due(subject).await, Some(1000));
+    session_control.commit().await.expect("commit failed");
+    assert_eq!(first_due(subject).await, Some(1000));
+}
+
+/// An entry that a step popped can be pushed again in the same step, and is one entry
+/// then. Its group counts as empty in between.
+pub async fn a_step_pushes_again_what_it_popped(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    session_control.begin().await.expect("begin failed");
+    assert!(push(subject, PushType::Always, 1, 20).await);
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(popped_due(subject).await, Some(20));
+    assert_eq!(first_due(subject).await, None);
+    assert!(push(subject, PushType::IfNotExists, 1, 20).await);
+    assert_eq!(first_due(subject).await, Some(20));
+    assert!(!push(subject, PushType::IfNotExists, 1, 30).await);
+    assert_eq!(popped_due(subject).await, Some(20));
+    assert_eq!(first_due(subject).await, None);
+    assert_eq!(popped_due(subject).await, None);
+    session_control.commit().await.expect("commit failed");
+    assert_eq!(first_due(subject).await, None);
+
+    session_control.begin().await.expect("begin failed");
+    assert!(push(subject, PushType::IfNotExists, 1, 30).await);
+    session_control.commit().await.expect("commit failed");
+    assert_eq!(first_due(subject).await, Some(30));
+}
+
+/// Nothing is left of a step that was undone, in either direction.
+pub async fn an_undone_step_leaves_the_queue_as_it_was(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    session_control.begin().await.expect("begin failed");
+    assert!(push(subject, PushType::Always, 1, 20).await);
+    assert!(push(subject, PushType::Always, 2, 30).await);
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(popped_due(subject).await, Some(20));
+    subject.remove(1, 2).await.expect("remove failed");
+    assert!(push(subject, PushType::Always, 3, 5).await);
+    assert_eq!(first_due(subject).await, Some(5));
+    session_control.rollback().expect("rollback failed");
+    assert_eq!(first_due(subject).await, Some(20));
+
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(popped_due(subject).await, Some(20));
+    assert_eq!(popped_due(subject).await, Some(30));
+    assert_eq!(popped_due(subject).await, None);
+    session_control.commit().await.expect("commit failed");
+}
+
+/// A `clear` during a step is a part of the step: the step sees no entry any longer,
+/// neither a committed one nor one of its own, can push new ones, and an undone step
+/// leaves the queue as it was.
+pub async fn a_step_clears_the_queue(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    session_control.begin().await.expect("begin failed");
+    assert!(push(subject, PushType::Always, 1, 20).await);
+    assert!(push(subject, PushType::Always, 2, 30).await);
+    session_control.commit().await.expect("commit failed");
+
+    for is_undone in [true, false] {
+        session_control.begin().await.expect("begin failed");
+        assert!(push(subject, PushType::Always, 3, 10).await);
+        subject.clear().await.expect("clear failed");
+        assert_eq!(first_due(subject).await, None);
+        assert_eq!(popped_due(subject).await, None);
+        // The groups are empty too.
+        for (group, due_time) in [(1, 50), (3, 60)] {
+            assert!(push(subject, PushType::IfNotExists, group, due_time).await);
+        }
+        subject.remove(1, 1).await.expect("remove failed");
+        assert_eq!(first_due(subject).await, Some(60));
+        if is_undone {
+            session_control.rollback().expect("rollback failed");
+            assert_eq!(first_due(subject).await, Some(20));
+        } else {
+            session_control.commit().await.expect("commit failed");
+            assert_eq!(first_due(subject).await, Some(60));
+        }
+    }
+
+    session_control.begin().await.expect("begin failed");
+    assert!(!push(subject, PushType::IfNotExists, 3, 70).await);
+    for due_time in [Some(60), None] {
+        assert_eq!(popped_due(subject).await, due_time);
+    }
+    session_control.commit().await.expect("commit failed");
+}
+
+/// Nothing remembers the entry of a step that was undone, whether the step asked for its
+/// first due time or not.
+pub async fn an_undone_push_is_forgotten(
+    subject: &(impl FutureQueue + ?Sized),
+    session_control: &Arc<dyn SessionControl>,
+) {
+    assert_eq!(first_due(subject).await, None);
+    for asks in [false, true] {
+        session_control.begin().await.expect("begin failed");
+        assert!(push(subject, PushType::Always, 1, 20).await);
+        if asks {
+            assert_eq!(first_due(subject).await, Some(20));
+        }
+        session_control.rollback().expect("rollback failed");
+        assert_eq!(first_due(subject).await, None);
+    }
+}
+
+/// The parts of an entry stay apart, also when they join to one text: the two numbers of
+/// its group, and the namespace and the id of its element.
+pub async fn parts_that_join_to_one_text_make_two_entries(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    let ids = super::JOINED_IDS.into_iter().flatten();
+    let elements: Vec<_> = ids
+        .map(|(namespace, id)| ElementReference::new(namespace, id))
+        .collect();
+    session_control.begin().await.expect("begin failed");
+    for (function, group) in [(1, 11), (11, 1)] {
+        for (index, element) in elements.iter().enumerate() {
+            let how = match index {
+                0 => PushType::IfNotExists,
+                _ => PushType::Always,
+            };
+            let pushed = subject.push(how, function, group, element, 10, 20).await;
+            assert!(pushed.expect("push failed"));
+        }
+    }
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    subject.remove(11, 1).await.expect("remove failed");
+    let mut left = elements;
+    while let Some(entry) = subject.pop().await.expect("pop failed") {
+        assert_eq!(entry.group_signature, 11);
+        let index = left.iter().position(|it| *it == entry.element_ref);
+        left.remove(index.expect("an entry that was pushed"));
+    }
+    assert_eq!(left, []);
     session_control.commit().await.expect("commit failed");
 }

@@ -76,9 +76,9 @@ async fn unsupported_path_bounds_are_rejected_for_both_query_languages() {
             "MATCH (a)-[:LINK*1..3]-(b) RETURN b",
             "MATCH (a) OPTIONAL MATCH (a)-[:LINK*1..3]->(b) RETURN b",
         ] {
-            assert_unsupported_path_bounds(
-                QueryBuilder::new(text, parser.clone()).try_build().await,
-            );
+            let builder = QueryBuilder::new(text, parser.clone());
+            assert_unsupported_path_bounds(builder.parse());
+            assert_unsupported_path_bounds(builder.try_build().await);
         }
     }
 }

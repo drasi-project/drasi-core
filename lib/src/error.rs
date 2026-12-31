@@ -27,7 +27,7 @@
 //! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`: component, query and inspection operations |
 //! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
 //! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
-//! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `Reaction`, `SubscriberBootstrapProvider` methods |
+//! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `Reaction` methods |
 //!
 //! ## Bridge: Internal → Public
 //!
@@ -92,14 +92,8 @@ pub enum OperationSubject {
     Id(ComponentId),
     /// A component selected by name.
     Name(ComponentName),
-    /// A DrasiLib instance, by instance ID.
-    Instance(String),
     /// A graph, by graph ID.
     Graph(String),
-    /// A graph resource.
-    Resource(crate::graph::ResourceId),
-    /// A control surface, by kind.
-    Control(&'static str),
 }
 
 impl std::fmt::Display for OperationSubject {
@@ -107,10 +101,7 @@ impl std::fmt::Display for OperationSubject {
         match self {
             Self::Id(id) => id.fmt(formatter),
             Self::Name(name) => write!(formatter, "named {name}"),
-            Self::Instance(id) => id.fmt(formatter),
             Self::Graph(id) => id.fmt(formatter),
-            Self::Resource(id) => id.fmt(formatter),
-            Self::Control(kind) => write!(formatter, "{kind} control"),
         }
     }
 }
@@ -152,19 +143,6 @@ impl ComponentNotFoundError {
     }
 }
 
-/// A start refused because a dependency was explicitly stopped.
-///
-/// DrasiLib does not currently return it: a component whose producer is
-/// stopped waits for the producer and starts when it starts.
-#[derive(Debug, Error)]
-#[error("{} dependency {dependency} is explicitly stopped", component_noun(.role))]
-pub struct DependencyStoppedError {
-    /// The role of the component that could not start.
-    pub role: &'static str,
-    /// The stopped dependency.
-    pub dependency: ComponentId,
-}
-
 /// The public error of DrasiLib operations.
 ///
 /// Operations that keep an underlying cause return it as [`Self::Internal`]
@@ -177,7 +155,8 @@ pub struct DependencyStoppedError {
 /// return the answer itself as the outer variant, so that a caller matches
 /// it directly: [`Self::Refused`], [`Self::RevisionConflict`],
 /// [`Self::RequestConflict`], [`Self::NotFound`], [`Self::NameTaken`],
-/// [`Self::RequestRefused`], [`Self::ShutDown`] and [`Self::Store`].
+/// [`Self::RequestRefused`], [`Self::ChangeInProgress`],
+/// [`Self::NoOpenChange`], [`Self::ShutDown`] and [`Self::Store`].
 #[derive(Error, Debug)]
 #[non_exhaustive]
 pub enum DrasiError {
@@ -187,15 +166,6 @@ pub enum DrasiError {
         /// The requested component role, or `"component"` for any role.
         role: String,
         /// The exact requested name or ID.
-        subject: OperationSubject,
-    },
-
-    /// A component with the given name or ID already exists.
-    #[error("{} '{subject}' already exists", component_noun(.role))]
-    AlreadyExists {
-        /// The component role.
-        role: String,
-        /// The conflicting name or ID.
         subject: OperationSubject,
     },
 
@@ -290,6 +260,42 @@ pub enum DrasiError {
         fix: crate::status::Fix,
     },
 
+    /// An all-or-nothing change is open, so no other definition is accepted.
+    /// Nothing is stored: wait for its end with [`crate::DrasiLib::settled`],
+    /// or withdraw it with [`crate::DrasiLib::withdraw`], and send the request
+    /// again.
+    #[error("the all-or-nothing change of revision {open} is in progress; wait for its end (`settled({open})`) or withdraw it (`withdraw({open})`), and send the request again")]
+    ChangeInProgress {
+        /// The revision of the open change.
+        open: u64,
+    },
+
+    /// The instance holds an object that the program supplied
+    /// ([`crate::Entry::object`]), which no definition and no snapshot can say. Remove the
+    /// component first.
+    #[error("the program supplied the object of {}, which no definition and no snapshot can hold; remove it first", .components.join(", "))]
+    HoldsSuppliedObject {
+        /// The names of the components with such an object.
+        components: Vec<String>,
+    },
+
+    /// The instance keeps its configuration on disk, and the object that the request adds
+    /// cannot be kept there, so the instance would keep its configuration no longer. The
+    /// request is refused and nothing changes. To accept that, send it with
+    /// [`crate::management::ChangeRequest::ending_persistence`]. An instance that keeps its
+    /// configuration no longer gives this error no more.
+    #[error("the program supplies the object of '{component}', which the configuration store cannot keep, so this instance would keep its configuration no longer; say so with `.ending_persistence()`, or register the type and write an entry")]
+    WouldEndPersistence {
+        /// The name of the component.
+        component: String,
+    },
+
+    /// The revision to withdraw is not an all-or-nothing change that is open:
+    /// the change has ended, it was best effort, or there is no such
+    /// revision. [`crate::DrasiLib::settled`] says how a change ended.
+    #[error("the revision is not an open all-or-nothing change, so there is nothing to withdraw; `settled(revision)` says how a change ended")]
+    NoOpenChange,
+
     /// The instance started, but these components did not: each one's
     /// failure is in [`crate::DrasiLib::needs_fixing`]. The components that
     /// started run, and [`crate::DrasiLib::stop`] and
@@ -367,49 +373,9 @@ impl DrasiError {
         }
     }
 
-    /// Returns a [`Self::ComponentNotFound`] for a UUID.
-    ///
-    /// # Example
-    /// ```rust
-    /// use drasi_lib::error::DrasiError;
-    /// let source_id = drasi_lib::ComponentId::generate();
-    /// let error = DrasiError::component_not_found_by_id("source", &source_id);
-    /// assert!(matches!(error, DrasiError::ComponentNotFound { .. }));
-    /// ```
-    pub fn component_not_found_by_id(role: impl Into<String>, component_id: &ComponentId) -> Self {
-        DrasiError::ComponentNotFound {
-            role: role.into(),
-            subject: OperationSubject::Id(component_id.clone()),
-        }
-    }
-
     /// Returns a [`Self::ComponentNotFound`] for a name.
     pub fn component_not_found_by_name(role: impl Into<String>, name: &ComponentName) -> Self {
         Self::ComponentNotFound {
-            role: role.into(),
-            subject: OperationSubject::Name(name.clone()),
-        }
-    }
-
-    /// Returns a [`Self::AlreadyExists`] for a UUID.
-    ///
-    /// # Example
-    /// ```rust
-    /// use drasi_lib::error::DrasiError;
-    /// let query_id = drasi_lib::ComponentId::generate();
-    /// let error = DrasiError::already_exists_by_id("query", &query_id);
-    /// assert!(matches!(error, DrasiError::AlreadyExists { .. }));
-    /// ```
-    pub fn already_exists_by_id(role: impl Into<String>, component_id: &ComponentId) -> Self {
-        DrasiError::AlreadyExists {
-            role: role.into(),
-            subject: OperationSubject::Id(component_id.clone()),
-        }
-    }
-
-    /// Returns a [`Self::AlreadyExists`] for a name.
-    pub fn already_exists_by_name(role: impl Into<String>, name: &ComponentName) -> Self {
-        Self::AlreadyExists {
             role: role.into(),
             subject: OperationSubject::Name(name.clone()),
         }
@@ -503,7 +469,7 @@ pub type Result<T> = std::result::Result<T, DrasiError>;
 impl DrasiError {
     /// The answer an error of the older operation API gives, as the variant
     /// of the change API that names it: a refused definition, a revision or
-    /// request conflict, a store failure or a missing component. Any other
+    /// request conflict, an open change, a store failure or a missing component. Any other
     /// error is returned as it is.
     pub(crate) fn answer(self) -> Self {
         if let Some(refused) = self.downcast_ref::<crate::definition::DefinitionError>() {
@@ -523,6 +489,20 @@ impl DrasiError {
                 crate::management::ManagementError::SnapshotExists(name) => {
                     Self::NameTaken { name: name.clone() }
                 }
+                crate::management::ManagementError::HoldsSuppliedObject(components) => {
+                    Self::HoldsSuppliedObject {
+                        components: components.clone(),
+                    }
+                }
+                crate::management::ManagementError::WouldEndPersistence(component) => {
+                    Self::WouldEndPersistence {
+                        component: component.clone(),
+                    }
+                }
+                crate::management::ManagementError::ChangeInProgress { revision } => {
+                    Self::ChangeInProgress { open: *revision }
+                }
+                crate::management::ManagementError::ChangeNotOpen { .. } => Self::NoOpenChange,
                 crate::management::ManagementError::Closed => Self::ShutDown,
                 _ => match self {
                     Self::Internal(error) => Self::Store(error),
@@ -602,13 +582,6 @@ mod tests {
         let name = ComponentName::try_new("my-source").unwrap();
         let err = DrasiError::component_not_found_by_name("source", &name);
         assert_eq!(err.to_string(), "source 'named my-source' not found");
-    }
-
-    #[test]
-    fn test_already_exists_display() {
-        let name = ComponentName::try_new("my-query").unwrap();
-        let err = DrasiError::already_exists_by_name("query", &name);
-        assert_eq!(err.to_string(), "query 'named my-query' already exists");
     }
 
     #[test]
@@ -722,7 +695,7 @@ mod tests {
 
     #[test]
     fn aggregate_retains_all_causes_and_primary_downcasting() {
-        use crate::workers::WorkerCleanupError;
+        use drasi_contracts::runtime::workers::WorkerCleanupError;
 
         let failures = OperationFailures::new(
             "shutdown failed",

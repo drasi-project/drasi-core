@@ -680,8 +680,8 @@ impl Structure {
                 if top.role != ComponentRole::Source {
                     writeln!(
                         out,
-                        "\n    /// Returns the entry of these settings with the input `producer`: a\n    \
-                         /// producer's name, or `name.port`. Add further inputs to the entry.\n    \
+                        "\n    /// Returns the entry of these settings with the input `producer`:\n    \
+                         /// the name of a component. Add further inputs to the entry.\n    \
                          pub fn input(self, producer: impl Into<String>) -> Entry {{\n        \
                          self.entry().input(producer)\n    }}"
                     )?;

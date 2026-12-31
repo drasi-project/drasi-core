@@ -5,28 +5,30 @@
 //! values permanent (7, 8.2).
 //!
 //! Every one of these is a request to the configuration owner: it compiles
-//! the definition against the current state (7.2), resolves its directives
-//! to IDs, checks the refusals of 7.3, and ends in
+//! the definition against the current state (7.2), resolves the words of the
+//! request to IDs, checks the refusals of 7.3, and ends in
 //! the one place a change is computed and committed (7.1). A preview stops
 //! before the commit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationChange, Directive};
+use drasi_contracts::configuration_change::{ChangeDirective, ChangeMode, ConfigurationChange};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::references::{self, Run};
 use super::{AcceptanceReceipt, DesiredInstance};
+use crate::application::supplied::{is_supplied, SuppliedObject};
 use crate::definition::{
     DefinitionError, DefinitionIssue, GraphDefinition, Location, ProviderRegistry, ResourceRole,
     RoleSection,
 };
 use crate::graph::{
-    ComponentConstruction, ComponentId, ConfigurationValue, FactoryRegistry, ResourceId,
+    ComponentConstruction, ComponentId, ComponentTypeRegistry, ConfigurationValue, GraphSnapshot,
+    ResourceId,
 };
 
-/// How [`crate::DrasiLib::apply_definition`] treats the definition.
+/// How [`crate::DrasiLib::apply`] treats the definition.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ApplyMode {
@@ -48,18 +50,32 @@ pub struct ApplyOptions {
     /// Refuse the request unless the configuration is at this revision;
     /// omitted, it applies to whatever is current.
     pub expected_revision: Option<u64>,
-    /// One-time directives, naming components and stores by name (7.5).
-    pub directives: Vec<Directive>,
+    /// The components that get a new object, by name
+    /// ([`super::ChangeRequest::replace`]).
+    pub replace: Vec<String>,
+    /// The components that throw their data away and begin again, by name
+    /// ([`super::ChangeRequest::begin_again`]).
+    pub begin_again: Vec<String>,
+    /// Whether the change is best effort or all-or-nothing; omitted, it is as
+    /// the words of the request say, and best effort without one
+    /// ([`super::ChangeRequest::all_or_nothing`]).
+    pub change_mode: Option<ChangeMode>,
+    /// The time limit of an all-or-nothing change; omitted, the one of the
+    /// instance. A request with a time limit that is best effort is refused.
+    pub time_limit: Option<std::time::Duration>,
 }
 
 /// What an apply accepted: its receipt, the change it made and what then
 /// waits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApplyOutcome {
+    /// The revision the request was accepted as; for a request that changed
+    /// nothing, the revision it kept.
+    pub revision: u64,
     /// The request's receipt.
     pub receipt: AcceptanceReceipt,
     /// The change the request made. A request that changed nothing and
-    /// carried no directive kept its revision: its change has no operation
+    /// carried no word kept its revision: its change has no operation
     /// and no directive, and is from and to that revision.
     pub change: ConfigurationChange,
     /// What waits in the graph as the request leaves it, and which waits
@@ -71,12 +87,6 @@ pub struct ApplyOutcome {
 }
 
 impl ApplyOutcome {
-    /// The revision the request was accepted as; for a request that changed
-    /// nothing, the revision it kept.
-    pub fn revision(&self) -> u64 {
-        self.receipt.revision
-    }
-
     /// The request's ID: the one the request carried, or the one DrasiLib
     /// obtained from the configuration store for a request sent without one.
     /// [`crate::DrasiLib::receipt`] answers with this ID.
@@ -97,6 +107,7 @@ impl ApplyOutcome {
             .clone()
             .unwrap_or_else(|| empty_change(receipt.revision, &receipt.request_id));
         Self {
+            revision: receipt.revision,
             receipt,
             change,
             findings,
@@ -111,13 +122,16 @@ pub(crate) fn empty_change(revision: u64, request_id: &str) -> ConfigurationChan
         from_revision: revision,
         request_id: request_id.to_owned(),
         owner: None,
+        mode: ChangeMode::BestEffort,
+        reverses: None,
+        reason: None,
         operations: Vec::new(),
         directives: Vec::new(),
         erased_unread: Vec::new(),
     }
 }
 
-/// The references [`crate::DrasiLib::make_values_permanent`] makes
+/// The references that [`crate::management::Request::make_permanent`] makes
 /// permanent. A secret reference is never selected (3.10).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,23 +165,36 @@ pub(crate) enum DefinitionRequest {
     Apply {
         definition: Box<GraphDefinition>,
         mode: ApplyMode,
-        directives: Vec<Directive>,
+        words: Words,
         removals: Vec<String>,
+        /// The object that the program built for the component of this name, which is the
+        /// one entry of the definition.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        object: Option<(String, SuppliedObject)>,
     },
     /// Make the `selection` of references permanent.
     Permanent {
         selection: PermanentValues,
-        directives: Vec<Directive>,
+        words: Words,
     },
     /// A host's change of its own components (4.7).
     Host(super::HostChange),
 }
 
 impl DefinitionRequest {
-    pub(crate) fn directives(&self) -> &[Directive] {
+    /// The object of the program that comes with the request.
+    pub(crate) fn object(&self) -> Option<&SuppliedObject> {
         match self {
-            Self::Apply { directives, .. } | Self::Permanent { directives, .. } => directives,
-            Self::Host(_) => &[],
+            Self::Apply { object, .. } => object.as_ref().map(|(_, object)| object),
+            _ => None,
+        }
+    }
+
+    /// The name of the component whose object comes with the request.
+    pub(crate) fn supplied_component(&self) -> Option<&str> {
+        match self {
+            Self::Apply { object, .. } => object.as_ref().map(|(name, _)| name.as_str()),
+            _ => None,
         }
     }
 
@@ -198,6 +225,29 @@ pub(crate) fn component_location(desired: &DesiredInstance, id: &ComponentId) ->
         })
 }
 
+/// The names of the components of `desired` whose object the program supplied.
+pub(crate) fn supplied(desired: &DesiredInstance) -> Vec<String> {
+    let components = desired.topology.components.iter();
+    let supplied = components.filter(|component| component.construction.is_supplied());
+    supplied
+        .map(|component| component.name.to_string())
+        .collect()
+}
+
+/// The names of the components with an object that the program supplied: those of `accepted`,
+/// and those that `graph` still has, because a component that leaves has its object until its
+/// node is gone (`holdsSupplied` of `lib/spec/drasilib_unit.qnt`). Read `accepted` first: an
+/// object that comes in between is then not missed.
+pub(crate) fn held_supplied(accepted: &DesiredInstance, graph: &GraphSnapshot) -> Vec<String> {
+    let mut held: BTreeSet<String> = supplied(accepted).into_iter().collect();
+    let nodes = graph.nodes.iter().filter(|node| {
+        let settings = graph.specifications.get(node.descriptor.id());
+        settings.is_some_and(|it| is_supplied(&it.implementation))
+    });
+    held.extend(nodes.map(|node| node.name.to_string()));
+    held.into_iter().collect()
+}
+
 /// The declared component of `desired` named `name`: not one DrasiLib
 /// generated.
 pub(crate) fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&'d ComponentId> {
@@ -220,7 +270,7 @@ pub(crate) fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&
 /// entry's component, with what was generated for it and its input
 /// connections, replaces the one it matched or is added; everything else
 /// `current` has is kept as it is. The instance-wide parts (providers,
-/// parameters, `defaults`, `instance`) are the merge's. A generated resource
+/// parameters, `graph`, `defaults`, `instance`) are the merge's. A generated resource
 /// that nothing uses any more is dropped, as a whole compile would not make
 /// it.
 pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> DesiredInstance {
@@ -239,11 +289,6 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     topology
         .boundary_relationships
         .extend(added.boundary_relationships);
-    topology.subscriptions.extend(added.subscriptions);
-    topology
-        .recovery_requirements
-        .extend(added.recovery_requirements);
-    topology.readiness_required.extend(added.readiness_required);
     topology
         .component_resources
         .extend(added.component_resources);
@@ -258,7 +303,6 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     topology
         .resource_dependencies
         .extend(added.resource_dependencies);
-    topology.requirements = added.requirements;
     let record = compiled.configuration;
     desired.configuration.components.extend(record.components);
     desired
@@ -268,6 +312,8 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     desired.configuration.references.extend(record.references);
     desired.providers = compiled.providers;
     desired.parameters = compiled.parameters;
+    desired.graph = compiled.graph;
+    desired.topology.log = super::log_of(desired.graph.as_ref());
     desired.defaults = compiled.defaults;
     desired.instance = compiled.instance;
     drop_unused(&mut desired);
@@ -275,8 +321,8 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
 }
 
 /// `desired` without the components `removed`, what was generated for them,
-/// their connections and the resources generated for their slots and
-/// pipes; a generated resource that nothing uses any more goes with them.
+/// their connections and the resources generated for their
+/// slots; a generated resource that nothing uses any more goes with them.
 pub(crate) fn without(
     desired: &DesiredInstance,
     removed: &BTreeSet<ComponentId>,
@@ -289,8 +335,8 @@ pub(crate) fn without(
 
 /// The components of `desired` that stay when `removed` go and read one of
 /// them: through a connection (an input or a bootstrap provider), or
-/// through an input that waits only for its pipe's store and names its
-/// producer by its ID. A component generated for another counts as the one
+/// through an input that waits for a port of its producer and names it by
+/// its ID. A component generated for another counts as the one
 /// it was generated for. Each is compiled again from its export, so that
 /// what it reads from a removed component waits for that name
 /// (`lib/spec/graph_topology.qnt`, T2, T3).
@@ -333,8 +379,8 @@ pub(crate) fn readers_of(
 }
 
 /// Takes `components` out of `desired`, with what was generated for them,
-/// their input connections and the resources generated for their slots and
-/// input pipes. For a component `removed` for good its output connections
+/// their input connections and the resources generated for their
+/// slots. For a component `removed` for good its output connections
 /// go too; otherwise it is about to be laid over again, and the reference
 /// sites of declared stores and providers go, because the compile it comes
 /// from records them again.
@@ -360,7 +406,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
         .iter()
         .filter(|(_, origin)| match origin {
             O::Slot { component, .. } => replaced.contains(component),
-            O::Pipe { edge, .. } => replaced.contains(&edge.to.component),
             _ => false,
         })
         .map(|(resource, _)| resource.clone())
@@ -375,18 +420,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
     for relationships in [&mut topology.relationships, &mut topology.boundary_relationships] {
         relationships.retain(|edge| !connected(&edge.definition));
     }
-    let linked = |producer: &ComponentId, subscriber: &ComponentId| {
-        replaced.contains(subscriber) || removed && replaced.contains(producer)
-    };
-    topology
-        .subscriptions
-        .retain(|(producer, subscriber)| !linked(producer, subscriber));
-    topology
-        .recovery_requirements
-        .retain(|requirement| !replaced.contains(&requirement.subscriber));
-    topology
-        .readiness_required
-        .retain(|id| !replaced.contains(id));
     topology
         .component_resources
         .retain(|id, _| !replaced.contains(id));
@@ -408,9 +441,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
         .retain(|id, _| !replaced.contains(id));
     for record in configuration.components.values_mut() {
         record.inputs.retain(|edge| !connected(edge));
-        record
-            .authored_initial_state
-            .retain(|edge| !connected(edge));
     }
     configuration
         .resource_origins
@@ -421,8 +451,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
             .as_ref()
             .is_some_and(|component| replaced.contains(component))
             && match &site.address {
-                super::ReferenceAddress::Connection { edge, .. } => !connected(edge),
-                super::ReferenceAddress::Resource { resource, .. } => !stale.contains(resource),
                 super::ReferenceAddress::Configuration { component, .. } => {
                     !replaced.contains(component)
                 }
@@ -432,7 +460,7 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
 }
 
 /// Drops each generated resource nothing in `desired` uses: an entry for a
-/// component's slot, a channel, a pipe's history or a store.
+/// component's slot or a store.
 fn drop_unused(desired: &mut DesiredInstance) {
     use super::ResourceOrigin as O;
     let topology = &desired.topology;
@@ -450,19 +478,13 @@ fn drop_unused(desired: &mut DesiredInstance) {
         }
     }
     used.extend(topology.component_resources.values().flatten().cloned());
-    for edge in topology
-        .relationships
-        .iter()
-        .chain(&topology.boundary_relationships)
-    {
-        used.extend(edge.pipe.resource_dependencies().into_keys());
-    }
+    // No component names the store of the log.
+    let log = super::log_of(desired.graph.as_ref());
+    used.extend(log.map(|log| log.store));
     for (resource, origin) in &desired.configuration.resource_origins {
         let collectable = matches!(
             origin,
             O::Slot { .. }
-                | O::Channel { .. }
-                | O::Pipe { .. }
                 | O::Provider {
                     role: ResourceRole::StateStore,
                     ..
@@ -498,47 +520,66 @@ fn drop_unused(desired: &mut DesiredInstance) {
         .retain(|id, _| used.contains(id));
 }
 
-/// Resolves `directives`, which name components, to the IDs a change
-/// stores (7.5), for a request that produces `proposed`: `replace` and
-/// `restart` name components the request keeps.
-pub(crate) fn directive_ids(
-    directives: &[Directive],
-    proposed: &DesiredInstance,
-) -> Result<Vec<ChangeDirective>, DefinitionError> {
-    let mut issues = Vec::new();
-    let mut resolved = Vec::new();
-    for (index, directive) in directives.iter().enumerate() {
-        let location = Location::root().key("directives").index(index);
-        match directive {
-            Directive::Replace(names) | Directive::Restart(names) => {
-                let word = match directive {
-                    Directive::Replace(_) => "replace",
-                    _ => "restart",
-                };
-                let mut ids = Vec::new();
-                for (item, name) in names.iter().enumerate() {
-                    match declared(proposed, name) {
-                        Some(id) => ids.push(id.clone()),
-                        None => issues.push(DefinitionIssue::new(
-                            location.key(word).index(item).as_str(),
-                            format!(
-                                "`{word}` names `{name}`, which is not a component of the configuration the request produces"
-                            ),
-                        )),
-                    }
-                }
-                resolved.push(match directive {
-                    Directive::Replace(_) => ChangeDirective::Replace(ids),
-                    _ => ChangeDirective::Restart(ids),
-                });
-            }
-            Directive::Retire => resolved.push(ChangeDirective::Retire),
-        }
+/// The words of a request, by the names of its components.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct Words {
+    pub(crate) replace: Vec<String>,
+    pub(crate) begin_again: Vec<String>,
+}
+
+impl Words {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.replace.is_empty() && self.begin_again.is_empty()
     }
-    if issues.is_empty() {
-        Ok(resolved)
-    } else {
-        Err(DefinitionError { issues })
+
+    /// Each word as a change stores it, for a request that produces `proposed`.
+    /// `cannot` says why the graph cannot do what a word asks of a component; its first
+    /// value is whether the component is to begin again.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error at the place of each name that is no component of `proposed`, and
+    /// of each component for which `cannot` has a reason.
+    pub(crate) fn by_id(
+        &self,
+        proposed: &DesiredInstance,
+        cannot: impl Fn(bool, &ComponentId) -> Option<String>,
+    ) -> Result<Vec<ChangeDirective>, DefinitionError> {
+        type Word = fn(Vec<ComponentId>) -> ChangeDirective;
+        let words: [(&str, &[String], Word); 2] = [
+            ("replace", &self.replace, ChangeDirective::Replace),
+            (
+                "begin_again",
+                &self.begin_again,
+                ChangeDirective::BeginAgain,
+            ),
+        ];
+        let mut issues = Vec::new();
+        let mut resolved = Vec::new();
+        for (word, names, directive) in words {
+            let mut ids = Vec::new();
+            for (index, name) in names.iter().enumerate() {
+                let refusal = match declared(proposed, name) {
+                    None => Some(format!(
+                        "`{word}` names `{name}`, which is not a component of the configuration the request produces"
+                    )),
+                    Some(id) => {
+                        ids.push(id.clone());
+                        let cannot = cannot(word == "begin_again", id);
+                        cannot.map(|reason| format!("`{word}` of component `{name}`: {reason}"))
+                    }
+                };
+                let location = Location::root().key(word).index(index);
+                issues.extend(refusal.map(|it| DefinitionIssue::new(location.as_str(), it)));
+            }
+            if !ids.is_empty() {
+                resolved.push(directive(ids));
+            }
+        }
+        match issues.is_empty() {
+            true => Ok(resolved),
+            false => Err(DefinitionError { issues }),
+        }
     }
 }
 
@@ -552,7 +593,7 @@ fn schema_type(schema: &crate::graph::ConfigurationSchema, tokens: &[String]) ->
         return match field.value_type {
             T::Boolean => Some("boolean".into()),
             T::Integer => Some("integer".into()),
-            T::String | T::ComponentId | T::ComponentName => Some("string".into()),
+            T::String => Some("string".into()),
             T::Object | T::Array | T::Json => None,
         };
     }
@@ -790,7 +831,7 @@ fn used_parameters(desired: &DesiredInstance) -> BTreeSet<String> {
 /// secret references and left as they are.
 pub(crate) fn make_permanent(
     current: &DesiredInstance,
-    factories: &FactoryRegistry,
+    component_types: &ComponentTypeRegistry,
     providers: &ProviderRegistry,
     run: &Run<'_>,
     selection: &PermanentValues,
@@ -855,11 +896,11 @@ pub(crate) fn make_permanent(
         let ComponentConstruction::Factory(specification) = &mut component.construction else {
             continue;
         };
-        let factory = factories.get(&specification.implementation).cloned();
+        let component_type = component_types.get(&specification.implementation).cloned();
         let json_type = |tokens: &[String]| {
-            factory
-                .as_ref()
-                .and_then(|factory| schema_type(&factory.descriptor().configuration, tokens))
+            component_type.as_ref().and_then(|component_type| {
+                schema_type(&component_type.descriptor().configuration, tokens)
+            })
         };
         permanent_map(
             &mut specification.configuration,
@@ -989,66 +1030,5 @@ fn drop_unused_resolver(desired: &mut DesiredInstance) {
         desired.topology.resource_configurations.remove(&resolver);
         desired.topology.resource_dependencies.remove(&resolver);
         desired.configuration.resource_origins.remove(&resolver);
-    }
-}
-
-/// A refused definition request as the public error: a refusal located in
-/// the definition keeps its [`DefinitionError`].
-fn request_error(error: anyhow::Error) -> crate::DrasiError {
-    match error.downcast::<DefinitionError>() {
-        Ok(error) => crate::DrasiError::invalid_config("the request is refused").with_cause(error),
-        Err(error) => error.into(),
-    }
-}
-
-impl crate::DrasiLib {
-    /// Applies `definition` to this instance (8.2).
-    ///
-    /// With [`ApplyMode::Replace`] the definition is the instance's whole
-    /// desired state: what it adds is created, what differs is updated by
-    /// its factory's plan, and what it omits is removed. With
-    /// [`ApplyMode::Merge`] it lists only additions and updates, and
-    /// nothing is removed (7.8). Entries match the current components by
-    /// `id`, then by name (7.2). A removed component is deleted with
-    /// everything it holds. The one-time `options.directives` name
-    /// components by name and are recorded by ID (7.5). When the
-    /// call returns the new configuration is stored and journaled; the
-    /// running graph then converges on it.
-    ///
-    /// A request that changes nothing and carries no directive keeps the
-    /// revision. A replayed `request_id` returns the original receipt and
-    /// change.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::DrasiError::InvalidConfig`] carrying the
-    /// [`DefinitionError`], each problem at its place in the definition,
-    /// when the definition does not compile or the request is refused: a
-    /// definition for another instance, a changed
-    /// `allowExternalComponentIds`, a kind change with `id`, a version-only
-    /// change, an application component changed in place, a second update
-    /// of a component whose update is incomplete, new inputs of a component
-    /// that binds its own inputs while it is built (without `replace`),
-    /// `instance` or `defaults` in a merge, a directive naming something it
-    /// cannot apply to. Returns an error carrying [`super::ManagementError`] for a
-    /// revision or request conflict, and the transition's error when a
-    /// recovery domain cannot change.
-    pub(crate) async fn apply_definition(
-        &self,
-        definition: &GraphDefinition,
-        options: ApplyOptions,
-    ) -> crate::Result<ApplyOutcome> {
-        let request = DefinitionRequest::Apply {
-            definition: Box::new(definition.clone()),
-            mode: options.mode,
-            directives: options.directives,
-            removals: Vec::new(),
-        };
-        let (receipt, findings) = self
-            .management()?
-            .apply_definition(request, options.expected_revision, options.request_id)
-            .await
-            .map_err(request_error)?;
-        Ok(ApplyOutcome::new(receipt, findings))
     }
 }

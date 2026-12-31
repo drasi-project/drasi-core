@@ -46,5 +46,21 @@
     "instance": "unit_flow_all_or_nothing",
     "property": "everyWaitHasACauseThatTheGraphNames",
     "note": "the graph does not fail a component that is in error"
+  },
+  {
+    "rule": "UF1",
+    "find": "      not(waitsForAnObject(c)),\n",
+    "replace": "",
+    "instance": "unit_flow_empty_reader",
+    "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+    "note": "a component takes its place on a sender that has no object"
+  },
+  {
+    "rule": "UF1",
+    "find": "      not(waitsForAnObject(c)),\n",
+    "replace": "",
+    "instance": "unit_flow_empty_reader",
+    "property": "theFirstObjectOfASenderRestartsNoReader",
+    "note": "a reader has a place to lose at the first object of its sender"
   }
 ]

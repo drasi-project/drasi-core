@@ -21,8 +21,10 @@ use std::{
 };
 
 use chrono::Utc;
+use drasi_contracts::contract::{Data, StopMode};
+use drasi_graph_runner::StartedBy;
 use futures::{
-    future::{AbortHandle, AbortRegistration, Abortable, Aborted, BoxFuture},
+    future::{AbortHandle, Abortable, Aborted, BoxFuture},
     stream::FuturesUnordered,
     FutureExt, StreamExt,
 };
@@ -31,26 +33,26 @@ use tracing::Instrument;
 
 pub(super) mod reconcile;
 
-use super::specification::{ConstructionContext, ResourceOwnership};
+use super::specification::ResourceOwnership;
 use super::{
-    cancelled, check_descriptor, component_error, run_node, topology, EdgeSnapshot, Graph,
-    GraphControl, GraphError, GraphResult, GraphSnapshot, GraphState, Incoming, NodeObject,
-    NodeSnapshot, Outgoing, PipeGuard,
+    cancelled, check_descriptor, component_error, topology, DesiredRelationship, Graph,
+    GraphControl, GraphError, GraphResult, GraphSnapshot, GraphState, NodeObject, NodeSnapshot,
 };
 use crate::graph::{
-    ActivationCoupling, BindingState, ComponentFailure, ComponentGeneration, ComponentHealth,
-    ComponentId, ComponentLifecycle, ComponentName, CreationOutcome, DataAvailability,
-    DeploymentReport, FailureDisposition, FailurePhase, GraphRevision, GraphSelection,
-    HealthObservation, LifecyclePolicy, ObservedComponent, ObservedGraph, ObservedRelationship,
-    ObservedResource, OperationEpoch, OperationSummary, PortId, RealizationState,
-    ResourceRealization, StartOutcome, StartReport, StopOutcome, StopReport,
+    BindingState, ComponentFailure, ComponentGeneration, ComponentHealth, ComponentId,
+    ComponentLifecycle, ComponentName, CreationOutcome, DataAvailability, DeploymentReport,
+    FailureDisposition, FailurePhase, GraphRevision, GraphSelection, LifecyclePolicy,
+    ObservedComponent, ObservedGraph, ObservedRelationship, ObservedResource, OperationEpoch,
+    OperationSummary, RealizationState, ResourceRealization, StartOutcome, StartReport,
+    StopOutcome, StopReport,
 };
 
 mod additions;
+mod build;
 mod command;
-mod compatibility;
 mod completion;
-mod connections;
+mod component_log;
+mod data_flow;
 mod dependencies;
 mod deploy;
 mod drain;
@@ -58,51 +60,64 @@ mod event_loop;
 mod graph_control;
 mod handle_requests;
 mod instance;
+mod later_side;
 mod launch;
 mod observations;
+mod open_change;
 mod operations;
-mod peers;
 mod retire;
 mod selection;
 mod shutdown;
+mod staged;
 mod start;
 mod states;
 mod stop;
-mod wiring;
+mod switch;
+mod to_run;
 
-use additions::*;
+use build::*;
 use command::*;
 pub(super) use command::{command_channel, Command, CommandReceiver, CommandSender};
-use compatibility::*;
-pub(super) use compatibility::{
-    check_edge_compatibility, is_edge_incompatibility, record_incompatible_edge,
+pub(super) use component_log::{of_the_flow as log_the_flow, Told};
+use data_flow::{
+    follow_graph, has_out_port, log_goes_on, log_opens, next_of_the_log, waits_for_room,
+    waits_for_the_log, wired, Ask, Leaves, Link, NewPlace, NewSettings, OldPlace, SettingsOfWork,
 };
+pub(crate) use data_flow::{lost_inputs, FlowView};
+pub(super) use data_flow::{DataFlow, HeldObject};
 use dependencies::*;
 use deploy::*;
+pub(super) use deploy::{check_connection, is_refused_connection, record_refused_connection};
 use drain::*;
 pub(super) use event_loop::run;
 use event_loop::*;
 use graph_control::*;
+pub(crate) use handle_requests::Asked;
 use handle_requests::*;
 pub(super) use instance::InstanceSlot;
 use instance::*;
+use later_side::LaterSide;
+use observations::publish_changes;
 #[cfg(test)]
 pub(super) use observations::publish_state;
 pub(super) use observations::{
     failure, initial_observations, mark_cleanup_required, publish_creating_if_pending,
     publish_disposing, publish_stopping_if_started, update,
 };
+use open_change::OpenChange;
+pub(crate) use open_change::{OpenChangePhase, OpenChangeStatus};
 use operations::*;
-use peers::*;
 use retire::*;
 use selection::*;
-use shutdown::*;
 pub(super) use shutdown::{cleanup, dispose_resources, needs_cleanup};
+pub(super) use staged::Place;
+use staged::{NodeOfChange, StagedPlace, Staging, ToStage};
 use states::*;
-pub(super) use states::{
-    Completion, ControlCompletion, DrainCompletion, ExecutionTasks, Retirement,
-};
-use wiring::*;
+pub(super) use states::{Completion, ExecutionTasks, Retirement};
+pub(crate) use switch::NewObject;
+use switch::{Answering, OldObject, Switch};
+pub(super) use to_run::instance_stops;
+use to_run::*;
 
 #[cfg(test)]
 mod tests;

@@ -12,28 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
 use chrono::{DateTime, Utc};
 
 use crate::graph::{ComponentId, EdgeDefinition, GraphError, ResourceId};
 
-pub const DEFAULT_STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
-pub const DEFAULT_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-pub const DEFAULT_CONSTRUCTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-pub const DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT: std::time::Duration =
+pub(crate) const DEFAULT_STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+pub(crate) const DEFAULT_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const DEFAULT_CONSTRUCTION_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(5);
+pub(crate) const DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(30);
-pub const DEFAULT_CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-pub const DEFAULT_ACTIVATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+pub(crate) const DEFAULT_CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const DEFAULT_ACTIVATION_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(300);
 /// How many times the graph tries a failed component again by itself before
 /// it waits for a request (`RETRY_LIMIT` in `spec/component_state.qnt`).
 pub const DEFAULT_RETRY_LIMIT: u32 = 5;
 /// A failure this long after the graph last tried a component again starts
 /// the count of its retries again.
-pub const DEFAULT_RETRY_RESET_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
+pub(crate) const DEFAULT_RETRY_RESET_AFTER: std::time::Duration =
+    std::time::Duration::from_secs(600);
 
 /// A caller's lifecycle deadline expired; accepted work remains owned by the graph.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -147,7 +147,6 @@ pub enum ComponentLifecycle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ComponentHealth {
     Unknown,
-    Healthy,
     Degraded,
     Unavailable,
 }
@@ -165,7 +164,6 @@ pub enum BindingState {
 pub enum DataAvailability {
     Unknown,
     Idle,
-    Available,
     Unavailable,
     Exhausted,
 }
@@ -195,13 +193,13 @@ pub enum FailureDisposition {
 /// object; replacement requires a new, independently constructed generation.
 #[derive(Debug, thiserror::Error)]
 #[error("component panicked; its generation is quarantined: {source}")]
-pub struct ComponentPanic {
+pub(crate) struct ComponentPanic {
     #[source]
     pub source: anyhow::Error,
 }
 
 impl ComponentPanic {
-    pub fn new(source: impl Into<anyhow::Error>) -> Self {
+    pub(crate) fn new(source: impl Into<anyhow::Error>) -> Self {
         Self {
             source: source.into(),
         }
@@ -211,7 +209,7 @@ impl ComponentPanic {
 /// Bounded diagnostics for an unwind caught by the graph-owned task boundary.
 #[derive(Debug, thiserror::Error)]
 #[error("component {component} generation {generation:?} operation {operation:?} panicked during {phase:?}: {message}")]
-pub struct ComponentUnwind {
+pub(crate) struct ComponentUnwind {
     pub component: ComponentId,
     pub generation: ComponentGeneration,
     pub operation: OperationEpoch,
@@ -223,7 +221,7 @@ pub struct ComponentUnwind {
 /// resources, but only replacement can authorize another construction generation.
 #[derive(Debug, thiserror::Error)]
 #[error("component {component} generation {generation:?} operation {operation:?} was interrupted during {phase:?} ({reason}); its generation is quarantined")]
-pub struct ComponentInterrupted {
+pub(crate) struct ComponentInterrupted {
     pub component: ComponentId,
     pub generation: ComponentGeneration,
     pub operation: OperationEpoch,
@@ -262,24 +260,6 @@ pub(crate) fn bounded_panic_message(payload: Box<dyn std::any::Any + Send>) -> S
     message
 }
 
-/// A classified operation failure. Retryability never proves rollback or cleanup.
-#[derive(Debug, thiserror::Error)]
-#[error("{source}")]
-pub struct ComponentOperationError {
-    pub disposition: FailureDisposition,
-    #[source]
-    pub source: anyhow::Error,
-}
-
-impl ComponentOperationError {
-    pub fn new(disposition: FailureDisposition, source: impl Into<anyhow::Error>) -> Self {
-        Self {
-            disposition,
-            source: source.into(),
-        }
-    }
-}
-
 pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDisposition {
     if error
         .chain()
@@ -304,22 +284,14 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
                 FailureDisposition::Terminal
             };
         }
-        if let Some(error) = cause.downcast_ref::<ComponentOperationError>() {
-            return error.disposition;
-        }
         if let Some(error) = cause.downcast_ref::<crate::graph::ComponentCreationError>() {
             return error.disposition;
         }
         if let Some(error) = cause.downcast_ref::<GraphError>() {
             return error.failure_disposition();
         }
-        if let Some(error) = cause.downcast_ref::<crate::graph::PipeError>() {
-            return pipe_failure_disposition(error);
-        }
-        // A live suffix that overflowed before its read's cut is captured
-        // again, with a new starting state, at the next start.
-        if cause.is::<crate::graph::bootstrap::window::WindowGap>() {
-            return FailureDisposition::Retryable;
+        if let Some(error) = cause.downcast_ref::<drasi_contracts::PipeError>() {
+            return admission_failure_disposition(error);
         }
         if let Some(error) = cause.downcast_ref::<drasi_core::graph::QueryExecutionError>() {
             use drasi_core::graph::QueryExecutionError;
@@ -338,11 +310,6 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
                 }
                 QueryExecutionError::Build(_) | QueryExecutionError::Evaluation(_) => {}
             }
-        }
-        if cause.is::<crate::graph::DeliveryError>() {
-            // A delivery failure that reached the node is one the reaction's
-            // failure policy did not resolve in place.
-            return FailureDisposition::Terminal;
         }
         if let Some(error) = cause.downcast_ref::<drasi_core::interface::IndexError>() {
             if let Some(disposition) = index_failure_disposition(error) {
@@ -416,20 +383,6 @@ impl GraphError {
             | Self::ResourceCreation { source, .. }
             | Self::ResourceCleanup { source, .. } => operation_failure_disposition(source),
             Self::Reported { cause } => cause.failure_disposition(),
-            Self::AdditionRejected { cause, .. } => cause.failure_disposition(),
-            Self::Pipe { source, .. } => pipe_failure_disposition(source),
-            Self::PipeDefinition(error) => pipe_failure_disposition(&error.source),
-            Self::Forward {
-                accepted_branches,
-                source,
-                ..
-            } => {
-                if *accepted_branches == 0 {
-                    pipe_failure_disposition(&source.error)
-                } else {
-                    Terminal
-                }
-            }
             Self::Cleanup { primary, errors } => {
                 let mut causes = primary
                     .iter()
@@ -443,20 +396,6 @@ impl GraphError {
                     Retryable
                 }
             }
-            Self::Control(error) => match error {
-                crate::graph::ControlError::QueueFull { .. } => Retryable,
-                crate::graph::ControlError::InvalidCapacity { .. }
-                | crate::graph::ControlError::PlaneClosed
-                | crate::graph::ControlError::Closed { .. }
-                | crate::graph::ControlError::NotNeighbor { .. }
-                | crate::graph::ControlError::StaleComponent { .. }
-                | crate::graph::ControlError::StaleConnection { .. }
-                | crate::graph::ControlError::SelfConnection { .. }
-                | crate::graph::ControlError::PayloadTooLarge { .. }
-                | crate::graph::ControlError::PayloadTooDeep { .. }
-                | crate::graph::ControlError::InvalidPayload { .. }
-                | crate::graph::ControlError::Poisoned(_) => Terminal,
-            },
             Self::StaleRevision { .. }
             | Self::StalePreview { .. }
             | Self::OperationInProgress
@@ -464,16 +403,14 @@ impl GraphError {
             | Self::ReconciliationTimeout
             | Self::LifecycleTimeout(_)
             | Self::StartupIncomplete
-            | Self::DependencyUnavailable { .. }
-            | Self::CreationStopped { .. }
+            | Self::InstanceNotRunning
             | Self::StartSuperseded { .. }
             | Self::StopTimeout { .. }
             | Self::Cancelled => Retryable,
             Self::RequestRefused { .. } => Terminal,
             Self::Contract(_)
-            | Self::Recovery(_)
             | Self::Validation { .. }
-            | Self::Incompatible { .. }
+            | Self::ConnectionRefused { .. }
             | Self::DuplicateComponentId { .. }
             | Self::DuplicateComponentName { .. }
             | Self::ExternalComponentId { .. }
@@ -488,18 +425,16 @@ impl GraphError {
     }
 }
 
-fn pipe_failure_disposition(error: &crate::graph::PipeError) -> FailureDisposition {
+/// The disposition of what a source's admission reports.
+fn admission_failure_disposition(error: &drasi_contracts::PipeError) -> FailureDisposition {
+    use drasi_contracts::PipeError;
     match error {
-        crate::graph::PipeError::Backend(source) => operation_failure_disposition(source),
-        crate::graph::PipeError::CapacityExhausted => FailureDisposition::Retryable,
-        crate::graph::PipeError::InvalidCapacity
-        | crate::graph::PipeError::Contract(_)
-        | crate::graph::PipeError::Closed
-        | crate::graph::PipeError::ReceiverTaken
-        | crate::graph::PipeError::Lagged { .. }
-        | crate::graph::PipeError::PositionUnavailable { .. }
-        | crate::graph::PipeError::AcceptanceUnknown { .. }
-        | crate::graph::PipeError::AcknowledgementUnknown { .. } => FailureDisposition::Terminal,
+        PipeError::Backend(source) => operation_failure_disposition(source),
+        PipeError::CapacityExhausted => FailureDisposition::Retryable,
+        PipeError::Contract(_)
+        | PipeError::Closed
+        | PipeError::AcceptanceUnknown { .. }
+        | PipeError::AcknowledgementUnknown { .. } => FailureDisposition::Terminal,
     }
 }
 
@@ -555,14 +490,38 @@ pub enum DependencyWait {
     Resource {
         id: ResourceId,
     },
-    Factory {
+    ComponentType {
         implementation: crate::graph::ImplementationIdentity,
     },
     Connection {
         endpoint: crate::graph::Endpoint,
     },
-    Stream {
-        endpoint: crate::graph::Endpoint,
+    /// An OUT port that the producer of an input does not have (P7).
+    Port {
+        producer: ComponentId,
+        /// The port that the input names; none when it names no port.
+        port: Option<String>,
+        reason: String,
+    },
+    /// Something that the component needs (K4), and that the definition or the store
+    /// it names does not give.
+    Need {
+        /// The key of its entry in the definition that gives it.
+        key: Arc<str>,
+        /// The part that is there, such as ``store `disk` ``. None when the entry names
+        /// none.
+        part: Option<String>,
+        /// What the part must provide and does not. None for a setting without a value.
+        lacks: Option<drasi_contracts::contract::Need>,
+        reason: String,
+    },
+    /// The function of the program that the component runs.
+    Function,
+    /// The change that adds the component is open and is not applied yet (rule 57 of
+    /// `spec/rules/drasilib-as-a-unit.md`). Nothing needs fixing.
+    ItsChange {
+        /// The revision of the change.
+        revision: u64,
     },
 }
 
@@ -572,10 +531,10 @@ impl std::fmt::Display for DependencyWait {
             Self::ComponentName { name } => write!(f, "component named '{name}'"),
             Self::Component { id } => write!(f, "component '{id}'"),
             Self::Resource { id } => write!(f, "resource '{id}'"),
-            Self::Factory { implementation } => {
+            Self::ComponentType { implementation } => {
                 write!(
                     f,
-                    "factory '{}' version '{}'",
+                    "component type '{}' version '{}'",
                     implementation.name, implementation.version
                 )
             }
@@ -584,11 +543,12 @@ impl std::fmt::Display for DependencyWait {
                 "connection for '{}:{}'",
                 endpoint.component, endpoint.port
             ),
-            Self::Stream { endpoint } => write!(
-                f,
-                "output stream for '{}:{}'",
-                endpoint.component, endpoint.port
-            ),
+            Self::Port { reason, .. } => write!(f, "a connection that fits: {reason}"),
+            Self::Need { key, reason, .. } => write!(f, "{reason} (`{key}`)"),
+            Self::Function => f.write_str("the function of the program"),
+            Self::ItsChange { revision } => {
+                write!(f, "its change (revision {revision}) is not applied yet")
+            }
         }
     }
 }
@@ -613,8 +573,11 @@ pub struct ObservedComponent {
     pub exhausted: bool,
     /// A successful start has completed in this construction generation.
     pub started: bool,
-    /// Distinguishes initial creation from an explicitly requested lifecycle.
-    pub lifecycle_requested: bool,
+    /// The component is to run (`toRun` in `spec/component_state.qnt`). Its definition says it
+    /// at an addition and at a start of the instance, and a request to start or to stop does.
+    /// It stays when the component fails, waits, gets another object or stops with the
+    /// instance.
+    pub to_run: bool,
     /// Reaction inputs this construction generation skipped after a permanent
     /// delivery failure under `PermanentFailurePolicy::Skip`.
     pub skipped_inputs: u64,
@@ -637,6 +600,42 @@ impl ObservedComponent {
                 && !(failure.phase == FailurePhase::Processing
                     && self.lifecycle == ComponentLifecycle::Running)
         })
+    }
+
+    /// Whether a panic damaged the object of the component: it is not started again,
+    /// and a start request takes a new object.
+    pub(crate) fn is_damaged(&self) -> bool {
+        self.realization == RealizationState::Created
+            && self
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.cause.damages_generation())
+    }
+
+    /// Whether the last call of the clean-up hook of the component failed: `stop` in
+    /// Stopping, `dispose` in Disposing, or in Creating the `dispose` of the object of a
+    /// failed creation. The component stays in that state until a later call returns
+    /// (`spec/component_state.qnt`).
+    pub(crate) fn clean_up_failed(&self) -> bool {
+        let Some(failure) = &self.failure else {
+            return false;
+        };
+        match self.state() {
+            LifecycleState::Stopping => failure.phase == FailurePhase::Stop,
+            LifecycleState::Creating => failure.phase == FailurePhase::Removal,
+            LifecycleState::Disposing => {
+                matches!(failure.phase, FailurePhase::Stop | FailurePhase::Removal)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the creation failed and a retry builds the component again: also while
+    /// the object of that creation is still to be disposed.
+    pub(crate) fn is_failed_creation(&self) -> bool {
+        self.failure.is_some()
+            && (self.realization == RealizationState::CreationFailed
+                || self.realization == RealizationState::Creating && self.clean_up_failed())
     }
 
     /// Whether the component has no object and the graph holds its build
@@ -665,21 +664,6 @@ impl ObservedComponent {
                 .failure
                 .as_ref()
                 .is_some_and(|failure| failure.phase == FailurePhase::Creation)
-    }
-
-    pub fn waiting_reason(&self) -> Option<String> {
-        if self.waiting_for.is_empty() {
-            None
-        } else {
-            Some(format!(
-                "Waiting for {}",
-                self.waiting_for
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-        }
     }
 
     /// Records that the component stopped successfully.
@@ -774,7 +758,11 @@ pub enum StartOutcome {
     AlreadyRunning,
     NotCreated,
     NotRequested,
-    Blocked { dependencies: Vec<ComponentId> },
+    /// The component is to run now, and the instance does not run.
+    InstanceNotRunning,
+    Blocked {
+        dependencies: Vec<ComponentId>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -797,29 +785,6 @@ pub struct StopReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
     pub components: BTreeMap<ComponentId, StopOutcome>,
-}
-
-/// A forced interruption is separate from its subsequent cleanup. Completed
-/// cleanup is not proof that the interrupted work rolled back.
-#[derive(Debug, Clone)]
-pub struct ForceCancellationReport {
-    pub revision: GraphRevision,
-    pub summary: OperationSummary,
-    pub interrupted: BTreeMap<ComponentId, ComponentFailure>,
-    pub cleanup: StopReport,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("force cancellation requires the complete actual resource domain; requested {requested:?}, required {required:?}")]
-pub struct ForceCancellationScopeError {
-    pub requested: BTreeSet<ComponentId>,
-    pub required: BTreeSet<ComponentId>,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("force cancellation cannot prove resource {resource} is safe while construction or cleanup is incomplete")]
-pub(crate) struct ForceCancellationResourceUnavailable {
-    pub resource: ResourceId,
 }
 
 /// A lifecycle request completed with unsuccessful members. The complete report
@@ -896,12 +861,19 @@ pub struct ObservedGraph {
     pub relationships: im::OrdMap<EdgeDefinition, ObservedRelationship>,
     pub resources: im::OrdMap<ResourceId, ObservedResource>,
     pub deployment: Option<Arc<DeploymentReport>>,
+    /// What failed when the last change that took objects or resources out of
+    /// the graph gave them up, such as a panic of a destructor. The change
+    /// stays: what it removed is gone.
+    pub retirement_failures: Vec<ComponentFailure>,
     pub startup: Option<Arc<StartReport>>,
     /// The graph's limit of its own retries of one component
     /// (`GraphBuilder::retry_limit`; `RETRY_LIMIT` in
     /// `spec/component_state.qnt`), read with
     /// [`ObservedComponent::retries`].
     pub retry_limit: u32,
+    /// Whether the instance runs (`life` in `spec/drasilib_unit.qnt`). A graph that is not of
+    /// an instance always runs.
+    pub(crate) instance_runs: bool,
 }
 
 // Sentinels bracket a producer's entire key prefix, including every port.
@@ -927,16 +899,23 @@ impl ObservedGraph {
     /// Whether the graph tries `component` again by itself: its failure can
     /// pass and the graph's own retries of it are not used up
     /// (`spec/component_state.qnt`, `RETRY_LIMIT`). The controller retries
-    /// only such a component when it reconciles without a request.
+    /// only such a component when it reconciles without a request. A Failed one that is not
+    /// to run, or that waits for a part, stays so (`canRetryStart`), and so does each Failed one
+    /// while the instance does not run (`wantsRun` in `spec/drasilib_unit.qnt`).
     pub(crate) fn retries_by_itself(&self, component: &ObservedComponent) -> bool {
-        component.retried_by_reconciliation() && component.retries < self.retry_limit
+        let starts_again = component.state() == LifecycleState::Failed;
+        component.retried_by_reconciliation()
+            && component.retries < self.retry_limit
+            && (!starts_again
+                || self.instance_runs && component.to_run && component.waiting_for.is_empty())
     }
 
     /// Whether a retry of the graph's own is still to come for `component`
     /// (`canCreateAgain` and `canRetryStart` in `spec/component_state.qnt`):
     /// it rests in `CreationFailed`, or in `Failed` with an object that is
-    /// not damaged, and [`Self::retries_by_itself`] holds. While one is to
-    /// come the graph is Changing, and the management driver makes it.
+    /// not damaged, or its `stop` or `dispose` failed, and [`Self::retries_by_itself`]
+    /// holds. While one is to come the graph is Changing, and the management
+    /// driver makes it.
     pub(crate) fn own_retry_due(&self, component: &ObservedComponent) -> bool {
         match component.state() {
             LifecycleState::CreationFailed => self.retries_by_itself(component),
@@ -946,6 +925,9 @@ impl ObservedGraph {
                     .as_ref()
                     .is_some_and(|failure| failure.cause.damages_generation())
                     && self.retries_by_itself(component)
+            }
+            LifecycleState::Creating | LifecycleState::Stopping | LifecycleState::Disposing => {
+                component.clean_up_failed() && self.retries_by_itself(component)
             }
             _ => false,
         }
@@ -959,35 +941,6 @@ impl ObservedGraph {
             std::ops::Bound::Excluded(RelationshipProducer(component, false)),
             std::ops::Bound::Excluded(RelationshipProducer(component, true)),
         ))
-    }
-
-    /// Whether the connection `definition`, while it is not bound, holds
-    /// the start of its producer. A subscriber is not a dependency of its
-    /// producer (`lib/spec/component_state.qnt`, "Dependencies";
-    /// `lib/spec/data_flow.qnt`, F6): the producer waits only for a
-    /// connection the graph is about to make by itself, to a subscriber that
-    /// is built or being built and has no failure, so that the subscriber
-    /// loses nothing of the producer's first run. A subscriber that is not in
-    /// the graph, or whose build waits for a part or failed, holds nothing:
-    /// it connects and takes its starting state when it is built
-    /// (`lib/spec/starting_state.qnt`). A connection whose own creation
-    /// failed still holds both its ends, as before.
-    pub(crate) fn subscriber_holds_producer(&self, definition: &EdgeDefinition) -> bool {
-        self.relationships
-            .get(definition)
-            .is_some_and(|relationship| relationship.failure.is_some())
-            || self
-                .components
-                .get(&definition.to.component)
-                .is_some_and(|subscriber| {
-                    subscriber.failure.is_none()
-                        && (matches!(
-                            subscriber.realization,
-                            RealizationState::Created
-                                | RealizationState::Blocked
-                                | RealizationState::Creating
-                        ) || subscriber.build_queued())
-                })
     }
 }
 
@@ -1008,12 +961,6 @@ pub struct ObservedResource {
     pub failure: Option<ComponentFailure>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ActivationCoupling {
-    Independent,
-    RequiresRunning,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemovalPolicy {
     Reject,
@@ -1022,93 +969,16 @@ pub enum RemovalPolicy {
     Drain,
 }
 
-/// Maximum transient suffix retained for one volatile subscriber while it subscribes.
-///
-/// A suffix that exceeds a limit before the subscriber's starting-state cut
-/// fails that start with a retryable gap; the next start drops what was held
-/// and reads a new starting state, so the subscriber never sees a partial one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BootstrapWindowLimits {
-    pub max_envelopes: std::num::NonZeroUsize,
-    pub max_bytes: std::num::NonZeroUsize,
-}
-
-impl Default for BootstrapWindowLimits {
-    fn default() -> Self {
-        Self {
-            max_envelopes: const { std::num::NonZeroUsize::new(1024).expect("nonzero envelope limit") },
-            max_bytes: const {
-                std::num::NonZeroUsize::new(16 * 1024 * 1024).expect("nonzero byte limit")
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// What a connection does beside moving data.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RelationshipPolicy {
     /// Request current state before live delivery. If omitted, the receiving
     /// component's configured initialization policy applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_state: Option<bool>,
-    /// Transport for a materialized baseline. Never changes the live pipe or
-    /// the subscriber's completion boundary.
-    #[serde(default)]
-    pub state_transfer: crate::graph::StateTransfer,
-    #[serde(default)]
-    pub bootstrap_window: BootstrapWindowLimits,
-    pub required_for_creation: bool,
-    pub required_for_binding: bool,
-    pub dynamically_replaceable: bool,
-    #[serde(default)]
-    pub rebind_on_subscriber_replace: bool,
-    pub activation: ActivationCoupling,
-    pub propagate_failure: bool,
-    /// Stop the graph-owned producer if this subscriber fails, for example to
-    /// release an isolated subscription to a shared, borrowed producer.
-    #[serde(default)]
-    pub fence_producer_on_failure: bool,
+    /// Whether the connection stays declared without one of its ends. The graph makes no
+    /// such connection until a change binds it again, and its reader does not wait for it.
     pub orphan_permitted: bool,
-}
-
-impl Default for RelationshipPolicy {
-    fn default() -> Self {
-        Self {
-            initial_state: None,
-            state_transfer: crate::graph::StateTransfer::Stream,
-            bootstrap_window: BootstrapWindowLimits::default(),
-            required_for_creation: false,
-            required_for_binding: true,
-            dynamically_replaceable: true,
-            rebind_on_subscriber_replace: false,
-            activation: ActivationCoupling::Independent,
-            propagate_failure: false,
-            fence_producer_on_failure: false,
-            orphan_permitted: false,
-        }
-    }
-}
-
-impl RelationshipPolicy {
-    /// Follow future changes without requesting the producer's current state.
-    pub fn live_only() -> Self {
-        Self {
-            initial_state: Some(false),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn query_input(initial_state: bool) -> Self {
-        Self {
-            initial_state: Some(initial_state),
-            activation: if initial_state {
-                ActivationCoupling::RequiresRunning
-            } else {
-                ActivationCoupling::Independent
-            },
-            ..Self::default()
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1120,14 +990,6 @@ impl Default for LifecyclePolicy {
     fn default() -> Self {
         Self { auto_start: true }
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct HealthObservation {
-    pub component: ComponentId,
-    pub generation: ComponentGeneration,
-    pub operation: OperationEpoch,
-    pub health: ComponentHealth,
 }
 
 #[derive(Debug, Clone)]

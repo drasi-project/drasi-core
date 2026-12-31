@@ -82,11 +82,15 @@ fn automatic_default_logging_and_shared_shutdown() {
             );
             let one = one.unwrap();
             let two = two.unwrap();
-            assert!(!one.telemetry().policy().enabled());
-            let logging = one.component_logging().unwrap().clone();
+            assert!(!drasi_lib::test_support::telemetry(&one).policy().enabled());
+            let logging = drasi_lib::test_support::component_logging(&one)
+                .unwrap()
+                .clone();
             assert!(Arc::ptr_eq(
                 &logging.registry(),
-                &two.component_logging().unwrap().registry()
+                &drasi_lib::test_support::component_logging(&two)
+                    .unwrap()
+                    .registry()
             ));
             log_component("one");
             log_component("two");
@@ -215,9 +219,19 @@ fn custom_capture_can_disable_logs_without_disabling_traces() {
                     .build()
                     .await
                     .unwrap();
-                assert!(core.telemetry().policy().tracing_enabled());
-                assert!(!core.telemetry().policy().metrics_enabled());
-                assert_eq!(core.telemetry().scope().unwrap().instance_id(), "custom");
+                assert!(drasi_lib::test_support::telemetry(&core)
+                    .policy()
+                    .tracing_enabled());
+                assert!(!drasi_lib::test_support::telemetry(&core)
+                    .policy()
+                    .metrics_enabled());
+                assert_eq!(
+                    drasi_lib::test_support::telemetry(&core)
+                        .scope()
+                        .unwrap()
+                        .instance_id(),
+                    "custom"
+                );
                 log_component("custom");
                 let span = tracing::debug_span!(target: TELEMETRY_TARGET, "query.evaluate");
                 drop(span);
@@ -225,9 +239,6 @@ fn custom_capture_can_disable_logs_without_disabling_traces() {
                 let key = ComponentLogKey::new("custom", ComponentRole::Source, shared_component());
                 assert_eq!(logging.registry().log_count_by_key(&key).await, 0);
                 assert_eq!(traces.load(Ordering::SeqCst), 1);
-                assert!(drasi_lib::observability::default_log_level()
-                    .unwrap()
-                    .is_none());
                 core.shutdown().await.result.unwrap();
                 assert!(!logging.is_closed());
                 logging.shutdown(Duration::from_secs(2)).await.unwrap();

@@ -1,0 +1,51 @@
+[package]
+rust-version.workspace = true
+name = "drasi-graph-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Runs the work of the components of a Drasi Computation Graph over the flow core: a source's run, a step of a continuous model or a reaction, a provider's stream"
+
+[features]
+# The transform `jq` of a port. It needs the system library libjq.
+jq = ["drasi-middleware/jq"]
+
+[dependencies]
+async-trait = "0.1"
+bincode = "1.3"
+drasi-contracts = { workspace = true, features = ["component-contract"] }
+drasi-core-types = { workspace = true }
+drasi-graph-flow = { workspace = true }
+drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
+im = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ordered-float = "3"
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+uuid = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+drasi-contracts = { workspace = true, features = ["component-contract", "test-support"] }
+drasi-continuous-model-query = { path = "../components/continuous-models/query" }
+drasi-core = { workspace = true }
+drasi-scripted-components = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "test-util"] }
+
+# The real Continuous Query in the runner.
+[[test]]
+name = "query"
+path = "tests/query/main.rs"
+
+# How many records a second pass through a graph. `cargo bench -p drasi-graph-runner`,
+# with a part of the name of a case after `--` to run only that one.
+[[bench]]
+name = "speed"
+path = "benches/speed/main.rs"
+harness = false
+
+[lints]
+workspace = true

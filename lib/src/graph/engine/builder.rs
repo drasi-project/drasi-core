@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `GraphBuilder`: validating and building a graph from components, pipes and resources.
+//! `GraphBuilder`: validating and building a graph from components, connections and resources.
 
 use super::*;
 
-/// Entire topology is validated by `build` before any provider creation or start.
+/// Entire topology is validated by `build` before any start.
 ///
 /// Policy: DAG; unique component IDs and names within this graph, port IDs within each
 /// component, edges and output stream IDs within the graph. Unused ports do
@@ -24,19 +24,15 @@ use super::*;
 /// their bindings. Outputs require a stream before connection. Sources have
 /// only outputs, reactions only inputs, continuous models both. Graph IDs
 /// are local descriptive IDs (there is no process-wide graph registry).
-/// One producer output cannot route to multiple input ports of the same component:
-/// independent queues would not preserve component-wide FIFO for that stream.
+/// One producer output cannot route to multiple input ports of the same component.
 pub struct GraphBuilder {
-    pub(super) feedback_shutdown: bool,
     pub(super) id: Arc<str>,
     pub(super) telemetry: crate::observability::TelemetryOptions,
     pub(super) resolved_telemetry: Option<crate::observability::GraphTelemetry>,
     pub(super) logging: Option<crate::observability::ComponentLogRuntime>,
     pub(super) components: Vec<(ComponentName, NodeObject)>,
-    pub(super) edges: Vec<(EdgeDefinition, Box<dyn PipeProvider>)>,
+    pub(super) edges: Vec<EdgeDefinition>,
     pub(super) streams: Vec<(Endpoint, StreamId)>,
-    pub(super) requirements: PipeRequirements,
-    pub(super) recovery_requirements: Vec<super::super::RecoveryRequirement>,
     pub(super) cleanup_timeout: Duration,
     pub(super) activation_timeout: Duration,
     pub(super) construction_timeout: Duration,
@@ -44,7 +40,7 @@ pub struct GraphBuilder {
     pub(super) startup_timeout: Duration,
     pub(super) shutdown_timeout: Duration,
     pub(super) retry_limit: u32,
-    pub(super) retry_reset_after: Duration,
+    pub(super) graph_clock: Option<drasi_graph_runner::GraphClock>,
     pub(super) lifecycle_policies: BTreeMap<ComponentId, LifecyclePolicy>,
     pub(super) relationship_policies: BTreeMap<EdgeDefinition, RelationshipPolicy>,
     pub(super) resources: BTreeMap<ResourceId, ResourceSpecification>,
@@ -52,36 +48,16 @@ pub struct GraphBuilder {
     pub(super) resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub(super) resource_handles: BTreeMap<ResourceId, ResourceHandle>,
     pub(super) resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
-    pub(super) input_merge: BTreeMap<ComponentId, InputMergePolicy>,
     pub(super) unbound_relationships: Vec<DesiredRelationship>,
-    pub(super) readiness_required: BTreeSet<ComponentId>,
 }
 
 impl GraphBuilder {
-    /// Coordinate finite same-graph feedback before whole-graph stop.
-    /// External admission is fenced first; future wakeups are not admitted.
-    /// Unknown pipe-idle observations and feedback cycles that cannot progress
-    /// fail rather than claiming completed handling.
-    pub fn feedback_shutdown(mut self, enabled: bool) -> Self {
-        self.feedback_shutdown = enabled;
-        self
-    }
-
     pub fn with_telemetry(
         mut self,
         settings: impl Into<crate::observability::TelemetryOptions>,
     ) -> Self {
         self.telemetry = settings.into();
         self.resolved_telemetry = None;
-        self
-    }
-
-    /// Binds capture for factory contexts; never installs a subscriber or logger.
-    pub fn with_component_logging(
-        mut self,
-        logging: crate::observability::ComponentLogRuntime,
-    ) -> Self {
-        self.logging = Some(logging);
         self
     }
 
@@ -94,36 +70,17 @@ impl GraphBuilder {
         self
     }
 
-    pub fn require_recovery(mut self, requirement: super::super::RecoveryRequirement) -> Self {
-        self.recovery_requirements.push(requirement);
-        self
-    }
-
-    /// Build component declarations and bindings without starting their execution.
-    pub fn build_components(self) -> GraphResult<super::super::ComponentBatch> {
-        self.build()?.into_component_batch()
-    }
-
-    pub fn require_downstream_ready(mut self, component: ComponentId) -> Self {
-        self.readiness_required.insert(component);
-        self
-    }
-    pub fn input_merge(mut self, component: ComponentId, policy: InputMergePolicy) -> Self {
-        self.input_merge.insert(component, policy);
-        self
-    }
-
-    pub fn component(
+    pub(crate) fn component(
         mut self,
         name: ComponentName,
         specification: ComponentSpecification,
-        factory: Arc<dyn ComponentFactory>,
+        component_type: Arc<dyn TypeDescription>,
     ) -> Self {
         self.components.push((
             name,
             NodeObject::Deferred {
                 specification: Arc::new(specification),
-                factory,
+                component_type,
             },
         ));
         self
@@ -170,61 +127,8 @@ impl GraphBuilder {
         Ok(self)
     }
 
-    /// Retain the dependency until the dependent resource has finished cleanup.
-    pub fn resource_dependency(
-        mut self,
-        resource: ResourceId,
-        dependency: ResourceId,
-        purpose: ResourcePurpose,
-    ) -> GraphResult<Self> {
-        if self
-            .resource_dependencies
-            .entry(resource)
-            .or_default()
-            .insert(dependency, purpose)
-            .is_some()
-        {
-            return Err(topology("duplicate resource dependency"));
-        }
-        Ok(self)
-    }
-
-    pub fn source(mut self, name: ComponentName, source: Box<dyn Source>) -> Self {
-        self.components.push((name, NodeObject::Source(source)));
-        self
-    }
-
-    pub fn continuous_model(
-        mut self,
-        name: ComponentName,
-        model: Box<dyn ContinuousModel>,
-    ) -> Self {
-        self.components
-            .push((name, NodeObject::ContinuousModel(model)));
-        self
-    }
-
-    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn Reaction>) -> Self {
-        self.components.push((name, NodeObject::Reaction(reaction)));
-        self
-    }
-
-    pub fn service(mut self, name: ComponentName, service: Box<dyn super::super::Service>) -> Self {
-        self.components.push((name, NodeObject::Service(service)));
-        self
-    }
-
-    pub fn bootstrap_provider(
-        mut self,
-        name: ComponentName,
-        provider: Box<dyn super::super::BootstrapProvider>,
-    ) -> Self {
-        self.components
-            .push((name, NodeObject::BootstrapProvider(provider)));
-        self
-    }
-    pub fn connect(mut self, edge: EdgeDefinition, provider: Box<dyn PipeProvider>) -> Self {
-        self.edges.push((edge, provider));
+    pub(crate) fn connect(mut self, edge: EdgeDefinition) -> Self {
+        self.edges.push(edge);
         self
     }
 
@@ -238,13 +142,12 @@ impl GraphBuilder {
         self
     }
 
-    pub fn relationship_policy(mut self, edge: EdgeDefinition, policy: RelationshipPolicy) -> Self {
+    pub(crate) fn relationship_policy(
+        mut self,
+        edge: EdgeDefinition,
+        policy: RelationshipPolicy,
+    ) -> Self {
         self.relationship_policies.insert(edge, policy);
-        self
-    }
-
-    pub fn requirements(mut self, requirements: PipeRequirements) -> Self {
-        self.requirements = requirements;
         self
     }
 
@@ -257,19 +160,18 @@ impl GraphBuilder {
         self
     }
 
+    /// The clock that the Graph Time follows; None for the one of the system.
+    pub(crate) fn graph_clock(mut self, clock: Option<drasi_graph_runner::GraphClock>) -> Self {
+        self.graph_clock = clock;
+        self
+    }
+
     /// How many times the graph tries a failed component again by itself
     /// before it leaves the component failed until a start, stop or retry
     /// request. Defaults to 5; zero means the graph never tries again by
     /// itself.
     pub fn retry_limit(mut self, limit: u32) -> Self {
         self.retry_limit = limit;
-        self
-    }
-
-    /// A failure this long after the graph last tried a component again
-    /// starts the count of its retries again. Defaults to ten minutes.
-    pub fn retry_reset_after(mut self, interval: Duration) -> Self {
-        self.retry_reset_after = interval;
         self
     }
 
@@ -412,78 +314,54 @@ impl GraphBuilder {
                     existing: Box::new(conflict(prior)),
                 });
             }
-            validate_source_progress(component, &self.id)?;
             if let NodeObject::Deferred {
                 specification,
-                factory,
+                component_type,
             } = component
             {
                 specification::validate_specification(
-                    &self.id,
                     specification,
-                    factory.as_ref(),
+                    component_type.as_ref(),
                     &self.resources,
                     &self.resource_handles,
                 )?;
             }
             validate_role(descriptor, component.role(), component.completion())?;
-            component
-                .output_readers()
-                .validate(descriptor)
-                .map_err(|error| GraphError::topology_cause("invalid output readers", error))?;
             nodes.push(NodeSnapshot {
                 name: name.clone(),
                 descriptor: descriptor.clone(),
                 role: component.role(),
                 completion: component.completion(),
                 output_streams: BTreeMap::new(),
-                input_merge: self
-                    .input_merge
-                    .get(descriptor.id())
-                    .copied()
-                    .unwrap_or_default(),
             });
         }
         let mut bound = Vec::new();
-        for (edge, provider) in std::mem::take(&mut self.edges) {
+        for edge in std::mem::take(&mut self.edges) {
             if ids.contains_key(&edge.from.component) && ids.contains_key(&edge.to.component) {
-                bound.push((edge, provider));
+                bound.push(edge);
                 continue;
             }
             let policy = self.relationship_policies.remove(&edge).unwrap_or_default();
-            if !policy.required_for_binding || policy.orphan_permitted {
+            if policy.orphan_permitted {
                 return Err(topology(
                     "a connection to an undeclared endpoint must require binding",
-                ));
-            }
-            let pipe = provider
-                .specification()
-                .ok_or_else(|| topology("declare endpoints before binding an external pipe"))?;
-            if pipe.resource_dependencies() != provider.resource_dependencies() {
-                return Err(topology(
-                    "pipe recipe omits its declared resource dependencies",
                 ));
             }
             self.unbound_relationships.push(DesiredRelationship {
                 definition: edge,
                 policy,
-                pipe,
             });
         }
         self.edges = bound;
         let mut unbound = Vec::new();
         for relationship in std::mem::take(&mut self.unbound_relationships) {
-            if relationship.policy.required_for_binding
-                && !relationship.policy.orphan_permitted
+            if !relationship.policy.orphan_permitted
                 && ids.contains_key(&relationship.definition.from.component)
                 && ids.contains_key(&relationship.definition.to.component)
             {
-                let provider = relationship
-                    .pipe
-                    .resolve(&mut TopologyBindings::default())?;
                 self.relationship_policies
                     .insert(relationship.definition.clone(), relationship.policy);
-                self.edges.push((relationship.definition, provider));
+                self.edges.push(relationship.definition);
             } else {
                 unbound.push(relationship);
             }
@@ -510,7 +388,7 @@ impl GraphBuilder {
             if !pending_edges.insert(relationship.definition.clone()) {
                 return Err(topology("duplicate unbound relationship"));
             }
-            if relationship.policy.required_for_binding
+            if !relationship.policy.orphan_permitted
                 && !stream_destinations.insert((
                     relationship.definition.from.clone(),
                     relationship.definition.to.component.clone(),
@@ -521,61 +399,10 @@ impl GraphBuilder {
                 ));
             }
             validate_unbound_relationship(relationship, &ids, &nodes)?;
-            for (id, role) in relationship.pipe.resource_dependencies() {
-                if self.resources.get(&id).map(|resource| resource.purpose) != Some(role) {
-                    return Err(topology(
-                        "unbound relationship requires an undeclared or incompatible resource",
-                    ));
-                }
-            }
         }
         let mut unique_edges = BTreeSet::new();
         let mut edges = Vec::new();
-        let mut used_resources = BTreeMap::new();
-        let mut multicast_outputs = BTreeMap::new();
-        let mut multicast_subscribers = BTreeSet::new();
-        for (edge_index, (edge, provider)) in self.edges.iter().enumerate() {
-            if let Some((resource, subscriber)) = provider.multicast_subscription() {
-                if multicast_outputs
-                    .get(&resource)
-                    .is_some_and(|from| from != &edge.from)
-                    || !multicast_subscribers.insert((resource.clone(), subscriber))
-                {
-                    return Err(topology(
-                        "multicast requires one producer output and distinct subscriber identities",
-                    ));
-                }
-                multicast_outputs.insert(resource, edge.from.clone());
-            }
-            let resources = provider.resource_dependencies();
-            let exclusive = provider.exclusive_resources();
-            for (id, role) in &resources {
-                let declaration = self
-                    .resources
-                    .get(id)
-                    .ok_or_else(|| topology(format!("pipe requires undeclared resource {id}")))?;
-                if declaration.purpose != *role {
-                    return Err(topology(format!(
-                        "pipe resource {id} has an incompatible role"
-                    )));
-                }
-                let exclusive = exclusive.contains(id);
-                if used_resources
-                    .get(id)
-                    .is_some_and(|prior| *prior || exclusive)
-                {
-                    return Err(topology(format!(
-                        "pipe resource {id} requires exclusive binding ownership"
-                    )));
-                }
-                used_resources.insert(id.clone(), exclusive);
-            }
-            provider
-                .validate_resources(&self.resource_handles)
-                .map_err(|source| GraphError::Pipe {
-                    edge: edge_index,
-                    source,
-                })?;
+        for edge in &self.edges {
             if !unique_edges.insert(edge.clone()) || pending_edges.contains(edge) {
                 return Err(topology("duplicate edge"));
             }
@@ -587,60 +414,24 @@ impl GraphBuilder {
                     "connect an output only after binding its producer stream",
                 ));
             }
-            if let Some(DesiredPipe::Qos(config)) = provider.specification() {
-                if nodes[from].output_streams.get(&edge.from.port)
-                    != Some(&config.definition.stream)
-                {
-                    return Err(topology(
-                        "QoS channel stream differs from its producer output",
-                    ));
-                }
-            }
-            let (to, input) = resolve(&ids, &nodes, &edge.to)?;
+            let (_, input) = resolve(&ids, &nodes, &edge.to)?;
             if !stream_destinations.insert((edge.from.clone(), edge.to.component.clone())) {
                 return Err(topology(
                     "one producer output cannot feed multiple input ports on the same component",
                 ));
             }
-            let capabilities = provider.capabilities().map_err(|source| GraphError::Pipe {
-                edge: edge_index,
-                source,
-            })?;
-            validate_edge_contract(
-                output,
-                input,
-                nodes[to].completion,
-                &capabilities,
-                &self.requirements,
-            )?;
-            let pipe = provider
-                .specification()
-                .unwrap_or_else(|| DesiredPipe::External {
-                    binding: BindingToken::generate(),
-                    capabilities: capabilities.supported().iter().copied().collect(),
-                    capacity: capabilities.capacity().map(std::num::NonZeroUsize::get),
-                    resources: resources.clone(),
-                    exclusive_resources: provider.exclusive_resources(),
-                });
-            if pipe.resource_dependencies() != resources {
-                return Err(topology(
-                    "pipe recipe omits its declared resource dependencies",
-                ));
-            }
-            edges.push(EdgeSnapshot {
+            validate_connection(output, input)?;
+            edges.push(DesiredRelationship {
                 definition: edge.clone(),
-                pipe,
-                capabilities,
                 policy: self
                     .relationship_policies
                     .get(edge)
                     .cloned()
                     .unwrap_or_default(),
-                resources,
             });
         }
         controller::reconcile::validate_bootstrap_relationships(&ids, &nodes, &edges)?;
-        let order = dependency_order(&ids, &edges, &[])?;
+        let order = dependency_order(&ids, &edges)?;
         if self
             .lifecycle_policies
             .keys()
@@ -653,20 +444,6 @@ impl GraphBuilder {
             return Err(topology(
                 "lifecycle policy names an undeclared component or relationship",
             ));
-        }
-        if let Some(id) = self.input_merge.keys().find(|id| !ids.contains_key(*id)) {
-            return Err(topology(format!(
-                "input merge names an undeclared component `{id}`"
-            )));
-        }
-        if let Some(id) = self
-            .readiness_required
-            .iter()
-            .find(|id| !ids.contains_key(*id))
-        {
-            return Err(topology(format!(
-                "require_downstream_ready names an undeclared component `{id}`"
-            )));
         }
         let lifecycle_policies = nodes
             .iter()
@@ -685,8 +462,6 @@ impl GraphBuilder {
             revision: GraphRevision(1),
             nodes: nodes.clone().into(),
             edges: edges.into(),
-            requirements: self.requirements,
-            recovery_requirements: self.recovery_requirements,
             lifecycle_policies,
             specifications: self
                 .components
@@ -726,28 +501,22 @@ impl GraphBuilder {
             resource_configurations: self.resource_configurations,
             resource_dependencies: self.resource_dependencies,
             unbound_relationships: self.unbound_relationships.into(),
-            subscriptions: Arc::from([]),
-            readiness_required: self.readiness_required,
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
             awaiting: BTreeMap::new(),
+            log: None,
         };
-        for ((_, component), node) in self.components.iter().zip(&nodes) {
-            if let Some(admission) = component.recovery_contract().source_admission {
-                validate_admission(&admission, node, &snapshot, &self.resource_handles, None)?;
-            }
-        }
         let observed = controller::initial_observations(&snapshot, self.retry_limit);
-        let factories = self
+        let component_types = self
             .components
             .iter()
             .filter_map(|(_, component)| {
                 if let NodeObject::Deferred {
                     specification,
-                    factory,
+                    component_type,
                 } = component
                 {
-                    Some((specification.implementation.clone(), factory.clone()))
+                    Some((specification.implementation.clone(), component_type.clone()))
                 } else {
                     None
                 }
@@ -766,68 +535,32 @@ impl GraphBuilder {
                 )
             })
             .collect();
-        let configurations = ids
-            .iter()
-            .map(|(id, index)| (id.clone(), components[*index].configuration()))
-            .collect();
         let desired = Arc::new(snapshot.clone());
         let registry = watch::channel(Arc::new(GraphRegistrySnapshot::new(
             desired.clone(),
             Arc::new(observed.clone()),
             &self.resource_handles,
-            configurations,
-            ids.iter()
-                .filter_map(|(id, index)| {
-                    components[*index].query_api().map(|api| (id.clone(), api))
-                })
-                .collect(),
-            ids.iter()
-                .filter_map(|(id, index)| {
-                    components[*index]
-                        .source_schema_reader()
-                        .map(|reader| (id.clone(), reader))
-                })
-                .collect(),
-            ids.iter()
-                .filter_map(|(id, index)| {
-                    components[*index]
-                        .output_readers()
-                        .map(|readers| (id.clone(), readers))
-                })
-                .collect(),
-            &factories,
-            im::OrdSet::new(),
+            &component_types,
         )))
         .0;
         metadata_changes.lock_recover().clear();
         let graph = Graph {
-            feedback: self
-                .feedback_shutdown
-                .then(|| Arc::new(crate::graph::pipe::feedback::Activity::default())),
             execution_scope: snapshot.id.clone(),
             observability,
             inspector: super::super::GraphInspector::new(
                 desired.clone(),
                 Arc::new(observed.clone()),
             ),
-            next_edge: snapshot.edges.len(),
             next_binding_generation: 1,
             next_resource_generation: 2,
-            edges: snapshot.edges.iter().cloned().enumerate().collect(),
             next_generation: nodes.len() as u64 + 1,
             nodes,
-            factories,
+            component_types,
             desired: watch::channel(desired).0,
             snapshot,
             observed: watch::channel(Arc::new(observed)).0,
             components,
             metadata_changes,
-            providers: self
-                .edges
-                .into_iter()
-                .map(|(_, provider)| Arc::from(provider))
-                .enumerate()
-                .collect(),
             order,
             ids,
             state: watch::channel(GraphState::Ready).0,
@@ -837,34 +570,27 @@ impl GraphBuilder {
             resource_construction_timeout: self.resource_construction_timeout,
             startup_timeout: self.startup_timeout,
             shutdown_timeout: self.shutdown_timeout,
-            retry_reset_after: self.retry_reset_after,
+            shutdown_deadline: ShutdownDeadline::default(),
             retry_times: BTreeMap::new(),
+            told: Default::default(),
             retry_requests: Arc::default(),
             resource_handles: self.resource_handles,
             resource_constructors: self.resource_constructors,
             pending_resource_cleanup: BTreeMap::new(),
             registry,
-            peers: super::super::ControlPlane::new(64)?,
-            rejected_additions: Arc::new(std::sync::Mutex::new(Vec::new())),
             rejected_resources: Vec::new(),
             pending_metadata: BTreeMap::new(),
             pending_exclusive_commands: std::collections::VecDeque::new(),
-            protected_components: BTreeSet::new(),
-            protected_resources: BTreeSet::new(),
-            deferred_activation: im::OrdSet::new(),
-            reported_resources: BTreeMap::new(),
-            observation_resources: BTreeSet::new(),
+            instance_runs: true,
+            due_starts: im::OrdSet::new(),
+            new_objects: im::OrdMap::new(),
+            open_change: None,
             management_protected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             allow_external_component_ids: true,
-            #[cfg(feature = "test-support")]
-            test_controls: BTreeMap::new(),
             creation_check: Arc::default(),
-            retirement: None,
             tasks: Arc::default(),
-            edge_switches: Default::default(),
-            port_views: Default::default(),
+            data_flow: controller::DataFlow::with_clock(self.graph_clock),
         };
-        graph.validate_recovery(true)?;
         Ok(graph)
     }
 }
@@ -878,30 +604,6 @@ pub(super) fn validate_unbound_relationship(
     ids: &BTreeMap<ComponentId, usize>,
     nodes: &[NodeSnapshot],
 ) -> GraphResult<()> {
-    relationship.pipe.capabilities()?;
-    if relationship.policy.required_for_binding
-        && matches!(
-            relationship.pipe,
-            super::super::DesiredPipe::External { .. }
-        )
-    {
-        return Err(topology(
-            "deferred connections require a reconstructible pipe; declare endpoints before binding an external pipe",
-        ));
-    }
-    let waiting = relationship.policy.required_for_binding && !relationship.policy.orphan_permitted;
-    if !waiting
-        && (!relationship.policy.orphan_permitted
-            || relationship.policy.required_for_binding
-            || relationship.policy.required_for_creation
-            || relationship.policy.activation != super::super::ActivationCoupling::Independent
-            || relationship.policy.propagate_failure
-            || relationship.policy.fence_producer_on_failure)
-    {
-        return Err(topology(
-            "unbound relationship must explicitly wait for binding or permit orphaning",
-        ));
-    }
     let mut present = false;
     for (endpoint, direction) in [
         (&relationship.definition.from, PortDirection::Output),
@@ -937,43 +639,4 @@ pub(super) fn resolve<'a>(
         .find(|port| port.id() == &endpoint.port)
         .ok_or_else(|| topology(format!("unknown port {endpoint:?}")))?;
     Ok((index, port))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn missing() -> ComponentId {
-        ComponentId::from_uuid(uuid::Uuid::from_u128(0xB1D))
-    }
-
-    #[test]
-    fn a_setting_for_an_undeclared_component_is_refused_naming_the_setting() {
-        let error = Graph::builder("graph")
-            .input_merge(missing(), InputMergePolicy::EventTimeAcrossStreams)
-            .build()
-            .err()
-            .expect("an undeclared input merge is refused");
-        let message = error.to_string();
-        assert!(
-            message.contains(&format!(
-                "input merge names an undeclared component `{}`",
-                missing()
-            )),
-            "{message}"
-        );
-        let error = Graph::builder("graph")
-            .require_downstream_ready(missing())
-            .build()
-            .err()
-            .expect("an undeclared readiness requirement is refused");
-        let message = error.to_string();
-        assert!(
-            message.contains(&format!(
-                "require_downstream_ready names an undeclared component `{}`",
-                missing()
-            )),
-            "{message}"
-        );
-    }
 }

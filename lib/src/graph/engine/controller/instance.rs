@@ -15,87 +15,255 @@
 //! Component instance slots and the exclusive lease that lifecycle operations take on them.
 
 use super::*;
+use crate::graph::ResourceId;
 use drasi_contracts::sync::MutexExt;
 
 pub(in crate::graph::engine) struct InstanceSlot {
     pub(in crate::graph::engine) id: ComponentId,
-    pub(in crate::graph::engine) generation: ComponentGeneration,
-    /// The constructed instance's declared description, captured when the
-    /// instance is installed so edge checks never contend with its lease.
-    pub(super) description: Mutex<Option<drasi_contracts::InstanceDeclaration>>,
+    /// The number of the active object. It gets another one with each new object.
+    generation: std::sync::atomic::AtomicU64,
+    /// The number of the first object that this component had.
+    first: ComponentGeneration,
+    /// The active object, or what the graph builds it from.
     pub(super) value: Mutex<Option<Instance>>,
-    pub(super) configuration: Mutex<super::super::CapturedComponentConfiguration>,
+    /// The object that is built beside the active one (rule 35).
+    pub(super) staged: StagedPlace,
+    /// The update whose object did not take the place of the active one yet.
+    pub(super) switching: Mutex<Option<(Arc<str>, ComponentGeneration)>>,
+    /// What the two objects were built with, which the accepted settings do not say while
+    /// they are not the ones of the active object.
+    built_with: Mutex<BuiltWith>,
+    /// The two objects have changed places in the operation that goes on, and why the new
+    /// one did not get the store and the data. The completion of the operation takes it.
+    pub(super) exchanged: Mutex<Option<Exchanged>>,
     pub(super) metadata_changes: super::super::registry::MetadataChanges,
-    pub(super) construction_reservation: Mutex<Option<OperationEpoch>>,
-    pub(super) query_api: Mutex<Option<Arc<crate::graph::QueryApi>>>,
-    pub(super) source_schema_reader:
-        Mutex<(bool, Option<Arc<dyn crate::graph::SourceSchemaReader>>)>,
-    pub(super) output_readers: Mutex<crate::graph::OutputReaders>,
-    pub(super) recovery: Mutex<crate::graph::ComponentRecovery>,
-    pub(super) uses_replay_progress: std::sync::atomic::AtomicBool,
-    pub(super) uses_volatile_input_progress: std::sync::atomic::AtomicBool,
+    /// Whether the captured configuration is of an object that is built.
+    built: std::sync::atomic::AtomicBool,
     pub(super) damaged: Mutex<Option<Arc<GraphError>>>,
-    pub(super) handler: Mutex<Option<Arc<dyn crate::graph::ControlHandler>>>,
-    pub(super) observers: Mutex<Option<Arc<dyn crate::graph::ObserverDelivery>>>,
-    pub(super) requires_readiness: std::sync::atomic::AtomicBool,
+    /// The next hook `stop` is told `Abort`: the start, the work or an update has failed
+    /// (`stopMode` in `spec/component_state.qnt`).
+    pub(super) stop_aborts: std::sync::atomic::AtomicBool,
+    refused_update: std::sync::atomic::AtomicBool,
+    /// The update that the object took while it worked, when nobody can take the lease.
+    pub(super) taken_update: Mutex<Option<Arc<str>>>,
     pub(in crate::graph::engine) processing_ready: std::sync::atomic::AtomicBool,
-    pub(super) delivery: Arc<super::super::reaction_delivery::ReactionDeliveryStatus>,
-    /// The live object's assessor, taken when the slot last got it back.
-    pub(super) assessor: Mutex<Option<Arc<dyn crate::graph::LiveAssessor>>>,
+}
+
+/// The resources of the two objects of a component.
+#[derive(Default)]
+struct BuiltWith {
+    /// Of the active object. None while the accepted settings are its own.
+    active: Option<BTreeSet<ResourceId>>,
+    /// Of the last object that got the second place.
+    staged: BTreeSet<ResourceId>,
+}
+
+/// What an exchange of the two objects of a component came to.
+pub(super) struct Exchanged {
+    /// The update whose settings the new object has, and the number of that object.
+    pub(super) update: Arc<str>,
+    pub(super) generation: ComponentGeneration,
+    pub(super) not_placed: Option<GraphError>,
+}
+
+/// What a staged object gets at the exchange. It stays with the object, so a second try has
+/// the same result as a first one.
+#[derive(Clone)]
+pub(super) struct Settings {
+    /// The settings that it was built with, which name its store.
+    pub(super) specification: Arc<super::super::ComponentSpecification>,
+    /// Its place in the data flow, when that is not the one of the object before it.
+    pub(super) place: Option<Arc<NewPlace>>,
+}
+
+/// An object that came by an exchange, and does not have the store and the data of the
+/// component yet.
+#[derive(Clone)]
+pub(super) struct Unplaced {
+    /// Whether it goes on with the data (G6).
+    pub(super) keeps_data: bool,
+    pub(super) settings: Settings,
 }
 
 pub(super) struct Instance {
     pub(super) component: NodeObject,
-    pub(super) sequences: BTreeMap<PortId, u64>,
-    /// The incarnation the graph assigned each output port of this object.
-    pub(super) incarnations: BTreeMap<PortId, u64>,
-    pub(super) inputs: Vec<Incoming>,
-    pub(super) reaction_batch: Option<Box<super::super::reaction_batching::ReactionBatchState>>,
-    pub(super) input_progress: Option<Box<super::super::input_progress::InputProgress>>,
-    pub(super) outputs: Vec<Outgoing>,
-    pub(super) bootstrap: crate::graph::BootstrapPorts,
     pub(super) attempted: bool,
     pub(super) initialization_attempted: bool,
     pub(super) initialized: bool,
     pub(super) disposal_started: bool,
     pub(super) disposed: bool,
-    pub(super) dispose_attempts: u32,
     pub(super) retirement: Option<Retirement>,
     pub(super) processing_paused: bool,
-    pub(super) replacement: bool,
-    /// Built again over a recovery domain a verified drain retired: its
-    /// first activation reads its input journals from their retained start,
-    /// as a new subscriber does, so a store that started empty is not read
-    /// on from the replaced object's positions.
-    pub(super) rejoins_inputs: bool,
+    /// Who asked for the start whose work begins next.
+    pub(super) started_by: StartedBy,
+    /// The failure of the work that came back only with the stop. The completion of the
+    /// stop puts it on record.
+    pub(super) late_failure: Option<GraphError>,
     pub(super) pending_update: Option<super::super::ComponentUpdateExecution>,
     pub(super) applied_update: Option<Arc<str>>,
+    pub(super) unplaced: Option<Unplaced>,
+    /// The object before this one, by which the runner knows the data that it keeps for
+    /// the next object.
+    pub(super) kept: Option<drasi_graph_runner::ObjectNumber>,
+}
+
+impl Instance {
+    /// Whether the data of the component is still to be emptied for this object.
+    pub(super) fn is_to_begin_again(&self) -> bool {
+        self.unplaced.as_ref().is_some_and(|it| !it.keeps_data)
+    }
+
+    pub(super) fn new(component: NodeObject) -> Self {
+        Self {
+            component,
+            attempted: false,
+            initialization_attempted: false,
+            initialized: false,
+            disposal_started: false,
+            disposed: false,
+            retirement: None,
+            processing_paused: false,
+            started_by: StartedBy::Person,
+            late_failure: None,
+            pending_update: None,
+            applied_update: None,
+            unplaced: None,
+            kept: None,
+        }
+    }
+}
+
+/// Runs the destructor of an object, which is code of the component: a panic of it stays
+/// here (T3).
+pub(super) fn destroys<T>(id: &ComponentId, object: T) {
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(object)));
+    if let Err(payload) = dropped {
+        let message = crate::graph::bounded_panic_message(payload);
+        log::error!("The destructor of component {id} panicked: {message}");
+    }
+}
+
+impl Drop for InstanceSlot {
+    /// The program that ends the graph does not get a panic of an object.
+    fn drop(&mut self) {
+        let instance = self.value.get_mut().ok().and_then(Option::take);
+        let staged = std::mem::take(&mut self.staged);
+        destroys(&self.id, instance);
+        destroys(&self.id, staged);
+    }
 }
 
 impl InstanceSlot {
-    pub(in crate::graph::engine) fn delivery(
-        &self,
-    ) -> &super::super::reaction_delivery::ReactionDeliveryStatus {
-        &self.delivery
+    pub(in crate::graph::engine) fn generation(&self) -> ComponentGeneration {
+        ComponentGeneration(self.generation.load(std::sync::atomic::Ordering::Acquire))
     }
 
-    /// Ask the live object to assess a change: an idle one directly, a
-    /// running one through its assessor (7.3).
-    pub(in crate::graph::engine) fn assess_update(
-        &self,
-        current: &crate::graph::ComponentSpecification,
-        proposed: &crate::graph::ComponentSpecification,
-    ) -> anyhow::Result<crate::graph::LiveAnswer> {
-        if let Ok(value) = self.value.try_lock() {
-            if let Some(instance) = value.as_ref() {
-                return instance.component.assess_update(current, proposed);
-            }
+    /// The component has another object: every fence that exists treats the one before it
+    /// as replaced, and none of its facts pass over.
+    pub(super) fn has_another_object(&self, generation: ComponentGeneration) {
+        use std::sync::atomic::Ordering::Release;
+        self.generation.store(generation.0, Release);
+        *self.damaged.lock_recover() = None;
+        self.stop_aborts.store(false, Release);
+        self.refused_update.store(false, Release);
+        self.processing_ready.store(true, Release);
+        *self.taken_update.lock_recover() = None;
+        let _changed = MetadataChange(self);
+    }
+
+    /// The component is to get an object with the settings of this update, or of none.
+    pub(super) fn switches_to(&self, update: Option<(Arc<str>, ComponentGeneration)>) {
+        if update.is_none() {
+            self.built_with.lock_recover().active = None;
         }
-        let assessor = self.assessor.lock_recover().clone();
-        match assessor {
-            Some(assessor) => assessor.assess(current, proposed),
-            None => Ok(crate::graph::LiveAnswer::Unavailable),
-        }
+        *self.switching.lock_recover() = update;
+    }
+
+    /// The active object goes on while the accepted settings are other ones. These are the
+    /// resources of the settings before them, which are its own if no switch is under way.
+    pub(super) fn goes_on_with(&self, resources: BTreeSet<ResourceId>) {
+        let mut built_with = self.built_with.lock_recover();
+        built_with.active.get_or_insert(resources);
+    }
+
+    /// An object is built in the second place with these resources.
+    pub(super) fn stages_with(&self, resources: BTreeSet<ResourceId>) {
+        self.built_with.lock_recover().staged = resources;
+    }
+
+    /// The staged object is the active one now.
+    pub(super) fn exchanges_resources(&self) {
+        let mut built_with = self.built_with.lock_recover();
+        let new = std::mem::take(&mut built_with.staged);
+        built_with.staged = built_with.active.replace(new).unwrap_or_default();
+    }
+
+    /// The resources of the active object, while the accepted settings are not its own.
+    pub(super) fn active_resources(&self) -> Option<BTreeSet<ResourceId>> {
+        self.built_with.lock_recover().active.clone()
+    }
+
+    /// Whether the object in the second place, if there is one, has one of `resources`.
+    pub(super) fn stages_one_of(&self, resources: &BTreeSet<ResourceId>) -> bool {
+        self.staged.is_taken() && !self.built_with.lock_recover().staged.is_disjoint(resources)
+    }
+
+    /// Whether the object for this update did not take the place of the active one yet.
+    pub(super) fn is_switching_to(&self, update: &str) -> bool {
+        let switching = self.switching.lock_recover();
+        switching.as_ref().is_some_and(|(to, _)| &**to == update)
+    }
+
+    /// The number of the object that is built beside the active one.
+    pub(super) fn next_generation(&self) -> ComponentGeneration {
+        let switching = self.switching.lock_recover();
+        let next = switching.as_ref().map(|(_, generation)| *generation);
+        next.unwrap_or_else(|| self.generation())
+    }
+
+    pub(super) fn is_switching(&self) -> bool {
+        self.switching.lock_recover().is_some()
+    }
+
+    /// The object that works did not take its new settings, so its failure is the one of
+    /// an update and not of its work.
+    pub(super) fn refuses_its_settings(&self) {
+        self.refused_update
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub(super) fn has_refused_its_settings(&self) -> bool {
+        let refused = &self.refused_update;
+        refused.swap(false, std::sync::atomic::Ordering::AcqRel)
+    }
+
+    /// The object took the settings of this update while it worked.
+    pub(super) fn takes(&self, update: Arc<str>) {
+        *self.taken_update.lock_recover() = Some(update);
+    }
+
+    pub(super) fn has_taken(&self, update: &str) -> bool {
+        self.taken_update.lock_recover().as_deref() == Some(update)
+    }
+
+    /// Whether the object is still to get the settings of an accepted update, or gets them
+    /// now.
+    pub(super) fn is_to_take_an_update(self: &Arc<Self>) -> bool {
+        self.take().is_ok_and(|lease| {
+            let update = lease.pending_update.as_ref();
+            lease.initialized
+                && update.is_some_and(|update| {
+                    lease.applied_update.as_ref() != Some(&update.operation_id)
+                })
+        })
+    }
+
+    /// Whether a handle with `generation` names this component. It does with each object that
+    /// the component has or had: a request is for the component (`requestStart` and
+    /// `requestStop` in `spec/component_state.qnt`). One of an earlier component, which was
+    /// removed, does not.
+    pub(super) fn is_named_by(&self, generation: ComponentGeneration) -> bool {
+        self.first <= generation
     }
 
     pub(super) fn awaiting_update_confirmation(self: &Arc<Self>) -> bool {
@@ -105,15 +273,6 @@ impl InstanceSlot {
                     && lease.applied_update.as_ref() == Some(&update.operation_id)
             })
         })
-    }
-
-    // INVARIANT: the builder takes each unstarted component exactly once.
-    #[allow(clippy::expect_used)]
-    pub(in crate::graph::engine) fn take_unstarted(&self) -> NodeObject {
-        let mut value = self.value.lock_recover();
-        let instance = value.take().expect("unstarted component");
-        assert!(!instance.attempted && instance.inputs.is_empty() && instance.outputs.is_empty());
-        instance.component
     }
 
     pub(in crate::graph::engine) fn new(
@@ -132,198 +291,36 @@ impl InstanceSlot {
         metadata_changes: super::super::registry::MetadataChanges,
     ) -> Arc<Self> {
         let slot = Arc::new(Self {
-            assessor: Mutex::new(component.live_assessor()),
-            delivery: Arc::new(
-                super::super::reaction_delivery::ReactionDeliveryStatus::new(
-                    id.clone(),
-                    generation,
-                    metadata_changes.clone(),
-                ),
-            ),
             id,
-            generation,
-            description: Mutex::new(component.description()),
+            generation: std::sync::atomic::AtomicU64::new(generation.0),
+            first: generation,
+            staged: StagedPlace::default(),
+            switching: Mutex::new(None),
+            built_with: Mutex::default(),
+            exchanged: Mutex::new(None),
             metadata_changes,
-            construction_reservation: Mutex::new(None),
-            configuration: Mutex::new(super::super::CapturedComponentConfiguration::Unavailable {
-                reason: "component metadata has not been captured".into(),
-            }),
-            query_api: Mutex::new(None),
-            source_schema_reader: Mutex::new((false, None)),
-            output_readers: Mutex::new(crate::graph::OutputReaders::default()),
-            recovery: Mutex::new(crate::graph::ComponentRecovery::default()),
-            uses_replay_progress: std::sync::atomic::AtomicBool::new(false),
-            uses_volatile_input_progress: std::sync::atomic::AtomicBool::new(false),
+            built: std::sync::atomic::AtomicBool::new(false),
             damaged: Mutex::new(None),
-            handler: Mutex::new(None),
-            observers: Mutex::new(None),
-            requires_readiness: std::sync::atomic::AtomicBool::new(false),
+            stop_aborts: std::sync::atomic::AtomicBool::new(false),
+            refused_update: std::sync::atomic::AtomicBool::new(false),
+            taken_update: Mutex::new(None),
             processing_ready: std::sync::atomic::AtomicBool::new(true),
-            value: Mutex::new(Some(Instance {
-                component,
-                sequences: BTreeMap::new(),
-                incarnations: BTreeMap::new(),
-                inputs: Vec::new(),
-                reaction_batch: None,
-                input_progress: None,
-                outputs: Vec::new(),
-                bootstrap: Default::default(),
-                attempted: false,
-                initialization_attempted: false,
-                initialized: false,
-                disposal_started: false,
-                disposed: false,
-                dispose_attempts: 0,
-                retirement: None,
-                processing_paused: false,
-                replacement: false,
-                rejoins_inputs: false,
-                pending_update: None,
-                applied_update: None,
-            })),
+            value: Mutex::new(Some(Instance::new(component))),
         });
-        let identity = super::super::execution::Identity {
-            slot: slot.clone(),
-            epoch: OperationEpoch(0),
-            phase: FailurePhase::Creation,
-            action: "capture component metadata",
-        };
-        // Callers validate registrations before declaring a slot; a component
-        // whose registration changed since then damages its generation, so the
-        // error is reported by every later operation instead of being dropped.
-        if let Err(error) = identity.call(|| slot.take()?.refresh_configuration()) {
-            if matches!(
-                error.underlying(),
-                GraphError::Component {
-                    operation: "register output readers",
-                    ..
-                }
-            ) {
-                slot.quarantine(error);
-            }
+        if let Ok(lease) = slot.take() {
+            lease.publish_built();
         }
         slot
     }
 
-    pub(in crate::graph::engine) fn configuration(
-        &self,
-    ) -> super::super::CapturedComponentConfiguration {
-        match self
-            .configuration
-            .lock_checked("component configuration publication")
-        {
-            Ok(configuration) => configuration.clone(),
-            Err(poisoned) => super::super::CapturedComponentConfiguration::Unavailable {
-                reason: format!("{poisoned} for {}", self.id),
-            },
-        }
-    }
-
-    pub(in crate::graph::engine) fn recovery_contract(
-        &self,
-    ) -> GraphResult<crate::graph::ComponentRecovery> {
-        Ok(self.recovery.lock_checked("recovery contract")?.clone())
-    }
-
-    pub(in crate::graph::engine) fn has_volatile_input_progress(&self) -> bool {
-        self.uses_volatile_input_progress
-            .load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    pub(in crate::graph::engine) fn query_api(
-        &self,
-    ) -> Option<std::sync::Weak<crate::graph::QueryApi>> {
-        self.query_api.lock_recover().as_ref().map(Arc::downgrade)
-    }
-
-    /// The constructed instance's declaration (its claims and relational
-    /// facts); `None` before construction.
-    pub(in crate::graph::engine) fn declaration(
-        &self,
-    ) -> GraphResult<Option<drasi_contracts::InstanceDeclaration>> {
-        Ok(self
-            .description
-            .lock_checked("instance description")?
-            .clone())
-    }
-
-    /// The constructed instance's relational facts; `None` before
-    /// construction.
-    pub(in crate::graph::engine) fn description(
-        &self,
-    ) -> GraphResult<Option<drasi_contracts::ComponentDescription>> {
-        Ok(self
-            .description
-            .lock_checked("instance description")?
-            .as_ref()
-            .map(|declaration| declaration.relations.clone()))
-    }
-
-    pub(super) fn set_description(&self, description: drasi_contracts::InstanceDeclaration) {
-        *self.description.lock_recover() = Some(description);
-    }
-
-    pub(in crate::graph::engine) fn is_constructed(self: &Arc<Self>) -> GraphResult<bool> {
-        Ok(!matches!(
-            self.take()?.component,
-            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
-        ))
-    }
-
-    pub(in crate::graph::engine) fn source_schema_reader(
-        &self,
-    ) -> Option<std::sync::Weak<dyn crate::graph::SourceSchemaReader>> {
-        self.source_schema_admission().2
-    }
-
-    pub(in crate::graph::engine) fn source_schema_admission(
-        &self,
-    ) -> (
-        Option<OperationEpoch>,
-        bool,
-        Option<std::sync::Weak<dyn crate::graph::SourceSchemaReader>>,
-    ) {
-        let capture = self.source_schema_reader.lock_recover();
-        (
-            *self.construction_reservation.lock_recover(),
-            capture.0,
-            capture.1.as_ref().map(Arc::downgrade),
-        )
-    }
-
-    /// Weak publication of this generation's registered output providers.
-    pub(in crate::graph::engine) fn output_readers(
-        &self,
-    ) -> Option<crate::graph::WeakOutputReaders> {
-        let readers = self.output_readers.lock_recover();
-        (!readers.is_empty()).then(|| readers.downgrade())
+    /// Whether the component has an object.
+    pub(in crate::graph::engine) fn is_constructed(&self) -> bool {
+        self.built.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub(in crate::graph::engine) fn quarantine(&self, error: GraphError) -> Arc<GraphError> {
         let mut damaged = self.damaged.lock_recover();
         damaged.get_or_insert_with(|| Arc::new(error)).clone()
-    }
-
-    /// Releases (on a requested stop) or reclaims (on start or a withdrawn
-    /// stop) this component's observer-only deliveries.
-    pub(super) fn set_observers_released(&self, released: bool) {
-        let observers = self.observers.lock_recover().clone();
-        if let Some(observers) = observers {
-            if released {
-                observers.release_observers();
-            } else {
-                observers.reclaim_observers();
-            }
-        }
-    }
-
-    /// Whether this component waits on an observer that is not reading
-    /// ([`crate::graph::ObserverDelivery::stalled`]).
-    pub(super) fn observers_stalled(&self) -> bool {
-        self.observers
-            .lock_recover()
-            .as_ref()
-            .is_some_and(|observers| observers.stalled())
     }
 
     pub(in crate::graph::engine) fn damage(&self) -> Option<Arc<GraphError>> {
@@ -383,93 +380,10 @@ impl Drop for MetadataChange<'_> {
 }
 
 impl InstanceLease {
-    pub(super) fn refresh_recovery(&self) -> GraphResult<crate::graph::ComponentRecovery> {
-        let contract = self.component.recovery_contract();
-        *self.slot.recovery.lock_checked("recovery contract")? = contract.clone();
-        self.slot.uses_replay_progress.store(
-            contract.replay_progress.is_some(),
-            std::sync::atomic::Ordering::Release,
-        );
-        self.slot.uses_volatile_input_progress.store(
-            contract.volatile_input_progress.is_some(),
-            std::sync::atomic::Ordering::Release,
-        );
-        Ok(contract)
-    }
-
-    pub(super) fn refresh_configuration(&self) -> GraphResult<()> {
+    pub(super) fn publish_built(&self) {
         let _changed = MetadataChange(&self.slot);
-        self.refresh_recovery()?;
-        *self.slot.query_api.lock_recover() = self.component.query_api();
-        *self.slot.source_schema_reader.lock_recover() = (
+        self.slot.built.store(
             self.component.is_constructed(),
-            self.component.source_schema_reader(),
-        );
-        let mut readers = self.component.output_readers();
-        let descriptor = self.component.descriptor();
-        if let Some(description) = self
-            .component
-            .description()
-            .map(|declared| declared.relations)
-        {
-            for output in descriptor.ports().iter().filter(|p| {
-                p.direction() == super::super::PortDirection::Output
-                    && p.kind() == super::super::PortKind::Data
-            }) {
-                if !descriptor.state_port_for(output.id()).is_some_and(|state| {
-                    description.bootstrap_output(state.id()).completion
-                        == drasi_contracts::BootstrapCompletionKind::Relayed
-                }) {
-                    continue;
-                }
-                let mut inputs = descriptor.ports().iter().filter(|p| {
-                    p.direction() == super::super::PortDirection::Input
-                        && p.kind() == super::super::PortKind::Bootstrap
-                        && p.schema() == output.schema()
-                        && description
-                            .bootstrap_input(p.id())
-                            .is_some_and(|input| input.source_relay)
-                });
-                if let (Some(input), None) = (inputs.next(), inputs.next()) {
-                    readers = readers.with_provider_input(output.id().clone(), input.id().clone());
-                }
-            }
-        }
-        let readers_valid = readers.validate(descriptor);
-        *self.slot.output_readers.lock_recover() = if readers_valid.is_ok() {
-            readers
-        } else {
-            crate::graph::OutputReaders::default()
-        };
-        let captured =
-            self.component
-                .capture_configuration()
-                .map_err(|source| GraphError::Component {
-                    component: self.slot.id.clone(),
-                    operation: "capture component configuration",
-                    source,
-                })?;
-        self.refresh_control();
-        // A poisoned publication stays poisoned and keeps reading as
-        // unavailable.
-        *self.slot.configuration.lock_recover() = captured;
-        readers_valid.map_err(|source| GraphError::Component {
-            component: self.slot.id.clone(),
-            operation: "register output readers",
-            source: source.into(),
-        })
-    }
-
-    pub(super) fn refresh_control(&self) {
-        *self.slot.handler.lock_recover() = self.component.control_handler();
-        let observers = self.component.observer_delivery();
-        if let Some(observers) = &observers {
-            let changes = self.slot.metadata_changes.clone();
-            observers.bind_wake(Arc::new(move || changes.notify()));
-        }
-        *self.slot.observers.lock_recover() = observers;
-        self.slot.requires_readiness.store(
-            self.component.requires_readiness_confirmation(),
             std::sync::atomic::Ordering::Release,
         );
     }
@@ -500,19 +414,11 @@ impl DerefMut for InstanceLease {
 impl Drop for InstanceLease {
     fn drop(&mut self) {
         if self.value.is_none() {
-            self.slot.query_api.lock_recover().take();
-            {
-                let _changed = MetadataChange(&self.slot);
-                let mut capture = self.slot.source_schema_reader.lock_recover();
-                capture.0 = false;
-                capture.1.take();
-            }
-            *self.slot.output_readers.lock_recover() = crate::graph::OutputReaders::default();
+            let _changed = MetadataChange(&self.slot);
+            self.slot
+                .built
+                .store(false, std::sync::atomic::Ordering::Release);
         }
-        *self.slot.assessor.lock_recover() = self
-            .value
-            .as_ref()
-            .and_then(|instance| instance.component.live_assessor());
         let mut slot = self.slot.value.lock_recover();
         *slot = self.value.take();
     }

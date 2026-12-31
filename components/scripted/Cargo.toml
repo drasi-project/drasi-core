@@ -1,0 +1,26 @@
+[package]
+rust-version.workspace = true
+name = "drasi-scripted-components"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Scripted test components for a Drasi Computation Graph: a source, a continuous model, a reaction and a bootstrap provider that do what a test's script says and record every call, and a state store that fails, crashes and waits where the script says"
+
+[dependencies]
+async-trait = "0.1"
+drasi-contracts = { workspace = true, features = ["component-contract"] }
+drasi-core = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ordered-float = "3"
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt"] }
+
+[dev-dependencies]
+drasi-contracts = { workspace = true, features = ["component-contract", "test-support"] }
+futures-util = { version = "0.3", default-features = false, features = ["async-await"] }
+shared-tests = { path = "../../shared-tests" }
+tokio = { version = "1", features = ["rt", "macros", "time", "test-util"] }
+
+[lints]
+workspace = true

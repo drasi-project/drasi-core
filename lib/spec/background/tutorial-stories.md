@@ -2,7 +2,7 @@
 
 *Claude wrote this page for the owner of the design: "I" is Claude and "you" is the owner.*
 
-Each story takes something that a tutorial of `learning-drasi-server` does, and says what the design does in that case, step by step. Read each one and say whether it is what you want. The design here is the rules page (`../rules/computation-graph.md`). No code follows it yet.
+Each story takes something that a tutorial of `learning-drasi-server` does, and says what the design does in that case, step by step. Read each one and say whether it is what you want. The design here is the rules page (`../rules/computation-graph.md`). The tests of these stories are in `lib/tests/management/stories/`; `../overhaul/plan.md` (step 8.1) says which points the code does not follow yet.
 
 Each story ends with two lines. "Tutorial" says whether the design gives what the tutorial tells the reader to expect. "Checked" says which run of the models confirms the story, and how complete that run is. The last section lists the runs.
 
@@ -37,7 +37,7 @@ Checked: every order of steps, on this graph.
 
 1. The user adds a reaction that reads `all-messages` and takes starting data. It is built and started.
 2. It pulls the current rows of `all-messages`, and gets the position that matches them. Then it gets each change after that position, once.
-3. While it loads, `all-messages` waits for it only when its buffer is full.
+3. While it loads, `all-messages` does not wait for it (S3, B5). If the buffer of `all-messages` fills before the reaction has taken its place, the reaction has lost its place: it is in error until a person starts it, and nobody else is held up.
 4. The user removes it. It finishes what was waiting when the stop was asked for, stops, and leaves the graph. Its position is gone: no sender keeps a record for it, and none waits for it.
 5. `my-postgres`, `all-messages` and `log-reaction` do not change state, and none starts again.
 
@@ -124,12 +124,12 @@ The tutorial takes the receiver of `discord-alerts` offline. It says that the re
 
 1. The design says nothing about a delivery to the outside. To the graph, `discord-alerts` is a reader that does not take its next record.
 2. `high-risk-containers` goes on and puts its records into the buffer of its OUT port. `dashboard` reads them.
-3. When that buffer is full, `high-risk-containers` waits for `discord-alerts`, because `discord-alerts` is still processing. From then on `dashboard` gets nothing new.
-4. The graph logs that `discord-alerts` is slow, so that an operator can give it a query of its own.
-5. When the receiver is back, `discord-alerts` goes on, then `high-risk-containers`, then `dashboard`.
+3. When that buffer is full, the oldest record goes. `high-risk-containers` never waits for a reader (S3), so `dashboard` gets every change as before.
+4. `discord-alerts` had not taken that record, so it has lost its place. The graph fails it (G9): it is Failed, the cause says that it was too slow to keep up with `high-risk-containers`, and the list of what needs fixing names it. The graph does not start it again by itself. Before that, the graph logs that `discord-alerts` is slow (S4), so that an operator can make the buffer larger or give it a query of its own.
+5. When the receiver is back, a person starts `discord-alerts`. It starts completely (B6), by its way of starting.
 
-Tutorial: differs. In the design a reaction that is stuck for long holds back the other readers of the same query, once the buffer is full.
-Checked: one run shows step 3. It is a run that the design allows, not a fault of the models.
+Tutorial: the same while the receiver is away for less than the buffer holds: the reaction tries again, stays Running, and `dashboard` is not affected. It differs after that: the reaction is Failed and a person starts it, where the tutorial says that it tries for ever.
+Checked: the tests of this story through the public API, in `lib/tests/management/stories/high_risk_containers.rs`.
 
 ## 12. A restart with queries in memory (High Risk Containers, OTel)
 
@@ -173,7 +173,7 @@ Checked: every order of steps, on a pair and on the graph of step 3.
 1. The user stops `all-messages`. It processes what was waiting when the stop was asked for, and stops.
 2. `hello-world-senders` and `log-reaction` stay Running. The graph tells them the Graph Time at which `all-messages` ceased. Each processes what was logged before that time, puts its position back, and waits. The graph names why.
 3. `my-postgres` goes on. It does not wait for `all-messages`, which has stopped. If its buffer becomes full, the oldest record leaves and `all-messages` has lost its place.
-4. The user starts `all-messages`. It goes on from where it was. If it lost its place, it starts again completely, and so do its readers. This is the same in a graph that logs its data: the buffer of a port has a size there too.
+4. The user starts `all-messages`. It goes on from where it was. If it lost its place, this start ends in Failed, with the cause that it was too slow to keep up with `my-postgres` (G9). A second start request ends the error: `all-messages` starts again completely, and so do its readers. This is the same in a graph that logs its data: the buffer of a port has a size there too.
 5. Each reader works again when all its inputs are normal.
 
 Checked: every order of steps, on a chain of three with a stop in the middle.

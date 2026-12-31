@@ -28,28 +28,14 @@ pub enum DesiredMutation {
     ReplaceComponent(DesiredComponent),
     /// Explicit capability-backed update; unsupported updates are rejected.
     UpdateComponent(DesiredComponent),
-    /// Change only graph-owned metadata without reconstructing or restarting a component.
-    RenameComponent {
-        component: ComponentId,
-        name: crate::graph::engine::ComponentName,
-    },
     RemoveComponents {
         selection: GraphSelection,
         policy: RemovalPolicy,
     },
     Bind(DesiredRelationship),
-    SetSubscriptions {
-        subscriber: ComponentId,
-        producers: Vec<ComponentId>,
-    },
     Unbind {
         edge: EdgeDefinition,
         policy: RemovalPolicy,
-    },
-    PutResource(ResourceSpecification),
-    SetResourceDependencies {
-        resource: ResourceId,
-        dependencies: BTreeMap<ResourceId, ResourcePurpose>,
     },
     RebindResource(ResourceId),
     RemoveResource {
@@ -58,6 +44,15 @@ pub enum DesiredMutation {
     },
     Restart(GraphSelection),
     Retry(GraphSelection),
+    /// An open change goes back, with the topology from before it. Only the graph makes it.
+    #[doc(hidden)]
+    PutBack {
+        /// The components that have the object from before the change, and keep it.
+        stay: BTreeSet<ComponentId>,
+        /// The components whose object goes before another one is built, because the one
+        /// from before is gone.
+        rebuild: BTreeSet<ComponentId>,
+    },
 }
 
 /// Immutable impact at one desired revision and set of construction/operation epochs.
@@ -68,18 +63,22 @@ pub struct ReconciliationPreview {
     pub(super) desired: DesiredTopology,
     pub(super) changes: Vec<DesiredMutation>,
     pub(super) create: BTreeSet<ComponentId>,
+    /// The components whose object goes before the next one is built: a resource of it leaves
+    /// or is replaced (P6), or the next one cannot be built beside it ([`is_built_beside`]).
     pub(super) replace: BTreeSet<ComponentId>,
+    /// The components whose new object is built beside the one that they have (rule 35).
+    pub(super) beside: BTreeSet<ComponentId>,
+    /// The components in `replace` that begin again because they get other connections or
+    /// other ports (K2, G6). For those in `beside` the plan of the update says it.
+    pub(super) begins_again: BTreeSet<ComponentId>,
     pub(super) update: BTreeSet<ComponentId>,
     pub(super) remove: BTreeSet<ComponentId>,
     pub(super) restart: BTreeSet<ComponentId>,
-    pub(super) first_input_starts: BTreeSet<ComponentId>,
-    pub(super) reactivate: BTreeSet<ComponentId>,
     pub(super) pause: BTreeSet<ComponentId>,
     pub(super) rebind: BTreeSet<EdgeDefinition>,
     pub(super) unbind: BTreeSet<EdgeDefinition>,
     pub(super) resources: BTreeSet<ResourceId>,
     pub(super) remove_resources: BTreeSet<ResourceId>,
-    pub(super) observation_resources: BTreeSet<ResourceId>,
     pub(super) drain: BTreeSet<ComponentId>,
     pub(super) epochs: BTreeMap<ComponentId, (ComponentGeneration, OperationEpoch)>,
     pub(super) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
@@ -96,62 +95,67 @@ impl ReconciliationPreview {
         self.desired == other.desired
             && self.create == other.create
             && self.replace == other.replace
+            && self.beside == other.beside
+            && self.begins_again == other.begins_again
             && self.update == other.update
             && self.remove == other.remove
             && self.restart == other.restart
-            && self.first_input_starts == other.first_input_starts
-            && self.reactivate == other.reactivate
             && self.pause == other.pause
             && self.rebind == other.rebind
             && self.unbind == other.unbind
             && self.resources == other.resources
             && self.remove_resources == other.remove_resources
-            && self.observation_resources == other.observation_resources
             && self.drain == other.drain
             && self.epochs == other.epochs
             && self.updates == other.updates
     }
 
-    pub fn revision(&self) -> GraphRevision {
-        self.revision
-    }
     pub fn desired(&self) -> &DesiredTopology {
         &self.desired
     }
     pub fn created(&self) -> &BTreeSet<ComponentId> {
         &self.create
     }
-    pub fn replaced(&self) -> &BTreeSet<ComponentId> {
-        &self.replace
-    }
-    pub fn updated(&self) -> &BTreeSet<ComponentId> {
-        &self.update
-    }
     pub fn removed(&self) -> &BTreeSet<ComponentId> {
         &self.remove
     }
-    pub fn restarted(&self) -> &BTreeSet<ComponentId> {
-        &self.restart
+    pub(in crate::graph::engine::controller) fn beside(&self) -> &BTreeSet<ComponentId> {
+        &self.beside
     }
-    pub fn resumed(&self) -> &BTreeSet<ComponentId> {
-        &self.reactivate
+    pub(in crate::graph::engine::controller) fn replaced(&self) -> &BTreeSet<ComponentId> {
+        &self.replace
     }
-    /// Pausing does not call stop/start, discard admitted data, or change generation.
-    pub fn paused(&self) -> &BTreeSet<ComponentId> {
-        &self.pause
+    pub(in crate::graph::engine::controller) fn updated(&self) -> &BTreeSet<ComponentId> {
+        &self.update
     }
-    pub fn rebound(&self) -> &BTreeSet<EdgeDefinition> {
-        &self.rebind
+    /// The components with a step in this plan.
+    pub(in crate::graph::engine::controller) fn touched(
+        &self,
+    ) -> impl Iterator<Item = &ComponentId> {
+        let sets = [&self.replace, &self.beside, &self.update, &self.remove, &self.restart];
+        sets.into_iter().flatten()
     }
-    pub fn unbound(&self) -> &BTreeSet<EdgeDefinition> {
-        &self.unbind
+    pub(in crate::graph::engine::controller) fn update_of(
+        &self,
+        id: &ComponentId,
+    ) -> Option<&ComponentUpdateExecution> {
+        self.updates.get(id)
+    }
+    /// The components that keep their object while a change is put back.
+    pub(super) fn stay(&self) -> impl Iterator<Item = &ComponentId> {
+        let changes = self.changes.iter();
+        changes
+            .flat_map(|change| match change {
+                DesiredMutation::PutBack { stay, .. } => Some(stay),
+                _ => None,
+            })
+            .flatten()
     }
 
     /// The members of the pause that this plan leaves as they are: a
     /// creation whose first connections the plan makes, and a deferred
     /// build that waits for a part (`ObservedComponent::build_deferred`),
-    /// which has no object to pause and holds no connection of another
-    /// component (`ObservedGraph::subscriber_holds_producer`).
+    /// which has no object to pause.
     pub(in crate::graph::engine::controller) fn retained_initial_creations(
         &self,
         graph: &Graph,
@@ -162,15 +166,17 @@ impl ReconciliationPreview {
             .iter()
             .filter(|definition| {
                 !graph
+                    .snapshot
                     .edges
-                    .values()
+                    .iter()
                     .any(|edge| &edge.definition == *definition)
             })
             .flat_map(|edge| [edge.from.component.clone(), edge.to.component.clone()])
             .collect();
         let existing_binding_changes: BTreeSet<_> = graph
+            .snapshot
             .edges
-            .values()
+            .iter()
             .filter(|edge| {
                 self.rebind.contains(&edge.definition) || self.unbind.contains(&edge.definition)
             })
@@ -214,116 +220,15 @@ impl ReconciliationPreview {
                                     | RealizationState::Blocked
                             )
                     })
-                    && self.desired.components.iter().any(|node| {
-                        node.descriptor.id() == *id
-                            && node.input_merge == graph.nodes[index].input_merge
-                    })
+                    && self
+                        .desired
+                        .components
+                        .iter()
+                        .any(|node| node.descriptor.id() == *id)
             })
             .cloned()
             .collect()
     }
-}
-
-pub(in crate::graph::engine::controller) fn check_protected(
-    graph: &Graph,
-    preview: &ReconciliationPreview,
-) -> GraphResult<()> {
-    let old = graph.snapshot.select(GraphSelection::All)?;
-    let target = &preview.desired;
-    for id in &graph.protected_components {
-        if old
-            .components
-            .iter()
-            .find(|node| node.descriptor.id() == id)
-            != target
-                .components
-                .iter()
-                .find(|node| node.descriptor.id() == id)
-            || preview.replace.contains(id)
-            || preview.update.contains(id)
-            || preview.restart.contains(id)
-            || old.component_resources.get(id) != target.component_resources.get(id)
-            || old.component_plugins.get(id) != target.component_plugins.get(id)
-            || old.readiness_required.contains(id) != target.readiness_required.contains(id)
-        {
-            return Err(topology(format!("component {id} is managed by DrasiLib")));
-        }
-    }
-    for id in &graph.protected_resources {
-        if old.resources.iter().find(|resource| &resource.id == id)
-            != target.resources.iter().find(|resource| &resource.id == id)
-            || old.resource_configurations.get(id) != target.resource_configurations.get(id)
-            || old.resource_dependencies.get(id) != target.resource_dependencies.get(id)
-            || preview.resources.contains(id)
-            || preview.remove_resources.contains(id)
-        {
-            return Err(topology(format!("resource {id} is managed by DrasiLib")));
-        }
-    }
-    let protected_edges = |topology: &DesiredTopology| {
-        topology
-            .relationships
-            .iter()
-            .chain(&topology.boundary_relationships)
-            .filter(|edge| {
-                graph
-                    .protected_components
-                    .contains(&edge.definition.from.component)
-                    || graph
-                        .protected_components
-                        .contains(&edge.definition.to.component)
-            })
-            .map(|edge| (edge.definition.clone(), edge.clone()))
-            .collect::<BTreeMap<_, _>>()
-    };
-    let protected_links = |links: &[(ComponentId, ComponentId)]| {
-        links
-            .iter()
-            .filter(|(from, to)| {
-                graph.protected_components.contains(from) || graph.protected_components.contains(to)
-            })
-            .cloned()
-            .collect::<BTreeSet<_>>()
-    };
-    let protected_recovery = |desired: &DesiredTopology| {
-        desired
-            .recovery_requirements
-            .iter()
-            .filter(|requirement| {
-                !recovery_participants(desired, &requirement.subscriber)
-                    .is_disjoint(&graph.protected_components)
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    if protected_edges(&old) != protected_edges(target)
-        || protected_links(&old.subscriptions) != protected_links(&target.subscriptions)
-        || protected_recovery(&old) != protected_recovery(target)
-        || (!graph.protected_components.is_empty() && old.requirements != target.requirements)
-    {
-        return Err(topology("connection configuration is managed by DrasiLib"));
-    }
-    Ok(())
-}
-
-pub(super) fn recovery_participants(
-    desired: &DesiredTopology,
-    subscriber: &ComponentId,
-) -> BTreeSet<ComponentId> {
-    recovery::participants(
-        subscriber,
-        desired
-            .relationships
-            .iter()
-            .chain(&desired.boundary_relationships)
-            .map(|edge| {
-                (
-                    &edge.definition.from.component,
-                    &edge.definition.to.component,
-                )
-            })
-            .chain(desired.subscriptions.iter().map(|(from, to)| (from, to))),
-    )
 }
 
 pub(super) fn selected_ids(
@@ -344,11 +249,6 @@ pub(super) fn dependent_closure(desired: &DesiredTopology, selected: &mut BTreeS
                 selected.insert(edge.definition.to.component.clone());
             }
         }
-        for (from, to) in &desired.subscriptions {
-            if selected.contains(from) {
-                selected.insert(to.clone());
-            }
-        }
         if before == selected.len() {
             break;
         }
@@ -366,15 +266,9 @@ pub(super) fn remove_components(
     desired: &mut DesiredTopology,
     mut selected: BTreeSet<ComponentId>,
     policy: RemovalPolicy,
-    observation_resources: &BTreeSet<ResourceId>,
 ) -> GraphResult<BTreeSet<ComponentId>> {
     if matches!(policy, RemovalPolicy::Cascade | RemovalPolicy::Drain) {
         dependent_closure(desired, &mut selected);
-    }
-    for (from, to) in &desired.subscriptions {
-        if selected.contains(from) && !selected.contains(to) && policy == RemovalPolicy::Reject {
-            return Err(topology(format!("component {from} is depended on by {to}")));
-        }
     }
     let mut retained = Vec::new();
     for relationship in &desired.relationships {
@@ -388,10 +282,7 @@ pub(super) fn remove_components(
                     return Err(topology("removal would leave a relationship dependency"))
                 }
                 RemovalPolicy::Orphan => {
-                    if !relationship.policy.orphan_permitted
-                        || relationship.policy.required_for_binding
-                        || relationship.policy.required_for_creation
-                    {
+                    if !relationship.policy.orphan_permitted {
                         return Err(topology("relationship does not permit orphaning"));
                     }
                     desired.boundary_relationships.push(relationship.clone());
@@ -404,44 +295,12 @@ pub(super) fn remove_components(
     desired
         .components
         .retain(|node| !selected.contains(node.descriptor.id()));
-    let detached: BTreeSet<_> = desired
-        .component_resources
-        .iter()
-        .filter(|(id, _)| selected.contains(*id))
-        .flat_map(|(_, resources)| resources.iter().cloned())
-        .collect();
     desired
         .component_resources
         .retain(|id, _| !selected.contains(id));
-    desired.subscriptions.retain(|(from, to)| {
-        !selected.contains(to) && (policy == RemovalPolicy::Orphan || !selected.contains(from))
-    });
-    desired
-        .readiness_required
-        .retain(|id| !selected.contains(id));
     desired
         .component_plugins
         .retain(|id, _| !selected.contains(id));
-    let unused: BTreeSet<_> = detached
-        .into_iter()
-        .filter(|id| {
-            observation_resources.contains(id)
-                && resource_users(desired, id).is_empty()
-                && !desired
-                    .resource_dependencies
-                    .values()
-                    .any(|dependencies| dependencies.contains_key(id))
-        })
-        .collect();
-    desired
-        .resources
-        .retain(|resource| !unused.contains(&resource.id));
-    desired
-        .resource_configurations
-        .retain(|id, _| !unused.contains(id));
-    desired
-        .resource_dependencies
-        .retain(|id, _| !unused.contains(id));
     desired.boundary_relationships.retain(|edge| {
         desired.components.iter().any(|node| {
             node.descriptor.id() == &edge.definition.from.component
@@ -471,9 +330,10 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     let mut restart = BTreeSet::new();
     let mut resources = BTreeSet::new();
     let mut remove_resources = BTreeSet::new();
-    let mut observation_resources = graph.observation_resources.clone();
     let mut drain = BTreeSet::new();
     let mut explicit_binds = BTreeSet::new();
+    let mut stay = BTreeSet::new();
+    let mut rebuild = BTreeSet::new();
     for change in &changes {
         match change {
             DesiredMutation::SetTopology(target) => {
@@ -489,7 +349,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                         || old.resource_dependencies.get(&resource.id)
                             != target.resource_dependencies.get(&resource.id)
                         || !graph.resource_handles.contains_key(&resource.id)
-                        || graph.resource_retired(&resource.id)
                         || graph
                             .observed()
                             .resources
@@ -500,32 +359,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                             })
                     {
                         resources.insert(resource.id.clone());
-                        observation_resources.remove(&resource.id);
                     }
                 }
                 desired = target.clone();
-            }
-            DesiredMutation::SetSubscriptions {
-                subscriber,
-                producers,
-            } => {
-                if !desired
-                    .components
-                    .iter()
-                    .any(|node| node.descriptor.id() == subscriber)
-                    || producers.iter().any(|producer| producer == subscriber)
-                {
-                    return Err(topology("subscription declaration requires an existing subscriber and no self-reference"));
-                }
-                desired.subscriptions.retain(|(_, to)| to != subscriber);
-                desired.subscriptions.extend(
-                    producers
-                        .iter()
-                        .cloned()
-                        .map(|from| (from, subscriber.clone())),
-                );
-                desired.subscriptions.sort();
-                desired.subscriptions.dedup();
             }
             DesiredMutation::PutComponent(node)
             | DesiredMutation::ReplaceComponent(node)
@@ -547,21 +383,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     desired.components.push(node.clone());
                 }
             }
-            DesiredMutation::RenameComponent { component, name } => {
-                let node = desired
-                    .components
-                    .iter_mut()
-                    .find(|node| node.descriptor.id() == component)
-                    .ok_or_else(|| topology(format!("unknown component {component}")))?;
-                node.name = name.clone();
-            }
             DesiredMutation::RemoveComponents { selection, policy } => {
-                let removed = remove_components(
-                    &mut desired,
-                    selected_ids(graph, selection)?,
-                    *policy,
-                    &observation_resources,
-                )?;
+                let removed =
+                    remove_components(&mut desired, selected_ids(graph, selection)?, *policy)?;
                 if *policy == RemovalPolicy::Drain {
                     drain.extend(removed);
                 }
@@ -581,9 +405,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                                 .any(|node| node.descriptor.id() == *id)
                         });
                 if !endpoints_exist {
-                    if matches!(&edge.pipe, DesiredPipe::External { .. }) {
-                        return Err(topology("opaque pipe bindings require declared endpoints"));
-                    }
                     desired
                         .relationships
                         .retain(|prior| prior.definition != edge.definition);
@@ -627,28 +448,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                         &mut desired,
                         BTreeSet::from([edge.to.component.clone()]),
                         *policy,
-                        &observation_resources,
                     )?;
                 } else if *policy == RemovalPolicy::Drain && subscriber_declared {
                     drain.insert(edge.to.component.clone());
-                }
-            }
-            DesiredMutation::PutResource(spec) => {
-                crate::graph::engine::validate_identifier("resource binding", &spec.binding)?;
-                observation_resources.remove(&spec.id);
-                if let Some(prior) = desired
-                    .resources
-                    .iter_mut()
-                    .find(|prior| prior.id == spec.id)
-                {
-                    if prior != spec {
-                        resources.insert(spec.id.clone());
-                        desired.resource_configurations.remove(&spec.id);
-                    }
-                    *prior = spec.clone();
-                } else {
-                    resources.insert(spec.id.clone());
-                    desired.resources.push(spec.clone());
                 }
             }
             DesiredMutation::RebindResource(id) => {
@@ -656,37 +458,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     return Err(topology(format!("resource {id} was not declared")));
                 }
                 resources.insert(id.clone());
-                observation_resources.remove(id);
                 desired.resource_configurations.remove(id);
-            }
-            DesiredMutation::SetResourceDependencies {
-                resource,
-                dependencies,
-            } => {
-                if !desired
-                    .resources
-                    .iter()
-                    .any(|specification| &specification.id == resource)
-                {
-                    return Err(topology(
-                        "resource dependencies require a declared resource",
-                    ));
-                }
-                let previous = desired
-                    .resource_dependencies
-                    .get(resource)
-                    .cloned()
-                    .unwrap_or_default();
-                if previous != *dependencies {
-                    resources.insert(resource.clone());
-                    if dependencies.is_empty() {
-                        desired.resource_dependencies.remove(resource);
-                    } else {
-                        desired
-                            .resource_dependencies
-                            .insert(resource.clone(), dependencies.clone());
-                    }
-                }
             }
             DesiredMutation::RemoveResource { resource, policy } => {
                 if !desired.resources.iter().any(|spec| &spec.id == resource) {
@@ -700,36 +472,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     return Err(topology("resource is still required by another resource"));
                 }
                 let users = resource_users(&desired, resource);
-                let mut users = users;
-                for edge in desired
-                    .relationships
-                    .iter()
-                    .chain(&desired.boundary_relationships)
-                    .filter(|edge| {
-                        edge.pipe
-                            .resource_dependencies()
-                            .keys()
-                            .any(|id| affected.contains(id))
-                    })
-                {
-                    for id in [&edge.definition.from.component, &edge.definition.to.component] {
-                        if desired
-                            .components
-                            .iter()
-                            .any(|node| node.descriptor.id() == id)
-                        {
-                            users.insert(id.clone());
-                        }
-                    }
-                }
                 if !users.is_empty() {
                     if matches!(policy, RemovalPolicy::Cascade | RemovalPolicy::Drain) {
-                        let removed = remove_components(
-                            &mut desired,
-                            users,
-                            *policy,
-                            &observation_resources,
-                        )?;
+                        let removed = remove_components(&mut desired, users, *policy)?;
                         if *policy == RemovalPolicy::Drain {
                             drain.extend(removed);
                         }
@@ -748,6 +493,13 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     .retain(|id, _| !affected.contains(id));
                 remove_resources.extend(affected);
             }
+            DesiredMutation::PutBack {
+                stay: these,
+                rebuild: those,
+            } => {
+                stay.extend(these.iter().cloned());
+                rebuild.extend(those.iter().cloned());
+            }
             DesiredMutation::Restart(selection) => restart.extend(selected_ids(graph, selection)?),
             DesiredMutation::Retry(selection) => {
                 for id in selected_ids(graph, selection)? {
@@ -763,7 +515,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     // `spec/component_state.qnt`); without a request only a
                     // failure that can pass is retried.
                     if error.disposition != FailureDisposition::Retryable
-                        && !(observed.realization == RealizationState::CreationFailed
+                        && !(observed.is_failed_creation()
                             && graph.retry_requests.lock_recover().contains(&id))
                     {
                         return Err(topology(
@@ -790,18 +542,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         .validate_component_identities()
         .map_err(|error| graph.contextualize_conflict(error))?;
     desired.resolve_required_relationships();
-    if old.recovery_requirements.iter().any(|requirement| {
-        !desired.recovery_requirements.iter().any(|replacement| {
-            replacement.subscriber == requirement.subscriber
-                && replacement.scope == requirement.scope
-                && requirement.guarantees.is_subset(&replacement.guarantees)
-        })
-    }) {
-        return Err(topology(
-            "live reconciliation cannot remove or weaken a recovery assertion",
-        ));
-    }
-    let before = &old;
     let old_nodes: BTreeMap<_, _> = old
         .components
         .iter()
@@ -836,8 +576,22 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         .filter(|id| !old_nodes.contains_key(*id))
         .cloned()
         .collect();
+    // The bootstrap provider of these has left, or is there again: nothing of their own
+    // changes (P5, K2).
+    let follow_provider: BTreeSet<ComponentId> = {
+        let [before, after] =
+            [&old, &desired].map(|topology| crate::graph::engine::GraphOfChange {
+                topology,
+                awaiting: &topology.awaiting,
+            });
+        let ids = new_nodes.keys().filter(|id| graph.data_flow.has(id));
+        ids.filter(|id| crate::graph::engine::follows_its_provider(before, after, id))
+            .cloned()
+            .collect()
+    };
     let mut replace = BTreeSet::new();
     let mut pause = BTreeSet::new();
+    let mut under_way = BTreeMap::new();
     for (id, node) in &new_nodes {
         let Some(old) = old_nodes.get(id) else {
             if updating.contains(id) {
@@ -845,11 +599,13 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             }
             continue;
         };
-        let structural = node.descriptor != old.descriptor
-            || node.role != old.role
-            || node.completion != old.completion
-            || node.streams != old.streams;
-        let definition_changed = structural || node.construction != old.construction;
+        let own_change = !follow_provider.contains(id) && !stay.contains(id);
+        let structural = own_change
+            && (node.descriptor != old.descriptor
+                || node.role != old.role
+                || node.completion != old.completion
+                || node.streams != old.streams);
+        let definition_changed = structural || own_change && node.construction != old.construction;
         let expected_update = updates.get(id).map(|update| update.operation_id.clone());
         let (live_update, reconstruct_failed_initialization, applied_update) = match graph
             .ids
@@ -868,12 +624,27 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             Some(Err(error)) => return Err(error),
             None => (false, false, false),
         };
-        if applied_update {
-            updates.remove(id);
+        let slot = graph.ids.get(id).map(|index| &graph.components[*index]);
+        // The new object is under way, is there, or could not be built.
+        let has_begun = expected_update.as_ref().is_some_and(|update| {
+            slot.is_some_and(|slot| slot.is_switching_to(update) || slot.has_taken(update))
+        });
+        // The object refused it, and that was its end (U4). The store may not have the mark yet.
+        let was_refused = !definition_changed
+            && !forced.contains(id)
+            && !retries.contains(id)
+            && updates
+                .get(id)
+                .is_some_and(|it| it.plan.loses < Loss::Object)
+            && graph.ids.contains_key(id)
+            && graph.observed().components[id].update_failed();
+        if applied_update || has_begun || was_refused {
+            if let Some(update) = updates.remove(id).filter(|_| has_begun) {
+                under_way.insert(id.clone(), update);
+            }
         }
         if (definition_changed || forced.contains(id) || updating.contains(id))
             && live_update
-            && !graph.component_retired(id)
             && !retries.contains(id)
             && !updates.contains_key(id)
         {
@@ -884,10 +655,10 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     "external components require explicit removal and addition",
                 ));
             };
-            let factory = graph
-                .factories
+            let component_type = graph
+                .component_types
                 .get(&current.implementation)
-                .ok_or_else(|| topology("component updates require a registered factory"))?;
+                .ok_or_else(|| topology("component updates require a registered component type"))?;
             let assessment = crate::graph::engine::execution::GraphIdentity {
                 graph: graph.snapshot.id.clone(),
                 run_epoch: graph.observed().run_epoch,
@@ -899,79 +670,34 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     source,
                 };
                 // An explicit replacement of an unchanged recipe recreates the
-                // component by definition: neither the live object (a no-op)
-                // nor the factory (which may need the actual input bindings)
-                // plans it.
+                // component by definition: its type is not asked.
                 if forced.contains(id) && !definition_changed {
-                    return Ok(crate::graph::ComponentUpdatePlan {
-                        mode: ComponentUpdateMode::Recreate,
-                        data: ComponentUpdateData::Preserve,
-                    });
+                    return Ok(Loss::Object);
                 }
-                // An application component is the program's object: the
-                // program builds it again, and nothing else about it changes.
-                if crate::application::kinds::is_application(&current.implementation)
-                    && current != proposed
-                {
-                    return Err(validation(anyhow::anyhow!(
-                        "an application component cannot change in place; only its name can change"
-                    )));
-                }
-                let live = match graph.ids.get(id) {
-                    Some(index) => graph.components[*index]
-                        .assess_update(current, proposed)
-                        .map_err(validation)?,
-                    None => crate::graph::LiveAnswer::Unavailable,
+                let change = crate::graph::component_type::PlannedChange {
+                    instance_id: &graph.execution_scope,
+                    name: node.name.as_str(),
+                    old: current,
+                    new: proposed,
+                    inputs_changed: false,
                 };
-                // The plan follows from the fingerprints (7.3); the live
-                // object may only lower its boundary.
-                let (current_inputs, proposed_inputs) =
-                    crate::graph::engine::comparable_inputs(before, &desired, id);
-                let current_fingerprints = crate::graph::specification_fingerprints(
-                    factory.as_ref(),
-                    current,
-                    &current_inputs,
-                );
-                let proposed_fingerprints = crate::graph::specification_fingerprints(
-                    factory.as_ref(),
-                    proposed,
-                    &proposed_inputs,
-                );
-                let change = crate::graph::change_class(
-                    factory.as_ref(),
-                    crate::graph::UpdateSide {
-                        specification: current,
-                        fingerprints: &current_fingerprints,
-                        inputs: &current_inputs,
-                    },
-                    crate::graph::UpdateSide {
-                        specification: proposed,
-                        fingerprints: &proposed_fingerprints,
-                        inputs: &proposed_inputs,
-                    },
-                );
-                let starting_state = crate::graph::takes_starting_state(&desired, id);
-                Ok(crate::graph::plan_for_change(
-                    change,
-                    crate::graph::state_rebuild(factory.as_ref(), starting_state),
-                    &live,
-                    &factory.live_update_modes(proposed),
-                ))
+                let planned = crate::graph::engine::plan_by_loss(component_type.as_ref(), &change);
+                let loses = planned.map_err(validation)?;
+                // A replacement never loses less than the type says.
+                Ok(match forced.contains(id) {
+                    true => loses.max(Loss::Object),
+                    false => loses,
+                })
             })?;
-            factory
-                .validate_update_plan(current, proposed, assessment)
-                .map_err(|source| GraphError::Validation {
-                    component: id.clone(),
-                    source,
-                })?;
             updates.insert(
                 id.clone(),
                 ComponentUpdateExecution {
                     operation_id: uuid::Uuid::new_v4().to_string().into(),
-                    plan: assessment,
+                    plan: UpdatePlan::new(assessment, false),
                     current: Arc::new(current.clone()),
                     proposed: Arc::new(proposed.clone()),
                     require_confirmation: false,
+                    loses_its_store: false,
                 },
             );
         }
@@ -986,39 +712,24 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     "accepted update does not match the target recipe or supported data guarantees",
                 ));
             }
-            let factory = graph
-                .factories
-                .get(&proposed.implementation)
-                .ok_or_else(|| topology("accepted update factory is not registered"))?;
-            factory
-                .validate_update_plan(&update.current, proposed, update.plan)
-                .map_err(|source| GraphError::Validation {
-                    component: id.clone(),
-                    source,
-                })?;
-            if update.plan.data != ComponentUpdateData::Preserve {
-                if node.streams != old.streams {
-                    return Err(topology(
-                        "state reconstruction cannot change output streams",
-                    ));
-                }
-                let recreated = updates
-                    .iter()
-                    .filter(|(_, update)| update.plan.mode == ComponentUpdateMode::Recreate)
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                desired
-                    .validate_state_reset_subscribers(id, &recreated)
-                    .map_err(|source| GraphError::Validation {
-                        component: id.clone(),
-                        source,
-                    })?;
+            if !graph.component_types.contains_key(&proposed.implementation) {
+                return Err(topology(
+                    "the component type of an accepted update is not registered",
+                ));
             }
-            if update.plan.mode != ComponentUpdateMode::Recreate
+            // The object that it has is not the one that this update was planned for.
+            let has_other_settings = slot.is_some_and(|slot| slot.is_switching());
+            // A Failed component does not take an update on its object (`needsNew` in
+            // `spec/unit_change.qnt`).
+            let has_failed =
+                graph.observed().components[id].lifecycle == ComponentLifecycle::Failed;
+            if update.plan.loses < Loss::Object
                 && !reconstruct_failed_initialization
+                && !has_other_settings
+                && !has_failed
             {
                 updating.insert(id.clone());
-                if update.plan.mode == ComponentUpdateMode::Restart {
+                if update.plan.restarts {
                     restart.insert(id.clone());
                 }
             } else {
@@ -1027,9 +738,11 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             }
         }
         // A retry request builds a failed creation again whatever its
-        // failure (`requestCreateAgain` in `spec/component_state.qnt`).
+        // failure (`requestCreateAgain` in `spec/component_state.qnt`). So does a word of a
+        // host: only that gives an update with the settings that the component has.
         if forced.contains(id)
             && !definition_changed
+            && !updates.contains_key(id)
             && !retries.contains(id)
             && graph.observed().components[id]
                 .failure
@@ -1058,59 +771,210 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         } else if definition_changed || forced.contains(id) {
             replace.insert(id.clone());
         }
-        if node.input_merge != old.input_merge || definition_changed {
+        if !graph.data_flow.has(id) && definition_changed {
             pause.insert(id.clone());
         }
     }
-    for (id, node) in &new_nodes {
-        let binds_inputs = match &node.construction {
-            ComponentConstruction::Factory(specification) => graph
-                .factories
-                .get(&specification.implementation)
-                .is_some_and(|factory| factory.binds_inputs()),
-            _ => false,
+    let ports_of = |node: &DesiredComponent| match &node.construction {
+        ComponentConstruction::Factory(specification) => {
+            let component_type = graph.component_types.get(&specification.implementation)?;
+            component_type.ports(specification).ok()
+        }
+        ComponentConstruction::External { .. } => None,
+    };
+    let ports_change = |id: &ComponentId| {
+        let specification =
+            |nodes: &BTreeMap<ComponentId, &DesiredComponent>| match &nodes.get(id)?.construction {
+                ComponentConstruction::Factory(specification) => Some(specification.clone()),
+                ComponentConstruction::External { .. } => None,
+            };
+        let (Some(old), Some(new)) = (specification(&old_nodes), specification(&new_nodes)) else {
+            return false;
         };
-        if !binds_inputs || !old_nodes.contains_key(id) || replace.contains(id) {
+        let component_type = graph.component_types.get(&new.implementation);
+        // A component that waits for its bootstrap provider and gets it stays in the flow,
+        // so its readers go on (T2, B3).
+        let (flow, data_flow) = (new.descriptor.flow(), &graph.data_flow);
+        let stays = follow_provider.contains(id) || data_flow.only_renames_provider(id, flow);
+        component_type.is_some_and(|component_type| {
+            crate::graph::engine::other_ports(component_type.as_ref(), &old, &new)
+                || !stays && crate::graph::engine::ports_change(component_type.as_ref(), &old, &new)
+        })
+    };
+    let other_ports: BTreeSet<ComponentId> = old_nodes
+        .keys()
+        .filter(|id| graph.data_flow.has(id) && ports_change(id))
+        .cloned()
+        .collect();
+    // What the change takes away: a resource that leaves, or another one under its name.
+    let had = |resource: &&ResourceId| old.resources.iter().any(|it| it.id == **resource);
+    let gone: BTreeSet<ResourceId> = resources
+        .iter()
+        .chain(&remove_resources)
+        .filter(had)
+        .cloned()
+        .collect();
+    // The resources of the object that a component has. While it switches, the accepted
+    // settings are not the ones of that object.
+    let loses_a_resource = |id: &ComponentId| {
+        if updates.get(id).is_some_and(|update| update.loses_its_store) {
+            return true;
+        }
+        let slot = graph.ids.get(id).map(|index| &graph.components[*index]);
+        match slot.and_then(|slot| slot.active_resources()) {
+            Some(its) => !its.is_disjoint(&gone),
+            None => gone
+                .iter()
+                .any(|resource| resource_users(&old, resource).contains(id)),
+        }
+    };
+    // An object with other ports takes the place of the old one in one step, so the readers
+    // keep theirs (P4, B7). Without an old object the component leaves the flow and comes back,
+    // and a reader that has run gets another object for the connection to it.
+    let can_be_beside = |id: &ComponentId| {
+        let node = new_nodes.get(id);
+        !loses_a_resource(id)
+            && !rebuild.contains(id)
+            && node.is_some_and(|node| is_built_beside(graph, node))
+    };
+    let edges = || {
+        let edges = desired.relationships.iter().map(|edge| &edge.definition);
+        edges.filter(|edge| graph.data_flow.has_run(&edge.to.component))
+    };
+    let mut comes_back: BTreeSet<ComponentId> = other_ports.clone();
+    comes_back.retain(|id| !can_be_beside(id));
+    let mut follows: BTreeSet<ComponentId> = BTreeSet::new();
+    loop {
+        let readers = edges().filter(|edge| comes_back.contains(&edge.from.component));
+        let readers = readers.map(|edge| &edge.to.component);
+        let more: BTreeSet<_> = readers
+            .filter(|id| !follows.contains(*id))
+            .cloned()
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        comes_back.extend(more.intersection(&other_ports).cloned());
+        follows.extend(more);
+    }
+    // Nobody is paused for a connection. A reader that has run gets another object for
+    // another set of them. One that has not run keeps its object, and is stopped as well when
+    // a sender leaves: a start that goes on, or comes during the change, would run it without
+    // that sender.
+    let mut begins_again = BTreeSet::new();
+    let mut loses_a_sender = BTreeSet::new();
+    // For its readers, one that waits for its clean-up has left the graph.
+    let leaves =
+        |id: &ComponentId| remove.contains(id) || stay.contains(id) && kept::is_stalled(graph, id);
+    let observed = graph.observed();
+    let is_built = |id: &ComponentId| {
+        let node = observed.components.get(id);
+        node.is_some_and(|node| node.realization == RealizationState::Created)
+    };
+    for id in new_nodes.keys().filter(|id| !stay.contains(*id)) {
+        let inputs = |relationships: &[DesiredRelationship]| -> BTreeSet<EdgeDefinition> {
+            let edges = relationships.iter().map(|edge| &edge.definition);
+            edges
+                .filter(|edge| &edge.to.component == id)
+                .cloned()
+                .collect()
+        };
+        let (before, after) = (inputs(&old.relationships), inputs(&desired.relationships));
+        // A producer has left, and the definition names it still.
+        let waits = desired
+            .awaiting
+            .get(id)
+            .is_some_and(|parts| !parts.is_empty())
+            || !inputs(&desired.boundary_relationships).is_disjoint(&before);
+        let absent = |edge: &EdgeDefinition| waits && leaves(&edge.from.component);
+        // Its producer loses the port with this change, and the reader names it still (P7).
+        let loses_its_port = |edge: &EdgeDefinition| {
+            let sender = new_nodes.get(&edge.from.component);
+            let parts = desired.awaiting.get(id).into_iter().flatten();
+            let names_it = parts.into_iter().any(|part| {
+                matches!(part, crate::graph::AwaitedPart::Port { producer, .. }
+                    if *producer == edge.from.component)
+            });
+            names_it
+                && !comes_back.contains(&edge.from.component)
+                && sender.is_some_and(|sender| {
+                    let ports = ports_of(sender);
+                    ports.is_some_and(|ports| !has_out_port(&ports, edge.from.port.as_str()))
+                })
+        };
+        // The producer that left is in the graph again (P5, T4), or the bootstrap provider,
+        // which is no sender (K2).
+        let provides = |edge: &EdgeDefinition| {
+            let provider = &edge.from.component;
+            let node = new_nodes.get(provider).or_else(|| old_nodes.get(provider));
+            follow_provider.contains(id)
+                && node.is_some_and(|node| node.role == ComponentRole::BootstrapProvider)
+        };
+        // So is one that the flow has still: its producer did not lose the port yet.
+        let returns = |edge: &EdgeDefinition| {
+            if graph.data_flow.has_input(edge) {
+                return true;
+            }
+            let sender = new_nodes.get(&edge.from.component);
+            sender.is_some_and(|sender| {
+                let ports = ports_of(sender);
+                ports.is_some_and(|ports| {
+                    let name = sender.name.as_str();
+                    graph.data_flow.comes_back(edge, name, &ports, leaves)
+                })
+            })
+        };
+        let returned: BTreeSet<_> = after
+            .difference(&before)
+            .filter(|edge| returns(edge))
+            .collect();
+        let replaced_by_it = |edge: &EdgeDefinition| {
+            let same = |new: &EdgeDefinition| new.to == edge.to && new.from.port == edge.from.port;
+            leaves(&edge.from.component) && returned.iter().any(|new| same(new))
+        };
+        let goes = |edge: &EdgeDefinition| {
+            absent(edge) || provides(edge) || replaced_by_it(edge) || loses_its_port(edge)
+        };
+        if before.difference(&after).any(absent) {
+            // It finishes what the producer had sent, and is stopped (P5, G5), whatever
+            // becomes of its next object (`settle` in `spec/component_state.qnt`).
+            if graph.data_flow.has_run(id) || is_built(id) {
+                loses_a_sender.insert(id.clone());
+            }
+        }
+        if !graph.data_flow.has_run(id) {
             continue;
         }
-        let bindings = |relationships: &[DesiredRelationship],
-                        nodes: &BTreeMap<ComponentId, &DesiredComponent>| {
-            crate::graph::engine::specification::collect_input_bindings(
-                id,
-                relationships.iter().map(|edge| &edge.definition),
-                |endpoint| {
-                    nodes
-                        .get(&endpoint.component)
-                        .and_then(|node| node.streams.get(&endpoint.port))
-                        .cloned()
-                },
-                |endpoint| {
-                    nodes.get(&endpoint.component).is_some_and(|node| {
-                        crate::graph::engine::specification::is_bootstrap_port(
-                            &node.descriptor,
-                            &endpoint.port,
-                        )
-                    })
-                },
-            )
-        };
-        if bindings(&old.relationships, &old_nodes) != bindings(&desired.relationships, &new_nodes)
-        {
-            if updating.contains(id) {
-                return Err(topology(
-                    "in-place update cannot change the inputs of a component that binds them",
-                ));
-            }
+        let other_set = after
+            .iter()
+            .any(|edge| !before.contains(edge) && !returned.contains(edge) && !provides(edge))
+            || follows.contains(id)
+            || before.difference(&after).any(|edge| !goes(edge));
+        if other_set {
+            // Another set of connections is for another object (K2), which begins again.
+            begins_again.insert(id.clone());
+            updating.remove(id);
             replace.insert(id.clone());
-            pause.insert(id.clone());
+        } else if before.difference(&after).any(goes) {
+            loses_a_sender.insert(id.clone());
         }
     }
+    restart.extend(loses_a_sender.iter().cloned());
     for id in &resources {
         replace.extend(
             resource_users(&desired, id)
                 .into_iter()
                 .filter(|id| old_nodes.contains_key(id)),
         );
+    }
+    for id in new_nodes.keys() {
+        let Some(&index) = graph.ids.get(id) else {
+            continue;
+        };
+        let slot = &graph.components[index];
+        if slot.is_switching() && (loses_a_resource(id) || slot.stages_one_of(&gone)) {
+            replace.insert(id.clone());
+        }
     }
     if let Some(id) = updating
         .iter()
@@ -1120,7 +984,53 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             "conflicting update and replacement/removal for {id}"
         )));
     }
-    restart.retain(|id| !remove.contains(id) && !replace.contains(id));
+    begins_again.extend(replace.intersection(&other_ports).cloned());
+    // One that loses a resource is disposed before that is released (P6).
+    let beside: BTreeSet<ComponentId> = replace
+        .iter()
+        .filter(|id| !follows.contains(*id) && can_be_beside(id))
+        .cloned()
+        .collect();
+    replace.retain(|id| !beside.contains(id));
+    // The accepted update of these is not carried out yet: what is built next completes it.
+    for (id, update) in under_way {
+        if beside.contains(&id) || replace.contains(&id) {
+            updates.entry(id).or_insert(update);
+        }
+    }
+    for id in &beside {
+        let loses = match begins_again.contains(id) {
+            true => Loss::Data,
+            false => Loss::Object,
+        };
+        if let Some(update) = updates.get_mut(id) {
+            update.plan.loses = update.plan.loses.max(loses);
+            continue;
+        }
+        // Its own settings do not change.
+        if let ComponentConstruction::Factory(specification) = &new_nodes[id].construction {
+            let specification = Arc::new(specification.clone());
+            updates.insert(
+                id.clone(),
+                ComponentUpdateExecution {
+                    operation_id: uuid::Uuid::new_v4().to_string().into(),
+                    plan: UpdatePlan::new(loses, false),
+                    current: specification.clone(),
+                    proposed: specification,
+                    require_confirmation: false,
+                    loses_its_store: false,
+                },
+            );
+        }
+    }
+    begins_again.retain(|id| replace.contains(id));
+    // One that gets its new object beside the old one goes on until then, but not without a
+    // sender that it names.
+    restart.retain(|id| {
+        !remove.contains(id)
+            && !replace.contains(id)
+            && (!beside.contains(id) || loses_a_sender.contains(id))
+    });
     let old_edges: BTreeMap<_, _> = old
         .relationships
         .iter()
@@ -1131,78 +1041,16 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         .iter()
         .map(|edge| (edge.definition.clone(), edge))
         .collect();
-    // Resume normally keeps the current input baseline. The first state
-    // connection to an already-running, unconnected input has no such baseline.
-    let mut first_input_starts = BTreeSet::new();
-    let before = graph.observed();
-    for relation in desired
-        .relationships
-        .iter()
-        .chain(&desired.boundary_relationships)
-    {
-        let edge = &relation.definition;
-        let id = &edge.to.component;
-        let Some(&index) = graph.ids.get(id) else {
-            continue;
-        };
-        if first_input_starts.contains(id)
-            || replace.contains(id)
-            || updating.contains(id)
-            || graph.snapshot.has_input_definition(id)
-            || !before.components.get(id).is_some_and(|c| {
-                c.lifecycle == ComponentLifecycle::Running && c.started && c.failure.is_none()
-            })
-        {
-            continue;
-        }
-        let Some(subscriber) = graph.components[index].description()? else {
-            continue;
-        };
-        if subscriber.local_seed {
-            continue;
-        }
-        let target = &graph.nodes[index].descriptor;
-        let requested = relation
-            .policy
-            .initial_state
-            .or(subscriber.upstream_initial_state);
-        let first_seed = subscriber
-            .bootstrap_input(&edge.to.port)
-            .is_some_and(|p| !p.source_relay);
-        let first_state = target.state_port_for(&edge.to.port).is_some()
-            && match requested {
-                Some(requested) => requested,
-                None => {
-                    new_nodes.get(&edge.from.component).is_some_and(|node| {
-                        node.descriptor.state_port_for(&edge.from.port).is_some()
-                    }) || crate::graph::engine::state_lane::has_cut_reader(graph, &edge.from)
-                }
-            };
-        if first_seed || first_state {
-            first_input_starts.insert(id.clone());
-            restart.insert(id.clone());
-        }
-    }
     let unbind: BTreeSet<_> = old_edges
         .keys()
         .filter(|edge| !new_edges.contains_key(*edge))
         .cloned()
         .collect();
     let mut rebind = BTreeSet::new();
-    let mut reactivate = BTreeSet::new();
     for (edge, description) in &new_edges {
-        let rebound = old_edges.get(edge).is_none_or(|old| {
-            old.pipe != description.pipe
-                || old.policy.initial_state != description.policy.initial_state
-                || old.policy.state_transfer != description.policy.state_transfer
-                || old.policy.bootstrap_window != description.policy.bootstrap_window
-        });
-        let resource_changed = graph
-            .snapshot
-            .edges
-            .iter()
-            .find(|prior| &prior.definition == edge)
-            .is_some_and(|prior| prior.resources.keys().any(|id| resources.contains(id)));
+        let rebound = old_edges
+            .get(edge)
+            .is_none_or(|old| old.policy.initial_state != description.policy.initial_state);
         let missing_binding = graph
             .observed()
             .relationships
@@ -1210,79 +1058,21 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .is_some_and(|observed| observed.binding != BindingState::Bound);
         if rebound
             || explicit_binds.contains(edge)
-            || replace.contains(&edge.from.component)
-            || resource_changed
-            || (missing_binding && replace.contains(&edge.to.component))
-            || (description.policy.rebind_on_subscriber_replace
-                && replace.contains(&edge.to.component))
-            || ([&edge.from.component, &edge.to.component].iter().any(|id| {
-                restart.contains(*id)
-                    && graph
-                        .observed()
-                        .components
-                        .get(*id)
-                        .is_some_and(|state| state.exhausted)
-            }))
+            || comes_back.contains(&edge.from.component)
+            || missing_binding
         {
             rebind.insert(edge.clone());
-        }
-    }
-    loop {
-        let before = (rebind.len(), restart.len(), reactivate.len(), pause.len());
-        for edge in &rebind {
-            if graph
-                .observed()
-                .components
-                .get(&edge.to.component)
-                .is_some_and(|state| state.exhausted)
-            {
-                reactivate.insert(edge.to.component.clone());
-            }
-        }
-        for edge in new_edges.keys() {
-            if reactivate.contains(&edge.from.component) {
-                rebind.insert(edge.clone());
-            }
-        }
-        for edge in rebind.iter().chain(&unbind) {
-            pause.insert(edge.from.component.clone());
-            pause.insert(edge.to.component.clone());
-            if let Some(prior) = old_edges.get(edge) {
-                if !prior.policy.dynamically_replaceable {
-                    restart.insert(edge.from.component.clone());
-                    restart.insert(edge.to.component.clone());
-                }
-            }
-        }
-        if before == (rebind.len(), restart.len(), reactivate.len(), pause.len()) {
-            break;
         }
     }
     pause.extend(
         replace
             .iter()
-            .chain(&updating)
+            .chain(updating.iter().filter(|id| !graph.data_flow.has(id)))
             .chain(&remove)
             .chain(&restart)
             .cloned(),
     );
-    loop {
-        let before = pause.len();
-        for requirement in &desired.recovery_requirements {
-            let participants = recovery_participants(&desired, &requirement.subscriber);
-            if !old.recovery_requirements.contains(requirement)
-                || !participants.is_disjoint(&pause)
-                || !participants.is_disjoint(&create)
-            {
-                pause.extend(participants);
-            }
-        }
-        if pause.len() == before {
-            break;
-        }
-    }
     pause.retain(|id| old_nodes.contains_key(id));
-    restart.retain(|id| !remove.contains(id) && !replace.contains(id));
     if !drain.is_empty() {
         let mut boundary = drain.clone();
         dependent_closure(&old, &mut boundary);
@@ -1315,42 +1105,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .checked_add(1)
             .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
     );
-    let mut retired_reports = BTreeSet::new();
-    for id in &replace {
-        if let Some(reported) = graph.reported_resources.get(id) {
-            retired_reports.extend(reported.iter().cloned());
-            if let Some(resources) = desired.component_resources.get_mut(id) {
-                resources.retain(|resource| !reported.contains(resource));
-            }
-        }
-    }
-    let retired_reports: BTreeSet<_> = retired_reports
-        .into_iter()
-        .filter(|id| {
-            observation_resources.contains(id)
-                && resource_users(&desired, id).is_empty()
-                && !desired
-                    .resource_dependencies
-                    .values()
-                    .any(|dependencies| dependencies.contains_key(id))
-        })
-        .collect();
-    desired
-        .resources
-        .retain(|resource| !retired_reports.contains(&resource.id));
-    desired
-        .resource_configurations
-        .retain(|id, _| !retired_reports.contains(id));
-    desired
-        .resource_dependencies
-        .retain(|id, _| !retired_reports.contains(id));
-    remove_resources.extend(retired_reports);
-    let retained_resources: BTreeSet<_> = desired
-        .resources
-        .iter()
-        .map(|resource| &resource.id)
-        .collect();
-    observation_resources.retain(|id| retained_resources.contains(id));
     validate_definition(&desired)?;
     let epochs = pause
         .iter()
@@ -1365,17 +1119,16 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         changes,
         create,
         replace,
+        beside,
+        begins_again,
         update: updating,
         remove,
         restart,
-        first_input_starts,
-        reactivate,
         pause,
         rebind,
         unbind,
         resources,
         remove_resources,
-        observation_resources,
         drain,
         epochs,
         updates,
@@ -1384,9 +1137,40 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     })
 }
 
+/// Whether the new object of the component is built beside the one that it has: it has one,
+/// with the same role, and the plugin of the new one is there. What else the new settings
+/// need can be absent: the object that it has goes on, and the new one is built when that is
+/// there (rules 43, 50 and 59).
+fn is_built_beside(graph: &Graph, node: &DesiredComponent) -> bool {
+    let id = node.descriptor.id();
+    let Some(&index) = graph.ids.get(id) else {
+        return false;
+    };
+    let slot = &graph.components[index];
+    let observed = graph.observed();
+    let has_object = slot.is_constructed()
+        && matches!(
+            observed.components[id].realization,
+            RealizationState::Created | RealizationState::Blocked
+        )
+        && match slot.take() {
+            Ok(lease) => lease.initialized && !lease.disposal_started,
+            Err(_) => true,
+        };
+    let ComponentConstruction::Factory(specification) = &node.construction else {
+        return false;
+    };
+    has_object
+        && graph
+            .component_types
+            .contains_key(&specification.implementation)
+        && graph.data_flow.has(id)
+        && graph.nodes[index].role == node.role
+}
+
 pub(super) fn describe(
     desired: &DesiredTopology,
-) -> GraphResult<(Vec<NodeSnapshot>, Vec<EdgeSnapshot>, Vec<usize>)> {
+) -> GraphResult<(Vec<NodeSnapshot>, Vec<DesiredRelationship>, Vec<usize>)> {
     desired.validate_component_identities()?;
     let mut ids = BTreeMap::new();
     let mut streams = BTreeSet::new();
@@ -1421,30 +1205,11 @@ pub(super) fn describe(
             role: node.role,
             completion: node.completion,
             output_streams: node.streams.clone(),
-            input_merge: node.input_merge,
         });
     }
     let mut unique = BTreeSet::new();
     let mut destinations = BTreeSet::new();
-    let mut edges = Vec::new();
-    let mut multicast = BTreeMap::new();
-    let mut multicast_subscribers = BTreeSet::new();
-    for (index, edge) in desired.relationships.iter().enumerate() {
-        if let DesiredPipe::Qos(config) = &edge.pipe {
-            if multicast
-                .get(&config.resource)
-                .is_some_and(|(from, definition)| {
-                    *from != &edge.definition.from || *definition != &config.definition
-                })
-                || !multicast_subscribers.insert((&config.resource, &config.subscriber))
-            {
-                return Err(topology("QoS multicast requires one producer, consistent declarations and distinct subscribers"));
-            }
-            multicast.insert(
-                &config.resource,
-                (&edge.definition.from, &config.definition),
-            );
-        }
+    for edge in &desired.relationships {
         if !unique.insert(edge.definition.clone()) {
             return Err(topology("duplicate relationship"));
         }
@@ -1457,35 +1222,12 @@ pub(super) fn describe(
             ));
         }
         let (_, output) = resolve(&ids, &nodes, &edge.definition.from)?;
-        if let DesiredPipe::Qos(config) = &edge.pipe {
-            if nodes[ids[&edge.definition.from.component]]
-                .output_streams
-                .get(&edge.definition.from.port)
-                != Some(&config.definition.stream)
-            {
-                return Err(topology(
-                    "QoS channel stream differs from its producer output",
-                ));
-            }
-        }
-        let (to, input) = resolve(&ids, &nodes, &edge.definition.to)?;
+        let (_, input) = resolve(&ids, &nodes, &edge.definition.to)?;
         for component in [&edge.definition.from.component, &edge.definition.to.component] {
             let node = &nodes[ids[component]];
             crate::graph::engine::validate_role(&node.descriptor, node.role, node.completion)?;
         }
         let bootstrap = output.kind() == crate::graph::engine::PortKind::Bootstrap;
-        if bootstrap
-            && !matches!(
-                edge.pipe,
-                DesiredPipe::Bounded { .. }
-                    | DesiredPipe::ByteBounded(_)
-                    | DesiredPipe::External { .. }
-            )
-        {
-            return Err(topology(
-                "bootstrap relationships use a point-to-point pipe",
-            ));
-        }
         if !bootstrap
             && !nodes[ids[&edge.definition.from.component]]
                 .output_streams
@@ -1495,39 +1237,13 @@ pub(super) fn describe(
                 "connect an output only after binding its producer stream",
             ));
         }
-        let capabilities = edge.pipe.capabilities()?;
-        crate::graph::engine::validate_edge_contract(
-            output,
-            input,
-            nodes[to].completion,
-            &capabilities,
-            &desired.requirements,
-        )?;
-        let resources = edge.pipe.resource_dependencies();
-        for (id, role) in &resources {
-            if !desired
-                .resources
-                .iter()
-                .any(|resource| &resource.id == id && &resource.purpose == role)
-            {
-                return Err(topology(format!(
-                    "edge {index} requires an undeclared or incompatible resource"
-                )));
-            }
-        }
-        edges.push(EdgeSnapshot {
-            definition: edge.definition.clone(),
-            capabilities,
-            policy: edge.policy.clone(),
-            resources,
-            pipe: edge.pipe.clone(),
-        });
+        crate::graph::validate_connection(output, input)?;
     }
     for edge in &desired.boundary_relationships {
         if !unique.insert(edge.definition.clone()) {
             return Err(topology("duplicate bound/unbound relationship"));
         }
-        if edge.policy.required_for_binding
+        if !edge.policy.orphan_permitted
             && !destinations.insert((
                 edge.definition.from.clone(),
                 edge.definition.to.component.clone(),
@@ -1538,20 +1254,10 @@ pub(super) fn describe(
             ));
         }
         validate_unbound_relationship(edge, &ids, &nodes)?;
-        for (id, role) in edge.pipe.resource_dependencies() {
-            if !desired
-                .resources
-                .iter()
-                .any(|resource| resource.id == id && resource.purpose == role)
-            {
-                return Err(topology(
-                    "unbound relationship requires an undeclared or incompatible resource",
-                ));
-            }
-        }
     }
+    let edges = desired.relationships.clone();
     validate_bootstrap_relationships(&ids, &nodes, &edges)?;
-    let order = crate::graph::engine::dependency_order(&ids, &edges, &desired.subscriptions)?;
+    let order = crate::graph::engine::dependency_order(&ids, &edges)?;
     let mut resource_ids = BTreeSet::new();
     for resource in &desired.resources {
         if !resource_ids.insert(resource.id.clone()) {

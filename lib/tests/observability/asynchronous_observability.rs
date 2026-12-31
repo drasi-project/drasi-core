@@ -3,21 +3,8 @@
 
 #![cfg(all(test, feature = "otel-context"))]
 
-use crate::support::graph_fixtures as graph_support;
-use crate::support::query as query_support;
-
 use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContext};
 use std::sync::Arc;
-
-fn id(name: &str) -> drasi_lib::ComponentId {
-    graph_support::component(match name {
-        "source" => 1,
-        "query" => 2,
-        "reaction" => 3,
-        "worker-service" => 4,
-        other => panic!("missing explicit fixture component ID for {other}"),
-    })
-}
 
 fn context(id: u8, sampled: bool) -> ExecutionContext {
     ExecutionContext::new(
@@ -27,132 +14,25 @@ fn context(id: u8, sampled: bool) -> ExecutionContext {
 
 mod traces {
     use super::*;
-    use async_trait::async_trait;
-    use drasi_core::{
-        graph::InMemoryStateStore,
-        models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
-    };
+    use crate::support::declared_id;
+    use drasi_contracts::contract::{self, component, Build, Error, Settings};
     use drasi_lib::{
-        graph::*,
         observability::{
-            OpenTelemetryContextAdapter, TelemetryOptions, TelemetryProfile, TelemetrySettings,
-            TELEMETRY_TARGET,
+            ComponentLogRuntime, LogPolicy, OpenTelemetryContextAdapter, TelemetryOptions,
+            TelemetryProfile, TelemetrySettings, WorkerTelemetry, TELEMETRY_TARGET,
         },
+        DrasiLib,
     };
     use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
-    use std::{
-        num::NonZeroUsize,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
-    use tracing::instrument::WithSubscriber;
-    use tracing_subscriber::{filter::filter_fn, prelude::*};
 
-    fn name(value: &str) -> drasi_lib::ComponentName {
-        drasi_lib::ComponentName::try_new(value).expect("component name")
-    }
+    use tokio::sync::{mpsc, Mutex, Notify};
+    use tracing_subscriber::{filter::filter_fn, prelude::*};
 
     fn telemetry() -> TelemetryOptions {
         TelemetryOptions::new(TelemetrySettings::new(TelemetryProfile::Debug).with_metrics(false))
             .with_instance_id("async-tests")
             .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
-    }
-
-    fn definition() -> ContinuousQueryDefinition {
-        ContinuousQueryDefinition {
-            graph_id: "async-tests".into(),
-            id: id("query"),
-            query: "MATCH (n:Item) RETURN n.name AS name".into(),
-            language: GraphQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").expect("valid stream ID"),
-            outbox_capacity: NonZeroUsize::new(8).expect("non-zero capacity"),
-        }
-    }
-
-    fn change(sequence: u64) -> ChangeEnvelope {
-        GraphChangeCodec::encode_change(
-            SourceChange::Insert {
-                element: Element::Node {
-                    metadata: ElementMetadata {
-                        reference: ElementReference::new("source", &sequence.to_string()),
-                        labels: Arc::from([Arc::from("Item")]),
-                        effective_from: sequence,
-                    },
-                    properties: ElementPropertyMap::from(
-                        serde_json::json!({"name": sequence.to_string()}),
-                    ),
-                },
-            },
-            StreamId::try_new("source/out").expect("valid stream ID"),
-            sequence,
-            None,
-        )
-        .expect("encodable change")
-    }
-
-    struct Bootstrap {
-        rows: usize,
-        calls: Arc<AtomicUsize>,
-        fail: bool,
-    }
-
-    struct EmptySource(ComponentDescriptor);
-
-    #[async_trait]
-    impl Component for EmptySource {
-        fn description(&self) -> ComponentDescription {
-            ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.0
-        }
-        drasi_lib::passive_component_lifecycle!();
-    }
-
-    #[async_trait]
-    impl Source for EmptySource {
-        async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-            Ok(None)
-        }
-    }
-
-    struct DrainReaction(ComponentDescriptor);
-
-    #[async_trait]
-    impl Component for DrainReaction {
-        fn description(&self) -> ComponentDescription {
-            ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.0
-        }
-        drasi_lib::passive_component_lifecycle!();
-    }
-
-    #[async_trait]
-    impl Reaction for DrainReaction {
-        fn completion(&self) -> ReactionCompletion {
-            ReactionCompletion::Handled
-        }
-        async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[async_trait]
-    impl SubscriberBootstrapProvider for Bootstrap {
-        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            assert!(!ExecutionContext::current().is_empty());
-            let mut rows: Vec<_> = (1..=self.rows).map(|row| Ok(change(row as u64))).collect();
-            if self.fail {
-                rows.push(Err(anyhow::anyhow!("snapshot failed")));
-            }
-            Ok(BootstrapSnapshot {
-                changes: Box::pin(futures::stream::iter(rows)),
-                watermarks: vec![],
-            })
-        }
     }
 
     async fn collect(future: impl std::future::Future<Output = ()>) -> Vec<SpanData> {
@@ -167,7 +47,10 @@ mod traces {
                     metadata.is_span() && metadata.target() == TELEMETRY_TARGET
                 })),
         );
-        future.with_subscriber(subscriber).await;
+        // The tasks of the graph run on the thread of the test.
+        let guard = tracing::subscriber::set_default(subscriber);
+        future.await;
+        drop(guard);
         provider.force_flush().expect("flush spans");
         let spans = exporter.get_finished_spans().expect("finished spans");
         provider.shutdown().expect("shut down tracer provider");
@@ -181,270 +64,40 @@ mod traces {
             .map(|field| &field.value)
     }
 
-    /// Declare the plugin query with `bootstrap` as its bootstrap resource.
-    fn bootstrapped_query(
-        builder: GraphBuilder,
-        bootstrap: Arc<dyn SubscriberBootstrapProvider>,
-    ) -> GraphBuilder {
-        let definition = definition();
-        let indexes = ResourceId::try_new("query-indexes").expect("valid resource ID");
-        let snapshot = ResourceId::try_new("query-bootstrap").expect("valid resource ID");
-        let mut specification =
-            super::query_support::query_specification(&definition, QueryPublicationMode::Atomic)
-                .expect("query specification");
-        specification
-            .dependencies
-            .insert(Arc::from("indexes"), vec![indexes.clone()]);
-        specification
-            .dependencies
-            .insert(Arc::from("bootstrap"), vec![snapshot.clone()]);
-        builder
-            .declare_resource(ResourceSpecification {
-                id: indexes.clone(),
-                purpose: ResourcePurpose::StateStore,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from("query-indexes"),
-            })
-            .expect("declare index resource")
-            .provide_resource(
-                indexes,
-                QueryStateStoreResource::handle(
-                    ResourcePurpose::StateStore,
-                    Arc::new(InMemoryStateStore),
-                ),
-            )
-            .expect("provide index resource")
-            .declare_resource(ResourceSpecification {
-                id: snapshot.clone(),
-                purpose: ResourcePurpose::Bootstrap,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from("query-bootstrap"),
-            })
-            .expect("declare bootstrap resource")
-            .provide_resource(
-                snapshot,
-                ResourceHandle::new(
-                    ResourcePurpose::Bootstrap,
-                    Arc::new(QueryBootstrapResource(bootstrap)),
-                ),
-            )
-            .expect("provide bootstrap resource")
-            .component(
-                name("query"),
-                specification,
-                super::query_support::query_factory(),
-            )
-            .bind_stream(
-                Endpoint::new(id("query"), PortId::try_new("out").expect("valid port ID")),
-                definition.output_stream,
-            )
+    /// The component whose code this is.
+    fn own_id() -> drasi_lib::ComponentId {
+        let scope = ExecutionScope::current_component().expect("component scope");
+        scope.identity.component_id().expect("component ID").clone()
     }
 
-    async fn bootstrap_case(rows: usize, fail: bool) -> Vec<SpanData> {
-        collect(async {
-            let calls = Arc::new(AtomicUsize::new(0));
-            let bootstrap: Arc<dyn SubscriberBootstrapProvider> = Arc::new(Bootstrap {
-                rows,
-                calls: calls.clone(),
-                fail,
-            });
-            let output_schema = QueryChangeCodec::schema().descriptor().clone();
-            let builder = Graph::builder("async-tests")
-                .with_telemetry(telemetry())
-                .source(
-                    name("source"),
-                    Box::new(EmptySource(
-                        ComponentDescriptor::try_new(
-                            id("source"),
-                            vec![PortDescriptor::new(
-                                PortId::try_new("out").expect("valid port ID"),
-                                PortDirection::Output,
-                                GraphChangeCodec::schema().descriptor().clone(),
-                                PipeRequirements::default(),
-                            )],
-                        )
-                        .expect("source descriptor"),
-                    )),
-                )
-                .reaction(
-                    name("reaction"),
-                    Box::new(DrainReaction(
-                        ComponentDescriptor::try_new(
-                            id("reaction"),
-                            vec![PortDescriptor::new(
-                                PortId::try_new("in").expect("valid port ID"),
-                                PortDirection::Input,
-                                output_schema,
-                                PipeRequirements::default(),
-                            )],
-                        )
-                        .expect("reaction descriptor"),
-                    )),
-                )
-                .bind_stream(
-                    Endpoint::new(id("source"), PortId::try_new("out").expect("valid port ID")),
-                    StreamId::try_new("source/out").expect("valid stream ID"),
-                )
-                .connect(
-                    EdgeDefinition {
-                        from: Endpoint::new(
-                            id("source"),
-                            PortId::try_new("out").expect("valid port ID"),
-                        ),
-                        to: Endpoint::new(
-                            id("query"),
-                            PortId::try_new("in").expect("valid port ID"),
-                        ),
-                    },
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                )
-                .connect(
-                    EdgeDefinition::new(
-                        Endpoint::new(id("query"), PortId::try_new("out").expect("valid port ID")),
-                        Endpoint::new(
-                            id("reaction"),
-                            PortId::try_new("in").expect("valid port ID"),
-                        ),
-                    ),
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                );
-            let mut graph = bootstrapped_query(builder, bootstrap)
-                .build()
-                .expect("build graph");
-            // No data inputs: exercise real lifecycle/bootstrap, then dispose.
-            let run = graph.start().expect("start graph");
-            let control = run.control();
-            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                tokio::join!(run, async {
-                    if fail {
-                        let mut observed = control.subscribe_observed();
-                        observed
-                            .wait_for(|graph| graph.components[&id("query")].failure.is_some())
-                            .await
-                            .expect("observe query failure");
-                        control.cancel();
-                    }
-                })
-            })
-            .await
-            .expect("bootstrap graph must finish");
-            assert_eq!(result.is_err(), fail);
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
-            graph.shutdown().await.expect("shut down graph");
-        })
-        .await
-    }
+    #[derive(Settings)]
+    struct NoSettings {}
 
-    #[tokio::test]
-    async fn bootstrap_is_one_linked_root_without_per_row_details() {
-        for rows in [0, 1, 25] {
-            let spans = bootstrap_case(rows, false).await;
-            let bootstrap: Vec<_> = spans
-                .iter()
-                .filter(|span| span.name == "query.bootstrap")
-                .collect();
-            assert_eq!(bootstrap.len(), 1);
-            let bootstrap = bootstrap[0];
-            assert_eq!(
-                bootstrap.parent_span_id,
-                opentelemetry::trace::SpanId::INVALID
-            );
-            assert_eq!(bootstrap.links.links.len(), 1);
-            let start = spans
-                .iter()
-                .find(|span| {
-                    span.name == "component.start"
-                        && field(span, "component_id")
-                            == Some(&opentelemetry::Value::String(
-                                id("query").to_string().into(),
-                            ))
-                })
-                .unwrap();
-            assert_eq!(
-                bootstrap.links.links[0].span_context.trace_id(),
-                start.span_context.trace_id()
-            );
-            assert_eq!(
-                bootstrap.links.links[0].span_context.span_id(),
-                start.span_context.span_id()
-            );
-            assert_ne!(
-                bootstrap.span_context.trace_id(),
-                start.span_context.trace_id()
-            );
-            assert_eq!(
-                field(bootstrap, "input_count"),
-                Some(&opentelemetry::Value::I64(rows as i64))
-            );
-            assert_eq!(
-                spans
-                    .iter()
-                    .filter(|span| span.name == "bootstrap.snapshot")
-                    .count(),
-                1
-            );
-            assert!(!spans
-                .iter()
-                .any(|span| matches!(span.name.as_ref(), "query.evaluate" | "query.commit")));
-        }
-    }
-
-    #[tokio::test]
-    async fn bootstrap_error_is_not_success() {
-        let spans = bootstrap_case(2, true).await;
-        let bootstrap = spans
-            .iter()
-            .find(|span| span.name == "query.bootstrap")
-            .unwrap();
-        assert_eq!(
-            field(bootstrap, "outcome"),
-            Some(&opentelemetry::Value::String("error".into()))
-        );
-        assert_eq!(
-            field(bootstrap, "input_count"),
-            Some(&opentelemetry::Value::I64(2))
-        );
-    }
-
+    /// A service of the program that gets its work with the context that it belongs to.
     struct WorkService {
-        descriptor: ComponentDescriptor,
-        inputs: tokio::sync::mpsc::Receiver<ExecutionContext>,
-        done: Arc<tokio::sync::Notify>,
+        inputs: Arc<Mutex<mpsc::Receiver<ExecutionContext>>>,
+        done: Arc<Notify>,
     }
 
-    #[async_trait]
-    impl Component for WorkService {
-        fn description(&self) -> ComponentDescription {
-            ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.descriptor
-        }
-        drasi_lib::passive_component_lifecycle!();
-    }
+    #[component("test/work")]
+    impl contract::Service for WorkService {
+        type Settings = NoSettings;
 
-    #[async_trait]
-    impl Service for WorkService {
-        async fn run(&mut self) -> anyhow::Result<()> {
-            let worker = drasi_lib::observability::WorkerTelemetry::capture();
+        fn build(_: NoSettings, _: &Build) -> contract::Result<Self> {
+            Err(Error::permanent("only the program has the work"))
+        }
+
+        async fn run(&self) -> contract::Result<()> {
+            let worker = WorkerTelemetry::capture();
+            let mut inputs = self.inputs.lock().await;
             let mut processed = 0;
-            while let Some(context) = self.inputs.recv().await {
-                worker
-                    .service_work(&context)?
-                    .run(async {
-                        tokio::task::yield_now().await;
-                        assert_eq!(
-                            ExecutionScope::current_component()
-                                .expect("component scope")
-                                .identity
-                                .component_id()
-                                .expect("component ID")
-                                .as_str(),
-                            id("worker-service").as_str(),
-                        );
-                        Ok::<_, anyhow::Error>(())
-                    })
-                    .await?;
+            while let Some(context) = inputs.recv().await {
+                let work = worker.service_work(&context).map_err(Error::permanent)?;
+                let worked = work.run(async {
+                    tokio::task::yield_now().await;
+                    Ok::<_, anyhow::Error>(own_id())
+                });
+                assert_eq!(worked.await.map_err(Error::permanent)?, own_id());
                 processed += 1;
                 if processed == 2 {
                     self.done.notify_one();
@@ -456,53 +109,61 @@ mod traces {
 
     #[tokio::test]
     async fn graph_service_traces_actual_units_not_its_idle_lifetime() {
+        let id = std::sync::OnceLock::new();
         let spans = collect(async {
-            let (send, receive) = tokio::sync::mpsc::channel(2);
-            let done = Arc::new(tokio::sync::Notify::new());
-            let mut graph = Graph::builder("async-tests")
+            let (send, receive) = mpsc::channel(2);
+            let (inputs, done) = (Arc::new(Mutex::new(receive)), Arc::new(Notify::new()));
+            let finished = done.clone();
+            let build = move |_, _: &Build| {
+                Ok(WorkService {
+                    inputs: inputs.clone(),
+                    done: done.clone(),
+                })
+            };
+            let logging = ComponentLogRuntime::new(LogPolicy::new("off").unwrap()).unwrap();
+            let core = DrasiLib::builder()
+                .with_id("async-tests")
+                .with_component_logging(logging.clone())
                 .with_telemetry(telemetry())
-                .service(
-                    name("worker-service"),
-                    Box::new(WorkService {
-                        descriptor: ComponentDescriptor::try_new(id("worker-service"), vec![])
-                            .unwrap(),
-                        inputs: receive,
-                        done: done.clone(),
-                    }),
+                .with_component_fn::<WorkService>(build)
+                .with_definition_yaml(
+                    "version: 1\nservices: { worker-service: { kind: test.service/work } }",
                 )
                 .build()
+                .await
                 .unwrap();
-            let run = graph.start().unwrap();
-            let control = run.control();
-            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                tokio::join!(run, async {
-                    for id in [21, 22] {
-                        send.send(context(id, true)).await.unwrap();
-                    }
-                    done.notified().await;
-                    control.cancel();
-                })
-            })
-            .await
-            .unwrap();
-            assert!(matches!(result, Err(GraphError::Cancelled)));
-            graph.shutdown().await.unwrap();
+            id.set(declared_id(&core, "worker-service").unwrap())
+                .unwrap();
+            core.start().await.unwrap();
+            for id in [21, 22] {
+                send.send(context(id, true)).await.unwrap();
+            }
+            let limit = std::time::Duration::from_secs(10);
+            tokio::time::timeout(limit, finished.notified())
+                .await
+                .unwrap();
+            core.shutdown().await.result.unwrap();
+            logging
+                .shutdown(std::time::Duration::from_secs(10))
+                .await
+                .unwrap();
         })
         .await;
+        let id = id.get().unwrap();
         let work: Vec<_> = spans
             .iter()
             .filter(|span| span.name == "component.process")
             .collect();
         assert_eq!(work.len(), 2);
-        for id in [21, 22] {
+        for number in [21, 22] {
             assert!(work
                 .iter()
-                .any(|span| span.span_context.trace_id().to_bytes() == [id; 16]
-                    && span.parent_span_id.to_bytes() == [id; 8]));
+                .any(
+                    |span| span.span_context.trace_id().to_bytes() == [number; 16]
+                        && span.parent_span_id.to_bytes() == [number; 8]
+                ));
         }
         assert!(work.iter().all(|span| field(span, "component_id")
-            == Some(&opentelemetry::Value::String(
-                id("worker-service").to_string().into()
-            ))));
+            == Some(&opentelemetry::Value::String(id.to_string().into()))));
     }
 }

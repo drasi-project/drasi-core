@@ -1,0 +1,162 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The configuration store of a program: what it has stays when the instance is closed, and
+//! the next program that opens the instance finds it.
+
+use std::{
+    collections::BTreeMap,
+    num::NonZeroUsize,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
+};
+
+use async_trait::async_trait;
+use drasi_contracts::configuration_change::ConfigurationChange;
+use drasi_lib::management::*;
+use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
+
+#[derive(Clone)]
+pub struct KeptStore {
+    stored: Arc<Mutex<StoredConfiguration>>,
+    snapshots: Arc<Mutex<BTreeMap<String, CommittedConfiguration>>>,
+    receipts: Arc<RwLock<()>>,
+    refused: Arc<AtomicUsize>,
+}
+
+impl Default for KeptStore {
+    fn default() -> Self {
+        Self::of(StoredConfiguration::new(None, true))
+    }
+}
+
+impl KeptStore {
+    /// A store that has this already.
+    pub fn of(stored: StoredConfiguration) -> Self {
+        Self {
+            stored: Arc::new(Mutex::new(stored)),
+            snapshots: Arc::default(),
+            receipts: Arc::default(),
+            refused: Arc::default(),
+        }
+    }
+
+    /// The store gives no receipt until the answer is dropped.
+    pub async fn hold_receipts(&self) -> OwnedRwLockWriteGuard<()> {
+        self.receipts.clone().write_owned().await
+    }
+
+    /// The store refuses the next `count` commits.
+    pub fn refuse_commits(&self, count: usize) {
+        self.refused.store(count, Ordering::SeqCst);
+    }
+
+    /// All that the store has: the configuration, the journal and the receipts.
+    pub fn stored(&self) -> MutexGuard<'_, StoredConfiguration> {
+        self.stored.lock().expect("the stored configuration")
+    }
+}
+
+#[async_trait]
+impl ConfigurationStore for KeptStore {
+    fn is_persistent(&self) -> bool {
+        true
+    }
+    async fn open(&self, _: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
+        Ok(Arc::new(self.clone()))
+    }
+}
+
+#[async_trait]
+impl ConfigurationSession for KeptStore {
+    async fn load(&self) -> anyhow::Result<CommittedConfiguration> {
+        self.stored().load()
+    }
+    async fn commit(
+        &self,
+        expected: u64,
+        request: &str,
+        desired: &DesiredInstance,
+        creation: Option<&AcceptedComponentCreation>,
+        change: Option<&ConfigurationChange>,
+    ) -> anyhow::Result<AcceptanceReceipt> {
+        let refused = &self.refused;
+        let left = refused.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |it| it.checked_sub(1));
+        anyhow::ensure!(left.is_err(), "the disk is full");
+        self.stored()
+            .commit(expected, request, desired, creation, change)
+    }
+    async fn configuration_changes(&self, after: u64) -> anyhow::Result<Vec<ConfigurationChange>> {
+        self.stored().configuration_changes(after)
+    }
+    async fn initialize_if_absent(
+        &self,
+        request: &str,
+        seed: ConfigurationSeed<'_>,
+    ) -> anyhow::Result<Option<AcceptanceReceipt>> {
+        if self.stored().is_configured() {
+            return Ok(None);
+        }
+        let first = seed()?;
+        let (creation, change) = (first.creation.as_ref(), first.change.as_ref());
+        let receipt = self.commit(0, request, &first.desired, creation, change);
+        receipt.await.map(Some)
+    }
+    async fn complete_updates(
+        &self,
+        expected: u64,
+        updates: &[ComponentUpdateCompletion],
+    ) -> anyhow::Result<CommittedConfiguration> {
+        self.stored().complete_updates(expected, updates)
+    }
+    async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
+        self.stored().end_change(revision)
+    }
+    async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
+        let _given = self.receipts.read().await;
+        Ok(self.stored().receipt(request))
+    }
+    async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
+        let current = self.stored().snapshot()?;
+        let mut snapshots = self.snapshots.lock().expect("the snapshots");
+        snapshots.insert(name.to_owned(), current.clone());
+        Ok(current)
+    }
+    async fn load_snapshot(&self, name: &str) -> anyhow::Result<Option<CommittedConfiguration>> {
+        let snapshots = self.snapshots.lock().expect("the snapshots");
+        Ok(snapshots.get(name).cloned())
+    }
+    async fn list_snapshots(
+        &self,
+        after: Option<&str>,
+        limit: NonZeroUsize,
+    ) -> anyhow::Result<Vec<ConfigurationSnapshotSummary>> {
+        let snapshots = self.snapshots.lock().expect("the snapshots");
+        let later = snapshots.iter();
+        let later = later.filter(|(name, _)| after.is_none_or(|after| name.as_str() > after));
+        let listed = later.take(limit.get());
+        let listed = listed.map(|(name, snapshot)| ConfigurationSnapshotSummary {
+            name: name.clone(),
+            revision: snapshot.revision,
+        });
+        Ok(listed.collect())
+    }
+    async fn delete_snapshot(&self, name: &str, expected: u64) -> anyhow::Result<bool> {
+        let mut snapshots = self.snapshots.lock().expect("the snapshots");
+        let Some(snapshot) = snapshots.get(name) else {
+            return Ok(false);
+        };
+        let actual = snapshot.revision;
+        anyhow::ensure!(
+            actual == expected,
+            ManagementError::RevisionConflict { expected, actual }
+        );
+        snapshots.remove(name);
+        Ok(true)
+    }
+    async fn close(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+}

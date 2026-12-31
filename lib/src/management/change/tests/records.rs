@@ -16,25 +16,25 @@ use serde_json::json;
 use super::*;
 use crate::graph::{
     BindingToken, ComponentConstruction, DesiredRelationship, EdgeDefinition, Endpoint,
-    PluginIdentity, RecoveryGuarantee, RecoveryRequirement, RecoveryScope,
+    PluginIdentity,
 };
 use crate::management::configuration_records;
 
 const SITES: &str = r#"
 version: 1
 parameters:
-  CAP: {default: 16}
+  QUERY: {default: MATCH (o) RETURN o}
   DIR: {default: /data}
   PORT: {default: 5432}
 stateStores:
   main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
   orders: {kind: test.source/source, config: {port: "${param:PORT}"}}
-  feed: {kind: test.source/admitting, admission: {stateStore: main, capacity: "${param:CAP}"}}
 continuousModels:
   late:
     kind: test.continuous-model/model
-    inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}, feed]
+    inputs: [orders]
+    config: {query: "${param:QUERY}"}
 "#;
 
 /// Each site of `record`: its field in the definition `desired` was compiled
@@ -81,36 +81,14 @@ fn section(desired: &DesiredInstance, id: &ComponentId) -> &'static str {
 fn each_reference_site_is_in_the_record_its_value_lands_in() {
     let desired = seed(SITES);
     let records = configuration_records(&desired).unwrap();
-    let feed = id(&desired, "feed");
     let site = |field: &str, expression: &str| vec![(field.to_owned(), expression.to_owned())];
     assert_eq!(
         expressions(&desired, &records[&component(&desired, "orders")]),
         site("sources.orders.config.port", "${param:PORT}")
     );
     assert_eq!(
-        expressions(
-            &desired,
-            &records[&connection(&desired, "orders", "out", "late", "in")]
-        ),
-        site(
-            "continuousModels.late.inputs[0].pipe.capacity",
-            "${param:CAP}"
-        )
-    );
-    // The admission capacity fills the journal and the pipe that reads it.
-    assert_eq!(
-        expressions(
-            &desired,
-            &records[&resource(&format!("qos/{feed}/out/main"))]
-        ),
-        site("sources.feed.admission.capacity", "${param:CAP}")
-    );
-    assert_eq!(
-        expressions(
-            &desired,
-            &records[&connection(&desired, "feed", "out", "late", "in")]
-        ),
-        site("sources.feed.admission.capacity", "${param:CAP}")
+        expressions(&desired, &records[&component(&desired, "late")]),
+        site("continuousModels.late.config.query", "${param:QUERY}")
     );
     // A declared store's site is in its resource, with its declaration.
     assert_eq!(
@@ -156,8 +134,6 @@ fn hand_built(base: &DesiredInstance) -> DesiredInstance {
         Endpoint::new(alerts.clone(), PortId::try_new("in").unwrap()),
     );
     topology.boundary_relationships.push(waiting);
-    topology.subscriptions.push((orders.clone(), late.clone()));
-    topology.subscriptions.sort();
     topology.component_resources.insert(
         late.clone(),
         BTreeSet::from([ResourceId::try_new("host/cache").unwrap()]),
@@ -169,16 +145,6 @@ fn hand_built(base: &DesiredInstance) -> DesiredInstance {
             version: "1.0.0".into(),
         },
     );
-    for guarantees in [
-        BTreeSet::from([RecoveryGuarantee::Replay]),
-        BTreeSet::from([RecoveryGuarantee::Acceptance]),
-    ] {
-        topology.recovery_requirements.push(RecoveryRequirement {
-            subscriber: late.clone(),
-            scope: RecoveryScope::MemoryLifetime,
-            guarantees,
-        });
-    }
     desired
 }
 
@@ -214,14 +180,7 @@ fn every_fact_of_a_low_level_state_is_in_a_record() {
         })
         .collect();
     let text = serde_json::to_string(&images).unwrap();
-    for fact in [
-        "\"/binding\"",
-        "\"/hostPlugin\"",
-        "\"/subscriptions\"",
-        "\"/resources\"",
-        "\"/recovery\"",
-        "\"unbound\":true",
-    ] {
+    for fact in ["\"/binding\"", "\"/hostPlugin\"", "\"/resources\"", "\"unbound\":true"] {
         assert!(text.contains(fact), "{fact} in {text}");
     }
     assert_eq!(apply_change(&base, &operations).unwrap(), built);
@@ -311,16 +270,44 @@ fn an_operation_that_does_not_match_the_state_is_refused() {
 fn a_fact_that_names_nothing_is_refused() {
     let base = seed(scenarios::BASE);
     let mut desired = base.clone();
-    desired
-        .topology
-        .recovery_requirements
-        .push(RecoveryRequirement {
-            subscriber: ComponentId::generate(),
-            scope: RecoveryScope::MemoryLifetime,
-            guarantees: BTreeSet::new(),
-        });
+    desired.topology.component_resources.insert(
+        ComponentId::generate(),
+        BTreeSet::from([ResourceId::try_new("host/cache").unwrap()]),
+    );
     let error = diff(&base, &desired).unwrap_err();
     assert!(error
         .to_string()
-        .contains("a recovery requirement names component"));
+        .contains("an instance-provided resource names component"));
+}
+
+/// M1: the choice for the whole graph is in the record of the graph, so folding the changes
+/// of a journal gives it back.
+#[test]
+fn m1_the_choice_for_the_whole_graph_is_in_the_record_of_the_graph() {
+    let text = |graph: &str| {
+        let sources = "sources: {orders: {kind: test.source/source}}";
+        format!("version: 1\n{graph}\n{sources}\n")
+    };
+    let nothing_said = seed(&text(""));
+    let mut before = nothing_said.clone();
+    for graph in [
+        "graph: {kind: memory}",
+        "graph: {kind: logged, stateStore: disk}",
+        "graph: {kind: logged, stateStore: disk, stepsBehind: 0}",
+    ] {
+        let after = apply(&before, &text(graph));
+        let operations = diff(&before, &after).unwrap();
+        let keys: Vec<RecordKey> = operations.iter().map(|it| it.key()).collect();
+        assert_eq!(keys, [RecordKey::Graph], "{graph}");
+        let read = serde_json::to_string(&operations).unwrap();
+        let read: Vec<ConfigurationOperation> = serde_json::from_str(&read).unwrap();
+        let folded = apply_change(&before, &read).unwrap();
+        assert!(folded.graph.is_some() && folded.graph == after.graph);
+        check_laws(&before, &after, &operations);
+        before = after;
+    }
+    let back = apply(&before, &text(""));
+    let operations = diff(&before, &back).unwrap();
+    assert_eq!(apply_change(&before, &operations).unwrap().graph, None);
+    assert_eq!(back, nothing_said);
 }

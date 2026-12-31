@@ -103,11 +103,27 @@
  },
  {
   "rule": "C5",
-  "find": "firsts(x, r) != Set(), lagging(x, r) != Set(), x.waited.get(r) < WINDOW }",
+  "find": "firsts(x, r) != Set(), lagging(x, r) != Set(), firsts(x, r).forall(k => upNext(x, k).age < WINDOW or x.worked.get(r) < WINDOW) }",
   "replace": "false }",
   "instance": "fanin",
   "property": "theJoinWaitsItsWindowForASenderThatLags",
   "note": "the join never waits for a sender that lags"
+ },
+ {
+  "rule": "C5",
+  "find": "firsts(x, r).forall(k => upNext(x, k).age < WINDOW or x.worked.get(r) < WINDOW) }",
+  "replace": "x.waited.get(r) < WINDOW }",
+  "instance": "fanin",
+  "property": "noRecordWaitsLongerThanItsWindow",
+  "note": "the window begins again for each record, so a record waits longer than one window"
+ },
+ {
+  "rule": "C5",
+  "find": "pure def canTick(x: World): bool = young(x) or ALL.exists(r => normal(x, r) and x.worked.get(r) < WINDOW)",
+  "replace": "pure def canTick(x: World): bool = ALL.exists(r => waitsWindow(x, r))",
+  "instance": "fanin",
+  "property": "timePassesWhileARecordIsYoung",
+  "note": "a tick comes only while a join waits, so no time passes for a record while its reader is in a step"
  },
  {
   "rule": "C6",

@@ -24,10 +24,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    ComponentDescriptor, DeliveryGuarantee, PipeCapabilities, PipeCapability, PortDirection,
-    PortId, PortKind,
-};
+use crate::{ComponentDescriptor, DeliveryGuarantee, PortDirection, PortId, PortKind};
 
 /// The grade of an output's producer identity. `Durable` is the higher
 /// grade: it also provides `Volatile`.
@@ -59,8 +56,7 @@ pub enum Capability {
     RestartableOutput,
     /// The output carries a producer identity of this grade.
     OutputIdentity(IdentityGrade),
-    /// The output, or its connection, can publish again from a committed
-    /// position.
+    /// The output can publish again from a committed position.
     Replay,
     /// The output can give a new subscriber its current contents.
     StartingState,
@@ -69,18 +65,6 @@ pub enum Capability {
     AtomicCommit,
     /// Each change reaches the subscriber once.
     ExactlyOnceDelivery,
-    /// Transport: FIFO for each logical producer stream.
-    FifoPerStream,
-    /// Transport: merged by event time and query-local rank.
-    RankedEventOrder,
-    /// Transport: capacity pressure waits or refuses instead of dropping.
-    Backpressure,
-    /// Transport: delivered events are acknowledged separately.
-    ExplicitAcknowledgement,
-    /// Transport: atomic delivery and acknowledgement in a negotiated scope.
-    Transactions,
-    /// Transport: retained history within the declared storage lifetime.
-    RetainedHistory,
     /// Committed data survives a process restart.
     Persistence,
     /// A state store keeps state in structures it maintains and looks up in
@@ -108,12 +92,12 @@ pub enum Capability {
     ChildInstanceIsolation,
 }
 
-/// The dimension a capability is asked in: of a connected producer's output
-/// and the connection, of the resource bound to a slot, or of the scope.
+/// The dimension a capability is asked in: of a connected producer's output,
+/// of the resource bound to a slot, or of the scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Dimension {
-    /// Asked of a connected producer's output port and of the connection.
+    /// Asked of a connected producer's output port.
     Connection,
     /// Asked of the resource bound to a slot.
     Binding,
@@ -123,7 +107,7 @@ pub enum Dimension {
 
 impl Capability {
     /// Every capability of the default set, each grade listed once.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 17] = [
         Self::RestartableOutput,
         Self::OutputIdentity(IdentityGrade::Volatile),
         Self::OutputIdentity(IdentityGrade::Durable),
@@ -131,12 +115,6 @@ impl Capability {
         Self::StartingState,
         Self::AtomicCommit,
         Self::ExactlyOnceDelivery,
-        Self::FifoPerStream,
-        Self::RankedEventOrder,
-        Self::Backpressure,
-        Self::ExplicitAcknowledgement,
-        Self::Transactions,
-        Self::RetainedHistory,
         Self::Persistence,
         Self::IndexedState,
         Self::KeyValueState,
@@ -164,19 +142,6 @@ impl Capability {
         }
     }
 
-    /// Whether the capability is a delivery mechanic of a pipe.
-    pub fn is_transport(self) -> bool {
-        matches!(
-            self,
-            Self::FifoPerStream
-                | Self::RankedEventOrder
-                | Self::Backpressure
-                | Self::ExplicitAcknowledgement
-                | Self::Transactions
-                | Self::RetainedHistory
-        )
-    }
-
     /// Whether this capability, provided, satisfies `required`: the same
     /// capability, at an equal or higher grade.
     pub fn satisfies(self, required: Self) -> bool {
@@ -192,23 +157,6 @@ impl Capability {
     pub fn same_kind(self, other: Self) -> bool {
         std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
-
-    /// The capability a pipe's transport member provides. The transport
-    /// members `durableAcceptance`, `replay` and `exactlyOnce` are
-    /// `persistence`, `replay` and `exactlyOnceDelivery`.
-    pub fn of_pipe(capability: PipeCapability) -> Self {
-        match capability {
-            PipeCapability::FifoPerStream => Self::FifoPerStream,
-            PipeCapability::RankedEventOrder => Self::RankedEventOrder,
-            PipeCapability::Backpressure => Self::Backpressure,
-            PipeCapability::DurableAcceptance => Self::Persistence,
-            PipeCapability::ExplicitAcknowledgement => Self::ExplicitAcknowledgement,
-            PipeCapability::Replay => Self::Replay,
-            PipeCapability::RetainedHistory => Self::RetainedHistory,
-            PipeCapability::Transactions => Self::Transactions,
-            PipeCapability::ExactlyOnce => Self::ExactlyOnceDelivery,
-        }
-    }
 }
 
 impl fmt::Display for Capability {
@@ -220,12 +168,6 @@ impl fmt::Display for Capability {
             Self::StartingState => "startingState",
             Self::AtomicCommit => "atomicCommit",
             Self::ExactlyOnceDelivery => "exactlyOnceDelivery",
-            Self::FifoPerStream => "fifoPerStream",
-            Self::RankedEventOrder => "rankedEventOrder",
-            Self::Backpressure => "backpressure",
-            Self::ExplicitAcknowledgement => "explicitAcknowledgement",
-            Self::Transactions => "transactions",
-            Self::RetainedHistory => "retainedHistory",
             Self::Persistence => "persistence",
             Self::IndexedState => "indexedState",
             Self::KeyValueState => "keyValueState",
@@ -414,41 +356,6 @@ pub fn state_store_claims(
     let mut claims = storage_claims(durability);
     claims.extend(state_services());
     claims
-}
-
-/// What a connection between a producer's output and a subscriber's input
-/// provides, by the connection law: `persistence` and `replay` when its pipe
-/// accepts durably, replays and is lossless (it applies backpressure rather
-/// than dropping entries), and neither otherwise; `exactlyOnceDelivery` when
-/// the pipe is lossless, the producer's output provides
-/// `outputIdentity(durable)`, and either the producer or the connection
-/// provides `replay` (a producer's replay cannot restore an entry a lossy
-/// pipe dropped after accepting it); and the pipe's transport terms.
-pub fn connection_provides(
-    producer: &InstanceClaims,
-    output: &PortId,
-    pipe: &PipeCapabilities,
-) -> BTreeSet<Capability> {
-    let mut provided: BTreeSet<Capability> = pipe
-        .supported()
-        .iter()
-        .map(|capability| Capability::of_pipe(*capability))
-        .collect();
-    let lossless = pipe.supported().contains(&PipeCapability::Backpressure);
-    if !lossless {
-        provided.remove(&Capability::Persistence);
-        provided.remove(&Capability::Replay);
-    }
-    let site = Site::Output(output.clone());
-    let replay =
-        producer.provides(Capability::Replay, &site) || provided.contains(&Capability::Replay);
-    if lossless
-        && replay
-        && producer.provides(Capability::OutputIdentity(IdentityGrade::Durable), &site)
-    {
-        provided.insert(Capability::ExactlyOnceDelivery);
-    }
-    provided
 }
 
 /// The concrete claims of one instance: what it provides and what it
@@ -739,8 +646,8 @@ impl KindSites {
 /// claimed at:
 /// - connection capabilities are provided on outputs (`exactlyOnceDelivery`
 ///   also on the component, for a reaction's destination) and required on
-///   inputs (transport terms also on outputs; `atomicCommit` and
-///   `exactlyOnceDelivery` also of the component itself);
+///   inputs (`atomicCommit` and `exactlyOnceDelivery` also of the component
+///   itself);
 /// - storage capabilities (`persistence`, `indexedState`, `keyValueState`)
 ///   are provided by the component and required of a slot or of the
 ///   component's own state;
@@ -756,7 +663,6 @@ fn check_placement(list: ClaimList, claim: &Claim) -> Result<(), CapabilityDefec
         ),
         (Dimension::Connection, false) => (
             site.is_input()
-                || (site.is_output() && capability.is_transport())
                 || (*site == Site::Component
                     && matches!(
                         capability,

@@ -40,9 +40,58 @@ pub struct ReconciliationReport {
     pub startup: Option<StartReport>,
     pub removed: BTreeSet<ComponentId>,
     pub failures: Vec<ComponentFailure>,
+    /// The components whose `stop` or `dispose` failed, and that this change needs at rest.
+    pub clean_up_failed: BTreeSet<ComponentId>,
+    /// The components that leave the graph only after a request, because the graph does not
+    /// call their `stop` or `dispose` again by itself. The rest of the change has gone on.
+    pub kept: BTreeSet<ComponentId>,
+    /// The change did not commit because removals failed for good. The next pass keeps those
+    /// components and goes on with the rest of the change. Each pass finds others.
+    pub goes_on_without_them: bool,
 }
 
 impl ReconciliationReport {
+    /// The graph has nothing to do for the change.
+    pub(in crate::graph::engine::controller) fn unchanged(graph: &Graph) -> Self {
+        Self {
+            revision: graph.snapshot.revision,
+            summary: OperationSummary::Completed,
+            committed: true,
+            creation: BTreeMap::new(),
+            startup: None,
+            removed: BTreeSet::new(),
+            failures: Vec::new(),
+            clean_up_failed: BTreeSet::new(),
+            kept: BTreeSet::new(),
+            goes_on_without_them: false,
+        }
+    }
+
+    /// The change waits until the components `kept` have left the graph.
+    pub(in crate::graph::engine::controller) fn waits(
+        graph: &Graph,
+        kept: BTreeSet<ComponentId>,
+    ) -> Self {
+        let observed = graph.observed();
+        let nodes = kept.iter().filter_map(|id| observed.components.get(id));
+        Self {
+            summary: OperationSummary::CompletedWithFailures,
+            committed: false,
+            failures: nodes.filter_map(|node| node.failure.clone()).collect(),
+            clean_up_failed: kept.clone(),
+            kept,
+            ..Self::unchanged(graph)
+        }
+    }
+
+    /// Whether the change did not commit, and only because a `stop` or a `dispose` failed.
+    /// That is told at the component, and it is no error of the change (P12, P13).
+    pub(crate) fn waits_for_a_clean_up(&self) -> bool {
+        !self.committed
+            && !self.clean_up_failed.is_empty()
+            && self.clean_up_failed.len() == self.failures.len()
+    }
+
     /// Require desired-state acceptance, not successful construction or readiness.
     /// The error retains the complete uncommitted report and its failure causes.
     pub fn ensure_committed(

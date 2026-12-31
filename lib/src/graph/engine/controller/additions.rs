@@ -78,28 +78,6 @@ impl Operations {
     }
 
     pub(super) fn advance_additions(&mut self, graph: &Graph) -> GraphResult<()> {
-        for (index, driver) in std::mem::take(&mut self.parked_controls) {
-            self.control_quiescing.remove(&index);
-            if graph.ids.get(driver.control.id()) == Some(&index)
-                && graph.components[index].generation == driver.control.generation()
-                && graph.components[index].damage().is_none()
-            {
-                if let Err(error) = self.launch_control(graph, index, driver) {
-                    self.complete_control(
-                        graph,
-                        ControlCompletion {
-                            component: graph.components[index].id.clone(),
-                            generation: graph.components[index].generation,
-                            result: Ok(Err(error.into())),
-                            next: None,
-                        },
-                    );
-                }
-            }
-        }
-        if graph.retirement_active() {
-            return Ok(());
-        }
         let pending =
             if self.creation_dirty || self.creation_revision != Some(graph.snapshot.revision) {
                 self.creation_dirty = false;
@@ -159,13 +137,6 @@ impl Operations {
                         &edge.definition.to.component,
                     )
                 })
-                .chain(
-                    graph
-                        .snapshot
-                        .subscriptions
-                        .iter()
-                        .map(|(from, to)| (from, to)),
-                )
                 .filter(|(from, to)| *to == id && *from != id && creating.contains(*from))
                 .map(|(from, _)| from)
                 .collect();
@@ -175,6 +146,8 @@ impl Operations {
                     .map(|producer| crate::graph::DependencyWait::Component {
                         id: producer.clone(),
                     })
+                    // A producer that is being built hides no absent one (W3).
+                    .chain(super::dependencies::absent_parts(graph, id))
                     .collect();
                 creating.insert(id.clone());
                 self.pending_creation.insert(index, operation);
@@ -192,10 +165,7 @@ impl Operations {
                 }
                 continue;
             }
-            if let Err(error) = self
-                .attach_control(graph, index)
-                .and_then(|_| self.launch(graph, index, operation))
-            {
+            if let Err(error) = self.launch(graph, index, operation) {
                 let failure = failure(error, FailurePhase::Creation);
                 super::publish_creating_if_pending(graph, id);
                 update(graph, |state| {
@@ -228,10 +198,6 @@ impl Operations {
                     && graph.components[graph.ids[*id]]
                         .processing_ready
                         .load(std::sync::atomic::Ordering::Acquire)
-                    && (!graph.components[graph.ids[*id]]
-                        .requires_readiness
-                        .load(std::sync::atomic::Ordering::Acquire)
-                        || graph.peers.is_ready(id, node.generation))
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -245,12 +211,6 @@ impl Operations {
                     node.lifecycle = ComponentLifecycle::Running;
                 }
             });
-            for id in newly_ready {
-                self.notify_availability(
-                    graph.ids[&id],
-                    crate::graph::ControlNotification::Available,
-                );
-            }
         }
         let connecting = connecting(graph, self);
         let eligible = |index: &usize| {
@@ -260,17 +220,10 @@ impl Operations {
                 && observed.components[id].realization == RealizationState::Created
                 && observed.components[id].failure.is_none()
                 && !connecting.contains(id)
-                && !graph.deferred_activation.contains(id)
+                && starts_by_itself(graph, id)
                 && !self.conflicts(&BTreeSet::from([*index]), true)
                 && binding_dependencies(graph, id).is_empty()
                 && !awaits(graph, id)
-                && !graph.snapshot.edges.iter().any(|edge| {
-                    edge.definition.to.component == *id
-                        && edge.policy.activation == ActivationCoupling::RequiresRunning
-                        && observed.components[&edge.definition.from.component].lifecycle
-                            != ComponentLifecycle::Running
-                })
-                && self.readiness_satisfied(graph, id)
         };
         let mut guarded: Vec<_> = self
             .pending_auto_start
@@ -288,20 +241,26 @@ impl Operations {
         guarded.sort_by_key(|(index, _)| {
             std::cmp::Reverse(graph.order.iter().position(|ordered| ordered == index))
         });
-        let force = self.pending_auto_start.iter().any(|(index, intent)| {
-            intent.cancellation.is_none() && intent.force && eligible(index)
-        });
+        // The starts that the same one asked for are one group, and the others follow in the
+        // next pass.
+        let next = self
+            .pending_auto_start
+            .iter()
+            .filter(|(index, intent)| intent.cancellation.is_none() && eligible(index))
+            .map(|(_, intent)| intent.by)
+            .next();
         let ready: BTreeSet<_> = self
             .pending_auto_start
             .iter()
             .filter(|(index, intent)| {
-                intent.cancellation.is_none() && intent.force == force && eligible(index)
+                intent.cancellation.is_none() && Some(intent.by) == next && eligible(index)
             })
             .map(|(index, _)| *index)
             .collect();
         self.pending_auto_start.retain(|index, _| {
             let id = graph.nodes[*index].descriptor.id();
             graph.ids.get(id) == Some(index)
+                && starts_by_itself(graph, id)
                 && !ready.contains(index)
                 && !guarded_indices.contains(index)
         });
@@ -315,150 +274,14 @@ impl Operations {
                     graph,
                     BTreeSet::from([index]),
                     None,
-                    intent.force,
+                    intent.by,
                     intent.cancellation,
                 );
             }
         }
-        if !ready.is_empty() {
-            self.begin_start(graph, ready, None, force);
+        if let Some(by) = next {
+            self.begin_start(graph, ready, None, by);
         }
         Ok(())
-    }
-
-    pub(super) fn readiness_satisfied(&self, graph: &Graph, id: &ComponentId) -> bool {
-        !graph.snapshot.readiness_required.contains(id)
-            || ((graph
-                .snapshot
-                .edges
-                .iter()
-                .any(|edge| edge.definition.from.component == *id)
-                || graph
-                    .snapshot
-                    .subscriptions
-                    .iter()
-                    .any(|(from, _)| from == id))
-                && graph.peers.downstream_ready(id))
-    }
-
-    pub(super) fn notify_availability(
-        &self,
-        index: usize,
-        notification: crate::graph::ControlNotification,
-    ) {
-        if let Some(control) = self.peer_controls.get(&index) {
-            if let Err(error) = control.publish_status(
-                crate::graph::ControlDirection::Upstream,
-                notification.clone(),
-            ) {
-                log::warn!(
-                    "Upstream availability notification failed for {}: {error}",
-                    control.id()
-                );
-            }
-            if let Err(error) =
-                control.publish_status(crate::graph::ControlDirection::Downstream, notification)
-            {
-                log::warn!(
-                    "Peer availability notification failed for {}: {error}",
-                    control.id()
-                );
-            }
-        }
-    }
-}
-
-pub(super) fn accept_addition(
-    graph: &mut Graph,
-    operations: &mut Operations,
-    addition: super::super::ComponentAddition,
-    created: bool,
-    management_access: bool,
-    reply: oneshot::Sender<GraphResult<(ComponentId, ComponentGeneration)>>,
-) {
-    let validation_error = addition.bindings.validation_error.clone();
-    let deferred = addition.bindings.defer_activation;
-    let activate = addition.definition.lifecycle.auto_start && !deferred;
-    let mut pending = Some(addition);
-    let permission = configuration_access(graph, management_access).and_then(|_| {
-        // INVARIANT: pending addition; added component; rejected addition retains ownership
-        #[allow(clippy::expect_used)]
-        let definition = &pending.as_ref().expect("pending addition").definition;
-        graph.check_component_identity(definition.descriptor.id(), &definition.name)?;
-        graph.check_identity_admission(definition.descriptor.id(), created)?;
-        // INVARIANT: pending addition; added component; rejected addition retains ownership
-        #[allow(clippy::expect_used)]
-        if !management_access
-            && (graph.protected_components.contains(addition_id(&pending))
-                || pending
-                    .as_ref()
-                    .expect("pending addition")
-                    .resources
-                    .iter()
-                    .any(|resource| graph.protected_resources.contains(&resource.id))
-                || pending
-                    .as_ref()
-                    .expect("pending addition")
-                    .bindings
-                    .resources
-                    .keys()
-                    .any(|id| graph.protected_resources.contains(id)))
-        {
-            Err(topology("component configuration is managed by DrasiLib"))
-        } else {
-            Ok(())
-        }
-    });
-    match permission.and_then(|_| super::super::addition::insert(graph, &mut pending)) {
-        Ok((index, id, generation)) => {
-            if deferred {
-                graph.deferred_activation.insert(id.clone());
-            }
-            if activate {
-                operations.pending_auto_start.insert(index, false.into());
-            }
-            let setup = operations
-                .attach_control(graph, index)
-                .and_then(|_| operations.refresh_connections(graph))
-                .and_then(|_| match validation_error {
-                    Some(cause) => Err(GraphError::Reported { cause }),
-                    None => {
-                        let waiting = creation_dependencies(graph, index);
-                        if waiting.is_empty() {
-                            operations.launch(graph, index, Operation::Create)
-                        } else {
-                            operations.defer_creation(graph, index, Operation::Create, waiting);
-                            Ok(())
-                        }
-                    }
-                });
-            if let Err(error) = setup {
-                let phase = super::super::addition::creation_phase(&error);
-                let failure = failure(error, phase);
-                super::publish_creating_if_pending(graph, &id);
-                update(graph, |state| {
-                    // INVARIANT: pending addition; added component; rejected addition retains ownership
-                    #[allow(clippy::expect_used)]
-                    let node = state.components.get_mut(&id).expect("added component");
-                    node.realization = RealizationState::CreationFailed;
-                    node.failure = Some(failure);
-                });
-            }
-            let _ = reply.send(Ok((id, generation)));
-        }
-        Err(error) => {
-            // INVARIANT: pending addition; added component; rejected addition retains ownership
-            #[allow(clippy::expect_used)]
-            let addition = super::super::addition::RejectedAddition::new(
-                pending.take().expect("rejected addition retains ownership"),
-            );
-            let mut rejected = graph.rejected_additions.lock_recover();
-            rejected.retain(|addition| !addition.complete());
-            rejected.push(addition.clone());
-            let _ = reply.send(Err(GraphError::AdditionRejected {
-                cause: Box::new(error),
-                addition,
-            }));
-        }
     }
 }

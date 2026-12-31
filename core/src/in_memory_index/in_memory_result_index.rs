@@ -25,17 +25,67 @@ use crate::interface::{
 use async_trait::async_trait;
 use ordered_float::OrderedFloat;
 use std::hash::DefaultHasher;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, RwLockWriteGuard};
 
+use super::in_memory_session::UndoNotes;
 use crate::{
     evaluation::functions::aggregation::ValueAccumulator,
     interface::{AccumulatorIndex, IndexError, LazySortedSetStore},
 };
 
+type Values = HashMap<u64, ValueAccumulator>;
+type SortedSets = HashMap<u64, BTreeMap<OrderedFloat<f64>, isize>>;
+
 pub struct InMemoryResultIndex {
-    values: Arc<RwLock<HashMap<u64, ValueAccumulator>>>,
-    sorted_sets: Arc<RwLock<HashMap<u64, BTreeMap<OrderedFloat<f64>, isize>>>>,
+    values: Arc<RwLock<Values>>,
+    sorted_sets: Arc<RwLock<SortedSets>>,
     sequence: Arc<RwLock<ResultSequence>>,
+    undo_notes: UndoNotes<ResultNote>,
+}
+
+/// What a write to the result index replaced.
+pub(super) enum ResultNote {
+    Value(u64, Option<ValueAccumulator>),
+    /// The count of a value in a sorted set, with the key as it was stored.
+    Count(u64, OrderedFloat<f64>, Option<(OrderedFloat<f64>, isize)>),
+    Sequence(ResultSequence),
+    Cleared(Values, SortedSets),
+}
+
+/// Every map of the index, locked in the order in which all of its methods
+/// lock them.
+struct ResultGuards<'a> {
+    values: RwLockWriteGuard<'a, Values>,
+    sorted_sets: RwLockWriteGuard<'a, SortedSets>,
+    sequence: RwLockWriteGuard<'a, ResultSequence>,
+}
+
+impl ResultGuards<'_> {
+    fn undo(&mut self, note: ResultNote) {
+        match note {
+            ResultNote::Value(key, Some(value)) => {
+                self.values.insert(key, value);
+            }
+            ResultNote::Value(key, None) => {
+                self.values.remove(&key);
+            }
+            ResultNote::Count(set_id, value, count) => {
+                let set = self.sorted_sets.entry(set_id).or_default();
+                set.remove(&value);
+                if let Some((value, count)) = count {
+                    set.insert(value, count);
+                }
+                if set.is_empty() {
+                    self.sorted_sets.remove(&set_id);
+                }
+            }
+            ResultNote::Sequence(sequence) => *self.sequence = sequence,
+            ResultNote::Cleared(values, sorted_sets) => {
+                *self.values = values;
+                *self.sorted_sets = sorted_sets;
+            }
+        }
+    }
 }
 
 impl Default for InMemoryResultIndex {
@@ -50,6 +100,67 @@ impl InMemoryResultIndex {
             values: Arc::new(RwLock::new(HashMap::new())),
             sorted_sets: Arc::new(RwLock::new(HashMap::new())),
             sequence: Arc::new(RwLock::new(ResultSequence::default())),
+            undo_notes: UndoNotes::new(),
+        }
+    }
+
+    pub(super) fn undo_notes(&self) -> &UndoNotes<ResultNote> {
+        &self.undo_notes
+    }
+
+    /// Every map, in a form that two moments can be compared by.
+    #[cfg(test)]
+    pub(super) async fn dump(&self) -> String {
+        use super::in_memory_session::tests::sorted;
+        format!(
+            "values {:#?}\nsets {:#?}\nsequence {:?}",
+            sorted(self.values.read().await.iter()),
+            sorted(self.sorted_sets.read().await.iter()),
+            self.sequence.read().await,
+        )
+    }
+
+    /// Holds a lock of the index as a reader of another task would.
+    #[cfg(test)]
+    pub(super) async fn hold(&self) -> impl Sized + '_ {
+        self.sorted_sets.read().await
+    }
+
+    /// Undoes the writes of the open session, now or before the next call.
+    pub(super) fn undo_session(&self) {
+        self.undo_notes.request_undo();
+        if let (Ok(values), Ok(sorted_sets), Ok(sequence)) = (
+            self.values.try_write(),
+            self.sorted_sets.try_write(),
+            self.sequence.try_write(),
+        ) {
+            self.apply_undo(ResultGuards {
+                values,
+                sorted_sets,
+                sequence,
+            });
+        }
+    }
+
+    /// Completes an undo that had to wait for a reader.
+    pub(super) async fn finish_undo(&self) {
+        if self.undo_notes.undo_is_pending() {
+            // Boxed, so that the locks take no room in the future of each call.
+            Box::pin(self.wait_and_undo()).await;
+        }
+    }
+
+    async fn wait_and_undo(&self) {
+        self.apply_undo(ResultGuards {
+            values: self.values.write().await,
+            sorted_sets: self.sorted_sets.write().await,
+            sequence: self.sequence.write().await,
+        });
+    }
+
+    fn apply_undo(&self, mut guards: ResultGuards<'_>) {
+        for note in self.undo_notes.take_pending() {
+            guards.undo(note);
         }
     }
 }
@@ -61,6 +172,7 @@ impl AccumulatorIndex for InMemoryResultIndex {
         key: &ResultKey,
         owner: &ResultOwner,
     ) -> Result<Option<ValueAccumulator>, IndexError> {
+        self.finish_undo().await;
         let data = self.values.read().await;
         let hash_key = get_hash_key(owner, key);
         match data.get(&hash_key) {
@@ -75,26 +187,32 @@ impl AccumulatorIndex for InMemoryResultIndex {
         owner: ResultOwner,
         value: Option<ValueAccumulator>,
     ) -> Result<(), IndexError> {
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let hash_key = get_hash_key(&owner, &key);
         let mut data = self.values.write().await;
-        match value {
-            None => {
-                data.remove(&hash_key);
-                Ok(())
-            }
-            Some(v) => {
-                data.insert(hash_key, v);
-                Ok(())
-            }
-        }
+        let replaced = match value {
+            None => data.remove(&hash_key),
+            Some(v) => data.insert(hash_key, v),
+        };
+        self.undo_notes
+            .record(|| ResultNote::Value(hash_key, replaced));
+        Ok(())
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        let mut data = self.values.write().await;
-        data.clear();
-
-        let mut data = self.sorted_sets.write().await;
-        data.clear();
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
+        let mut values = self.values.write().await;
+        let mut sorted_sets = self.sorted_sets.write().await;
+        self.undo_notes.record(|| {
+            ResultNote::Cleared(
+                std::mem::take(&mut *values),
+                std::mem::take(&mut *sorted_sets),
+            )
+        });
+        values.clear();
+        sorted_sets.clear();
 
         Ok(())
     }
@@ -115,6 +233,7 @@ impl LazySortedSetStore for InMemoryResultIndex {
         value: Option<ordered_float::OrderedFloat<f64>>,
     ) -> Result<Option<(ordered_float::OrderedFloat<f64>, isize)>, crate::interface::IndexError>
     {
+        self.finish_undo().await;
         let data = self.sorted_sets.read().await;
         match data.get(&set_id) {
             None => Ok(None),
@@ -136,6 +255,7 @@ impl LazySortedSetStore for InMemoryResultIndex {
         set_id: u64,
         value: ordered_float::OrderedFloat<f64>,
     ) -> Result<isize, IndexError> {
+        self.finish_undo().await;
         let data = self.sorted_sets.read().await;
         match data.get(&set_id) {
             None => Ok(0),
@@ -156,7 +276,16 @@ impl LazySortedSetStore for InMemoryResultIndex {
             return Ok(());
         }
 
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let mut data = self.sorted_sets.write().await;
+        self.undo_notes.record(|| {
+            let count = data
+                .get(&set_id)
+                .and_then(|set| set.get_key_value(&value))
+                .map(|(value, count)| (*value, *count));
+            ResultNote::Count(set_id, value, count)
+        });
         let set = data.entry(set_id).or_insert(BTreeMap::new());
 
         let entry = set
@@ -189,13 +318,18 @@ impl ResultSequenceCounter for InMemoryResultIndex {
         sequence: u64,
         source_change_id: &str,
     ) -> Result<(), IndexError> {
+        self.finish_undo().await;
+        self.undo_notes.may_write()?;
         let mut data = self.sequence.write().await;
+        self.undo_notes
+            .record(|| ResultNote::Sequence(data.clone()));
         data.sequence = sequence;
         data.source_change_id = Arc::from(source_change_id);
         Ok(())
     }
 
     async fn sequence(&self) -> Result<ResultSequence, IndexError> {
+        self.finish_undo().await;
         let data = self.sequence.read().await;
         Ok(data.clone())
     }

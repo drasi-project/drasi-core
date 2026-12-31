@@ -12,26 +12,41 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Public inspection contracts retained after the mutable ComponentGraph
-//! implementation was removed.
+//! The picture that `graph()` gives of a whole graph, at each step of its life.
 
-use crate::support::definition;
+use crate::support::{declared_id, definition, remove, scripted_instance::settle};
 
-use drasi_lib::{component_graph::RelationshipKind, graph::GraphEntityId, ComponentStatus};
+use drasi_lib::{
+    graph::LifecycleState,
+    status::{Graph, GraphComponent},
+    ComponentRole,
+};
 use std::time::Duration;
 use tokio::time::timeout;
+
+fn component<'a>(graph: &'a Graph, name: &str) -> Option<&'a GraphComponent> {
+    graph.components.iter().find(|it| it.name == name)
+}
+
+/// The names of the producers of `name`, and of its readers.
+fn beside<'a>(graph: &'a Graph, name: &str) -> (Vec<&'a str>, Vec<&'a str>) {
+    let all = graph.connections.iter();
+    let into = all.clone().filter(|it| it.to == name);
+    let out_of = all.filter(|it| it.from == name);
+    (
+        into.map(|it| it.from.as_str()).collect(),
+        out_of.map(|it| it.to.as_str()).collect(),
+    )
+}
 
 #[tokio::test]
 async fn graph_snapshots_follow_the_controller_without_a_mutable_shadow() {
     timeout(Duration::from_secs(10), async {
-        let application = definition::Application::default();
-        let core = application
-            .source(
-                definition::builder(
-                    r#"
+        let core = definition::builder(
+            r#"
 version: 1
 sources:
-  source: {kind: drasi.source/application}
+  source: {kind: test.source/scripted}
 continuousModels:
   query:
     kind: drasi.continuous-model/query
@@ -39,85 +54,27 @@ continuousModels:
     inputs: [source]
     config: {query: "MATCH (n:Item) RETURN n.name AS name"}
 "#,
-                ),
-                "source",
-            )
-            .with_id("inspection-contract")
-            .build()
-            .await
-            .unwrap();
+        )
+        .with_id("inspection-contract")
+        .build()
+        .await
+        .unwrap();
         let before = core.graph().await.unwrap();
-        assert_eq!(before.instance_id, "inspection-contract");
-        assert_eq!(
-            before
-                .get_entity(&GraphEntityId::Instance("inspection-contract".into()))
-                .unwrap()
-                .kind,
-            None
-        );
-        let absent =
-            drasi_core_types::ComponentName::try_new("absent").expect("fixture component name");
-        assert!(!before.contains_by_name(&absent));
-        assert!(before
-            .get_dependencies_by_name(&absent)
-            .is_none_or(|nodes| nodes.is_empty()));
-        assert!(before
-            .get_dependents_by_name(&absent)
-            .is_none_or(|nodes| nodes.is_empty()));
-        let query = core
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .unwrap();
-        query.wait_created().await.unwrap();
+        assert!(component(&before, "absent").is_none());
+        settle(&core).await.unwrap();
+        let query = declared_id(&core, "query").unwrap();
         core.start().await.unwrap();
-        query.wait_started().await.unwrap();
+        settle(&core).await.unwrap();
         let running = core.graph().await.unwrap();
-        assert_eq!(
-            running.get_component_by_id(query.id()).unwrap().status,
-            ComponentStatus::Running
-        );
+        let of_query = component(&running, "query").unwrap();
+        assert_eq!(of_query.id, query);
+        assert_eq!(of_query.state, LifecycleState::Running);
         assert_ne!(
-            before.get_component_by_id(query.id()).unwrap().status,
-            ComponentStatus::Running
+            component(&before, "query").unwrap().state,
+            LifecycleState::Running
         );
-        let query_name =
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name");
-        let source_name =
-            drasi_core_types::ComponentName::try_new("source").expect("fixture component name");
-        assert_eq!(
-            running
-                .get_dependencies_by_name(&query_name)
-                .unwrap()
-                .iter()
-                .map(|node| node.name.as_ref().unwrap().as_str())
-                .collect::<Vec<_>>(),
-            vec!["source"]
-        );
-        assert_eq!(
-            running
-                .get_dependents_by_name(&source_name)
-                .unwrap()
-                .iter()
-                .map(|node| node.name.as_ref().unwrap().as_str())
-                .collect::<Vec<_>>(),
-            vec!["query"]
-        );
-        let source_id = running
-            .get_component_by_name(&source_name)
-            .unwrap()
-            .id
-            .clone();
-        assert_eq!(
-            running
-                .get_neighbors(&source_id, &RelationshipKind::Feeds)
-                .len(),
-            1
-        );
-        let serialized = serde_json::to_value(&running).unwrap();
-        assert_eq!(serialized["instance_id"], "inspection-contract");
+        assert_eq!(beside(&running, "query"), (vec!["source"], vec![]));
+        assert_eq!(beside(&running, "source"), (vec![], vec!["query"]));
         // A removal is never refused for what a reader requires
         // (`graph_topology.qnt`, T3); its preview leaves the query waiting
         // and changes nothing.
@@ -131,18 +88,14 @@ continuousModels:
             .iter()
             .any(|cause| cause.component == "source"
                 && cause.holds_back.contains(&"query".to_owned())));
-        assert!(core.graph().await.unwrap().contains_by_name(&source_name));
-        crate::support::remove(&core, "query").await.unwrap();
-        assert!(!core.graph().await.unwrap().contains_by_name(&query_name));
+        assert_eq!(core.graph().await.unwrap(), running);
+        remove(&core, "query").await.unwrap();
+        let without_query = core.graph().await.unwrap();
+        assert!(component(&without_query, "query").is_none());
         assert!(core.component("query").await.is_err());
-        assert!(core
-            .graph()
-            .await
-            .unwrap()
-            .get_dependents_by_name(&source_name)
-            .is_none_or(|nodes| nodes.is_empty()));
-        crate::support::remove(&core, "source").await.unwrap();
-        assert!(!core.graph().await.unwrap().contains_by_name(&source_name));
+        assert_eq!(beside(&without_query, "source"), (vec![], vec![]));
+        remove(&core, "source").await.unwrap();
+        assert!(component(&core.graph().await.unwrap(), "source").is_none());
         assert!(core.remove_component("source").await.is_err());
         core.shutdown().await.result.unwrap();
     })
@@ -152,21 +105,18 @@ continuousModels:
 
 #[tokio::test]
 async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results() {
-    use std::collections::BTreeSet;
-
     timeout(Duration::from_secs(10), async {
-        let application = definition::Application::default();
-        let mut builder = definition::builder(
+        let core = definition::builder(
             r#"
 version: 1
 sources:
-  source-1: {kind: drasi.source/application}
-  source-2: {kind: drasi.source/application}
+  source-1: {kind: test.source/scripted}
+  source-2: {kind: test.source/scripted}
 continuousModels:
   query-1:
     kind: drasi.continuous-model/query
     bootstrap: none
-    inputs: [source-1, source-2]
+    inputs: [{from: source-1, toPort: one}, {from: source-2, toPort: two}]
     config: {query: "MATCH (n:Item) RETURN n.name AS name"}
   query-2:
     kind: drasi.continuous-model/query
@@ -174,123 +124,47 @@ continuousModels:
     inputs: [source-1]
     config: {query: "MATCH (n:Item) RETURN n"}
 reactions:
-  reaction-1: {kind: drasi.reaction/application, completion: accepted, inputs: [query-1, query-2]}
+  reaction-1: {kind: test.reaction/scripted, config: {inputs: [one, two]}, inputs: [{from: query-1, toPort: one}, {from: query-2, toPort: two}]}
 "#,
         )
-        .with_id("test-instance");
-        for source in ["source-1", "source-2"] {
-            builder = application.source(builder, source);
-        }
-        let core = application
-            .reaction(builder, "reaction-1")
-            .build()
-            .await
-            .unwrap();
-        for id in ["source-1", "source-2", "query-1", "query-2", "reaction-1"] {
-            core.graph_control()
-                .unwrap()
-                .component_handle_by_name(
-                    &drasi_core_types::ComponentName::try_new(id).expect("fixture component name"),
-                )
-                .unwrap()
-                .wait_created()
-                .await
-                .unwrap();
-        }
-        let snapshot = core.graph().await.unwrap();
-        assert_eq!(snapshot.instance_id, "test-instance");
-        assert_eq!(snapshot.nodes.len(), 6);
-        let kinds: BTreeSet<_> = snapshot
-            .nodes
+        .with_id("test-instance")
+        .build()
+        .await
+        .unwrap();
+        settle(&core).await.unwrap();
+        let graph = core.graph().await.unwrap();
+        let components: Vec<_> = graph
+            .components
             .iter()
-            .map(|node| {
-                let name = match &node.id {
-                    GraphEntityId::Instance(id) => id.as_str(),
-                    GraphEntityId::Component(_) => {
-                        node.name.as_ref().expect("component name").as_str()
-                    }
-                    other => panic!("unexpected inspection entity: {other:?}"),
-                };
-                format!(
-                    "{name}:{}:{}",
-                    node.role.map_or("instance", |role| role.as_str()),
-                    node.kind.as_deref().unwrap_or("none")
-                )
-            })
+            .map(|it| (it.name.as_str(), it.role, it.kind.as_deref().unwrap(), it.state))
             .collect();
+        let stopped = LifecycleState::Stopped;
+        let (source, model) = ("test.source/scripted", "drasi.continuous-model/query");
         assert_eq!(
-            kinds,
-            BTreeSet::from([
-                "test-instance:instance:none".into(),
-                "source-1:source:drasi.source/application".into(),
-                "source-2:source:drasi.source/application".into(),
-                "query-1:continuousModel:drasi.continuous-model/query".into(),
-                "query-2:continuousModel:drasi.continuous-model/query".into(),
-                "reaction-1:reaction:drasi.reaction/application".into(),
-            ])
+            components,
+            [
+                ("query-1", ComponentRole::ContinuousModel, model, stopped),
+                ("query-2", ComponentRole::ContinuousModel, model, stopped),
+                ("reaction-1", ComponentRole::Reaction, "test.reaction/scripted", stopped),
+                ("source-1", ComponentRole::Source, source, stopped),
+                ("source-2", ComponentRole::Source, source, stopped),
+            ]
         );
-        let label = |entity: &GraphEntityId| match entity {
-            GraphEntityId::Instance(id) => id.clone(),
-            GraphEntityId::Component(id) => snapshot
-                .get_component_by_id(id)
-                .and_then(|node| node.name.as_ref())
-                .map(ToString::to_string)
-                .unwrap_or_else(|| id.to_string()),
-            other => other.to_string(),
-        };
-        let edges: BTreeSet<_> = snapshot
-            .edges
+        let connections: Vec<_> = graph
+            .connections
             .iter()
-            .map(|edge| {
-                format!(
-                    "{}:{:?}:{}",
-                    label(&edge.from),
-                    edge.relationship,
-                    label(&edge.to)
-                )
-            })
+            .map(|it| (it.from.as_str(), it.to.as_str()))
             .collect();
-        let mut expected = BTreeSet::new();
-        for id in ["source-1", "source-2", "query-1", "query-2", "reaction-1"] {
-            let name =
-                drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
-            expected.insert(format!("test-instance:Owns:{id}"));
-            expected.insert(format!("{id}:OwnedBy:test-instance"));
-            assert_eq!(
-                snapshot.get_component_by_name(&name).unwrap().status,
-                ComponentStatus::Added
-            );
-        }
-        for (source, subscriber) in [
-            ("source-1", "query-1"),
-            ("source-2", "query-1"),
-            ("source-1", "query-2"),
-            ("query-1", "reaction-1"),
-            ("query-2", "reaction-1"),
-        ] {
-            expected.insert(format!("{source}:Feeds:{subscriber}"));
-            expected.insert(format!("{subscriber}:SubscribesTo:{source}"));
-        }
-        assert_eq!(snapshot.edges.len(), 20, "no duplicate edges");
-        assert_eq!(edges, expected);
-        let serialized = serde_json::to_value(&snapshot).unwrap();
-        let roundtrip: drasi_lib::component_graph::GraphSnapshot =
-            serde_json::from_value(serialized.clone()).unwrap();
-        assert_eq!(serde_json::to_value(roundtrip).unwrap(), serialized);
-        for id in ["source-1", "source-2"] {
-            let name =
-                drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
-            assert_eq!(
-                snapshot.get_component_by_name(&name).unwrap().metadata["autoStart"],
-                "true"
-            );
-        }
         assert_eq!(
-            snapshot
-                .get_component_by_name(&drasi_lib::ComponentName::try_new("query-1").unwrap())
-                .unwrap()
-                .metadata["query"],
-            "MATCH (n:Item) RETURN n.name AS name"
+            connections,
+            [
+                ("source-1", "query-1"),
+                ("source-2", "query-1"),
+                ("source-1", "query-2"),
+                ("query-1", "reaction-1"),
+                ("query-2", "reaction-1"),
+            ],
+            "no connection is there twice"
         );
 
         assert!(core.remove_component("test-instance").await.is_err());
@@ -312,25 +186,18 @@ reactions:
             );
         }
         assert_eq!(
-            serde_json::to_value(core.graph().await.unwrap()).unwrap(),
-            serialized,
-            "a refused removal and a preview cannot change membership, status, or relationships"
+            core.graph().await.unwrap(),
+            graph,
+            "a refused removal and a preview cannot change membership, state, or connections"
         );
-        crate::support::remove(&core, "reaction-1").await.unwrap();
-        for id in ["query-1", "query-2", "source-1", "source-2"] {
-            crate::support::remove(&core, id).await.unwrap();
+        for id in ["reaction-1", "query-1", "query-2", "source-1", "source-2"] {
+            remove(&core, id).await.unwrap();
         }
         let empty = core.graph().await.unwrap();
-        assert_eq!(empty.nodes.len(), 1);
-        assert_eq!(
-            empty.nodes[0].id,
-            GraphEntityId::Instance("test-instance".into())
-        );
-        assert!(empty.edges.is_empty());
-        assert_eq!(snapshot.nodes.len(), 6, "old snapshots remain detached");
-        assert_eq!(snapshot.edges.len(), 20);
+        assert!(empty.components.is_empty() && empty.connections.is_empty());
+        assert!(empty.resources.is_empty());
         core.shutdown().await.result.unwrap();
     })
     .await
-    .expect("main snapshot contract timed out");
+    .expect("full pipeline timed out");
 }

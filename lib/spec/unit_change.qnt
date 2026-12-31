@@ -31,10 +31,12 @@
 //   in between. The switch is the one step that `component_state` does not
 //   have: it makes a new object the object of a node without the states
 //   Disposing, Pending and Creating. It adds no state and no transition: a
-//   Failed component goes to Stopped or Blocked, which the table has. With
-//   this step every property of `component_state` still holds, with one
-//   addition to its table: a damaged object that comes back at a put-back
-//   (H3) leaves its component Failed, from Stopped or Blocked. A subscriber
+//   Failed component goes to Stopped or Blocked, and a component whose
+//   damaged object comes back at a put-back (H3) goes from Stopped or
+//   Blocked to Failed directly. The table has both. With this step every
+//   property of `component_state` still holds, but one that speaks of that
+//   model alone (`onlyAChangeOfAHostFailsAtRest`): here a component at rest
+//   becomes Failed only when its damaged object comes back. A subscriber
 //   of the component stays as it is through the switch, as through any stop
 //   and start of its producer.
 // - H3. The other object. After the switch the old object waits in the
@@ -43,7 +45,8 @@
 //   open all-or-nothing change it is kept until the change ends, also when
 //   a failure had damaged it. A damaged object that comes back at a put-back
 //   is the object of its component again, and the component is Failed as it
-//   was before the change. The object is never started again
+//   was before the change: it goes there directly, and no hook is called.
+//   The object is never started again
 //   (`component_state`, P3): a start request replaces it. Outside an open
 //   change a damaged object is not kept: it is disposed at the switch.
 // - H4. An all-or-nothing change. DrasiLib prepares the bundle
@@ -104,7 +107,8 @@
 // - A start and a stop of the instance. `component_state` has no stopped
 //   instance: a component that is to run starts by itself.
 // - An update in place that the object refuses in a best-effort change
-//   (`drasilib_unit`, rule U4).
+//   (`drasilib_unit`, rule U4). So the other way from rest to Failed, a
+//   component at rest that refuses a new setting, is not a step here.
 // - The configuration that a creation in progress uses, outside the
 //   preparation of a change (H4): an object that the graph builds has the
 //   accepted settings when the creation returns, also when a change was put
@@ -835,15 +839,14 @@ module unit_change {
   // no component.
   temporal onlyLifecycleSteps = always(lifecycleOrSwitch.orKeep(L::s))
 
-  // [H2, H3] Every change of a state is in the table of `component_state`,
-  // but one: a damaged object that comes back at a put-back leaves its
-  // component Failed, from Stopped or Blocked.
+  // [H2, H3] Every change of a state is in the table of `component_state`.
+  // A component at rest becomes Failed only when a put-back gives it its
+  // damaged object back.
   val everyChangeOfAStateIsInTheTable = COMPS.forall(c => or {
     L::s.before.get(c) == comp(c).state,
-    L::TRANSITIONS.contains((L::s.before.get(c), comp(c).state)),
     and {
-      Set(L::Stopped, L::Blocked).contains(L::s.before.get(c)), comp(c).state == L::Failed,
-      comp(c).damaged, u.checks.damagedIn.contains(c),
+      L::TRANSITIONS.contains((L::s.before.get(c), comp(c).state)),
+      L::failedAtRest(c) implies (comp(c).damaged and u.checks.damagedIn.contains(c)),
     },
   })
 
@@ -1120,6 +1123,11 @@ module unit_change {
   // A put-back gives a component its damaged object back, and the component
   // is Failed.
   val witnessNoDamagedObjectComesBack = u.checks.damagedIn == Set()
+  // The component goes to Failed directly, from Stopped and from Blocked.
+  val witnessNoFailedFromStopped =
+    not(COMPS.exists(c => L::failedAtRest(c) and L::s.before.get(c) == L::Stopped))
+  val witnessNoFailedFromBlocked =
+    not(COMPS.exists(c => L::failedAtRest(c) and L::s.before.get(c) == L::Blocked))
   // While a change is prepared, the graph builds a component of the change
   // by itself, from the settings from before the change, and the object then
   // has its update to take.
@@ -1199,6 +1207,7 @@ module unit_change_best_effort {
 // check: unit_change_all_or_nothing invariant witnessNoChangeAppliedBesideAnEarlierFailure violated -- witness
 // check: unit_change_all_or_nothing invariant witnessNoDamagedObjectKept violated -- witness: a switch of the open change replaces an object that a failure damaged, and the change keeps that object
 // check: unit_change_all_or_nothing invariant witnessNoDamagedObjectComesBack violated -- witness: the change is put back, the damaged object is the object of its component again, and the component is Failed
+// check: unit_change_all_or_nothing invariant witnessNoFailedFromStopped violated -- witness: the component whose damaged object comes back goes from Stopped to Failed
 // check: unit_change_all_or_nothing invariant witnessNoObjectBuiltWhileAChangeIsPrepared violated -- witness: the graph builds a component while its change is prepared, from the settings from before the change
 // check: unit_change_all_or_nothing temporal everyChangeEnds holds
 // check: unit_change_all_or_nothing temporal theGraphSettles holds
@@ -1368,5 +1377,21 @@ module unit_change_added_waits {
     N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
     VERSIONS = 1, FIRST = Map(0 -> 0, 1 -> 0), KINDS = Set("Recreate"),
     ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
+  ).*
+}
+
+// `big-orders` (1) reads `orders` (0). `big-orders` fails and its object is
+// damaged. A first definition removes `orders`. An all-or-nothing change then
+// gives `big-orders` a new object, which is Blocked, and its time limit puts
+// the change back: the damaged object comes back, and `big-orders` goes from
+// Blocked to Failed.
+// check: unit_change_damaged_blocked invariant theRulesOfAChangeHold holds
+// check: unit_change_damaged_blocked invariant theBoundHoldsNothingBack holds
+// check: unit_change_damaged_blocked invariant witnessNoFailedFromBlocked violated -- witness: the component whose damaged object comes back goes from Blocked to Failed
+module unit_change_damaged_blocked {
+  import unit_change(
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 0, MAX_REQUESTS = 7, MAX_FAULTS = 1,
+    VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
+    ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 2, MAX_REFUSALS = 0, HOST_REQUESTS = 0
   ).*
 }

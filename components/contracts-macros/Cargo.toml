@@ -1,0 +1,20 @@
+[package]
+rust-version.workspace = true
+name = "drasi-contracts-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The macros of the Drasi component contract: the settings of a component and the kind that it is given to DrasiLib under"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+proc-macro-crate = "3"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true

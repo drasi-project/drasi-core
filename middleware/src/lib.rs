@@ -19,7 +19,8 @@
 //! `jq`, `map`, `parseJson` (feature `parse_json`), `promote`, `relabel`,
 //! `unwind`);
 //! [`source_middleware_factories`] returns the factories this build enables.
-//! The query plugin registers them; DrasiLib itself has none.
+//! The query plugin registers them. The runner of a Computation Graph
+//! (`drasi-graph-runner`) has them too, as the transforms of a port.
 
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

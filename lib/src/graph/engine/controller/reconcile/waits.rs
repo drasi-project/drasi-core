@@ -16,63 +16,9 @@
 
 use super::*;
 
-pub(in crate::graph::engine::controller) async fn drive<T>(
-    graph: &Graph,
-    operations: &mut Operations,
-    controls: &PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    operation: impl Future<Output = GraphResult<T>>,
-) -> GraphResult<T> {
-    drive_with_deadline(
-        graph,
-        operations,
-        controls,
-        cancel,
-        graph.cleanup_timeout,
-        operation,
-    )
-    .await
-}
-
-pub(super) async fn drive_with_deadline<T>(
-    graph: &Graph,
-    operations: &mut Operations,
-    controls: &PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    deadline: std::time::Duration,
-    operation: impl Future<Output = GraphResult<T>>,
-) -> GraphResult<T> {
-    let operation = tokio::time::timeout(deadline, operation);
-    tokio::pin!(operation);
-    let metadata_changes = graph.metadata_changes.clone();
-    loop {
-        operations.advance_drains(graph, controls)?;
-        operations.advance_start(graph)?;
-        operations.advance_stop(graph)?;
-        let drain_timeout = operations.next_drain_deadline();
-        tokio::select! {
-            biased;
-            _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-            _ = drain_deadline(drain_timeout) => {},
-            completion = operations.drain_futures.next(), if !operations.drain_futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete_drain(graph, completion); }
-            }
-            completion = operations.control_futures.next(), if !operations.control_futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete_control(graph, completion); }
-            }
-            result = &mut operation => return result.map_err(|_| GraphError::ReconciliationTimeout)?,
-            completion = operations.futures.next(), if !operations.futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
-            }
-            _ = metadata_changes.notified() => crate::graph::engine::reaction_delivery::publish(graph),
-        }
-    }
-}
-
 pub(super) async fn drive_reconciliation<T>(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
     deadline: std::time::Duration,
@@ -80,92 +26,297 @@ pub(super) async fn drive_reconciliation<T>(
 ) -> GraphResult<T> {
     let operation = tokio::time::timeout(deadline, operation);
     tokio::pin!(operation);
-    let mut peers = graph.peers.subscribe();
-    let metadata_changes = graph.metadata_changes.clone();
     loop {
-        tokio::task::consume_budget().await;
-        operations.advance_additions(graph)?;
-        operations.advance_drains(graph, controls)?;
-        operations.advance_start(graph)?;
-        operations.advance_stop(graph)?;
-        begin_handle_requests(graph, operations, controls, cancel).await?;
-        let drain_timeout = operations.next_drain_deadline();
-        tokio::select! {
-            _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-            job = graph.tasks.resources.next(), if !graph.tasks.resources.is_empty() => {
-                if let Err(error) = crate::graph::engine::resource_tasks::complete(graph, &job) {
-                    log::debug!("Resource callback completed with a retained failure: {error}");
-                }
-                operations.dependencies_changed();
-            }
-            changed = peers.changed() => {
-                changed.map_err(|_| GraphError::ControllerClosed)?;
-            }
-            _ = drain_deadline(drain_timeout) => {},
-            completion = operations.drain_futures.next(), if !operations.drain_futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete_drain(graph, completion); }
-            }
-            completion = operations.control_futures.next(), if !operations.control_futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete_control(graph, completion); }
-            }
-            result = &mut operation => return result.map_err(|_| GraphError::ReconciliationTimeout)?,
-            completion = operations.futures.next(), if !operations.futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
-            }
-            result = operations.retirements.next(), if !operations.retirements.is_empty() => {
-                if let Some(result) = result {
-                    let completed = operations.complete_retirement(graph, result);
-                    if operations.retirements.is_empty() { operations.retiring.clear(); }
-                    completed?;
-                }
-            }
-            command = commands.recv() => {
-                handle_command(graph, operations, controls, cancel,
-                    command.ok_or(GraphError::ControllerClosed)?, commands).await?;
-            }
-            _ = metadata_changes.notified() => crate::graph::engine::reaction_delivery::publish(graph),
+        advance(graph, operations, cancel).await?;
+        let ended = takes_an_event(graph, operations, cancel, commands, &mut operation).await?;
+        if let Some(result) = ended {
+            return result.map_err(|_| GraphError::ReconciliationTimeout)?;
         }
     }
 }
 
-/// Waits for stops that failure propagation started on the affected
-/// components. They finish on their own, so a change requested while one
-/// is still releasing resources waits instead of being rejected.
-pub(in crate::graph::engine::controller) async fn settle_propagated_stops(
+/// Takes each step that the operations have now.
+async fn advance(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
+    cancel: &mut watch::Receiver<bool>,
+) -> GraphResult<()> {
+    tokio::task::consume_budget().await;
+    operations.advance_additions(graph)?;
+    operations.advance_drains(graph)?;
+    operations.advance_start(graph)?;
+    operations.advance_stop(graph)?;
+    operations.advance_switches(graph)?;
+    begin_handle_requests(graph, operations, cancel).await?;
+    Ok(())
+}
+
+/// Waits for the next event of the graph and takes it. Returns what `other` gives when that
+/// comes first.
+async fn takes_an_event<T>(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    other: impl Future<Output = T>,
+) -> GraphResult<Option<T>> {
+    let metadata_changes = graph.metadata_changes.clone();
+    let drain_timeout = operations.next_deadline();
+    tokio::select! {
+        _ = cancelled(cancel) => return Err(GraphError::Cancelled),
+        job = graph.tasks.resources.next(), if !graph.tasks.resources.is_empty() => {
+            if let Err(error) = crate::graph::engine::resource_tasks::complete(graph, &job) {
+                log::debug!("Resource callback completed with a retained failure: {error}");
+            }
+            operations.dependencies_changed();
+        }
+        _ = drain_deadline(drain_timeout) => {},
+        result = other => return Ok(Some(result)),
+        completion = operations.futures.next(), if !operations.futures.is_empty() => {
+            if let Some(completion) = completion { operations.complete(graph, completion)?; }
+        }
+        result = operations.retirements.next(), if !operations.retirements.is_empty() => {
+            if let Some(result) = result {
+                let completed = operations.complete_retirement(graph, result);
+                if operations.retirements.is_empty() { operations.retiring.clear(); }
+                completed?;
+            }
+        }
+        command = commands.recv() => {
+            handle_command(graph, operations, cancel,
+                command.ok_or(GraphError::ControllerClosed)?, commands).await?;
+        }
+        _ = metadata_changes.notified() => super::super::publish_changes(graph),
+    }
+    Ok(None)
+}
+
+/// Waits for the stops that a failure of the affected components leads to. They finish on
+/// their own, so a change requested while one is still releasing resources waits instead of
+/// being rejected.
+pub(in crate::graph::engine::controller) async fn settle_failure_stops(
+    graph: &mut Graph,
+    operations: &mut Operations,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
     affected: &BTreeSet<usize>,
 ) -> GraphResult<()> {
-    let deadline = tokio::time::Instant::now() + graph.cleanup_timeout;
-    let mut observed = graph.observed.subscribe();
-    while !operations.propagated_stop.is_disjoint(affected) {
-        observed.borrow_and_update();
-        drive_reconciliation(
-            graph,
-            operations,
-            controls,
-            cancel,
-            commands,
-            deadline.saturating_duration_since(tokio::time::Instant::now()),
-            async {
-                observed
-                    .changed()
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)
-            },
-        )
-        .await?;
+    let limit = limit_of_an_operation(graph);
+    settle_stops(
+        graph,
+        operations,
+        cancel,
+        commands,
+        limit,
+        |_, operations| {
+            !operations.failure_stop.is_disjoint(affected)
+                || !operations.stop_again.is_disjoint(affected)
+        },
+    )
+    .await
+}
+
+/// Waits for each operation that a change with this `preview` meets: a hook that runs, a stop,
+/// an exchange that has begun, and the task of a resource of the change. A step of the model
+/// is whole, so what is requested in such a step comes after it (`requestRemove` and
+/// `updateDue` in `spec/unit_change.qnt`). Returns whether there was one: the graph can be
+/// another one then.
+///
+/// The change cuts the build of a component that it removes or replaces. A component that gets
+/// a newer object beside the one that it has waits for nothing.
+pub(in crate::graph::engine::controller) async fn settle_operations(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    preview: &ReconciliationPreview,
+) -> GraphResult<bool> {
+    let goes_on = |graph: &Graph, operations: &Operations| {
+        let touched = [
+            &preview.pause,
+            &preview.replace,
+            &preview.update,
+            &preview.remove,
+            &preview.restart,
+        ];
+        let touched = indices(graph, touched.into_iter().flatten());
+        let kept = preview.retained_initial_creations(graph, operations);
+        let builds_on = [&preview.replace, &preview.remove, &kept];
+        let builds_on = indices(graph, builds_on.into_iter().flatten());
+        let mut resources = preview.resources.iter().chain(&preview.remove_resources);
+        operations.conflicts(&touched, true)
+            || is_under_way(operations, &touched, &builds_on)
+            || resources.any(|id| graph.tasks.resources.contains(id))
+    };
+    if !goes_on(graph, operations) {
+        return Ok(false);
+    }
+    let limit = limit_of_an_operation(graph);
+    settle_stops(graph, operations, cancel, commands, limit, goes_on).await?;
+    Ok(true)
+}
+
+/// Waits until no hook runs or is due for the components `members` of the change that is
+/// carried out. One can have failed since [`settle_operations`], and its `stop` comes then.
+pub(super) async fn settle_members(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    members: &BTreeSet<usize>,
+) -> GraphResult<()> {
+    let limit = limit_of_an_operation(graph);
+    settle_stops(
+        graph,
+        operations,
+        cancel,
+        commands,
+        limit,
+        |_, operations| {
+            operations.conflicts_with_groups(members)
+                || is_under_way(operations, members, &BTreeSet::new())
+        },
+    )
+    .await
+}
+
+pub(super) fn indices<'a>(
+    graph: &Graph,
+    ids: impl Iterator<Item = &'a ComponentId>,
+) -> BTreeSet<usize> {
+    ids.filter_map(|id| graph.ids.get(id).copied()).collect()
+}
+
+/// Whether a hook runs or is due for one of `members`, apart from the build of those in
+/// `builds_on`. A `stop` that failed and that nobody calls again is not due.
+fn is_under_way(
+    operations: &Operations,
+    members: &BTreeSet<usize>,
+    builds_on: &BTreeSet<usize>,
+) -> bool {
+    !operations.failure_stop.is_disjoint(members)
+        || !operations.stop_again.is_disjoint(members)
+        || members.iter().any(|index| {
+            let active = operations.active.get(index);
+            active.is_some_and(|active| match active.operation {
+                Operation::Process => false,
+                Operation::Create => !builds_on.contains(index),
+                _ => true,
+            })
+        })
+}
+
+/// Each hook has its own limit. The longest way of a component is a build or a start that
+/// fails and a drain, and the `stop` after it.
+fn limit_of_an_operation(graph: &Graph) -> std::time::Duration {
+    let begins = graph
+        .activation_timeout
+        .max(graph.construction_timeout)
+        .max(graph.resource_construction_timeout);
+    begins.saturating_add(graph.cleanup_timeout.saturating_mul(2))
+}
+
+async fn settle_stops(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    limit: std::time::Duration,
+    goes_on: impl Fn(&Graph, &Operations) -> bool,
+) -> GraphResult<()> {
+    let limit = tokio::time::sleep(limit);
+    tokio::pin!(limit);
+    while goes_on(graph, operations) {
+        advance(graph, operations, cancel).await?;
+        if !goes_on(graph, operations) {
+            break;
+        }
+        let ended = takes_an_event(graph, operations, cancel, commands, &mut limit).await?;
+        if ended.is_some() {
+            return Err(GraphError::ReconciliationTimeout);
+        }
     }
     Ok(())
+}
+
+/// Calls the `stop` hook again of each component of `desired` whose last call failed and can
+/// pass, or for which a retry was requested, and waits for it. The graph's own calls count
+/// against the same limit as its other retries (`spec/component_state.qnt`, P8). Returns
+/// those components.
+pub(in crate::graph::engine::controller) async fn stop_again(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    desired: &DesiredTopology,
+) -> GraphResult<BTreeSet<ComponentId>> {
+    let observed = graph.observed();
+    let mut due = BTreeMap::new();
+    for component in &desired.components {
+        let id = component.descriptor.id();
+        let Some(node) = observed.components.get(id).filter(|node| {
+            node.state() == crate::graph::LifecycleState::Stopping && node.clean_up_failed()
+        }) else {
+            continue;
+        };
+        let asked = graph.retry_requests.lock_recover().remove(id);
+        if asked || observed.retries_by_itself(node) {
+            due.insert(id.clone(), if asked { 0 } else { node.retries + 1 });
+        }
+    }
+    if due.is_empty() {
+        // A stop request can have been the next call of a `stop` that had failed.
+        after_the_stops(graph, desired);
+        return Ok(BTreeSet::new());
+    }
+    let affected: BTreeSet<_> = due
+        .keys()
+        .filter_map(|id| graph.ids.get(id).copied())
+        .collect();
+    for (id, retries) in &due {
+        if let Some(&index) = graph.ids.get(id) {
+            operations.retries_the_start(graph, index);
+            operations.calls_the_clean_up_again(graph, index, *retries);
+        }
+        graph.retry_times.insert(id.clone(), Utc::now());
+    }
+    operations.stop_again.extend(&affected);
+    settle_failure_stops(graph, operations, cancel, commands, &affected).await?;
+    after_the_stops(graph, desired);
+    Ok(due.into_keys().collect())
+}
+
+/// The graph can have changed while the `stop` of a component had failed.
+fn after_the_stops(graph: &mut Graph, desired: &DesiredTopology) {
+    kept::connects_after_a_stop(graph);
+    for component in &desired.components {
+        blocks_at_rest(graph, component.descriptor.id());
+    }
+}
+
+/// A component whose `stop` returned is Blocked when a part that it needs has left the graph
+/// meanwhile (P5).
+fn blocks_at_rest(graph: &Graph, id: &ComponentId) {
+    let observed = graph.observed();
+    let rests = observed.components.get(id).is_some_and(|node| {
+        node.state() == crate::graph::LifecycleState::Stopped && node.failure.is_none()
+    });
+    if !rests {
+        return;
+    }
+    let waits = binding_waits(graph, id);
+    if !waits.is_empty() {
+        update(graph, |state| {
+            if let Some(node) = state.components.get_mut(id) {
+                node.waiting_for = waits;
+            }
+        });
+    }
 }
 
 pub(super) async fn settle_retirements(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
 ) -> Vec<GraphResult<()>> {
@@ -176,7 +327,6 @@ pub(super) async fn settle_retirements(
         let result = drive_reconciliation(
             graph,
             operations,
-            controls,
             cancel,
             commands,
             deadline.saturating_duration_since(tokio::time::Instant::now()),
@@ -204,165 +354,66 @@ pub(super) async fn settle_retirements(
     outcomes
 }
 
+/// Waits until the component has paused, or has failed instead.
+fn pause_ends(graph: &Graph, id: &ComponentId) -> impl Future<Output = GraphResult<()>> {
+    let id = id.clone();
+    let mut observed = graph.observed.subscribe();
+    async move {
+        let state = observed
+            .wait_for(|state| state.components[&id].lifecycle != ComponentLifecycle::Quiescing)
+            .await
+            .map_err(|_| GraphError::ControllerClosed)?;
+        match &state.components[&id].failure {
+            Some(failure) => Err(GraphError::Reported {
+                cause: failure.cause.clone(),
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
 pub(super) async fn pause_reconciliation(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
     index: usize,
     temporary: bool,
 ) -> GraphResult<()> {
-    let Some(active) = operations.active.get(&index) else {
+    // It can have failed since the change began, or a start of the graph's own goes on.
+    let member = BTreeSet::from([index]);
+    settle_members(graph, operations, cancel, commands, &member).await?;
+    if !operations.active.contains_key(&index) {
         return Ok(());
-    };
-    if active.operation != Operation::Process {
-        return Err(GraphError::OperationInProgress);
     }
-    operations.pause_for_drain(graph, index, temporary);
+    let ask = if temporary {
+        Ask::Pause
+    } else {
+        Ask::Stop(StopMode::Drain)
+    };
+    operations.pause_for_drain(graph, index, ask);
     let id = graph.nodes[index].descriptor.id().clone();
-    let mut observed = graph.observed.subscribe();
-    let result = drive_reconciliation(
-        graph,
-        operations,
-        controls,
-        cancel,
-        commands,
-        graph.cleanup_timeout,
-        async move {
-            let state = observed
-                .wait_for(|state| state.components[&id].lifecycle != ComponentLifecycle::Quiescing)
-                .await
-                .map_err(|_| GraphError::ControllerClosed)?;
-            match &state.components[&id].failure {
-                Some(failure) => Err(GraphError::Reported {
-                    cause: failure.cause.clone(),
-                }),
-                None => Ok(()),
-            }
-        },
-    )
-    .await;
+    let limit = graph.cleanup_timeout;
+    let ended = pause_ends(graph, &id);
+    let mut result = drive_reconciliation(graph, operations, cancel, commands, limit, ended).await;
+    if matches!(result, Err(GraphError::ReconciliationTimeout))
+        && !temporary
+        && graph.data_flow.has(&id)
+    {
+        // A drain that reaches its limit ends with an abort, and the change goes on. The
+        // step that was cut comes again when the next object goes on with the data.
+        operations.pause_for_drain(graph, index, Ask::Stop(StopMode::Abort));
+        let ended = pause_ends(graph, &id);
+        result = drive_reconciliation(graph, operations, cancel, commands, limit, ended).await;
+    }
+    if matches!(result, Err(GraphError::Reported { .. })) {
+        // It failed instead. When its `stop` has returned it rests, and the change goes on.
+        return settle_members(graph, operations, cancel, commands, &member).await;
+    }
     if result.is_err() {
-        operations.resume_quiescing(graph, &BTreeSet::from([index]));
+        operations.resume_quiescing(&member);
     }
     result
-}
-
-#[cfg(test)]
-pub(in crate::graph::engine::controller) async fn quiesce(
-    graph: &Graph,
-    operations: &mut Operations,
-    controls: &PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    selected: BTreeSet<usize>,
-) -> GraphResult<Vec<ComponentId>> {
-    if operations.conflicts(&selected, false)
-        || selected.iter().any(|index| {
-            operations
-                .active
-                .get(index)
-                .is_some_and(|active| active.operation != Operation::Process)
-        })
-    {
-        return Err(GraphError::OperationInProgress);
-    }
-    let ids: BTreeSet<_> = selected
-        .iter()
-        .map(|index| graph.nodes[*index].descriptor.id().clone())
-        .collect();
-    let result = async {
-        for &index in &graph.order {
-            if !selected.contains(&index) {
-                continue;
-            }
-            for (&edge_index, edge) in &graph.edges {
-                let from = graph.ids[&edge.definition.from.component];
-                if &edge.definition.to.component != graph.nodes[index].descriptor.id()
-                    || !selected.contains(&from)
-                    || operations.invalidated_bindings.contains(&edge_index)
-                {
-                    continue;
-                }
-                let progress = graph.components[from]
-                    .take()?
-                    .outputs
-                    .iter()
-                    .find(|output| output.edge == edge_index)
-                    .map(|output| output.progress.clone());
-                if let Some(progress) = progress {
-                    let control =
-                        controls.0.get(&edge_index).cloned().ok_or_else(|| {
-                            GraphError::internal("bound edge has no drain control")
-                        })?;
-                    drive(graph, operations, controls, cancel, async {
-                        progress.drained(edge_index, control.as_ref()).await
-                    })
-                    .await?;
-                }
-            }
-            pause(graph, operations, controls, cancel, index).await?;
-        }
-        Ok::<_, GraphError>(())
-    }
-    .await;
-    if let Err(error) = result {
-        if !matches!(error, GraphError::Cancelled) {
-            if let Err(resume_error) = resume(graph, operations, &ids) {
-                return Err(GraphError::Cleanup {
-                    primary: Some(Box::new(error)),
-                    errors: vec![resume_error],
-                });
-            }
-        }
-        return Err(error);
-    }
-    Ok(ids.into_iter().collect())
-}
-
-#[cfg(test)]
-pub(super) async fn pause(
-    graph: &Graph,
-    operations: &mut Operations,
-    controls: &PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    index: usize,
-) -> GraphResult<()> {
-    if let Some(active) = operations.active.get(&index) {
-        if active.operation != Operation::Process {
-            return Err(GraphError::OperationInProgress);
-        }
-        operations.quiescing.insert(index);
-        active.quiesce.send_replace(true);
-        update(graph, |state| {
-            state
-                .components
-                .get_mut(graph.nodes[index].descriptor.id())
-                .expect("component")
-                .lifecycle = ComponentLifecycle::Quiescing
-        });
-        let deadline = tokio::time::sleep(graph.cleanup_timeout);
-        tokio::pin!(deadline);
-        let metadata_changes = graph.metadata_changes.clone();
-        while operations.active.contains_key(&index) {
-            tokio::select! {
-                biased;
-                _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-                completion = operations.control_futures.next(), if !operations.control_futures.is_empty() => {
-                    if let Some(completion) = completion { operations.complete_control(graph, completion); }
-                }
-                _ = &mut deadline => {
-                    operations.resume_quiescing(graph, &BTreeSet::from([index]));
-                    return Err(GraphError::ReconciliationTimeout);
-                }
-                completion = operations.futures.next() => {
-                    if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
-                }
-                _ = metadata_changes.notified() => crate::graph::engine::reaction_delivery::publish(graph),
-            }
-        }
-    }
-    Ok(())
 }
 
 pub(in crate::graph::engine::controller) fn resume(
@@ -385,11 +436,6 @@ pub(in crate::graph::engine::controller) fn resume(
             )
             && binding_dependencies(graph, id).is_empty()
             && !awaits(graph, id)
-            && !operations.invalidated_bindings.iter().any(|edge| {
-                graph.edges.get(edge).is_some_and(|edge| {
-                    &edge.definition.from.component == id || &edge.definition.to.component == id
-                })
-            })
             && !operations.exhausted.contains(&index)
         {
             operations.paused.remove(&index);
@@ -448,23 +494,16 @@ pub(in crate::graph::engine::controller) fn resume(
 pub(super) async fn stop_instance(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     index: usize,
     retirement: Option<super::super::Retirement>,
+    is_retried: bool,
     commands: &mut CommandReceiver,
 ) -> GraphResult<()> {
     let delete_owned_resources =
         retirement.is_some_and(|retirement| retirement.intent == crate::graph::StateIntent::Erase);
     let dispose = retirement.is_some();
     let slot = graph.components[index].clone();
-    if operations
-        .peer_controls
-        .get(&index)
-        .is_some_and(|control| control.generation() == slot.generation)
-    {
-        graph.peers.reset_ready(&slot.id, slot.generation)?;
-    }
     let needs_disposal = {
         let lease = slot.take()?;
         dispose && lease.component.is_constructed() && !lease.disposed
@@ -479,24 +518,28 @@ pub(super) async fn stop_instance(
                 && node.lifecycle == ComponentLifecycle::Failed
         };
         if let Some(retirement) = retirement {
+            // An object that is gone left the data for the next one, which begins again.
+            let kept = retirement.loses_data.then(|| slot.take());
+            let kept = kept.transpose()?.and_then(|mut lease| lease.kept.take());
+            let link = graph.data_flow.link(&slot.id);
+            if let Some(link) = link.filter(|_| retirement.loses_data) {
+                link.loses_its_data(kept).await?;
+            }
             let built =
                 graph.observed().components[&slot.id].realization != RealizationState::Pending;
             if built || retirement.reason == crate::graph::DisposeReason::Removal {
                 super::super::publish_disposing(graph, &slot.id);
             }
-        } else if failed {
-            // The component failed and its stop ran then: this stop only
-            // acknowledges the failure, as a stop request does, so that a
-            // restart can start the object again.
+        } else if failed && is_retried {
+            // The component failed and its stop ran then: the retry only
+            // acknowledges the failure, so that the object can start again. Without a
+            // retry it stays Failed (`settle` in `spec/component_state.qnt`).
+            operations.retries_the_start(graph, index);
             super::super::stop::acknowledge_stop(graph, &slot.id);
         }
-        return Ok(());
+        return discard_staged(graph, operations, cancel, index, retirement, commands).await;
     }
-    if delete_owned_resources {
-        if let Some(cause) = slot.damage() {
-            return Err(GraphError::Reported { cause });
-        }
-    }
+    count_clean_up(graph, operations, index);
     operations.launch_cleanup(
         graph,
         index,
@@ -516,51 +559,51 @@ pub(super) async fn stop_instance(
     drive_reconciliation(
         graph,
         operations,
-        controls,
         cancel,
         commands,
         graph.cleanup_timeout,
         async { response.await.map_err(|_| GraphError::ControllerClosed)? },
     )
-    .await
+    .await?;
+    if retirement.is_some_and(|it| it.reason == crate::graph::DisposeReason::Removal) {
+        // The clean-up of a failed creation was still to be done: the
+        // component leaves the graph from Disposing, as every other.
+        super::super::publish_disposing(graph, &slot.id);
+    }
+    discard_staged(graph, operations, cancel, index, retirement, commands).await
 }
 
-pub(super) async fn pause_control(
+/// Disposes the staged object of a component that leaves its node, after the active one,
+/// which has the data. A component that only stops keeps it.
+pub(super) async fn discard_staged(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     index: usize,
+    retirement: Option<super::super::Retirement>,
     commands: &mut CommandReceiver,
 ) -> GraphResult<()> {
-    operations.control_quiescing.insert(index);
-    if let Some(abort) = operations.control_aborts.get(&index) {
-        abort.abort();
+    let Some(retirement) = retirement.filter(|_| graph.components[index].staged.is_taken()) else {
+        return Ok(());
+    };
+    let answered = operations.discard(graph, index, retirement.reason);
+    let limit = graph.cleanup_timeout;
+    let discarded = async { answered.await.map_err(|_| GraphError::ControllerClosed)? };
+    drive_reconciliation(graph, operations, cancel, commands, limit, discarded).await
+}
+
+/// Counts another call of a `stop` or a `dispose` that failed: the graph's own retries have a limit, and a
+/// request starts the count again (`spec/component_state.qnt`, P8).
+fn count_clean_up(graph: &Graph, operations: &Operations, index: usize) {
+    let id = graph.nodes[index].descriptor.id();
+    let observed = graph.observed();
+    if let Some(node) = observed
+        .components
+        .get(id)
+        .filter(|it| it.clean_up_failed())
+    {
+        let asked = graph.retry_requests.lock_recover().remove(id);
+        let retries = if asked { 0 } else { node.retries + 1 };
+        operations.calls_the_clean_up_again(graph, index, retries);
     }
-    let deadline = tokio::time::sleep(graph.cleanup_timeout);
-    tokio::pin!(deadline);
-    let metadata_changes = graph.metadata_changes.clone();
-    while operations.control_aborts.contains_key(&index) {
-        operations.advance_drains(graph, controls)?;
-        operations.advance_start(graph)?;
-        operations.advance_stop(graph)?;
-        begin_handle_requests(graph, operations, controls, cancel).await?;
-        tokio::select! {
-            biased;
-            _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-            _ = &mut deadline => return Err(GraphError::ReconciliationTimeout),
-            completion = operations.control_futures.next(), if !operations.control_futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete_control(graph, completion); }
-            }
-            completion = operations.futures.next(), if !operations.futures.is_empty() => {
-                if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
-            }
-            command = commands.recv() => {
-                handle_command(graph, operations, controls, cancel,
-                    command.ok_or(GraphError::ControllerClosed)?, commands).await?;
-            }
-            _ = metadata_changes.notified() => crate::graph::engine::reaction_delivery::publish(graph),
-        }
-    }
-    Ok(())
 }

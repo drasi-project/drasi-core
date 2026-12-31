@@ -23,6 +23,7 @@ pub(in crate::graph::engine) fn initial_observations(
     let now = Utc::now();
     ObservedGraph {
         retry_limit,
+        instance_runs: true,
         revision: snapshot.revision,
         run_epoch: 0,
         components: snapshot
@@ -45,7 +46,7 @@ pub(in crate::graph::engine) fn initial_observations(
                         deferred: false,
                         exhausted: false,
                         started: false,
-                        lifecycle_requested: false,
+                        to_run: starts_automatically(snapshot, node.descriptor.id()),
                         skipped_inputs: 0,
                         retries: 0,
                         transition_time: now,
@@ -78,6 +79,7 @@ pub(in crate::graph::engine) fn initial_observations(
             })
             .collect(),
         deployment: None,
+        retirement_failures: Vec::new(),
         startup: None,
         resources: snapshot
             .resources
@@ -114,7 +116,7 @@ fn restart_retry_counts(graph: &Graph, observed: &mut ObservedGraph) {
                     .timestamp
                     .signed_duration_since(*retried)
                     .to_std()
-                    .is_ok_and(|elapsed| elapsed >= graph.retry_reset_after)
+                    .is_ok_and(|elapsed| elapsed >= crate::graph::DEFAULT_RETRY_RESET_AFTER)
             });
         if ran_without_failure {
             node.retries = 0;
@@ -150,11 +152,14 @@ pub(in crate::graph::engine) fn reset_retries(graph: &mut Graph, selected: &BTre
 }
 
 pub(in crate::graph::engine) fn update(graph: &Graph, change: impl FnOnce(&mut ObservedGraph)) {
+    let before = graph.observed();
     graph.observed.send_modify(|snapshot| {
         let snapshot = Arc::make_mut(snapshot);
         change(snapshot);
         restart_retry_counts(graph, snapshot);
     });
+    component_log::of_the_flow(graph);
+    component_log::of_a_change(graph, &before, &graph.observed());
     super::super::registry::publish(graph);
     graph
         .inspector
@@ -290,7 +295,9 @@ pub(in crate::graph::engine) fn mark_cleanup_required(
 ///
 /// A unit test that needs a component in a given state calls this in place of
 /// a write of the state by hand, so that it publishes only changes that the
-/// model has (`spec/component_state.qnt`).
+/// model has (`spec/component_state.qnt`). From Stopped or Blocked the shortest path to
+/// Failed is the direct one, of a component that fails at rest (P3): for one that failed
+/// while it ran, publish Stopping first.
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 pub(in crate::graph::engine) fn publish_state(
@@ -355,14 +362,16 @@ pub(in crate::graph::engine) fn failure(
     error: GraphError,
     phase: FailurePhase,
 ) -> ComponentFailure {
-    let phase = match error.underlying() {
-        GraphError::Incompatible { phase, .. } => *phase,
-        _ => phase,
-    };
     ComponentFailure {
         phase,
         disposition: error.failure_disposition(),
         cause: Arc::new(error),
         timestamp: Utc::now(),
     }
+}
+
+/// Publishes what the components and the data flow say of themselves since the last time.
+pub(super) fn publish_changes(graph: &Graph) {
+    super::log_the_flow(graph);
+    super::super::registry::publish(graph);
 }

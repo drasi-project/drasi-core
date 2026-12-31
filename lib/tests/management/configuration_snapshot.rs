@@ -12,561 +12,186 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::support::graph_fixtures as graph_support;
-use drasi_lib::test_support::lifecycle_contexts;
+use super::configuration_batch_identity::identity_kind;
+use super::new_data_path::{builder, settle};
+use super::real_query;
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
+use crate::support::{definition::host_resources, SOURCE};
 
-use async_trait::async_trait;
-use drasi_lib::{graph::*, DrasiLib};
-use graph_support::component as id;
-use serde_json::json;
-use std::{
-    collections::BTreeMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+use drasi_contracts::contract::{Change, Error};
+use drasi_lib::{
+    definition::{ExportOptions, GraphDefinitionExt},
+    graph::*,
 };
-use tokio::sync::Notify;
+use drasi_scripted_components::{Hook, Scripts};
+use std::{collections::BTreeMap, sync::Arc};
 
-struct Configured {
-    descriptor: ComponentDescriptor,
-    setting: String,
-    reads: Arc<AtomicUsize>,
-    entered: Arc<Notify>,
+/// The source `configured` with this config.
+fn configured(config: &str) -> String {
+    format!("version: 1\nsources:\n  configured: {{ kind: {SOURCE}, config: {config} }}")
 }
 
-impl Configured {
-    fn new(id: ComponentId, setting: &str) -> Self {
-        Self {
-            descriptor: ComponentDescriptor::try_new(id, vec![]).expect("descriptor"),
-            setting: setting.into(),
-            reads: Arc::new(AtomicUsize::new(0)),
-            entered: Arc::new(Notify::new()),
-        }
-    }
+/// The desired graph as it is now.
+fn desired(control: &GraphControl) -> DesiredTopology {
+    let snapshot = control.desired_snapshot();
+    snapshot
+        .select(GraphSelection::All)
+        .expect("the whole graph")
 }
 
-#[async_trait]
-impl Component for Configured {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(json!({"setting": self.setting}))
-    }
-    fn management(&self) -> Option<&dyn drasi_lib::graph::ComponentManagement> {
-        Some(self)
-    }
-    fn management_mut(&mut self) -> Option<&mut dyn drasi_lib::graph::ComponentManagement> {
-        Some(self)
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-/// The configured service takes every change in place.
-struct InPlace;
-
-impl InPlace {
-    fn answer(
-        &self,
-        _current: &ComponentSpecification,
-        _proposed: &ComponentSpecification,
-    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
-        Ok(Some(drasi_lib::graph::Assessment::supported(
-            drasi_lib::graph::UpdateBoundary::Pause,
-            ComponentUpdateData::Preserve,
-        )))
+/// The settings of `configured` in a desired graph. An object of the contract does not show
+/// its settings: they are read in the recipe that it is built from.
+fn settings(desired: &DesiredTopology) -> BTreeMap<Arc<str>, ConfigurationValue> {
+    match &desired.components[0].construction {
+        ComponentConstruction::Factory(recipe) => recipe.configuration.clone(),
+        external => panic!("the graph builds `configured`: {external:?}"),
     }
 }
 
-impl drasi_lib::graph::LiveAssessor for InPlace {
-    fn assess(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<drasi_lib::graph::LiveAnswer> {
-        Ok(drasi_lib::graph::LiveAnswer::Assessed(
-            self.answer(current, proposed)?,
-        ))
-    }
-}
-
-#[async_trait]
-impl drasi_lib::graph::ComponentManagement for Configured {
-    fn assess(
-        &self,
-        current: &ComponentSpecification,
-        proposed: &ComponentSpecification,
-    ) -> anyhow::Result<Option<drasi_lib::graph::Assessment>> {
-        InPlace.answer(current, proposed)
-    }
-    fn live_assessor(&self) -> Option<Arc<dyn drasi_lib::graph::LiveAssessor>> {
-        Some(Arc::new(InPlace))
-    }
-    async fn apply(
-        &mut self,
-        _apply: &drasi_lib::graph::ApplyContext,
-        context: ComponentUpdateContext,
-    ) -> std::result::Result<(), drasi_lib::graph::ApplyError> {
-        assert_eq!(
-            context.plan,
-            ComponentUpdatePlan {
-                mode: ComponentUpdateMode::InPlace,
-                data: ComponentUpdateData::Preserve,
-            }
-        );
-        assert_eq!(context.current.descriptor.id(), self.descriptor.id());
-        assert_eq!(&context.proposed.component_id, self.descriptor.id());
-        assert!(!context.operation_id.is_empty());
-        self.setting = context.proposed.configuration()["setting"]
-            .as_str()
-            .expect("validated string")
-            .to_owned();
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Service for Configured {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        self.entered.notify_one();
-        std::future::pending().await
-    }
-}
-
-fn values(snapshot: &GraphConfigurationSnapshot, id: &ComponentId) -> serde_json::Value {
-    let CapturedComponentConfiguration::Available { values } = &snapshot.configurations[id] else {
-        panic!("configuration must be available for {id}");
-    };
-    values.clone()
-}
-
-struct Factory {
-    descriptor: FactoryDescriptor,
-    fail: bool,
-    reads: Arc<AtomicUsize>,
-    entered: Arc<Notify>,
-}
-
-impl Factory {
-    fn new(fail: bool) -> Self {
-        Self {
-            descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test.service/configuration", "1")
-                    .expect("implementation"),
-                role: ComponentRole::Service,
-                configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([(
-                        "setting".into(),
-                        ConfigurationField {
-                            constraint: None,
-                            value_type: ConfigurationType::String,
-                            required: true,
-                            secret: false,
-                        },
-                    )]),
-                    allow_additional: false,
-                },
-                dependencies: BTreeMap::new(),
-            },
-            fail,
-            reads: Arc::new(AtomicUsize::new(0)),
-            entered: Arc::new(Notify::new()),
-        }
-    }
-    fn specification(&self, setting: &str) -> ComponentSpecification {
-        self.specification_for(id(730), setting)
-    }
-
-    fn specification_for(&self, id: ComponentId, setting: &str) -> ComponentSpecification {
-        ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, vec![]).expect("descriptor"),
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::from([(
-                "setting".into(),
-                ConfigurationValue::Literal(setting.into()),
-            )]),
-            dependencies: BTreeMap::new(),
-        }
-    }
-}
-
-#[async_trait]
-impl ComponentFactory for Factory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        // The live object applies its setting: no change is a state or
-        // runtime change.
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared()
-            .with_fingerprints(Fingerprints::runtime_only(1, &serde_json::Value::Null)))
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        configuration: drasi_lib::graph::ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        let configuration = configuration
-            .literal()
-            .ok_or_else(|| anyhow::anyhow!("fixture takes literal configuration"))?;
-        Ok(self.specification_for(
-            id,
-            configuration["setting"]
-                .as_str()
-                .ok_or_else(|| anyhow::anyhow!("missing setting"))?,
-        ))
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        if self.fail {
-            return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                "construction rejected"
-            )));
-        }
-        Ok(ConstructedComponent::service(Box::new(Configured {
-            descriptor: context.specification.descriptor.clone(),
-            setting: context.configuration()["setting"]
-                .as_str()
-                .expect("setting")
-                .to_owned(),
-            reads: self.reads.clone(),
-            entered: self.entered.clone(),
-        })))
-    }
-}
-
+/// The entry of a component that cannot be built is in the graph and in the export: there
+/// is no object to ask.
 #[tokio::test]
-async fn factory_definition_survives_creation_failure_and_exports_without_an_instance() {
-    let factory = Arc::new(Factory::new(true));
-    let definition = factory.specification("retain-me");
-    let mut graph = Graph::builder("failed-config")
-        .component(
-            drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
-            definition.clone(),
-            factory.clone(),
-        )
-        .build()
-        .unwrap();
-    assert!(matches!(
-        graph.configuration_snapshot().unwrap().configurations[&id(730)],
-        CapturedComponentConfiguration::Declared { .. }
-    ));
-    graph.dispose().await.unwrap();
-    let core = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
-    let assigned = ComponentId::generate();
-    let batch = ComponentBatch::builder()
-        .component(
-            drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
-            factory.specification_for(assigned.clone(), "retain-me"),
-            factory.clone(),
-        )
-        .build()
-        .unwrap()
-        .auto_start(false);
-    core.apply(drasi_lib::management::Request::merge(
-        drasi_lib::definition::GraphDefinition::new(),
-    ))
-    .provide(batch)
-    .await
-    .unwrap();
-    core.reconcile_desired_state().await.unwrap();
-    let handle = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_id(&assigned)
-        .unwrap();
+async fn definition_survives_creation_failure_and_exports_without_an_instance() {
+    let scripts = Scripts::new();
+    let failed = scripts.script("configured");
+    failed.fail_next(Hook::Build, Error::permanent("construction rejected"));
+    let text = configured("{ setting: retain-me }");
+    let core = builder(&scripts, &text).build().await.unwrap();
+    core.start().await.unwrap_err();
+    settle(&core).await.unwrap();
+    let info = core.component("configured").await.unwrap();
+    assert_eq!(info.state, LifecycleState::CreationFailed);
+    let control = core.graph_control().unwrap();
+    let handle = control.component_handle_by_id(&info.id).unwrap();
     assert!(handle.wait_created().await.is_err());
     assert_eq!(
         handle.observed().unwrap().realization,
         RealizationState::CreationFailed
     );
-    let definition = factory.specification_for(assigned.clone(), "retain-me");
-    let captured = core
-        .graph_control()
-        .unwrap()
-        .configuration_snapshot()
-        .unwrap();
-    assert!(matches!(
-        &captured.configurations[&assigned],
-        CapturedComponentConfiguration::Declared { values } if values == &definition.configuration
-    ));
-    assert!(matches!(
-        &captured.topology.components[0].construction,
-        ComponentConstruction::Factory(spec) if spec == &definition
-    ));
+    let retained = settings(&desired(&control));
+    assert_eq!(
+        retained["setting"],
+        ConfigurationValue::Literal("retain-me".into())
+    );
+    let exported = core.export_definition(ExportOptions::default()).await;
+    let exported = exported.unwrap().to_yaml();
+    assert!(exported.contains("setting: retain-me"), "{exported}");
+    assert_eq!(failed.count(Hook::Initialize), 0);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn in_place_configuration_changes_publish_with_the_new_revision_not_old_snapshots() {
-    let factory = Arc::new(Factory::new(false));
-    let mut graph = Graph::builder("updates")
-        .component(
-            drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
-            factory.specification("before"),
-            factory.clone(),
-        )
-        .build()
+    let scripts = Scripts::new();
+    let text = configured("{ liveSetting: before }");
+    let core = builder(&scripts, &text).build().await.unwrap();
+    core.start().await.unwrap();
+    settle(&core).await.unwrap();
+    let id = core.component("configured").await.unwrap().id;
+    let control = core.graph_control().unwrap();
+    let live = |graph: &DesiredTopology| settings(graph)["liveSetting"].clone();
+    let before = desired(&control);
+    assert_eq!(live(&before), ConfigurationValue::Literal("before".into()));
+    let generation = control.observed().components[&id].generation;
+    let changed = core
+        .update_component("configured", |entry| entry.setting("liveSetting", "after"))
+        .await
         .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let started = control
-            .start_requested(control.desired_snapshot().revision, GraphSelection::All)
-            .await
-            .unwrap();
-        assert_eq!(started.summary, OperationSummary::Completed);
-        let before = control.configuration_snapshot().unwrap();
-        assert_eq!(values(&before, &id(730)), json!({"setting":"before"}));
-        let generation = control.observed().components[&id(730)].generation;
-        let mut updated = before.topology.components[0].clone();
-        updated.construction = ComponentConstruction::Factory(factory.specification("after"));
-        let preview = control
-            .preview(
-                before.topology.revision,
-                vec![DesiredMutation::UpdateComponent(updated)],
-            )
-            .await
-            .unwrap();
-        control
-            .reconcile(preview, TopologyBindings::default())
-            .await
-            .unwrap()
-            .ensure_committed()
-            .expect("desired topology committed");
-        let after = control.configuration_snapshot().unwrap();
-        assert!(after.topology.revision > before.topology.revision);
-        assert_eq!(values(&after, &id(730)), json!({"setting":"after"}));
-        assert_eq!(values(&before, &id(730)), json!({"setting":"before"}));
-        assert_eq!(
-            control.observed().components[&id(730)].generation,
-            generation
-        );
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.unwrap();
+    core.settled(changed.revision).await.unwrap();
+    let after = desired(&control);
+    assert!(after.revision > before.revision);
+    assert_eq!(live(&after), ConfigurationValue::Literal("after".into()));
+    assert_eq!(live(&before), ConfigurationValue::Literal("before".into()));
+    assert_eq!(control.observed().components[&id].generation, generation);
+    let configured = scripts.script("configured");
+    assert_eq!(configured.count(Hook::SettingsChanged), 1);
+    assert_eq!(configured.objects().len(), 1);
+    core.shutdown().await.result.unwrap();
 }
 
+/// The configuration of the built-in query is what its definition says, before its start,
+/// after it and after it handled changes: nothing of its working state is in it.
 #[tokio::test]
 async fn builtin_config_getters_preserve_definitions_and_do_not_include_processing_state() {
-    let definition = MiddlewareModelDefinition {
-        id: id(731),
-        output_stream: StreamId::try_new("middleware/out").unwrap(),
-        middleware: vec![],
-        pipeline: vec![],
+    let scripts = Scripts::new();
+    let text = real_query::definition(real_query::BIG_ORDERS);
+    let core = real_query::builder(&scripts, &text).build().await.unwrap();
+    let control = core.graph_control().unwrap();
+    let configuration = || {
+        let components = desired(&control).components;
+        let query = components
+            .iter()
+            .find(|component| component.name.as_str() == "big-orders");
+        match &query.expect("the query").construction {
+            ComponentConstruction::Factory(recipe) => recipe.configuration.clone(),
+            external => panic!("the graph builds `big-orders`: {external:?}"),
+        }
     };
-    let mut middleware = MiddlewareModel::new(
-        definition,
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    )
-    .unwrap();
-    let before = middleware.configuration().unwrap();
-    middleware
-        .initialize(&lifecycle_contexts::initialize())
+    let before = configuration();
+    let query = ConfigurationValue::Literal(real_query::BIG_ORDERS.into());
+    assert_eq!(before, BTreeMap::from([("query".into(), query)]));
+
+    core.start().await.unwrap();
+    real_query::settled(&core).await.unwrap();
+    assert_eq!(before, configuration());
+
+    let orders = scripts.script("orders");
+    let order = real_query::order("7", 150);
+    real_query::push(&orders, Change::insert(order))
         .await
         .unwrap();
-    middleware
-        .start(&lifecycle_contexts::start())
+    real_query::waits(&scripts.script("email"), 1)
         .await
         .unwrap();
-    assert_eq!(before, middleware.configuration().unwrap());
-    assert_eq!(
-        before,
-        json!({"stream":"middleware/out","volatile":true,"middleware":[],"pipeline":[]})
-    );
-    middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-    middleware
-        .dispose(&lifecycle_contexts::dispose())
-        .await
-        .unwrap();
+    assert_eq!(before, configuration());
+    core.shutdown().await.result.unwrap();
 }
 
-#[test]
-fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resources() {
-    let resource = ResourceId::try_new("indexes").unwrap();
-    let recipe =
-        ResourceEntry::custom("test.lib/rocksdb-indexes", json!({"path":"data/plugin"})).unwrap();
-    let graph = Graph::builder("resource-config")
-        .service(
-            drasi_lib::ComponentName::try_new("service").expect("fixture component name"),
-            Box::new(Configured::new(id(432), "value")),
-        )
-        .declare_resource(ResourceSpecification {
-            id: resource.clone(),
-            purpose: ResourcePurpose::StateStore,
-            ownership: ResourceOwnership::Graph,
-            binding: "indexes".into(),
-        })
-        .unwrap()
-        .resource_configuration(resource.clone(), recipe.clone())
-        .unwrap()
-        .build()
-        .unwrap();
-    let exported = graph.configuration_snapshot().unwrap();
-    assert_eq!(exported.topology.resource_configurations[&resource], recipe);
-    let encoded = exported.topology.to_json().unwrap();
-    let decoded = DesiredTopology::from_json(&encoded).unwrap();
-    assert_eq!(decoded.resource_configurations[&resource], recipe);
-    assert!(Graph::builder("undeclared")
-        .service(
-            drasi_lib::ComponentName::try_new("service").expect("fixture component name"),
-            Box::new(Configured::new(id(432), "value"))
-        )
-        .resource_configuration(resource, recipe)
-        .unwrap()
-        .build()
-        .is_err());
-}
-
-#[test]
-fn opaque_components_export_an_explicit_configuration_error_not_an_empty_configuration() {
-    struct Opaque(ComponentDescriptor);
-    #[async_trait]
-    impl Component for Opaque {
-        fn description(&self) -> drasi_lib::graph::ComponentDescription {
-            drasi_lib::graph::ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.0
-        }
-        drasi_lib::passive_component_lifecycle!();
-    }
-    #[async_trait]
-    impl Service for Opaque {
-        async fn run(&mut self) -> anyhow::Result<()> {
-            std::future::pending().await
-        }
-    }
-    let graph = Graph::builder("opaque")
-        .service(
-            drasi_lib::ComponentName::try_new("opaque").expect("fixture component name"),
-            Box::new(Opaque(
-                ComponentDescriptor::try_new(id(732), vec![]).unwrap(),
-            )),
-        )
-        .build()
-        .unwrap();
-    let snapshot = graph.configuration_snapshot().unwrap();
-    assert!(matches!(
-        &snapshot.configurations[&id(732)],
-        CapturedComponentConfiguration::Unavailable { reason } if reason.contains("does not expose")
-    ));
-    assert!(matches!(
-        &snapshot.topology.components[0].construction,
-        ComponentConstruction::External { binding }
-            if binding.to_string() != id(732).to_string()
-    ));
-}
-
+/// The identity provider that the definition declares is a resource with a recipe, which
+/// the desired topology carries. A recipe of a resource that nobody declares is refused.
 #[tokio::test]
-async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_provider() {
-    let factory = Arc::new(Factory::new(false));
-    let resource = ResourceId::try_new("provider").unwrap();
-    let recipe =
-        ResourceEntry::custom("test.lib/example", json!({"setting":"old-provider"})).unwrap();
-    let mut graph = Graph::builder("provider-recipes")
-        .component(
-            drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
-            factory.specification("before"),
-            factory.clone(),
-        )
-        .declare_resource(ResourceSpecification {
-            id: resource.clone(),
-            purpose: ResourcePurpose::State,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "provider".into(),
-        })
-        .unwrap()
-        .resource_configuration(resource.clone(), recipe.clone())
-        .unwrap()
-        .provide_resource(
-            resource.clone(),
-            ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize)),
-        )
-        .unwrap()
+async fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resources() {
+    let text = format!(
+        "version: 1
+identityProviders:
+  corp: {{ kind: drasi.identity-provider/test, config: {{ path: data/plugin }} }}
+sources:
+  orders: {{ kind: {SOURCE}, identity: corp, config: {{ accepts: [identity] }} }}"
+    );
+    let core = builder(&Scripts::new(), &text)
+        .with_plugins(&Plugins::new(Arc::new(host_resources())).providers(identity_kind().unwrap()))
         .build()
+        .await
         .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let started = control
-            .start_requested(control.desired_snapshot().revision, GraphSelection::All)
-            .await
-            .unwrap();
-        assert_eq!(started.summary, OperationSummary::Completed);
-        let before = control.configuration_snapshot().unwrap();
-        let mut changed = before.topology.components[0].clone();
-        changed.construction = ComponentConstruction::Factory(factory.specification("after"));
-        let preview = control
-            .preview(
-                before.topology.revision,
-                vec![DesiredMutation::UpdateComponent(changed)],
-            )
-            .await
-            .unwrap();
-        control
-            .reconcile(preview, TopologyBindings::default())
-            .await
-            .unwrap()
-            .ensure_committed()
-            .expect("desired topology committed");
-        let updated = control.configuration_snapshot().unwrap();
-        assert_eq!(updated.topology.resource_configurations[&resource], recipe);
-        let preview = control
-            .preview(
-                updated.topology.revision,
-                vec![DesiredMutation::RebindResource(resource.clone())],
-            )
-            .await
-            .unwrap();
-        assert!(!preview
-            .desired()
-            .resource_configurations
-            .contains_key(&resource));
-        let mut bindings = TopologyBindings::default();
-        bindings.resources.insert(
-            resource.clone(),
-            ResourceHandle::new(ResourcePurpose::State, Arc::new(2usize)),
-        );
-        control
-            .reconcile(preview, bindings)
-            .await
-            .unwrap()
-            .ensure_committed()
-            .expect("desired topology committed");
-        assert!(!control
-            .configuration_snapshot()
-            .unwrap()
-            .topology
-            .resource_configurations
-            .contains_key(&resource));
-        assert_eq!(before.topology.resource_configurations[&resource], recipe);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.unwrap();
+    settle(&core).await.unwrap();
+    let control = core.graph_control().unwrap();
+    let exported = desired(&control);
+    let recipes = &exported.resource_configurations;
+    let recipe = recipes
+        .iter()
+        .find(|(_, entry)| matches!(entry, ResourceEntry::IdentityProvider { .. }));
+    let (resource, recipe) = recipe.expect("the recipe of the provider");
+    assert!(serde_json::to_string(recipe)
+        .unwrap()
+        .contains("data/plugin"));
+    assert!(exported
+        .resources
+        .iter()
+        .any(|declared| &declared.id == resource));
+    let encoded = exported.to_json().unwrap();
+    let decoded = DesiredTopology::from_json(&encoded).unwrap();
+    assert_eq!(&decoded.resource_configurations[resource], recipe);
+
+    let current = core.configuration().unwrap();
+    let mut undeclared = current.desired;
+    undeclared
+        .topology
+        .resource_configurations
+        .insert(ResourceId::try_new("undeclared").unwrap(), recipe.clone());
+    let refused = crate::support::apply_desired(&core, current.revision, "recipe", undeclared);
+    let refused = format!("{:#}", refused.await.expect_err("a refusal"));
+    assert!(refused.contains("undeclared"), "{refused}");
+    assert_eq!(core.configuration().unwrap().revision, current.revision);
+    core.shutdown().await.result.unwrap();
 }

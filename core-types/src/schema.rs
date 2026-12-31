@@ -23,11 +23,9 @@
 //!
 //! - [`SourceSchema`] — per-source schema a source reports through
 //!   `drasi_contracts::SourceSchemaReader::describe_schema`
-//! - [`GraphSchema`] — merged view across all sources and queries (used by inspection APIs)
 //! - [`normalize_table_label`] — utility for deriving node labels from qualified table names
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// Best-effort schema information reported by a source.
 ///
@@ -142,139 +140,6 @@ pub enum PropertyType {
     Timestamp,
     /// Structured JSON data.
     Json,
-}
-
-/// The merged graph schema of every source and query, used by inspection APIs.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct GraphSchema {
-    /// The node schemas, by label.
-    #[serde(default)]
-    pub nodes: BTreeMap<String, GraphNodeSchema>,
-    /// The relation schemas, by label.
-    #[serde(default)]
-    pub relations: BTreeMap<String, GraphRelationSchema>,
-    /// The sources that could not describe their schema.
-    #[serde(default)]
-    pub sources_without_schema: BTreeSet<crate::ComponentId>,
-}
-
-impl GraphSchema {
-    /// Merges a source's schema into the merged view.
-    ///
-    /// Properties merge by name, keeping the first known type and description;
-    /// a relation keeps the first reported `from` and `to`.
-    pub fn merge_source_schema(&mut self, source_id: &crate::ComponentId, schema: &SourceSchema) {
-        for node in &schema.nodes {
-            let entry = self.nodes.entry(node.label.clone()).or_default();
-            entry.sources.insert(source_id.clone());
-            merge_properties(&mut entry.properties, &node.properties);
-        }
-
-        for relation in &schema.relations {
-            let entry = self.relations.entry(relation.label.clone()).or_default();
-            entry.sources.insert(source_id.clone());
-
-            if entry.from.is_none() {
-                entry.from = relation.from.clone();
-            } else if entry.from != relation.from && relation.from.is_some() {
-                log::debug!(
-                    "Relation '{}': source '{}' reports from={:?}, but existing entry has from={:?}; keeping existing",
-                    relation.label, source_id, relation.from, entry.from
-                );
-            }
-            if entry.to.is_none() {
-                entry.to = relation.to.clone();
-            } else if entry.to != relation.to && relation.to.is_some() {
-                log::debug!(
-                    "Relation '{}': source '{}' reports to={:?}, but existing entry has to={:?}; keeping existing",
-                    relation.label, source_id, relation.to, entry.to
-                );
-            }
-
-            merge_properties(&mut entry.properties, &relation.properties);
-        }
-    }
-
-    /// Records that a query references these node labels.
-    pub fn mark_queried_nodes<'a, I>(&mut self, labels: I, query_id: &crate::ComponentId)
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        for label in labels {
-            let entry = self.nodes.entry(label.to_string()).or_default();
-            entry.queried_by.insert(query_id.clone());
-        }
-    }
-
-    /// Records that a query references these relation labels.
-    pub fn mark_queried_relations<'a, I>(&mut self, labels: I, query_id: &crate::ComponentId)
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        for label in labels {
-            let entry = self.relations.entry(label.to_string()).or_default();
-            entry.queried_by.insert(query_id.clone());
-        }
-    }
-
-    /// Records a source that exists but could not describe its schema.
-    pub fn record_source_without_schema(&mut self, source_id: &crate::ComponentId) {
-        self.sources_without_schema.insert(source_id.clone());
-    }
-}
-
-/// Aggregated node schema across one or more sources.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct GraphNodeSchema {
-    /// The sources that produce the label.
-    #[serde(default)]
-    pub sources: BTreeSet<crate::ComponentId>,
-    /// The queries that reference the label.
-    #[serde(default)]
-    pub queried_by: BTreeSet<crate::ComponentId>,
-    /// The label's known properties, merged across sources and sorted by name.
-    #[serde(default)]
-    pub properties: Vec<PropertySchema>,
-}
-
-/// Aggregated relation schema across one or more sources.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct GraphRelationSchema {
-    /// The sources that produce the label.
-    #[serde(default)]
-    pub sources: BTreeSet<crate::ComponentId>,
-    /// The queries that reference the label.
-    #[serde(default)]
-    pub queried_by: BTreeSet<crate::ComponentId>,
-    /// The label of the relation's start node, as first reported.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
-    /// The label of the relation's end node, as first reported.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to: Option<String>,
-    /// The label's known properties, merged across sources and sorted by name.
-    #[serde(default)]
-    pub properties: Vec<PropertySchema>,
-}
-
-fn merge_properties(target: &mut Vec<PropertySchema>, incoming: &[PropertySchema]) {
-    for property in incoming {
-        if let Some(existing) = target.iter_mut().find(|p| p.name == property.name) {
-            if existing.data_type.is_none() {
-                existing.data_type = property.data_type;
-            }
-            if existing.description.is_none() {
-                existing.description = property.description.clone();
-            }
-        } else {
-            target.push(property.clone());
-        }
-    }
-
-    target.sort_by(|a, b| a.name.cmp(&b.name));
 }
 
 /// Returns the node label of a table name, without its schema prefix.

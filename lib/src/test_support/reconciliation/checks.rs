@@ -1,51 +1,27 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Checkers over a recorded transition: the mutations the controller
-//! executed against those the configuration change asked for
-//! ([`correspondence`]), and the order of the executed steps
-//! ([`ordering`]).
+//! Checkers over a recorded transition: what the controller executed, each
+//! mutation with its effect ([`executed`]), and the order of the executed
+//! steps ([`ordering`]).
 //!
 //! The executed mutations are the controller's committed plans
 //! ([`Step::Committed`]), as [`MutationIntent`]s, and each must leave its
-//! effect among the recorded steps. Beyond the change's own mutations
-//! ([`crate::management::intents::expected_mutations`]) the controller
-//! performs these, each with its reason ([`Internal`]):
-//!
-//! - it binds again an unchanged connection whose producer or subscriber it
-//!   builds again, updates or restarts, whose pipe uses a rebuilt resource,
-//!   or that was not bound before (`preview.rs`, the rebind rules);
-//! - it restarts an endpoint of a connection it binds again or unbinds when
-//!   the connection's policy cannot replace it in place, and a running
-//!   subscriber that receives its first state input;
-//! - it builds again the users of a resource it builds again, a component
-//!   whose earlier creation failed (a retry), and a never-built subscriber
-//!   that binds its own inputs when they change;
-//! - it builds again a resource that depends on one it builds again, or one
-//!   that was not created before;
-//! - it declares and retires the observation resources components report.
-//!
-//! A directive that has nothing to do is not executed (7.5): a `restart` of
-//! a component that is not running and a `replace` of one never built. A
-//! component built again takes its new name and metadata with it, so its
-//! `RenameComponent` is part of its replacement. A replaced subscriber keeps
-//! its bound inputs: the commit hands them to the new object, and the
-//! controller plans no rebind for them.
+//! effect among the recorded steps.
 //!
 //! A mutation must leave its effect only where it can: a component waiting
 //! for a dependency is not created, and a connection one of whose endpoints
 //! is not built is not bound.
 
-use super::{CommittedPlan, ComponentOperation, Step};
+use super::{CommittedPlan, ComponentOperation, Exchange, Step};
 use crate::graph::{
-    ActivationCoupling, BindingState, ComponentId, DesiredRelationship, DesiredTopology,
-    DisposeReason, EdgeDefinition, ObservedGraph, RealizationState, ResourceId, ResourceOwnership,
-    ResourceRealization, StateIntent,
+    BindingState, ComponentId, DesiredTopology, DisposeReason, EdgeDefinition, ObservedGraph,
+    RealizationState, ResourceId, ResourceOwnership, ResourceRealization, StateIntent,
 };
-use crate::management::intents::{commit_mutations, directive_mutations, MutationIntent};
-use crate::management::DesiredInstance;
+use crate::management::journal::accepted_directives;
+use crate::management::{DesiredInstance, DirectiveAction};
 use drasi_contracts::configuration_change::ConfigurationChange;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// One apply as recorded: the committed states before and after it, its
 /// change (none for a request that changed nothing), the observed graph
@@ -65,37 +41,39 @@ pub struct Transition<'a> {
     pub steps: &'a [Step],
 }
 
-/// Why the controller executed a mutation the change did not ask for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Internal {
-    /// An unchanged connection bound again with an endpoint or a pipe
-    /// resource that is rebuilt or restarted, or that was not bound.
-    DependentRebind,
-    /// An endpoint of a rebound or unbound connection, or a running
-    /// subscriber's first state input, restarted.
-    DependentRestart,
-    /// A user of a rebuilt resource, a retried failed component or a
-    /// never-built subscriber whose inputs change, built again.
-    DependentReplace,
-    /// A resource depending on a rebuilt one, or one not created before,
-    /// built again.
-    DependentResource,
-    /// An observation resource a component reports.
-    Observation,
-    /// A component or resource of a recovery domain a verified drain
-    /// retired, built again over the changed domain.
-    Retirement,
-}
-
-/// What [`correspondence`] found.
-#[derive(Debug, Default)]
-pub struct Correspondence {
-    /// The mutations executed.
-    pub executed: BTreeSet<MutationIntent>,
-    /// The executed mutations the change did not ask for, with the reason.
-    pub internal: BTreeMap<MutationIntent, Internal>,
-    /// The directive mutations that had nothing to do.
-    pub idle_directives: BTreeSet<MutationIntent>,
+/// A mutation that the controller executed, by the component, connection or
+/// resource it changes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MutationIntent {
+    /// `PutComponent`: build a new component.
+    PutComponent(ComponentId),
+    /// `RenameComponent`: change graph-owned metadata only.
+    RenameComponent(ComponentId),
+    /// `UpdateComponent`: apply an update to the existing object.
+    UpdateComponent(ComponentId),
+    /// `ReplaceComponent`: build the component again as a new object.
+    ReplaceComponent(ComponentId),
+    /// `RemoveComponents`: remove the component, erasing its owned state
+    /// when `erase`.
+    RemoveComponents {
+        /// The component.
+        component: ComponentId,
+        /// Whether its owned state is erased.
+        erase: bool,
+    },
+    /// `Restart`: stop and start the component without reconstruction.
+    Restart(ComponentId),
+    /// `Bind`: bind the connection, or bind it again with its new
+    /// policy.
+    Bind(EdgeDefinition),
+    /// `Unbind`: unbind the connection.
+    Unbind(EdgeDefinition),
+    /// `PutResource`: declare and construct a resource.
+    PutResource(ResourceId),
+    /// `RebindResource`: construct the resource again.
+    RebindResource(ResourceId),
+    /// `RemoveResource`: release and remove the resource.
+    RemoveResource(ResourceId),
 }
 
 /// The mutations of `plan`, relative to the state before the transition.
@@ -111,6 +89,7 @@ pub fn plan_intents(plan: &CommittedPlan, before: &DesiredTopology) -> BTreeSet<
     intents.extend(
         plan.replace
             .iter()
+            .chain(&plan.beside)
             .cloned()
             .map(MutationIntent::ReplaceComponent),
     );
@@ -186,16 +165,6 @@ fn running(observed: &ObservedGraph, id: &ComponentId) -> bool {
     })
 }
 
-fn relationship<'t>(
-    topology: &'t DesiredTopology,
-    edge: &EdgeDefinition,
-) -> Option<&'t DesiredRelationship> {
-    topology
-        .relationships
-        .iter()
-        .find(|relationship| &relationship.definition == edge)
-}
-
 /// The resources `component` uses in `topology`, with what they depend on.
 fn needs(topology: &DesiredTopology, component: &ComponentId) -> BTreeSet<ResourceId> {
     topology
@@ -210,157 +179,18 @@ fn needs(topology: &DesiredTopology, component: &ComponentId) -> BTreeSet<Resour
         .collect()
 }
 
-/// Checks that the mutations the controller executed are those the change
-/// asked for, apart from the documented internal ones, and that each left
-/// its effect among the recorded steps.
-pub fn correspondence(transition: &Transition<'_>) -> Result<Correspondence, Vec<String>> {
+/// The mutations the controller executed.
+///
+/// # Errors
+///
+/// Those that left no effect among the recorded steps.
+pub fn executed(transition: &Transition<'_>) -> Result<BTreeSet<MutationIntent>, Vec<String>> {
     let before = &transition.before.topology;
-    let after = &transition.after.topology;
-    let observed = transition.observed;
+    let found: BTreeSet<_> = committed(transition.steps)
+        .into_iter()
+        .flat_map(|(_, plan)| plan_intents(plan, before))
+        .collect();
     let mut problems = Vec::new();
-    let mut found = Correspondence::default();
-    let mut retired = BTreeSet::new();
-    let mut retired_resources = BTreeSet::new();
-    for (_, plan) in committed(transition.steps) {
-        found.executed.extend(plan_intents(plan, before));
-        retired.extend(plan.retired.iter().cloned());
-        retired_resources.extend(plan.retired_resources.iter().cloned());
-    }
-    let (commit, directives) = transition
-        .change
-        .map(|change| (commit_mutations(change), directive_mutations(change)))
-        .unwrap_or_default();
-    let mut expected: BTreeSet<MutationIntent> = commit.into_iter().collect();
-    for intent in directives {
-        let idle = match &intent {
-            MutationIntent::Restart(id) => !running(observed, id),
-            MutationIntent::ReplaceComponent(id) => !built(observed, id),
-            _ => false,
-        };
-        if idle && !found.executed.contains(&intent) {
-            found.idle_directives.insert(intent);
-        } else {
-            expected.insert(intent);
-        }
-    }
-    for intent in &expected {
-        // A component built again takes its new metadata with it.
-        let rebuilt = match intent {
-            MutationIntent::RenameComponent(id) => {
-                found
-                    .executed
-                    .contains(&MutationIntent::ReplaceComponent(id.clone()))
-                    || found
-                        .executed
-                        .contains(&MutationIntent::PutComponent(id.clone()))
-            }
-            _ => false,
-        };
-        if !found.executed.contains(intent) && !rebuilt {
-            problems.push(format!("missing {intent:?}"));
-        }
-    }
-    let rebuilt_components: BTreeSet<ComponentId> = found
-        .executed
-        .iter()
-        .filter_map(|intent| match intent {
-            MutationIntent::PutComponent(id)
-            | MutationIntent::ReplaceComponent(id)
-            | MutationIntent::UpdateComponent(id)
-            | MutationIntent::Restart(id) => Some(id.clone()),
-            _ => None,
-        })
-        .collect();
-    let changed_resources: BTreeSet<ResourceId> = found
-        .executed
-        .iter()
-        .filter_map(|intent| match intent {
-            MutationIntent::PutResource(id)
-            | MutationIntent::RebindResource(id)
-            | MutationIntent::RemoveResource(id) => Some(id.clone()),
-            _ => None,
-        })
-        .collect();
-    let touched_edges: Vec<&EdgeDefinition> = found
-        .executed
-        .iter()
-        .filter_map(|intent| match intent {
-            MutationIntent::Bind(edge) | MutationIntent::Unbind(edge) => Some(edge),
-            _ => None,
-        })
-        .collect();
-    for intent in &found.executed {
-        if expected.contains(intent) {
-            continue;
-        }
-        let reason = match intent {
-            MutationIntent::Bind(edge) => {
-                let unchanged = relationship(before, edge).is_some()
-                    && relationship(before, edge) == relationship(after, edge);
-                let endpoint = [&edge.from.component, &edge.to.component]
-                    .into_iter()
-                    .any(|id| rebuilt_components.contains(id));
-                let pipe = relationship(after, edge).is_some_and(|relationship| {
-                    relationship
-                        .pipe
-                        .resource_dependencies()
-                        .keys()
-                        .any(|id| changed_resources.contains(id))
-                });
-                let unbound = observed
-                    .relationships
-                    .get(edge)
-                    .is_none_or(|state| state.binding != BindingState::Bound);
-                (unchanged && (endpoint || pipe || unbound)).then_some(Internal::DependentRebind)
-            }
-            MutationIntent::Restart(id) => touched_edges
-                .iter()
-                .any(|edge| &edge.from.component == id || &edge.to.component == id)
-                .then_some(Internal::DependentRestart),
-            MutationIntent::ReplaceComponent(id) if retired.contains(id) => {
-                Some(Internal::Retirement)
-            }
-            MutationIntent::RebindResource(id) if retired_resources.contains(id) => {
-                Some(Internal::Retirement)
-            }
-            MutationIntent::ReplaceComponent(id) => {
-                let uses = needs(before, id)
-                    .union(&needs(after, id))
-                    .any(|resource| changed_resources.contains(resource));
-                let retried = observed.components.get(id).is_some_and(|node| {
-                    node.failure.is_some() || node.realization == RealizationState::CreationFailed
-                });
-                let inputs = !built(observed, id)
-                    && touched_edges.iter().any(|edge| &edge.to.component == id);
-                (uses || retried || inputs).then_some(Internal::DependentReplace)
-            }
-            MutationIntent::RebindResource(id) => {
-                let mut dependencies = BTreeSet::from([id.clone()]);
-                after.include_resource_dependencies(&mut dependencies);
-                before.include_resource_dependencies(&mut dependencies);
-                dependencies.remove(id);
-                let dependent = !dependencies.is_disjoint(&changed_resources);
-                let unrealized = observed.resources.get(id).is_none_or(|state| {
-                    state.realization != ResourceRealization::Created || state.failure.is_some()
-                });
-                (dependent || unrealized).then_some(Internal::DependentResource)
-            }
-            MutationIntent::PutResource(id) | MutationIntent::RemoveResource(id) => {
-                let declared = |topology: &DesiredTopology| {
-                    topology.resource_configurations.contains_key(id)
-                        || topology.resources.iter().any(|spec| &spec.id == id)
-                };
-                (!declared(after) || !declared(before)).then_some(Internal::Observation)
-            }
-            _ => None,
-        };
-        match reason {
-            Some(reason) => {
-                found.internal.insert(intent.clone(), reason);
-            }
-            None => problems.push(format!("unexpected {intent:?}")),
-        }
-    }
     effects(transition, &found, &mut problems);
     if problems.is_empty() {
         Ok(found)
@@ -370,12 +200,16 @@ pub fn correspondence(transition: &Transition<'_>) -> Result<Correspondence, Vec
 }
 
 /// Requires each executed mutation to have left its effect.
-fn effects(transition: &Transition<'_>, found: &Correspondence, problems: &mut Vec<String>) {
+fn effects(
+    transition: &Transition<'_>,
+    found: &BTreeSet<MutationIntent>,
+    problems: &mut Vec<String>,
+) {
     let steps = transition.steps;
     let observed = transition.observed;
     let settled = transition.settled;
     // A component that is never attempted (waiting for a dependency or a
-    // factory) is not created, and a connection one of whose endpoints is
+    // component type) is not created, and a connection one of whose endpoints is
     // not built is not bound; an effect is only required of what can have it.
     let waiting = |id: &ComponentId| {
         settled.components.get(id).is_none_or(|node| {
@@ -390,12 +224,16 @@ fn effects(transition: &Transition<'_>, found: &Correspondence, problems: &mut V
             matches!(step, Step::Launched { component, operation } if component == id && wanted(*operation))
         })
     };
-    for intent in &found.executed {
+    for intent in found {
         let effect =
             match intent {
                 MutationIntent::PutComponent(id) | MutationIntent::ReplaceComponent(id) => {
-                    launched(id, &|operation| operation == ComponentOperation::Create)
-                        || waiting(id)
+                    launched(id, &|operation| {
+                        matches!(
+                            operation,
+                            ComponentOperation::Create | ComponentOperation::Stage
+                        )
+                    }) || waiting(id)
                 }
                 MutationIntent::UpdateComponent(id) => {
                     launched(id, &|operation| {
@@ -492,35 +330,29 @@ pub enum Rule {
     /// Of a producer and its subscriber that one commit creates (new or
     /// replaced), the producer is created first.
     ProducersBeforeSubscribers,
-    /// A connection a commit plans to bind is bound after each of its
-    /// endpoints that is then created.
-    BindAfterEndpoints,
-    /// Of two connections in a chain that the transition binds, the
-    /// upstream one is bound first.
-    UpstreamBindsFirst,
-    /// Of a subscriber and its producer that one commit removes or replaces,
-    /// the subscriber is stopped and disposed first.
+    /// Of a subscriber and its producer that one commit removes, the subscriber is stopped
+    /// and disposed first.
     SubscribersRemovedFirst,
-    /// A connection of a component that a commit removes or replaces, and
-    /// that the commit unbinds or binds again, is unbound before that
-    /// component is stopped and disposed.
-    UnbindBeforeRemoval,
-    /// A replaced component is retired before its commit, and created again
-    /// after it.
-    ReplaceRetiresFirst,
+    /// The new object of a replaced component is built beside the old one after the commit,
+    /// and after every resource that it needs is there: the old one works until then.
+    /// Then the component is stopped, the two are exchanged, and it is started; the old
+    /// object is disposed after that start. So it is too when the component gets other ports,
+    /// another flow or other inputs. An open change builds it before the commit, and at its
+    /// put-back nothing is built: the object from before comes back.
+    ReplacedIsBuiltBeforeItStops,
+    /// The object that a switch of an open change replaced is disposed only when the change
+    /// has ended.
+    KeptUntilTheChangeEnds,
+    /// A component whose new object cannot be built beside the old one is retired before the
+    /// commit, and created again after it: it has no object, a resource of that object leaves
+    /// or is replaced, or its role changes. New settings that wait are no such reason, and
+    /// neither is another place in the flow.
+    NotBuiltBesideRetiresFirst,
     /// A restarted component is stopped before it starts again, and an
     /// update is applied after its commit.
     RestartAndUpdateOrder,
     /// The directives run after the commit, in their accepted order.
     DirectivesAfterCommit,
-    /// Nothing starts while a connection in its part of the graph (the
-    /// components connected to it), whose endpoints are built, is still to
-    /// be bound.
-    StartAfterBinds,
-    /// A subscriber starts before its producer, unless its connection requires
-    /// the producer to be running first (`requiresRunning`), or it waits for
-    /// another producer it requires running.
-    ReadersStartFirst,
 }
 
 fn position(steps: &[Step], from: usize, wanted: impl Fn(&Step) -> bool) -> Option<usize> {
@@ -544,7 +376,7 @@ fn positions(steps: &[Step], wanted: impl Fn(&Step) -> bool) -> Vec<usize> {
 fn creates(steps: &[Step], id: &ComponentId) -> Vec<usize> {
     positions(
         steps,
-        |step| matches!(step, Step::Launched { component, operation: ComponentOperation::Create } if component == id),
+        |step| matches!(step, Step::Launched { component, operation: ComponentOperation::Create | ComponentOperation::Stage } if component == id),
     )
 }
 
@@ -554,6 +386,98 @@ fn retirements(steps: &[Step], id: &ComponentId, reason: DisposeReason) -> Vec<u
             ComponentOperation::Dispose(Some((retired, _))) | ComponentOperation::Stop(Some((retired, _))) }
             if component == id && *retired == reason)
     })
+}
+
+/// Checks each exchange of two objects: where the one that came is from, and when the one that
+/// it replaced goes. `was_running` says it of a component before the steps.
+///
+/// An open change builds its objects before its commit, and it keeps what they replace.
+pub fn exchanges(steps: &[Step], was_running: impl Fn(&ComponentId) -> bool) -> Vec<Violation> {
+    let commits = committed(steps);
+    let mut violations = Vec::new();
+    let mut violate = |rule: Rule, detail: String| violations.push(Violation { rule, detail });
+    let is_exchanged = |step: &Step, id: &ComponentId| matches!(step, Step::Exchanged { component, .. } if component == id);
+    for (at, plan) in &commits {
+        for id in &plan.beside {
+            let end = commits.iter().find(|(next, next_plan)| {
+                let changed = [&next_plan.beside, &next_plan.replace, &next_plan.remove];
+                next > at && changed.iter().any(|changed| changed.contains(id))
+            });
+            let end = end.map_or(steps.len(), |(next, _)| *next);
+            let launches = |from: usize, wanted: &dyn Fn(ComponentOperation) -> bool| {
+                position(&steps[..end], from, |step| {
+                    matches!(step, Step::Launched { component, operation }
+                        if component == id && wanted(*operation))
+                })
+            };
+            let found = position(&steps[..end], *at, |step| is_exchanged(step, id));
+            let Some((exchanged, exchange)) = found.and_then(|at| match &steps[at] {
+                Step::Exchanged { exchange, .. } => Some((at, *exchange)),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let is_stage = |operation| operation == ComponentOperation::Stage;
+            let is_stop = |operation| matches!(operation, ComponentOperation::Stop(_));
+            let is_wrong = match exchange {
+                Exchange::New | Exchange::KeepsTheOld => {
+                    // The build of an open change comes before its commit.
+                    let from = match exchange {
+                        Exchange::New => *at,
+                        _ => 0,
+                    };
+                    let staged = launches(from, &is_stage);
+                    let stopped = staged.and_then(|staged| launches(staged, &is_stop));
+                    stopped.is_none_or(|stopped| stopped > exchanged)
+                }
+                // Nothing is built for it.
+                Exchange::ComesBack => {
+                    launches(*at, &is_stage).is_some_and(|staged| staged < exchanged)
+                }
+            };
+            if is_wrong {
+                violate(
+                    Rule::ReplacedIsBuiltBeforeItStops,
+                    format!("{id} exchanged at {exchanged} ({exchange:?}), after its commit at {at}, without its build beside and its stop, or with a build for the object that came back"),
+                );
+            }
+            let goes = |from: usize| {
+                launches(from, &|operation| {
+                    operation == ComponentOperation::Discard { replaced: true }
+                })
+            };
+            if exchange == Exchange::KeepsTheOld {
+                let until = position(&steps[..end], exchanged, |step| {
+                    matches!(step, Step::ChangeEnded)
+                });
+                let gone = goes(exchanged);
+                if gone.is_some_and(|gone| until.is_none_or(|until| gone < until)) {
+                    violate(
+                        Rule::KeptUntilTheChangeEnds,
+                        format!("the kept object of {id} disposed at {gone:?}, and the change ended at {until:?}"),
+                    );
+                }
+                continue;
+            }
+            let disposed = goes(*at);
+            let started = launches(exchanged, &|operation| {
+                operation == ComponentOperation::Start
+            });
+            let is_early = disposed.is_some_and(|disposed| {
+                disposed < exchanged
+                    || was_running(id) && started.is_some_and(|started| disposed < started)
+            });
+            if is_early {
+                violate(
+                    Rule::ReplacedIsBuiltBeforeItStops,
+                    format!(
+                        "the old object of {id} disposed at {disposed:?}, exchanged at {exchanged}, started at {started:?}"
+                    ),
+                );
+            }
+        }
+    }
+    violations
 }
 
 /// Checks the order of the recorded steps against the rules of 7.7.
@@ -577,6 +501,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         if !matches!(
             operation,
             ComponentOperation::Create
+                | ComponentOperation::Stage
                 | ComponentOperation::Reconfigure
                 | ComponentOperation::Start
         ) {
@@ -671,9 +596,11 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         }
     }
 
-    // Producers before subscribers, and binds after their endpoints.
+    // Producers before subscribers.
     let built_by = |id: &ComponentId, plan: &CommittedPlan| {
-        plan.create.contains(id) || plan.replace.contains(id)
+        [&plan.create, &plan.replace, &plan.beside]
+            .iter()
+            .any(|built| built.contains(id))
     };
     for relationship in &after.relationships {
         let edge = &relationship.definition;
@@ -694,58 +621,11 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
                 }
             }
         }
-        let binds = positions(steps, |step| step == &Step::Bound(edge.clone()));
-        if binds.is_empty() {
-            continue;
-        }
-        for endpoint in [producer, subscriber] {
-            for created in creates(steps, endpoint) {
-                // A replaced subscriber keeps its bound inputs: the commit hands
-                // them to the new object, and plans no rebind for them.
-                let planned = commits
-                    .iter()
-                    .rev()
-                    .find(|(at, _)| *at < created)
-                    .is_some_and(|(_, plan)| plan.rebind.contains(edge));
-                if planned && !binds.iter().any(|at| *at > created) {
-                    violate(
-                        Rule::BindAfterEndpoints,
-                        format!("{edge:?} is not bound after {endpoint} is created at {created}"),
-                    );
-                }
-            }
-        }
-    }
-    let bound: Vec<(usize, &EdgeDefinition)> = steps
-        .iter()
-        .enumerate()
-        .filter_map(|(index, step)| match step {
-            Step::Bound(edge) => Some((index, edge)),
-            _ => None,
-        })
-        .collect();
-    for (upstream_at, upstream) in &bound {
-        for (downstream_at, downstream) in &bound {
-            if upstream.to.component == downstream.from.component
-                && downstream_at < upstream_at
-                && !bound
-                    .iter()
-                    .any(|(at, edge)| edge == downstream && at > upstream_at)
-            {
-                violate(
-                    Rule::UpstreamBindsFirst,
-                    format!(
-                        "{downstream:?} bound at {downstream_at} before {upstream:?} at {upstream_at}"
-                    ),
-                );
-            }
-        }
     }
 
-    // Remove: in each commit, the connections of the components it removes
-    // or replaces are unbound first, then those components are retired
+    // Remove: in each commit, the components it removes are retired
     // subscribers before producers.
-    for (position_in, (at, plan)) in commits.iter().enumerate() {
+    for (position_in, (at, _)) in commits.iter().enumerate() {
         let previous = position_in
             .checked_sub(1)
             .map_or(0, |previous| commits[previous].0);
@@ -753,8 +633,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
             positions(steps, |step| {
                 matches!(step, Step::Launched { component, operation:
                     ComponentOperation::Dispose(Some((reason, _))) | ComponentOperation::Stop(Some((reason, _))) }
-                    if component == id
-                        && matches!(reason, DisposeReason::Removal | DisposeReason::Replacement))
+                    if component == id && *reason == DisposeReason::Removal)
             })
             .into_iter()
             .find(|retired| *retired >= previous && retired < at)
@@ -772,176 +651,16 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
                     );
                 }
             }
-            if !plan.unbind.contains(edge) && !plan.rebind.contains(edge) {
-                continue;
-            }
-            let unbound = position(steps, previous, |step| step == &Step::Unbound(edge.clone()))
-                .filter(|unbound| unbound < at);
-            let was_bound = position_in == 0
-                && transition
-                    .observed
-                    .relationships
-                    .get(edge)
-                    .is_some_and(|state| state.binding == BindingState::Bound);
-            for endpoint in [producer, subscriber] {
-                let Some(retired) = retired(endpoint) else {
-                    continue;
-                };
-                let late = match unbound {
-                    Some(unbound) => unbound > retired,
-                    None => was_bound,
-                };
-                if late {
-                    violate(
-                        Rule::UnbindBeforeRemoval,
-                        format!(
-                            "{endpoint} retired at {retired} before {edge:?} is unbound at {unbound:?}"
-                        ),
-                    );
-                }
-            }
         }
     }
 
-    // Start: nothing starts while one of its connections is still to be
-    // bound, and subscribers start before their producers.
-    let starts = |id: &ComponentId| {
-        positions(
-            steps,
-            |step| matches!(step, Step::Launched { component, operation: ComponentOperation::Start } if component == id),
-        )
-    };
-    let halts = |id: &ComponentId| {
-        positions(steps, |step| {
-            matches!(step, Step::Launched { component, operation:
-                ComponentOperation::Stop(_) | ComponentOperation::Dispose(_) } if component == id)
-        })
-    };
-    let running_at = |id: &ComponentId, at: usize| {
-        let started = starts(id).into_iter().rfind(|start| *start < at);
-        let halted = halts(id).into_iter().rfind(|halt| *halt < at);
-        match (started, halted) {
-            (Some(started), Some(halted)) => started > halted,
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (None, None) => running(transition.observed, id),
-        }
-    };
-    let bound_at = |edge: &EdgeDefinition, at: usize| {
-        let last = steps[..at]
-            .iter()
-            .rev()
-            .find(|step| matches!(step, Step::Bound(e) | Step::Unbound(e) if e == edge));
-        match last {
-            Some(step) => matches!(step, Step::Bound(_)),
-            None => transition
-                .observed
-                .relationships
-                .get(edge)
-                .is_some_and(|state| state.binding == BindingState::Bound),
-        }
-    };
-    let retired_between = |id: &ComponentId, from: usize, to: usize| {
-        [DisposeReason::Removal, DisposeReason::Replacement]
-            .into_iter()
-            .flat_map(|reason| retirements(steps, id, reason))
-            .chain(creates(steps, id))
-            .any(|at| at > from && at < to)
-    };
-    // The components connected to `id`, through connections and
-    // subscriptions, in the topology after the transition.
-    let part = |id: &ComponentId| {
-        let links: Vec<(&ComponentId, &ComponentId)> = after
-            .relationships
-            .iter()
-            .map(|edge| {
-                (
-                    &edge.definition.from.component,
-                    &edge.definition.to.component,
-                )
-            })
-            .chain(after.subscriptions.iter().map(|(from, to)| (from, to)))
-            .collect();
-        let mut part = BTreeSet::from([id.clone()]);
-        loop {
-            let size = part.len();
-            for (from, to) in &links {
-                if part.contains(*from) || part.contains(*to) {
-                    part.insert((*from).clone());
-                    part.insert((*to).clone());
-                }
-            }
-            if part.len() == size {
-                return part;
-            }
-        }
-    };
-    for (b, edge) in &bound {
-        let built_from = |id: &ComponentId, s: usize| {
-            (creates(steps, id).iter().any(|created| *created < s)
-                || built(transition.observed, id))
-                && !retired_between(id, s, *b)
-        };
-        for starting in part(&edge.from.component) {
-            for s in starts(&starting).into_iter().filter(|s| s < b) {
-                if bound_at(edge, s)
-                    || halts(&starting).iter().any(|halt| *halt > s && halt < b)
-                    || !built_from(&edge.from.component, s)
-                    || !built_from(&edge.to.component, s)
-                {
-                    continue;
-                }
-                violate(
-                    Rule::StartAfterBinds,
-                    format!("{starting} started at {s} before {edge:?} is bound at {b}"),
-                );
-            }
-        }
-    }
-    for relationship in &after.relationships {
-        if relationship.policy.activation == ActivationCoupling::RequiresRunning {
-            continue;
-        }
-        let edge = &relationship.definition;
-        let (producer, reader) = (&edge.from.component, &edge.to.component);
-        for p in starts(producer) {
-            if running_at(reader, p) {
-                continue;
-            }
-            let Some(r) = starts(reader).into_iter().find(|r| *r > p) else {
-                continue;
-            };
-            if creates(steps, reader)
-                .iter()
-                .any(|created| *created > p && *created < r)
-            {
-                continue;
-            }
-            // The subscriber waited for another producer it requires running,
-            // started while the subscriber was not running.
-            let down = halts(reader)
-                .into_iter()
-                .rfind(|halt| *halt < p)
-                .unwrap_or(0);
-            let waited = after.relationships.iter().any(|other| {
-                other.definition.to.component == *reader
-                    && other.policy.activation == ActivationCoupling::RequiresRunning
-                    && starts(&other.definition.from.component)
-                        .iter()
-                        .any(|q| *q >= down && *q < r)
-            });
-            if !waited {
-                violate(
-                    Rule::ReadersStartFirst,
-                    format!(
-                        "producer {producer} started at {p} before its subscriber {reader} at {r}"
-                    ),
-                );
-            }
-        }
+    // Replace: build beside, stop, exchange, start, dispose of the old object.
+    for violation in exchanges(steps, |id| running(transition.observed, id)) {
+        violate(violation.rule, violation.detail);
     }
 
-    // Replace: retire before the commit, create after it; restart: stop,
+    // A replaced component that is not built beside: retire before the commit, create after
+    // it; restart: stop,
     // then start; updates after their commit.
     for (position_in, (at, plan)) in commits.iter().enumerate() {
         let previous = position_in
@@ -956,7 +675,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
                 .find(|retired| retired > at && *retired < next)
             {
                 violate(
-                    Rule::ReplaceRetiresFirst,
+                    Rule::NotBuiltBesideRetiresFirst,
                     format!("{id} retired at {late}, after its commit at {at}"),
                 );
             }
@@ -968,7 +687,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
                 .find(|created| *created > previous && created < at && !rebuilt_before)
             {
                 violate(
-                    Rule::ReplaceRetiresFirst,
+                    Rule::NotBuiltBesideRetiresFirst,
                     format!("{id} created at {early}, before its commit at {at}"),
                 );
             }
@@ -1009,20 +728,28 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
     }
 
     // Directives after the commit, in their accepted order.
-    // The change's own commit is the first, unless it asks the graph for
-    // nothing; a directive runs in a later one.
+    // The change's own commit is the first, unless it changes nothing; a
+    // directive runs in a later one.
     if let Some(change) = transition.change {
-        let asked = commit_mutations(change);
-        let main = (!asked.is_empty())
+        let directives = accepted_directives(change)
+            .into_iter()
+            .filter_map(|directive| match directive.action {
+                DirectiveAction::Restart => Some(MutationIntent::Restart(directive.component_id)),
+                // A new object is a plan of the change itself.
+                DirectiveAction::Replace | DirectiveAction::BeginAgain | DirectiveAction::Erase => {
+                    None
+                }
+            });
+        let main = (!change.operations.is_empty())
             .then(|| commits.first().map(|(at, _)| *at))
             .flatten();
         let mut last = main;
-        for intent in directive_mutations(change) {
+        for intent in directives {
             if let Some((at, _)) = commits.iter().find(|(at, plan)| {
                 last.is_none_or(|last| *at > last) && plan_intents(plan, before).contains(&intent)
             }) {
                 last = Some(*at);
-            } else if let Some(main) = main.filter(|_| !asked.contains(&intent)) {
+            } else if let Some(main) = main {
                 if commits
                     .iter()
                     .any(|(at, plan)| *at <= main && plan_intents(plan, before).contains(&intent))

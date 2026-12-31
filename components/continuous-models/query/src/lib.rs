@@ -8,9 +8,7 @@
 //! evaluator as a stateful continuous model: the SDK's stateful continuous model
 //! runtime owns storage, bootstrap, recovery and the output, and the query's
 //! indexes live in the state store bound as its `processing` resource.
-//! A query's source middleware is declared in its configuration and must
-//! name a kind of the factory's middleware registry ([`plugin`] uses
-//! [`default_middleware_registry`]). See `README.md` in this crate.
+//! See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -27,6 +25,7 @@
 )]
 mod component;
 mod config;
+pub mod continuous_query;
 mod indexed;
 mod observations;
 pub mod settings;
@@ -156,7 +155,7 @@ impl Factory for ContinuousQueryFactory {
     }
 
     fn configuration(&self) -> Schema {
-        config::definition(&self.middleware)
+        config::definition()
     }
     fn declare(
         &self,

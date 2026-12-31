@@ -12,20 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use crate::state_stores::StateStores;
+use crate::GraphClock;
 
 /// Runtime configuration with applied defaults
 ///
-/// `RuntimeConfig` is the instance's resolved settings. It's created from
-/// [`DrasiLibConfig`](super::schema::DrasiLibConfig) and used internally by
-/// [`DrasiLib`](crate::DrasiLib) for execution. It holds no components: they
-/// are part of the instance's desired state.
-///
-/// `priorityQueueCapacity` is the default input queue capacity of a query
-/// [`DrasiLib::add_continuous_model`](crate::DrasiLib::add_continuous_model) declares without its
-/// own (default: 10000).
+/// `RuntimeConfig` is the instance's resolved settings, which
+/// [`DrasiLib::settings`](crate::DrasiLib::settings) returns. It holds no
+/// components: they are part of the instance's desired state.
 #[derive(Clone)]
 pub struct RuntimeConfig {
     /// Unique identifier for this DrasiLib instance
@@ -34,8 +30,6 @@ pub struct RuntimeConfig {
     pub allow_external_component_ids: bool,
     /// State stores registered on the instance, for query storage
     pub state_stores: Arc<StateStores>,
-    /// Original global priority queue capacity (before applying to queries)
-    pub global_priority_queue_capacity: Option<usize>,
     /// Per-component activation deadline in milliseconds, if set; `None` keeps
     /// the default (300000) and stays omitted in snapshots.
     pub activation_timeout_ms: Option<u64>,
@@ -49,8 +43,18 @@ pub struct RuntimeConfig {
     pub resource_construction_timeout_ms: Option<u64>,
     /// Per-owner cleanup deadline in milliseconds, if set (default 5000).
     pub cleanup_timeout_ms: Option<u64>,
-    /// Opt-in same-graph feedback drain at whole-graph stop.
-    pub feedback_shutdown: bool,
+    /// How many times the graph tries a component that failed again by itself, if set
+    /// (default [`crate::graph::DEFAULT_RETRY_LIMIT`]); zero for never.
+    pub retry_limit: Option<u32>,
+    /// The time limit in milliseconds of an all-or-nothing change that names none, if set
+    /// (default 60000). A definition that changes it has its effect when the instance is
+    /// built again.
+    pub change_time_limit_ms: Option<u64>,
+    /// The clock that the Graph Time follows; `None` for the one of the system.
+    pub graph_clock: Option<GraphClock>,
+    /// See `HostFacts::runs_a_logged_graph`.
+    #[cfg(test)]
+    pub(crate) runs_a_logged_graph: bool,
 }
 
 impl std::fmt::Debug for RuntimeConfig {
@@ -58,10 +62,6 @@ impl std::fmt::Debug for RuntimeConfig {
         f.debug_struct("RuntimeConfig")
             .field("id", &self.id)
             .field("state_stores", &self.state_stores)
-            .field(
-                "global_priority_queue_capacity",
-                &self.global_priority_queue_capacity,
-            )
             .field("activation_timeout_ms", &self.activation_timeout_ms)
             .field("startup_timeout_ms", &self.startup_timeout_ms)
             .field("shutdown_timeout_ms", &self.shutdown_timeout_ms)
@@ -71,38 +71,51 @@ impl std::fmt::Debug for RuntimeConfig {
                 &self.resource_construction_timeout_ms,
             )
             .field("cleanup_timeout_ms", &self.cleanup_timeout_ms)
-            .field("feedback_shutdown", &self.feedback_shutdown)
+            .field("retry_limit", &self.retry_limit)
+            .field("change_time_limit_ms", &self.change_time_limit_ms)
+            .field("graph_clock", &self.graph_clock.is_some())
             .finish()
     }
 }
 
-impl RuntimeConfig {
-    /// Create a new RuntimeConfig with the instance's state stores.
-    ///
-    /// Queries naming a registered provider keep their storage there. Without
-    /// any provider, queries use in-memory storage.
-    pub fn new(config: super::schema::DrasiLibConfig, state_stores: StateStores) -> Self {
-        // Preserve original global defaults for config snapshot round-tripping
-        let global_priority_queue_capacity = config.priority_queue_capacity;
+/// The time limit of an all-or-nothing change when neither it nor the instance names one.
+const DEFAULT_CHANGE_TIME_LIMIT: Duration = Duration::from_secs(60);
 
-        Self {
-            id: config.id,
-            allow_external_component_ids: config.allow_external_component_ids,
-            state_stores: Arc::new(state_stores),
-            global_priority_queue_capacity,
-            activation_timeout_ms: config.activation_timeout_ms,
-            startup_timeout_ms: config.startup_timeout_ms,
-            shutdown_timeout_ms: config.shutdown_timeout_ms,
-            construction_timeout_ms: config.construction_timeout_ms,
-            resource_construction_timeout_ms: config.resource_construction_timeout_ms,
-            cleanup_timeout_ms: config.cleanup_timeout_ms,
-            feedback_shutdown: config.feedback_shutdown,
-        }
-    }
+/// Whether this can be a time limit: it is not zero, and a clock can hold its end.
+pub(crate) fn is_time_limit(limit: Duration) -> bool {
+    !limit.is_zero() && std::time::Instant::now().checked_add(limit).is_some()
 }
 
-impl From<super::schema::DrasiLibConfig> for RuntimeConfig {
-    fn from(config: super::schema::DrasiLibConfig) -> Self {
-        Self::new(config, StateStores::default())
+impl RuntimeConfig {
+    /// The time limit of an all-or-nothing change that names none.
+    pub(crate) fn change_time_limit(&self) -> Duration {
+        self.change_time_limit_ms
+            .map_or(DEFAULT_CHANGE_TIME_LIMIT, Duration::from_millis)
+    }
+
+    /// Refuses a time limit that is zero or that no clock can hold.
+    pub(crate) fn validate(&self) -> crate::error::Result<()> {
+        for (name, value) in [
+            ("activationTimeoutMs", self.activation_timeout_ms),
+            ("startupTimeoutMs", self.startup_timeout_ms),
+            ("shutdownTimeoutMs", self.shutdown_timeout_ms),
+            ("constructionTimeoutMs", self.construction_timeout_ms),
+            (
+                "resourceConstructionTimeoutMs",
+                self.resource_construction_timeout_ms,
+            ),
+            ("cleanupTimeoutMs", self.cleanup_timeout_ms),
+            ("changeTimeLimitMs", self.change_time_limit_ms),
+        ] {
+            let Some(milliseconds) = value else {
+                continue;
+            };
+            if !is_time_limit(Duration::from_millis(milliseconds)) {
+                return Err(crate::DrasiError::invalid_config_cause(anyhow::anyhow!(
+                    "{name} must be positive and representable"
+                )));
+            }
+        }
+        Ok(())
     }
 }

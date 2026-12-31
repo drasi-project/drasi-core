@@ -7,9 +7,8 @@
 //! relate it to specific other components ([`ComponentDescription`]:
 //! bootstrap pairing, served namespace, element identity, relay relations,
 //! the shared input cut, `startsAfterSubscribers`), and the fingerprints of its
-//! configuration ([`crate::Fingerprints`]). Pipe providers state
-//! [`PipeCapabilities`]. The graph compares declarations when it binds an
-//! edge or a resource and never infers a missing fact: a capability that is
+//! configuration ([`crate::Fingerprints`]). The graph compares declarations when
+//! it binds a resource and never infers a missing fact: a capability that is
 //! not claimed is not provided, and an undeclared fact satisfies no
 //! requirement.
 
@@ -19,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Capability, CapabilityDefect, Claim, ComponentDescriptor, Fingerprints, IdentityGrade,
-    InstanceClaims, KindSites, PipeCapabilities, PortDirection, PortId, Site,
+    InstanceClaims, KindSites, PortDirection, PortId, Site,
 };
 
 /// How an output relates to the component's other ports.
@@ -192,20 +191,6 @@ pub enum BootstrapAcceptance {
     Bounded,
     /// Quiescent providers, output cuts and durable providers.
     Durable,
-}
-
-impl BootstrapAcceptance {
-    /// Returns whether an input with this acceptance accepts a provider that
-    /// completes with `completion`.
-    pub fn accepts(self, completion: BootstrapCompletionKind) -> bool {
-        use BootstrapCompletionKind::{OutputCut, Quiescent};
-        matches!(
-            (self, completion),
-            (Self::Durable, _)
-                | (Self::Quiescent, Quiescent)
-                | (Self::Bounded, Quiescent | OutputCut)
-        )
-    }
 }
 
 /// Declared facts of a bootstrap input port.
@@ -658,13 +643,6 @@ impl InstanceDeclaration {
         self
     }
 
-    /// Whether the claims and the relational facts of two declarations are
-    /// equal (fingerprints aside), as a constructed instance must equal its
-    /// factory's declaration.
-    pub fn same_claims_and_relations(&self, other: &Self) -> bool {
-        self.claims().with_laws() == other.claims().with_laws() && self.relations == other.relations
-    }
-
     /// Checks the declaration against the descriptor of its instance: the
     /// relational facts ([`ComponentDescription::validate`]), every claim at a
     /// data port of the right direction where its capability can be claimed,
@@ -767,20 +745,6 @@ pub enum DescriptionError {
 /// Why two declarations cannot be connected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Incompatibility {
-    /// The subscriber requires a shared input cut the inputs cannot supply.
-    #[error(
-        "the subscriber requires a shared input cut; independent input snapshots cannot guarantee it"
-    )]
-    SharedInputCutUnavailable,
-    /// The output cannot supply the initial state the input requests.
-    #[error("the connected output cannot supply the requested initial state [M1.d]")]
-    InitialStateUnavailable,
-    /// The output does not support the requested state transfer.
-    #[error(
-        "the input requires a state transfer of the connected output [R4]; the output does not \
-         support the requested one: request a transfer the output offers, or none"
-    )]
-    StateTransferUnavailable,
     /// The input requires a capability of the producer's output that it does
     /// not provide.
     #[error(
@@ -792,24 +756,6 @@ pub enum Incompatibility {
         required: Capability,
         /// What the producer's output provides of the same kind, as text.
         provided: String,
-    },
-    /// The input requires exactly-once delivery of the connection, but its
-    /// pipe can drop entries, or neither the producer's output nor the pipe
-    /// provides `replay`.
-    #[error(
-        "the input requires `exactlyOnceDelivery` of the connection, but its pipe can drop \
-         entries, or neither the producer's output nor the pipe provides `replay` [M1.c]"
-    )]
-    ConnectionReplay,
-    /// The input requires a transport term of the connection that its pipe
-    /// does not provide.
-    #[error(
-        "the input requires `{required}` of the connection [R4]; its pipe does not provide it: \
-         choose a pipe that provides `{required}`"
-    )]
-    Connection {
-        /// The required transport term.
-        required: Capability,
     },
     /// A slot requires a capability of its bound resource that it does not
     /// provide.
@@ -823,215 +769,16 @@ pub enum Incompatibility {
         /// The required capability.
         required: Capability,
     },
-    /// A paired provider is connected to a source that does not offer its
-    /// coordination protocol.
-    #[error(
-        "bootstrap provider requires source coordination {required}, but the connected \
-         input offers {offered:?} [R2]"
-    )]
-    BootstrapPairing {
-        /// The protocol the provider requires.
-        required: Box<BootstrapProtocol>,
-        /// The protocol the source offers, if any.
-        offered: Option<Box<BootstrapProtocol>>,
-    },
-    #[error(
-        "source requires a provider paired through {required}, but the connected provider is \
-         unpaired [R2]"
-    )]
-    /// The source requires a paired provider, but the connected one is
-    /// unpaired.
-    BootstrapCoordinationRequired {
-        /// The protocol the source requires.
-        required: Box<BootstrapProtocol>,
-    },
-    /// A provider serving its source's namespace is not connected to a source's
-    /// bootstrap input.
-    #[error(
-        "bootstrap provider serves its source's element namespace and must be connected to a \
-         source's bootstrap input [R2]"
-    )]
-    BootstrapNamespace,
-    /// The bootstrap input does not accept the provider's completion kind.
-    #[error(
-        "bootstrap input accepts {accepts:?} initialization, but the connected provider \
-         completes {completion:?} [R2]"
-    )]
-    BootstrapCompletion {
-        /// What the input accepts.
-        accepts: BootstrapAcceptance,
-        /// What the provider completes with.
-        completion: BootstrapCompletionKind,
-    },
-    /// The provider's element identities differ from the served source's.
-    #[error(
-        "bootstrap provider produces element identities {provided:?}, but the served source \
-         declares {declared:?} [R2]"
-    )]
-    BootstrapIdentity {
-        /// The provider's element identity.
-        provided: Box<ElementIdentity>,
-        /// The source's declared element identity, if any.
-        declared: Option<Box<ElementIdentity>>,
-    },
-    /// An instance's claims or relational facts differ from its factory's
-    /// declaration.
-    #[error("instance description differs from its factory's declaration")]
-    InstanceDescription,
-    /// A subscriber keeps its progress, but its producer can neither re-read nor
-    /// catch it up.
-    #[error(
-        "the subscriber keeps its progress, but its producer can neither re-read its live \
-         stream nor catch it up from history through this subscriber's bootstrap edge"
-    )]
-    CatchUpUnavailable,
-    /// The description is internally inconsistent.
-    #[error("invalid component description: {0}")]
-    InvalidDescription(#[source] DescriptionError),
 }
 
 impl Incompatibility {
-    /// The rule the incompatibility breaks, when it is one of the
-    /// compatibility rules.
-    pub fn rule(&self) -> Option<crate::Rule> {
-        use crate::Rule;
-        Some(match self {
-            Self::ProducerOutput { required, .. } => Rule::of_input(*required),
-            Self::ConnectionReplay => Rule::M1C,
-            Self::Connection { .. } | Self::StateTransferUnavailable => Rule::R4,
-            Self::InitialStateUnavailable => Rule::M1D,
-            Self::Resource { .. } => Rule::M1H,
-            Self::BootstrapPairing { .. }
-            | Self::BootstrapCoordinationRequired { .. }
-            | Self::BootstrapNamespace
-            | Self::BootstrapCompletion { .. }
-            | Self::BootstrapIdentity { .. }
-            | Self::SharedInputCutUnavailable => Rule::R2,
-            Self::InstanceDescription | Self::CatchUpUnavailable | Self::InvalidDescription(_) => {
-                return None
-            }
-        })
-    }
-}
-
-/// Checks one edge at binding: what the subscriber's input requires of the
-/// producer's output and of the connection between them (the pipe), with the
-/// same rule as configuration and creation ([`crate::match_input`]).
-///
-/// # Errors
-///
-/// Returns the [`Incompatibility`] that prevents the connection.
-pub fn check_edge(
-    producer: &InstanceClaims,
-    output: &PortId,
-    pipe: &PipeCapabilities,
-    subscriber: &InstanceClaims,
-    input: &PortId,
-) -> std::result::Result<(), Incompatibility> {
-    let connection = crate::connection_provides(producer, output, pipe);
-    crate::match_input(producer, output, &connection, subscriber, input)
-}
-
-/// The source whose namespace a provider on one bootstrap edge serves: the
-/// subscriber itself when it is a source relay, otherwise the single producer
-/// of the subscriber's data inputs (a query-local provider serves the source
-/// the query reads). The graph supplies it from the edges it binds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServedNamespace<'a> {
-    /// No single source: the subscriber reads none, or several.
-    Unavailable,
-    /// The single source is known but not constructed yet; its declarations
-    /// are compared when it is.
-    Pending,
-    /// The single source and its declarations.
-    Source(&'a ComponentDescription),
-}
-
-/// Checks one bootstrap edge: the provider's bootstrap output against the
-/// subscriber's bootstrap input and coordination offer.
-///
-/// A `Relayed` output must be resolved by the caller first (see
-/// [`relayed_completion`]); an unresolved relay is treated as undeclared. An
-/// undeclared input (`None`) accepts any completion but is no source relay.
-///
-/// # Errors
-///
-/// Returns the [`Incompatibility`] that prevents the connection.
-pub fn check_bootstrap_edge(
-    output: &BootstrapOutputDescription,
-    subscriber: &ComponentDescription,
-    input: Option<BootstrapInputDescription>,
-    served: ServedNamespace<'_>,
-) -> std::result::Result<(), Incompatibility> {
-    // An undeclared input states no acceptance requirement and is no source
-    // relay, so it satisfies no provider requirement either.
-    let input = input.unwrap_or(BootstrapInputDescription::DURABLE);
-    let offered = subscriber
-        .coordination
-        .as_ref()
-        .filter(|_| input.source_relay);
-    match (&output.pairing, offered) {
-        (Some(required), Some(offer)) if &offer.protocol == required => {}
-        (Some(required), offer) => {
-            return Err(Incompatibility::BootstrapPairing {
-                required: Box::new(required.clone()),
-                offered: offer.map(|offer| Box::new(offer.protocol.clone())),
-            })
-        }
-        (None, Some(offer)) if offer.required => {
-            return Err(Incompatibility::BootstrapCoordinationRequired {
-                required: Box::new(offer.protocol.clone()),
-            })
-        }
-        (None, _) => {}
-    }
-    if output.namespace == ElementNamespace::ServedSource && served == ServedNamespace::Unavailable
-    {
-        return Err(Incompatibility::BootstrapNamespace);
-    }
-    if let Some(identity) = &output.identity {
-        let declared = match served {
-            ServedNamespace::Source(source) => source.element_identity.as_ref(),
-            ServedNamespace::Pending => Some(identity),
-            ServedNamespace::Unavailable => None,
-        };
-        if declared != Some(identity) {
-            return Err(Incompatibility::BootstrapIdentity {
-                provided: Box::new(identity.clone()),
-                declared: declared.cloned().map(Box::new),
-            });
+    /// The rule the incompatibility breaks.
+    pub fn rule(&self) -> crate::Rule {
+        match self {
+            Self::ProducerOutput { required, .. } => crate::Rule::of_input(*required),
+            Self::Resource { .. } => crate::Rule::M1H,
         }
     }
-    let completion = match output.completion {
-        BootstrapCompletionKind::Relayed => BootstrapCompletionKind::Undeclared,
-        completion => completion,
-    };
-    if input.accepts.accepts(completion) {
-        Ok(())
-    } else {
-        Err(Incompatibility::BootstrapCompletion {
-            accepts: input.accepts,
-            completion,
-        })
-    }
-}
-
-/// Returns the completion a relay's subscribers observe, given the completions of the
-/// providers connected to the relay's bootstrap inputs: quiescent with none,
-/// otherwise the weakest guarantee among them (`Undeclared` dominates, then
-/// `Durable`, then `OutputCut`). An unresolved nested relay counts as undeclared.
-pub fn relayed_completion(
-    upstream: impl IntoIterator<Item = BootstrapCompletionKind>,
-) -> BootstrapCompletionKind {
-    use BootstrapCompletionKind::*;
-    upstream
-        .into_iter()
-        .fold(Quiescent, |current, next| match (current, next) {
-            (Undeclared, _) | (_, Undeclared) | (_, Relayed) | (Relayed, _) => Undeclared,
-            (Durable, _) | (_, Durable) => Durable,
-            (OutputCut, _) | (_, OutputCut) => OutputCut,
-            (Quiescent, Quiescent) => Quiescent,
-        })
 }
 
 /// Checks one resource bound to a slot against what the component requires

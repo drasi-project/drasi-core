@@ -49,21 +49,6 @@ impl ToRedisArgs for &StoredFutureElementRef {
     }
 }
 
-impl FromRedisValue for StoredFutureElementRefWithContext {
-    fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
-        match v {
-            redis::Value::BulkString(data) => {
-                StoredFutureElementRefWithContext::decode(data.as_slice())
-                    .map_err(corrupt_future_ref)
-            }
-            _ => Err(redis::RedisError::from((
-                redis::ErrorKind::TypeError,
-                "Invalid Response type for future element reference",
-            ))),
-        }
-    }
-}
-
 impl ToRedisArgs for StoredFutureElementRefWithContext {
     fn write_redis_args<W>(&self, out: &mut W)
     where
@@ -84,6 +69,5 @@ mod tests {
         let error = StoredFutureElementRef::from_redis_value(&corrupt)
             .expect_err("corrupt bytes must not decode");
         assert_eq!(error.kind(), redis::ErrorKind::TypeError);
-        assert!(StoredFutureElementRefWithContext::from_redis_value(&corrupt).is_err());
     }
 }

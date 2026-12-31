@@ -41,7 +41,9 @@
 //   that is not as the configuration says, with the cause.
 // - U4. An update that fails. An object that refuses or fails its update is
 //   an error of the component: the component is Failed with the cause, the
-//   accepted configuration stays accepted, and the rest goes on. The object
+//   accepted configuration stays accepted, and the rest goes on. A component
+//   at rest becomes Failed directly, and no hook is called: the table of
+//   `component_state.qnt` has that change of state. The object
 //   is not started again and the graph takes no other step for it. A later
 //   definition that changes the component builds it anew.
 // - U5. Best effort or all-or-nothing. Each definition says which. A
@@ -1000,7 +1002,8 @@ module drasilib_unit {
       change: { ...s.change, phase: Applying } }, "beginApply", Done),
   }
 
-  // An update on the object that the component has.
+  // An update on the object that the component has. A component at rest whose
+  // object fails it goes to Failed directly (`component_state`, `TRANSITIONS`).
   action update = {
     nondet c = COMPONENTS.oneOf()
     nondet ok = YES_NO.oneOf()

@@ -1,0 +1,27 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# The graph of Getting Started, step 4, with scripted models in place of the queries: a
+# query has no failure that passes by itself, and this test needs one.
+version: 1
+
+sources:
+  my-postgres:
+    kind: test.source/scripted
+
+continuousModels:
+  all-messages:
+    kind: test.continuous-model/scripted
+    inputs: [my-postgres]
+  hello-world-senders:
+    kind: test.continuous-model/scripted
+    inputs: [all-messages]
+
+reactions:
+  log-reaction:
+    kind: test.reaction/scripted
+    config: { inputs: [messages, senders] }
+    inputs:
+      - { from: all-messages, toPort: messages }
+      - { from: hello-world-senders, toPort: senders }
+    bootstrap: none

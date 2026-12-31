@@ -1,31 +1,24 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Durable, component-scoped key-value state for sources and reactions.
-//!
-//! State lives in a state store, never in a separate store.
-//! A component with durable admission keeps it in its admission journal's
-//! storage, so a state change can commit in the same transaction as an
-//! admitted event ([`crate::graph::SourceAdmission::admit_with_state`]). Other
-//! components get their own `component-state.<graph>` scope. Every
-//! [`ComponentState::commit`] applies all of its mutations or none, within
-//! fixed bounds. Erasing disposal removes the state.
+//! Key-value state in a scope of a state store. DrasiLib keeps the record of its owners in
+//! it. Every [`ComponentState::commit`] applies all of its mutations or none, within fixed
+//! bounds.
 
 use std::{collections::BTreeMap, sync::Arc};
 
 use drasi_core::{
-    graph::{StateStore, StorageDurability, Transaction},
+    graph::{StateStore, Transaction},
     interface::{ElementIndex, IndexError},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue},
 };
 use serde::{Deserialize, Serialize};
 
-use crate::graph::{ComponentId, PipeError, QosChannel};
+use crate::graph::ComponentId;
 
 use drasi_contracts::component::state::{validate_key, validate_mutations};
-pub use drasi_contracts::component::state::{
-    ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES, MAX_STATE_KEY_BYTES,
-    MAX_STATE_MUTATIONS, MAX_STATE_VALUE_BYTES,
+pub(crate) use drasi_contracts::component::state::{
+    ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES,
 };
 
 const SOURCE: &str = "drasi.component-state";
@@ -171,31 +164,13 @@ pub(in crate::graph) async fn stage_state(
     Ok(Ok(()))
 }
 
-enum Backend {
-    Owned {
-        transaction: Transaction,
-        durability: StorageDurability,
-    },
-    Admission(Arc<QosChannel>),
-}
-
-/// A component's durable key-value state. See the module documentation.
-pub struct ComponentState {
-    backend: Backend,
+/// Key-value state of one owner. See the module documentation.
+pub(crate) struct ComponentState {
+    transaction: Transaction,
 }
 
 impl ComponentState {
-    /// State in its own `component-state.<graph>` scope of `provider`.
-    pub async fn open(
-        provider: &dyn StateStore,
-        graph: &str,
-        component: &ComponentId,
-    ) -> anyhow::Result<Self> {
-        Self::open_scope(provider, "component-state", graph, component).await
-    }
-
-    /// State in the `<scope>.<graph>` scope of `provider`, for graph-owned
-    /// records kept apart from a component's own state.
+    /// State in the `<scope>.<graph>` scope of `provider`.
     pub(crate) async fn open_scope(
         provider: &dyn StateStore,
         scope: &str,
@@ -207,94 +182,38 @@ impl ComponentState {
             .create_indexes(&format!("{scope}.{graph}"), component)
             .await?;
         Ok(Self {
-            backend: Backend::Owned {
-                durability: indexes.durability(),
-                transaction: Transaction::for_processing(indexes),
-            },
+            transaction: Transaction::for_processing(indexes),
         })
     }
 
-    /// State kept in a persistent admission journal's storage, so that it can
-    /// commit together with admitted events.
-    pub fn admission(channel: Arc<QosChannel>) -> anyhow::Result<Self> {
-        anyhow::ensure!(channel.definition().durable, ComponentStateError::Volatile);
-        Ok(Self {
-            backend: Backend::Admission(channel),
-        })
+    fn index(&self) -> Arc<dyn ElementIndex> {
+        self.transaction.resources().indexes().element_index.clone()
     }
 
-    /// Whether state changes can commit with admitted events.
-    pub fn is_admission(&self) -> bool {
-        matches!(self.backend, Backend::Admission(_))
+    pub(crate) async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        let index = self.index();
+        let read = async { Ok(read_state(index.as_ref(), key).await?) };
+        Ok(self.transaction.run(read).await??)
     }
 
-    pub fn durability(&self) -> StorageDurability {
-        match &self.backend {
-            Backend::Owned { durability, .. } => *durability,
-            Backend::Admission(channel) => channel.durability(),
-        }
-    }
-
-    pub async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
-        match &self.backend {
-            Backend::Owned { transaction, .. } => {
-                let index = transaction.resources().indexes().element_index.clone();
-                Ok(transaction
-                    .run(async { Ok(read_state(index.as_ref(), key).await?) })
-                    .await??)
-            }
-            Backend::Admission(channel) => Ok(channel.state_value(key).await?),
-        }
-    }
-
-    pub async fn keys(&self) -> anyhow::Result<Vec<String>> {
-        match &self.backend {
-            Backend::Owned { transaction, .. } => {
-                let index = transaction.resources().indexes().element_index.clone();
-                Ok(transaction
-                    .run(async { Ok(state_keys(index.as_ref()).await?) })
-                    .await?)
-            }
-            Backend::Admission(channel) => Ok(channel.state_keys().await?),
-        }
+    pub(crate) async fn keys(&self) -> anyhow::Result<Vec<String>> {
+        let index = self.index();
+        let read = async { Ok(state_keys(index.as_ref()).await?) };
+        Ok(self.transaction.run(read).await?)
     }
 
     /// Applies every mutation or none. An uncertain commit fences this state
     /// until it is reopened.
-    pub async fn commit(&self, mutations: Vec<StateMutation>) -> anyhow::Result<()> {
+    pub(crate) async fn commit(&self, mutations: Vec<StateMutation>) -> anyhow::Result<()> {
         validate_mutations(&mutations)?;
-        match &self.backend {
-            Backend::Owned { transaction, .. } => {
-                let index = transaction.resources().indexes().element_index.clone();
-                Ok(transaction
-                    .run(async { Ok(stage_state(index.as_ref(), &mutations).await?) })
-                    .await??)
-            }
-            Backend::Admission(channel) => Ok(channel.commit_state(&mutations).await?),
-        }
+        let index = self.index();
+        let write = async { Ok(stage_state(index.as_ref(), &mutations).await?) };
+        Ok(self.transaction.run(write).await??)
     }
 
-    /// Permanently removes this component's state. Idempotent. Admission
-    /// state is removed with its journal ([`QosChannel::erase`]).
-    pub async fn erase(&self) -> anyhow::Result<()> {
-        match &self.backend {
-            Backend::Owned { transaction, .. } => {
-                let index = transaction.resources().indexes().element_index.clone();
-                transaction.run(async { Ok(index.clear().await?) }).await?;
-                Ok(())
-            }
-            Backend::Admission(channel) => match channel.erase_state().await {
-                Err(PipeError::Closed) => Ok(()),
-                result => Ok(result?),
-            },
-        }
-    }
-
-    /// Joins provider I/O of owned state before reopening its storage.
-    pub async fn shutdown(&self) -> anyhow::Result<()> {
-        if let Backend::Owned { transaction, .. } = &self.backend {
-            transaction.shutdown().await?;
-        }
+    /// Joins the provider's I/O before the storage is opened again.
+    pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
+        self.transaction.shutdown().await?;
         Ok(())
     }
 }
@@ -302,11 +221,15 @@ impl ComponentState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::component::state::{
+        MAX_STATE_KEY_BYTES, MAX_STATE_MUTATIONS, MAX_STATE_VALUE_BYTES,
+    };
     use drasi_core::graph::InMemoryStateStore;
 
     async fn state() -> ComponentState {
-        ComponentState::open(
+        ComponentState::open_scope(
             &InMemoryStateStore,
+            "test",
             "graph",
             &crate::test_fixtures::component_id(1),
         )
@@ -374,10 +297,6 @@ mod tests {
         assert_eq!(state.get("a").await.unwrap(), None);
         assert_eq!(state.get("b").await.unwrap(), Some(b"two".to_vec()));
         assert_eq!(state.keys().await.unwrap(), ["b"]);
-        state.erase().await.unwrap();
-        state.erase().await.unwrap();
-        assert!(state.keys().await.unwrap().is_empty());
-        assert_eq!(state.get("b").await.unwrap(), None);
     }
 
     #[test]

@@ -30,6 +30,7 @@ pub(super) fn retire_callback(
     let identity: super::super::execution::TaskIdentity = match &slot {
         Some(slot) => super::super::execution::Identity {
             slot: slot.clone(),
+            place: Place::Active,
             epoch: graph.observed().components[&slot.id].operation,
             phase: FailurePhase::Removal,
             action: "retire resource metadata",
@@ -62,43 +63,14 @@ pub(super) fn retire_callback(
     Ok(())
 }
 
-pub(super) fn drop_resource_handles(
-    identity: &super::super::execution::TaskIdentity,
-    handles: impl IntoIterator<Item = super::super::ResourceHandle>,
-) -> GraphResult<()> {
-    let errors: Vec<_> = handles
-        .into_iter()
-        .filter_map(|handle| {
-            identity
-                .call(|| {
-                    drop(handle);
-                    Ok(())
-                })
-                .err()
-        })
-        .collect();
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(GraphError::Cleanup {
-            primary: None,
-            errors,
-        })
-    }
-}
-
+/// Drops an observation that comes too late, as code of the plugin.
 pub(super) fn retire_metadata(
     graph: &Graph,
     operations: &mut Operations,
     command: Command,
 ) -> GraphResult<()> {
     let slot = match &command {
-        Command::ObserveResources {
-            component,
-            generation,
-            ..
-        }
-        | Command::ObservePlugin {
+        Command::ObservePlugin {
             component,
             generation,
             ..
@@ -106,29 +78,25 @@ pub(super) fn retire_metadata(
             .ids
             .get(component)
             .map(|index| graph.components[*index].clone())
-            .filter(|slot| slot.generation == *generation),
+            .filter(|slot| slot.generation() == *generation),
         _ => None,
     };
-    retire_callback(graph, operations, slot, move |identity| match command {
-        Command::ObserveResources { bindings, .. } => {
-            drop_resource_handles(identity, bindings.into_iter().map(|(_, handle)| handle))
-        }
-        command => identity.call(|| {
+    retire_callback(graph, operations, slot, move |identity| {
+        identity.call(|| {
             drop(command);
             Ok(())
-        }),
+        })
     })
 }
 
 pub(super) async fn flush_metadata(
     graph: &mut Graph,
     operations: &mut Operations,
-    controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
 ) -> GraphResult<()> {
     for (_, command) in std::mem::take(&mut graph.pending_metadata) {
-        handle_command(graph, operations, controls, cancel, command, commands).await?;
+        handle_command(graph, operations, cancel, command, commands).await?;
     }
     Ok(())
 }

@@ -20,7 +20,8 @@ impl Driver {
     }
 
     fn bridge_directory(&self) -> Result<std::path::PathBuf> {
-        self.temporary
+        self.basis
+            .temporary
             .area
             .as_ref()
             .context("bridges between isolated components need the instance's temporary directory")?
@@ -31,23 +32,17 @@ impl Driver {
     pub(super) fn isolated_directive(&self, directive: &AcceptedDirective) -> bool {
         matches!(
             directive.action,
-            DirectiveAction::Replace | DirectiveAction::Restart
-        ) && isolation::group_of(&self.current.desired, &directive.component_id).is_some()
+            DirectiveAction::Replace | DirectiveAction::BeginAgain | DirectiveAction::Restart
+        ) && isolation::group_of(&self.basis.current.desired, &directive.component_id).is_some()
     }
 
     /// The share of `group` in `configuration`, with this run's environment
-    /// and the accepted directives a child carries out; with `rebuilds`,
-    /// also the accepted updates of the rebuilds that cross into it from
-    /// another instance ([`isolation::crossing_rebuilds`]).
-    fn share_of(
-        &self,
-        configuration: &DesiredInstance,
-        group: &str,
-        rebuilds: bool,
-    ) -> Result<IsolatedShare> {
+    /// and the accepted directives a child carries out.
+    fn share_of(&self, configuration: &DesiredInstance, group: &str) -> Result<IsolatedShare> {
         let mut desired = isolation::share(configuration, Some(group));
         isolation::place_bridges(&mut desired, configuration, &mut || self.bridge_directory())?;
         let temporary_directory = self
+            .basis
             .temporary
             .area
             .as_ref()
@@ -60,24 +55,19 @@ impl Driver {
                 let id = directive.component_id.clone();
                 match directive.action {
                     DirectiveAction::Replace => Some(ChangeDirective::Replace(vec![id])),
+                    DirectiveAction::BeginAgain => Some(ChangeDirective::BeginAgain(vec![id])),
                     DirectiveAction::Restart => Some(ChangeDirective::Restart(vec![id])),
-                    _ => None,
+                    DirectiveAction::Erase => None,
                 }
             })
             .collect();
-        let rebuilds = if rebuilds {
-            isolation::crossing_rebuilds(configuration, &self.current.pending_updates, group)
-        } else {
-            BTreeMap::new()
-        };
         Ok(IsolatedShare {
             group: group.to_owned(),
-            revision: self.current.revision,
-            instance_id: self.instance_id.clone(),
+            revision: self.basis.current.revision,
+            instance_id: self.basis.instance_id.clone(),
             desired,
             directives,
-            rebuilds,
-            parameters: self.parameters.clone(),
+            parameters: self.basis.parameters.clone(),
             temporary_directory,
         })
     }
@@ -90,7 +80,8 @@ impl Driver {
 
     /// The accepted directives a child carries out, by ID.
     fn isolated_directives(&self) -> Vec<AcceptedDirective> {
-        self.current
+        self.basis
+            .current
             .pending_directives
             .iter()
             .filter(|directive| self.isolated_directive(directive))
@@ -99,8 +90,7 @@ impl Driver {
     }
 
     /// Has the isolation host run each group's share of `configuration`,
-    /// with the accepted directives a child carries out, and with
-    /// `rebuilds` the rebuilds that cross into it. A group the
+    /// with the accepted directives a child carries out. A group the
     /// isolation groups last ran and `configuration` does not have runs an
     /// empty share, so that its child erases the components it ran and its
     /// bridge reactions stop while their sources run. With `retain`, it then
@@ -109,10 +99,9 @@ impl Driver {
         &mut self,
         configuration: &DesiredInstance,
         retain: bool,
-        rebuilds: bool,
     ) -> Result<()> {
         let mut groups = isolation::groups(configuration);
-        let Some(host) = self.isolation.clone() else {
+        let Some(host) = self.basis.isolation.clone() else {
             anyhow::ensure!(
                 groups.is_empty(),
                 "the configuration runs components in isolation groups ({}), and this host cannot run child instances",
@@ -125,7 +114,7 @@ impl Driver {
         }
         let mut failures = Vec::new();
         for group in &groups {
-            let share = self.share_of(configuration, group, rebuilds)?;
+            let share = self.share_of(configuration, group)?;
             if let Err(error) = host.apply(share).await {
                 failures.push(error.context(format!("isolation group `{group}`")));
             }
@@ -147,22 +136,13 @@ impl Driver {
         }
     }
 
-    /// Whether an accepted update of `configuration` is a rebuild that
-    /// crosses into a child from another instance, which the child applies
-    /// after this instance applied its own share (7.3).
-    pub(super) fn crossing_rebuilds(&self, configuration: &DesiredInstance) -> bool {
-        isolation::groups(configuration).iter().any(|group| {
-            !isolation::crossing_rebuilds(configuration, &self.current.pending_updates, group)
-                .is_empty()
-        })
-    }
-
     /// Records that the isolation groups run `configuration`, and completes
     /// the accepted directives and updates the children carried out.
     pub(super) async fn finish_isolated(&mut self, configuration: &DesiredInstance) -> Result<()> {
         self.isolated_applied = Some(configuration.clone());
         let pending = self.isolated_directives();
         let updates: Vec<_> = self
+            .basis
             .current
             .pending_updates
             .iter()
@@ -179,17 +159,19 @@ impl Driver {
             .collect();
         let result = self
             .store
-            .complete_updates(self.current.revision, &completed)
+            .complete_updates(self.basis.current.revision, &completed)
             .await;
         // A readback resolves an acknowledgement lost after durable completion.
         self.refresh_committed().await?;
         if pending.iter().any(|done| {
-            self.current
+            self.basis
+                .current
                 .pending_directives
                 .iter()
                 .any(|pending| pending.operation_id == done.operation_id)
         }) || updates.iter().any(|done| {
-            self.current
+            self.basis
+                .current
                 .pending_updates
                 .iter()
                 .any(|pending| pending.operation_id == done.operation_id)

@@ -47,7 +47,6 @@
 pub mod evaluation;
 pub mod hashing;
 pub mod in_memory_index;
-pub mod index_cache;
 pub mod interface;
 pub mod middleware;
 pub mod models;

@@ -1,11 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use crate::support::query as query_support;
-use crate::support::results;
+use super::new_data_path::{builder, settle};
+use crate::support::HostAccess as _;
+use crate::support::{self as fixture_support, settled_handle, SOURCE};
 use async_trait::async_trait;
-use drasi_lib::{definition::GraphDefinition, graph::*, management::*, DrasiLib, Query};
+use drasi_lib::{
+    definition::{ComponentEntry, GraphDefinition, GraphDefinitionExt, InputEntry, RoleSection},
+    graph::*,
+    management::*,
+    status::ComponentFilter,
+    DrasiLib, Entry, Query,
+};
+use drasi_scripted_components::{ScriptedSource, Scripts};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -19,152 +26,99 @@ fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("component creation identity fixture")
 }
 
-/// A built-in application source named `name` with the caller-chosen `id`.
-fn source_batch(name: &str, id: ComponentId) -> anyhow::Result<ComponentBatch> {
-    let stream = StreamId::try_new(format!("{id}/out"))?;
-    let (source, _handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id,
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )?;
-    let output = source.output();
-    Ok(ComponentBatch::builder()
-        .source(ComponentName::try_new(name)?, Box::new(source))
-        .bind_stream(output, stream)
-        .build()?)
+/// An instance of the scripted kinds with nothing in it.
+fn empty(scripts: &Scripts) -> drasi_lib::DrasiLibBuilder {
+    builder(scripts, "version: 1")
 }
 
-/// Add a built-in application source named `name` under a fresh external
-/// ID; eager component objects need the instance's external-ID opt-in.
-async fn add_application_source(
-    core: &DrasiLib,
-    name: &str,
-) -> anyhow::Result<(ComponentId, drasi_lib::application::ApplicationSourceHandle)> {
-    let id = ComponentId::generate();
-    let stream = StreamId::try_new(format!("{id}/out"))?;
-    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id.clone(),
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )?;
-    let output = source.output();
-    core.apply(Request::merge(GraphDefinition::new()))
-        .provide(
-            ComponentBatch::builder()
-                .source(ComponentName::try_new(name)?, Box::new(source))
-                .bind_stream(output, stream)
-                .build()?,
-        )
-        .await?;
-    Ok((id, handle))
+/// The scripted source `name` as a partial definition. It is not started.
+fn source(name: &str) -> GraphDefinition {
+    let text = format!("version: 1\nsources:\n  {name}: {{ kind: {SOURCE}, autoStart: false }}");
+    GraphDefinition::from_yaml(&text).expect("component creation identity fixture")
+}
+
+/// The id of the component that has this name now.
+async fn id_of(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentId> {
+    Ok(core.component(name).await?.id)
+}
+
+/// Whether a component of the instance has this id now.
+async fn in_the_instance(core: &DrasiLib, id: &ComponentId) -> anyhow::Result<bool> {
+    let components = core.components(ComponentFilter::all()).await?;
+    Ok(components.iter().any(|component| &component.id == id))
+}
+
+/// Gives the component `from` the name `to`: its entry with its id under the new name.
+async fn rename(core: &DrasiLib, from: &str, to: &str) -> anyhow::Result<ApplyOutcome> {
+    let (section, entry) = core.component_entry(from)?;
+    assert!(entry.id.is_some());
+    let renamed = fixture_support::one_entry(section, to, entry);
+    Ok(core.apply(Request::merge(renamed)).await?)
 }
 
 #[tokio::test]
 async fn graph_inspection_works_without_an_observer_source() -> anyhow::Result<()> {
-    let core = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await?;
-    let (source, _input) = fixture_support::add_application_source(&core, "orders", true).await?;
+    let core = empty(&Scripts::new()).build().await?;
+    let added = core.add_source("orders", Entry::kind(SOURCE)).await?;
+    let source = settled_handle(&core, added.revision, "orders").await?;
     source.wait_created().await?;
-    assert_eq!(&core.component("orders").await?.id, source.id());
-    core.graph_control()
-        .unwrap()
-        .rename_component(
-            source.id(),
-            drasi_core_types::ComponentName::try_new("purchases").expect("fixture component name"),
-        )
-        .await?;
-    let snapshot = core.graph().await?;
-    assert_eq!(snapshot.nodes.len(), 2);
-    let node = snapshot
-        .get_component_by_id(source.id())
-        .expect("component creation identity fixture");
-    assert_eq!(node.role, Some(drasi_lib::ComponentRole::Source));
-    assert_eq!(
-        node.name.as_ref().map(ComponentName::as_str),
-        Some("purchases")
-    );
-    let control = core.graph_control()?;
-    assert_eq!(control.desired_snapshot().nodes.len(), 1);
-    assert_eq!(
-        control.desired_snapshot().nodes[0].descriptor.id(),
-        source.id()
-    );
-    core.graph_control()
-        .unwrap()
-        .rename_component(
-            source.id(),
-            drasi_core_types::ComponentName::try_new("renamed").expect("fixture component name"),
-        )
-        .await?;
-    let snapshot = core.graph().await?;
-    assert_eq!(
-        snapshot
-            .get_component_by_id(source.id())
-            .expect("component creation identity fixture")
-            .name
-            .as_ref()
-            .map(ComponentName::as_str),
-        Some("renamed")
-    );
+    assert_eq!(&id_of(&core, "orders").await?, source.id());
+    let renamed = rename(&core, "orders", "purchases").await?;
+    core.settled(renamed.revision).await?;
+    let graph = core.graph().await?;
+    assert_eq!(graph.components.len(), 1);
+    let component = &graph.components[0];
+    assert_eq!(&component.id, source.id());
+    assert_eq!(component.role, drasi_lib::ComponentRole::Source);
+    assert_eq!(component.name, "purchases");
+    let desired = core.configuration()?.desired.topology;
+    assert_eq!(desired.components.len(), 1);
+    assert_eq!(desired.components[0].descriptor.id(), source.id());
+    let renamed = rename(&core, "purchases", "renamed").await?;
+    core.settled(renamed.revision).await?;
+    let graph = core.graph().await?;
+    assert_eq!(graph.components.len(), 1);
+    assert_eq!(&graph.components[0].id, source.id());
+    assert_eq!(graph.components[0].name, "renamed");
     core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Result<()> {
-    let core = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await?;
-    let control = core.graph_control()?;
-    assert!(core
-        .components(drasi_lib::status::ComponentFilter::role(
-            drasi_lib::ComponentRole::Source
-        ))
-        .await?
-        .is_empty());
-    assert!(control.desired_snapshot().nodes.is_empty());
-    assert!(core
-        .components(drasi_lib::status::ComponentFilter::all())
-        .await?
-        .is_empty());
-    let snapshot = core.graph().await?;
-    assert_eq!(snapshot.nodes.len(), 1);
-    assert_eq!(snapshot.nodes[0].kind, None);
-    assert!(snapshot.edges.is_empty());
+    let core = empty(&Scripts::new()).build().await?;
+    let declared = |core: &DrasiLib| {
+        core.configuration()
+            .map(|it| it.desired.topology.components)
+    };
+    let sources = || ComponentFilter::role(drasi_lib::ComponentRole::Source);
+    assert!(core.components(sources()).await?.is_empty());
+    assert!(declared(&core)?.is_empty());
+    assert!(core.components(ComponentFilter::all()).await?.is_empty());
+    let graph = core.graph().await?;
+    assert!(graph.components.is_empty());
+    assert!(graph.connections.is_empty());
 
     core.start().await?;
-    let (first, _input) = fixture_support::add_application_source(&core, "orders", true).await?;
+    let added = core.add_source("orders", Entry::kind(SOURCE)).await?;
+    let first = settled_handle(&core, added.revision, "orders").await?;
     tokio::time::timeout(Duration::from_secs(10), first.wait_started()).await??;
     crate::support::remove(&core, "orders").await?;
-    assert!(control.desired_snapshot().nodes.is_empty());
-    assert!(control.observed().components.is_empty());
+    assert!(declared(&core)?.is_empty());
+    assert!(core.components(ComponentFilter::all()).await?.is_empty());
     assert!(first.observed().is_err());
     core.stop().await?;
     core.start().await?;
 
-    let (replacement, _input) =
-        fixture_support::add_application_source(&core, "orders", true).await?;
+    let added = core.add_source("orders", Entry::kind(SOURCE)).await?;
+    let replacement = settled_handle(&core, added.revision, "orders").await?;
     tokio::time::timeout(Duration::from_secs(10), replacement.wait_started()).await??;
     assert_ne!(replacement.id(), first.id());
     assert!(first.observed().is_err());
-    assert_eq!(
-        core.components(drasi_lib::status::ComponentFilter::role(
-            drasi_lib::ComponentRole::Source
-        ))
-        .await?
-        .len(),
-        1
-    );
-    assert_eq!(&core.component("orders").await?.id, replacement.id());
+    assert_eq!(core.components(sources()).await?.len(), 1);
+    assert_eq!(&id_of(&core, "orders").await?, replacement.id());
     crate::support::remove(&core, "orders").await?;
-    assert!(control.desired_snapshot().nodes.is_empty());
+    assert!(declared(&core)?.is_empty());
     core.shutdown().await.result?;
     Ok(())
 }
@@ -185,117 +139,8 @@ fn external(error: &drasi_lib::DrasiError) -> bool {
 
 fn cause(error: &GraphError) -> &GraphError {
     match error {
-        GraphError::AdditionRejected { cause: error, .. } => cause(error),
         GraphError::Reported { cause: error } => cause(error),
         other => other,
-    }
-}
-
-struct TestService {
-    descriptor: ComponentDescriptor,
-}
-
-#[async_trait]
-impl Component for TestService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Service for TestService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-fn service(id: ComponentId, label: &str) -> ComponentAddition {
-    ComponentAddition::new(
-        name(label),
-        ConstructedComponent::service(Box::new(TestService {
-            descriptor: ComponentDescriptor::try_new(id, vec![])
-                .expect("component creation identity fixture"),
-        })),
-    )
-    .auto_start(false)
-}
-
-struct ServiceFactory(FactoryDescriptor);
-
-impl ServiceFactory {
-    fn new() -> Arc<Self> {
-        Arc::new(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("fixture.service/identity", "1")
-                .expect("component creation identity fixture"),
-            role: ComponentRole::Service,
-            configuration_version: 1,
-            configuration: ConfigurationSchema {
-                fields: BTreeMap::new(),
-                allow_additional: false,
-            },
-            dependencies: BTreeMap::new(),
-        }))
-    }
-
-    fn definition(&self, label: &str) -> GraphDefinition {
-        fixture_support::one_entry(
-            drasi_lib::definition::RoleSection::Services,
-            label,
-            drasi_lib::definition::ComponentEntry {
-                kind: self.0.implementation.name.to_string(),
-                version: Some(self.0.implementation.version.to_string()),
-                config: serde_json::json!({}).as_object().cloned(),
-                auto_start: Some(false),
-                ..Default::default()
-            },
-        )
-    }
-
-    fn specification(&self, id: ComponentId) -> GraphResult<ComponentSpecification> {
-        Ok(ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, vec![])?,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: self.0.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
-        })
-    }
-}
-
-#[async_trait]
-impl ComponentFactory for ServiceFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        _: drasi_lib::graph::ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        Ok(self.specification(id)?)
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::service(Box::new(TestService {
-            descriptor: context.specification.descriptor.clone(),
-        })))
     }
 }
 
@@ -304,64 +149,36 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
 {
     let core = DrasiLib::builder()
         .with_id("not-a-component-uuid")
+        .with_component::<ScriptedSource>()
         .build()
         .await?;
     assert!(!core.settings().allow_external_component_ids);
     assert!(!core.graph_control()?.allows_external_component_ids());
-    let factory = ServiceFactory::new();
-    core.register_component_factory(factory.clone()).await?;
-    let outcome = core
-        .apply(Request::merge(factory.definition("orders")))
-        .await?;
-    let created = fixture_support::settled_handle(&core, outcome.revision(), "orders").await?;
+    let outcome = core.apply(Request::merge(source("orders"))).await?;
+    let created = settled_handle(&core, outcome.revision, "orders").await?;
     created.wait_created().await?;
-    assert_eq!(
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        created.id()
-    );
+    assert_eq!(&id_of(&core, "orders").await?, created.id());
     let external_id = ComponentId::generate();
-    assert!(external(
-        &core
-            .apply(Request::merge(GraphDefinition::new()))
-            .provide(source_batch("external", external_id.clone())?)
-            .await
-            .unwrap_err()
-    ));
-    assert!(external(
-        &fixture_support::add_component(&core, service(external_id.clone(), "external"))
-            .await
-            .expect_err("component creation identity fixture")
-            .downcast::<drasi_lib::DrasiError>()
-            .expect("a DrasiLib error")
-    ));
+    let external_entry = ComponentEntry {
+        id: Some(external_id.clone()),
+        kind: SOURCE.into(),
+        ..Default::default()
+    };
+    let add = fixture_support::one_entry(RoleSection::Sources, "external", external_entry);
+    let refused = core.apply(Request::merge(add.clone())).await;
+    assert!(external(&refused.unwrap_err()));
+    let mut whole = core.export_definition(Default::default()).await?;
+    whole.sources.extend(add.sources);
+    assert!(external(&core.apply(whole).await.unwrap_err()));
     let control = core.graph_control()?;
-    let error = control
-        .add_component(service(external_id.clone(), "direct"))
-        .await
-        .expect_err("component creation identity fixture");
-    assert!(error.to_string().contains("managed configuration"));
-    let batch = ComponentBatch::builder()
-        .service(
-            name("batch"),
-            Box::new(TestService {
-                descriptor: ComponentDescriptor::try_new(external_id.clone(), vec![])?,
-            }),
-        )
-        .build()?;
-    assert!(external(
-        &core
-            .apply(Request::merge(GraphDefinition::new()))
-            .provide(batch)
-            .await
-            .unwrap_err()
-    ));
-    let declaration = service(external_id, "reconcile").definition;
+    let mut components = core.configuration()?.desired.topology.components;
+    let ComponentConstruction::Factory(mut specification) = components.remove(0).construction
+    else {
+        panic!("the graph builds `orders`");
+    };
+    let ports = specification.descriptor.ports().to_vec();
+    specification.descriptor = ComponentDescriptor::try_new(external_id, ports)?;
+    let declaration = DesiredComponent::declaration(name("reconcile"), specification);
     let preview = control
         .preview(
             control.desired_snapshot().revision,
@@ -379,79 +196,14 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
 }
 
 #[tokio::test]
-async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() -> anyhow::Result<()>
-{
-    let id = ComponentId::generate();
-    let core = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .with_components(source_batch("orders", id.clone())?)
-        .build()
-        .await?;
-    assert_eq!(
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        &id
-    );
-    for (other, label, same_id) in
-        [(id.clone(), "other", true), (ComponentId::generate(), "orders", false)]
-    {
-        let error = core
-            .apply(Request::merge(GraphDefinition::new()))
-            .provide(source_batch(label, other)?)
-            .await
-            .unwrap_err();
-        let conflict = match (
-            same_id,
-            cause(
-                error
-                    .downcast_ref::<GraphError>()
-                    .expect("component creation identity fixture"),
-            ),
-        ) {
-            (true, GraphError::DuplicateComponentId { existing })
-            | (false, GraphError::DuplicateComponentName { existing }) => existing,
-            _ => panic!("missing structured conflict: {error:#}"),
-        };
-        assert_eq!(conflict.id, id);
-        assert_eq!(conflict.name, name("orders"));
-    }
-    let old = core.graph_control().unwrap().component_handle_by_id(&id)?;
-    crate::support::remove(&core, "orders").await?;
-    core.apply(Request::merge(GraphDefinition::new()))
-        .provide(source_batch("orders", id.clone())?)
-        .await?;
-    assert!(old.observed().is_err());
-    assert_eq!(
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        &id
-    );
-    core.shutdown().await.result?;
-    Ok(())
-}
-
-#[tokio::test]
 async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 ) -> anyhow::Result<()> {
     async fn build() -> anyhow::Result<DrasiLib> {
-        let application = crate::support::definition::Application::default();
-        Ok(application
-            .source(
-                crate::support::definition::builder(
-                    r#"
+        Ok(crate::support::definition::builder(
+            r#"
 version: 1
 sources:
-  orders: {kind: drasi.source/application}
+  orders: {kind: test.source/scripted}
 continuousModels:
   view:
     kind: drasi.continuous-model/query
@@ -459,30 +211,13 @@ continuousModels:
     inputs: [orders]
     config: {query: "MATCH (n) RETURN n"}
 "#,
-                ),
-                "orders",
-            )
-            .build()
-            .await?)
+        )
+        .build()
+        .await?)
     }
     let first = build().await?;
     let second = build().await?;
-    assert_ne!(
-        first
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
-            )?
-            .id(),
-        second
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
-            )?
-            .id()
-    );
+    assert_ne!(id_of(&first, "view").await?, id_of(&second, "view").await?);
     let error = first
         .add_continuous_model(
             "external",
@@ -496,133 +231,7 @@ continuousModels:
     Ok(())
 }
 
-#[tokio::test]
-async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(15), async {
-        let core = query_support::builder()
-            .with_allow_external_component_ids(true)
-            .build()
-            .await?;
-        let (upstream, input) = add_application_source(&core, "events").await?;
-        let upstream = core
-            .graph_control()
-            .unwrap()
-            .component_handle_by_id(&upstream)?;
-        let outcome = core
-            .add_continuous_model(
-                "view",
-                Query::cypher("MATCH (n:Item) RETURN n.value AS value")
-                    .input("events")
-                    .bootstrap(false),
-            )
-            .await?;
-        let query = fixture_support::settled_handle(&core, outcome.revision(), "view").await?;
-        let (reaction, mut results) =
-            fixture_support::add_application_reaction(&core, "subscriber", &["view"], true).await?;
-        core.start().await?;
-        query.wait_started().await?;
-        reaction.wait_started().await?;
-        input
-            .send_node_insert(
-                "one",
-                vec!["Item"],
-                drasi_lib::application::PropertyMapBuilder::new()
-                    .with_integer("value", 1)
-                    .build(),
-            )
-            .await?;
-        assert_eq!(
-            QueryChangeCodec::metadata(
-                &results
-                    .recv()
-                    .await
-                    .expect("component creation identity fixture")
-                    .envelope
-            )?
-            .query_id,
-            query.id().clone()
-        );
-        let revision = core.graph_control()?.desired_snapshot().revision;
-        let generation = query.generation();
-        core.graph_control()
-            .unwrap()
-            .rename_component(
-                upstream.id(),
-                drasi_core_types::ComponentName::try_new("renamed-events")
-                    .expect("fixture component name"),
-            )
-            .await?;
-        core.graph_control()
-            .unwrap()
-            .rename_component(
-                query.id(),
-                drasi_core_types::ComponentName::try_new("renamed-view")
-                    .expect("fixture component name"),
-            )
-            .await?;
-        assert!(core.graph_control()?.desired_snapshot().revision > revision);
-        input
-            .send_node_insert(
-                "two",
-                vec!["Item"],
-                drasi_lib::application::PropertyMapBuilder::new()
-                    .with_integer("value", 2)
-                    .build(),
-            )
-            .await?;
-        assert_eq!(
-            QueryChangeCodec::metadata(
-                &results
-                    .recv()
-                    .await
-                    .expect("component creation identity fixture")
-                    .envelope
-            )?
-            .query_id,
-            query.id().clone()
-        );
-        assert_eq!(results::snapshot(&core, "renamed-view").await?.len(), 2);
-        assert_eq!(
-            core.graph_control()
-                .unwrap()
-                .component_handle_by_name(
-                    &drasi_core_types::ComponentName::try_new("renamed-view")
-                        .expect("fixture component name")
-                )?
-                .generation(),
-            generation
-        );
-        assert_eq!(
-            reaction.id(),
-            core.graph_control()
-                .unwrap()
-                .component_handle_by_name(
-                    &drasi_core_types::ComponentName::try_new("subscriber")
-                        .expect("fixture component name")
-                )?
-                .id()
-        );
-        core.stop().await?;
-        core.start().await?;
-        assert_eq!(
-            core.graph_control()
-                .unwrap()
-                .component_handle_by_name(
-                    &drasi_core_types::ComponentName::try_new("renamed-view")
-                        .expect("fixture component name")
-                )?
-                .id(),
-            query.id()
-        );
-        assert_eq!(results::snapshot(&core, "renamed-view").await?.len(), 2);
-        core.shutdown().await.result?;
-        Ok::<_, anyhow::Error>(())
-    })
-    .await??;
-    Ok(())
-}
-
-struct Store {
+pub struct Store {
     state: Mutex<StoreState>,
     fail_after_commit: AtomicBool,
 }
@@ -644,12 +253,12 @@ struct StoreState {
     snapshots: BTreeMap<String, CommittedConfiguration>,
 }
 
-struct StoreOwner(Arc<Store>);
+pub struct StoreOwner(pub Arc<Store>);
 
 #[async_trait]
 impl ConfigurationStore for StoreOwner {
-    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
-        drasi_lib::management::persistent_configuration_claims()
+    fn is_persistent(&self) -> bool {
+        true
     }
 
     async fn open(&self, _: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
@@ -698,10 +307,23 @@ impl ConfigurationSession for Store {
     }
     async fn initialize_if_absent(
         &self,
-        _request_id: &str,
-        _seed: drasi_lib::management::ConfigurationSeed<'_>,
+        request: &str,
+        seed: drasi_lib::management::ConfigurationSeed<'_>,
     ) -> anyhow::Result<Option<AcceptanceReceipt>> {
-        Err(drasi_lib::management::ManagementError::UnsupportedOperation("initialization").into())
+        let configured = self
+            .state
+            .lock()
+            .expect("component creation identity fixture")
+            .stored
+            .is_configured();
+        if configured {
+            return Ok(None);
+        }
+        let initial = seed()?;
+        let (creation, change) = (initial.creation.as_ref(), initial.change.as_ref());
+        self.commit(0, request, &initial.desired, creation, change)
+            .await
+            .map(Some)
     }
 
     async fn complete_updates(
@@ -714,6 +336,13 @@ impl ConfigurationSession for Store {
             .expect("component creation identity fixture")
             .stored
             .complete_updates(expected, updates)
+    }
+    async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
+        self.state
+            .lock()
+            .expect("component creation identity fixture")
+            .stored
+            .end_change(revision)
     }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         Ok(self
@@ -728,7 +357,7 @@ impl ConfigurationSession for Store {
             .state
             .lock()
             .expect("component creation identity fixture");
-        let current = state.stored.load()?;
+        let current = state.stored.snapshot()?;
         state.snapshots.insert(name.into(), current.clone());
         Ok(current)
     }
@@ -746,131 +375,60 @@ impl ConfigurationSession for Store {
     }
 }
 
-struct Factory {
-    descriptor: FactoryDescriptor,
-    store: Arc<Store>,
-    creations: AtomicUsize,
-}
-
-#[async_trait]
-impl ComponentFactory for Factory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn specification_from_config(
-        &self,
-        id: ComponentId,
-        _: drasi_lib::graph::ConfigurationValue,
-    ) -> anyhow::Result<ComponentSpecification> {
-        Ok(ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id, vec![])?,
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
+/// An instance that keeps its configuration in `store`. The program builds each source
+/// itself, after its entry is in the store, and counts them.
+async fn managed(
+    scripts: &Scripts,
+    store: &Arc<Store>,
+    creations: &Arc<AtomicUsize>,
+) -> anyhow::Result<DrasiLib> {
+    let (stored, creations) = (store.clone(), creations.clone());
+    let core = DrasiLib::builder()
+        .with_id(scripts.instance().as_str())
+        .with_component_fn::<ScriptedSource>(move |settings, build| {
+            assert!(stored
+                .state
+                .lock()
+                .expect("component creation identity fixture")
+                .stored
+                .load()
+                .expect("component creation identity fixture")
+                .desired
+                .topology
+                .components
+                .iter()
+                .any(|component| component.descriptor.id() == &build.component_id));
+            creations.fetch_add(1, Ordering::SeqCst);
+            <ScriptedSource as drasi_lib::contract::Component>::build(settings, build)
         })
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        assert!(self
-            .store
-            .state
-            .lock()
-            .expect("component creation identity fixture")
-            .stored
-            .load()
-            .expect("component creation identity fixture")
-            .desired
-            .topology
-            .components
-            .iter()
-            .any(|component| component.descriptor.id() == &context.component_id));
-        self.creations.fetch_add(1, Ordering::SeqCst);
-        Ok(ConstructedComponent::service(Box::new(TestService {
-            descriptor: context.specification.descriptor.clone(),
-        })))
-    }
-}
-
-fn entry(factory: &Factory) -> drasi_lib::definition::ComponentEntry {
-    drasi_lib::definition::ComponentEntry {
-        kind: factory.descriptor.implementation.name.to_string(),
-        version: Some(factory.descriptor.implementation.version.to_string()),
-        config: serde_json::json!({}).as_object().cloned(),
-        auto_start: Some(false),
-        ..Default::default()
-    }
-}
-
-/// The service `managed` as a partial definition.
-fn definition(factory: &Factory) -> GraphDefinition {
-    fixture_support::one_entry(
-        drasi_lib::definition::RoleSection::Services,
-        "managed",
-        entry(factory),
-    )
-}
-
-async fn managed(store: Arc<Store>, factory: Arc<Factory>) -> anyhow::Result<DrasiLib> {
-    let mut factories = FactoryRegistry::default();
-    factories.register(factory)?;
-    Ok(DrasiLib::builder()
-        .with_id("persistent-identity")
-        .with_component_factories(factories)
-        .with_configuration_store(Arc::new(StoreOwner(store)))
-        .build()
-        .await?)
+        .with_configuration_store(Arc::new(StoreOwner(store.clone())));
+    Ok(core.build().await?)
 }
 
 #[tokio::test]
 async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_adoption(
 ) -> anyhow::Result<()> {
+    let scripts = Scripts::new();
     let store = Arc::new(Store::default());
-    let factory = Arc::new(Factory {
-        descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("identity.service/service", "1")?,
-            role: ComponentRole::Service,
-            configuration_version: 1,
-            configuration: ConfigurationSchema {
-                fields: BTreeMap::new(),
-                allow_additional: false,
-            },
-            dependencies: BTreeMap::new(),
-        },
-        store: store.clone(),
-        creations: AtomicUsize::new(0),
-    });
-    let core = managed(store.clone(), factory.clone()).await?;
+    let creations = Arc::new(AtomicUsize::new(0));
+    let core = managed(&scripts, &store, &creations).await?;
     store.fail_after_commit.store(true, Ordering::SeqCst);
     assert!(core
-        .apply(Request::merge(definition(&factory)))
+        .apply(Request::merge(source("managed")))
         .expected_revision(0)
         .request_id("create")
         .await
         .is_err());
     let receipt = core
-        .apply(Request::merge(definition(&factory)))
+        .apply(Request::merge(source("managed")))
         .expected_revision(0)
         .request_id("create")
         .await?
         .receipt;
     let id = fixture_support::declared_id(&core, "managed")?;
     assert!(receipt.durable);
-    core.reconcile_desired_state().await?;
-    let old = core.graph_control().unwrap().component_handle_by_id(&id)?;
+    let old = settled_handle(&core, receipt.revision, "managed").await?;
+    assert_eq!(old.id(), &id);
     old.wait_created().await?;
     core.save_snapshot("saved").await?;
     let saved = core
@@ -888,7 +446,7 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
         .request_id("remove")
         .await?
         .receipt;
-    core.reconcile_desired_state().await?;
+    settle(&core).await?;
     assert!(old.observed().is_err());
     let error = core
         .apply(saved)
@@ -898,41 +456,26 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
         .unwrap_err();
     assert!(external(&error), "{error:#}");
     assert_eq!(
-        core.apply(Request::merge(definition(&factory)))
+        core.apply(Request::merge(source("managed")))
             .expected_revision(0)
             .request_id("create")
             .await?
             .receipt,
         receipt
     );
-    assert!(core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_id(&id)
-        .is_err());
+    assert!(!in_the_instance(&core, &id).await?);
     let restored = core
         .apply_snapshot("saved")
         .expected_revision(removed.revision)
         .request_id("restore")
         .await?
         .receipt;
-    core.reconcile_desired_state().await?;
-    assert_eq!(
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("managed")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        &id
-    );
+    let restored_handle = settled_handle(&core, restored.revision, "managed").await?;
+    assert_eq!(id_of(&core, "managed").await?, id);
+    assert_eq!(restored_handle.id(), &id);
     assert!(old.observed().is_err());
-    let restored_handle = core.graph_control().unwrap().component_handle_by_id(&id)?;
-    let before_rename = factory.creations.load(Ordering::SeqCst);
-    core.graph_control()?
-        .rename_component(&id, name("owner-routed"))
-        .await?;
+    let before_rename = creations.load(Ordering::SeqCst);
+    let outcome = rename(&core, "managed", "owner-routed").await?;
     let renamed = core.configuration()?;
     assert!(renamed.revision > restored.revision);
     assert_eq!(
@@ -941,50 +484,36 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
     );
     assert_eq!(
         restored_handle.generation(),
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("owner-routed")
-                    .expect("fixture component name")
-            )?
+        settled_handle(&core, outcome.revision, "owner-routed")
+            .await?
             .generation()
     );
-    assert_eq!(factory.creations.load(Ordering::SeqCst), before_rename);
-    let (section, mut owned) = core.component_entry("owner-routed")?;
-    owned.id = Some(id.clone());
-    let before_rename = factory.creations.load(Ordering::SeqCst);
+    assert_eq!(creations.load(Ordering::SeqCst), before_rename);
+    let (section, owned) = core.component_entry("owner-routed")?;
+    assert_eq!(owned.id.as_ref(), Some(&id));
     core.apply(Request::merge(fixture_support::one_entry(
         section, "renamed", owned,
     )))
     .expected_revision(renamed.revision)
     .request_id("rename")
     .await?;
-    core.reconcile_desired_state().await?;
-    assert_eq!(factory.creations.load(Ordering::SeqCst), before_rename);
+    settle(&core).await?;
+    assert_eq!(creations.load(Ordering::SeqCst), before_rename);
     core.shutdown().await.result?;
-    let restarted = managed(store, factory.clone()).await?;
+    let restarted = managed(&scripts, &store, &creations).await?;
     assert!(!restarted.settings().allow_external_component_ids);
-    assert_eq!(
-        restarted
-            .graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("renamed")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        &id
-    );
-    assert!(factory.creations.load(Ordering::SeqCst) >= 3);
-    let mut external_entry = entry(&factory);
-    external_entry.id = Some(ComponentId::generate());
+    assert_eq!(id_of(&restarted, "renamed").await?, id);
+    settle(&restarted).await?;
+    assert!(creations.load(Ordering::SeqCst) >= 3);
+    let mut external_source = source("managed");
+    external_source
+        .section_mut(RoleSection::Sources)
+        .get_mut("managed")
+        .expect("component creation identity fixture")
+        .id = Some(ComponentId::generate());
     assert!(external(
         &restarted
-            .apply(Request::merge(fixture_support::one_entry(
-                drasi_lib::definition::RoleSection::Services,
-                "managed",
-                external_entry,
-            )))
+            .apply(Request::merge(external_source))
             .expected_revision(restarted.configuration()?.revision)
             .request_id("external")
             .await
@@ -997,25 +526,12 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
 #[test]
 fn identity_authoring_is_explicit_and_untrusted_flags_are_rejected() -> anyhow::Result<()> {
     let id = ComponentId::generate();
-    let input: drasi_lib::QueryInputConfig =
-        serde_json::from_value(serde_json::json!(id.to_string()))?;
-    assert_eq!(
-        input
-            .component
-            .as_name()
-            .expect("component creation identity fixture")
-            .as_str(),
-        id.as_str()
-    );
-    let explicit: drasi_lib::QueryInputConfig =
-        serde_json::from_value(serde_json::json!({"id": id}))?;
-    assert_eq!(explicit.component.as_id(), Some(&id));
-    assert!(
-        serde_json::from_value::<drasi_lib::QueryConfig>(serde_json::json!({
-            "name":"query", "query":"MATCH (n) RETURN n", "trusted":true
-        }))
-        .is_err()
-    );
+    // The text of an ID as an input is a name: an entry reads a component by its name only.
+    let input: InputEntry = serde_json::from_value(serde_json::json!(id.to_string()))?;
+    assert_eq!(input, InputEntry::Name(id.to_string()));
+    assert!(serde_json::from_value::<InputEntry>(serde_json::json!({"id": id})).is_err());
+    let query = serde_json::json!({"kind": "drasi.continuous-model/query", "trusted": true});
+    assert!(serde_json::from_value::<ComponentEntry>(query).is_err());
     let mut old = serde_json::to_value(DesiredInstance::default())?;
     old["version"] = 1.into();
     assert!(serde_json::from_value::<DesiredInstance>(old).is_err());
@@ -1025,76 +541,13 @@ fn identity_authoring_is_explicit_and_untrusted_flags_are_rejected() -> anyhow::
     Ok(())
 }
 
-/// An object a program supplies may not take the ID of a component the
-/// instance already has, whether or not the instance takes IDs from outside.
-#[tokio::test]
-async fn a_supplied_object_with_an_existing_components_id_is_refused() -> anyhow::Result<()> {
-    for external_ids in [false, true] {
-        let factory = ServiceFactory::new();
-        let mut factories = FactoryRegistry::standard();
-        factories.register(factory.clone())?;
-        let core = DrasiLib::builder()
-            .with_allow_external_component_ids(external_ids)
-            .with_component_factories(factories)
-            .build()
-            .await?;
-        let added = core
-            .apply(Request::merge(factory.definition("plugin")))
-            .await?;
-        core.settled(added.revision()).await?;
-        let created = core
-            .graph_control()?
-            .component_handle_by_name(&name("plugin"))?;
-        created.wait_created().await?;
-        let old_id = created.id().clone();
-        let error = core
-            .apply(Request::merge(GraphDefinition::new()))
-            .provide(
-                ComponentBatch::builder()
-                    .service(
-                        name("copied"),
-                        Box::new(TestService {
-                            descriptor: ComponentDescriptor::try_new(old_id.clone(), vec![])?,
-                        }),
-                    )
-                    .build()?,
-            )
-            .await
-            .expect_err("a supplied object reused an existing component's ID");
-        // The conflict is named before the question of outside IDs.
-        let conflict = match cause(
-            error
-                .downcast_ref::<GraphError>()
-                .expect("component creation identity fixture"),
-        ) {
-            GraphError::DuplicateComponentId { existing } => existing,
-            other => panic!("missing structured conflict: {other:#}"),
-        };
-        assert_eq!(conflict.id, old_id);
-        assert_eq!(conflict.name, name("plugin"));
-        assert_eq!(
-            core.graph_control()?.component_handle_by_id(&old_id)?.id(),
-            &old_id
-        );
-        assert!(core
-            .graph_control()?
-            .component_handle_by_name(&name("copied"))
-            .is_err());
-        core.shutdown().await.result?;
-    }
-    Ok(())
-}
-
 /// An ID DrasiLib allocated is not given again after its component is
 /// removed: an entry added again under the same name is a new component,
 /// with the memory store and with a persistent store.
 #[tokio::test]
 async fn an_allocated_id_is_not_reused_after_removal() -> anyhow::Result<()> {
     for persistent in [false, true] {
-        let factory = ServiceFactory::new();
-        let mut factories = FactoryRegistry::standard();
-        factories.register(factory.clone())?;
-        let mut builder = DrasiLib::builder().with_component_factories(factories);
+        let mut builder = empty(&Scripts::new());
         if persistent {
             builder =
                 builder.with_configuration_store(Arc::new(StoreOwner(Arc::new(Store::default()))));
@@ -1102,15 +555,9 @@ async fn an_allocated_id_is_not_reused_after_removal() -> anyhow::Result<()> {
         let core = builder.build().await?;
         let mut seen = Vec::new();
         for _ in 0..3 {
-            let added = core
-                .apply(Request::merge(factory.definition("plugin")))
-                .await?;
-            core.settled(added.revision()).await?;
-            let id = core
-                .graph_control()?
-                .component_handle_by_name(&name("plugin"))?
-                .id()
-                .clone();
+            let added = core.apply(Request::merge(source("plugin"))).await?;
+            core.settled(added.revision).await?;
+            let id = id_of(&core, "plugin").await?;
             assert!(
                 !seen.contains(&id),
                 "persistent={persistent}: {id} was given again"

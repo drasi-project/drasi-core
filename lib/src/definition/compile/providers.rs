@@ -78,11 +78,11 @@ impl Compiler<'_, '_> {
             self.stores.insert(
                 MEMORY_STORE.into(),
                 Store {
-                    volatile: true,
                     resource,
                     entry: g::ResourceEntry::MemoryStateStore {
                         enable_archive: false,
                     },
+                    no_archive: false,
                 },
             );
         }
@@ -199,7 +199,7 @@ impl Compiler<'_, '_> {
                     "a memory store has no location, so it takes no `temporary`",
                 );
             }
-            let mut enable_archive = false;
+            let mut enable_archive = None;
             let mut resolved = provider.config.cloned();
             for (key, value) in resolved.iter_mut().flatten() {
                 let at = location.key("config").key(key);
@@ -228,7 +228,9 @@ impl Compiler<'_, '_> {
                     }
                 }
                 match (key.as_str(), &*value) {
-                    ("enableArchive", serde_json::Value::Bool(value)) => enable_archive = *value,
+                    ("enableArchive", serde_json::Value::Bool(value)) => {
+                        enable_archive = Some(*value);
+                    }
                     ("enableArchive", _) => {
                         self.issue(&at, "enableArchive is `true` or `false`");
                     }
@@ -254,9 +256,11 @@ impl Compiler<'_, '_> {
             self.stores.insert(
                 provider.name.to_owned(),
                 Store {
-                    volatile: true,
                     resource,
-                    entry: g::ResourceEntry::MemoryStateStore { enable_archive },
+                    entry: g::ResourceEntry::MemoryStateStore {
+                        enable_archive: enable_archive.unwrap_or_default(),
+                    },
+                    no_archive: enable_archive == Some(false),
                 },
             );
             self.record(provider, None, config);
@@ -299,58 +303,9 @@ impl Compiler<'_, '_> {
                 origin,
             ),
             ResourceRole::StateStore => {
-                // A store is persistent when it provides `persistence` for
-                // its configuration: its kind's pure declaration, or the
-                // claims of the application store the program supplies. A
-                // temporary store is removed at shutdown, so its data is lost
-                // at restart whatever its provider declares. An application
-                // store the program has not supplied yet is matched when the
-                // instance starts, which refuses it if it is still missing
-                // (R3); until then it is taken as keeping its data.
-                let persistent = |claims: &[drasi_contracts::Claim]| {
-                    claims.contains(&drasi_contracts::Claim::component(
-                        drasi_contracts::Capability::Persistence,
-                    ))
-                };
-                let volatile = provider.temporary == Some(true)
-                    || match &reference {
-                        ProviderReference::Factory(selector) => self
-                            .offered
-                            .iter()
-                            .find(|descriptor| {
-                                descriptor.role == ResourceRole::StateStore
-                                    && descriptor.implementation.name.as_ref() == selector.kind
-                                    && selector.version.as_deref().is_none_or(|version| {
-                                        descriptor.implementation.version.as_ref() == version
-                                    })
-                            })
-                            .is_none_or(|descriptor| {
-                                let checked = super::values::for_check(
-                                    &selector.configuration,
-                                    &descriptor.configuration,
-                                );
-                                let values = serde_json::Value::Object(
-                                    checked
-                                        .values
-                                        .into_iter()
-                                        .map(|(key, value)| (key.to_string(), value))
-                                        .collect(),
-                                );
-                                descriptor
-                                    .claims(&values)
-                                    .map_or(true, |claims| !persistent(&claims))
-                            }),
-                        ProviderReference::Instance(name) => self
-                            .context
-                            .host
-                            .application_stores
-                            .get(name)
-                            .is_some_and(|claims| !persistent(claims)),
-                    };
                 self.stores.insert(
                     provider.name.to_owned(),
                     Store {
-                        volatile,
                         resource,
                         entry: g::ResourceEntry::StateStore {
                             provider: reference,
@@ -358,6 +313,7 @@ impl Compiler<'_, '_> {
                             configuration_version: None,
                             temporary: provider.temporary.unwrap_or(false),
                         },
+                        no_archive: false,
                     },
                 );
             }
@@ -576,7 +532,7 @@ impl Compiler<'_, '_> {
 
 impl Compiler<'_, '_> {
     /// The resource of store `name`, generating its entry on first use: an
-    /// entry exists only for a store some component, pipe or journal uses.
+    /// entry exists only for a store some component uses.
     /// A store no entry declares has no entry: its resource is bound by
     /// the ID its declaration will have, and what is bound to it waits for
     /// it (`graph_topology.qnt`, T2).
@@ -597,6 +553,34 @@ impl Compiler<'_, '_> {
         );
         Some(resource)
     }
+
+    /// The entry of each store that a merge writes and that the current state uses, or that
+    /// a component of it waits for. A component that the merge keeps can use it, so its
+    /// entry is the new one too.
+    pub(super) fn stores_written_again(&mut self) {
+        let Some(current) = self.context.current.filter(|_| !self.kept.is_empty()) else {
+            return;
+        };
+        let components = self.kept.iter().map(|kept| &kept.component);
+        let bound = components.flat_map(|component| super::needed_resources(current, component));
+        let resources = current.topology.resources.iter().map(|it| it.id.clone());
+        let used: BTreeSet<_> = resources.chain(bound).collect();
+        let again = self.stores.iter().filter(|(name, store)| {
+            !self.framed.contains(*name)
+                && self.definition.state_stores.contains_key(*name)
+                && used.contains(&store.resource)
+        });
+        for name in again.map(|(name, _)| name.clone()).collect::<Vec<_>>() {
+            self.use_store(&name);
+        }
+    }
+}
+
+/// Whether the entry of a store in memory says that it keeps no archive.
+pub(super) fn says_no_archive(store: &DesiredProvider) -> bool {
+    let config = store.config.as_ref();
+    let archive = config.and_then(|config| config.get("enableArchive"));
+    archive == Some(&g::ConfigurationValue::Literal(false.into()))
 }
 
 /// The resource of a declared store or provider; `None` for an invalid name.

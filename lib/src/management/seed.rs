@@ -15,7 +15,7 @@ use super::{
     ConfigurationSession, ConfigurationStore, DesiredInstance, InitialConfiguration,
 };
 use crate::definition::{CompileContext, GraphDefinition, ProviderRegistry};
-use crate::graph::{ComponentIds, FactoryRegistry};
+use crate::graph::{ComponentIds, ComponentTypeRegistry};
 
 /// What [`crate::DrasiLibBuilder::build`] did with the instance's
 /// configuration.
@@ -41,7 +41,7 @@ pub enum SeedOutcome {
 /// What a definition is seeded with.
 pub(crate) struct Seed<'a> {
     pub(crate) definition: Option<&'a GraphDefinition>,
-    pub(crate) factories: &'a FactoryRegistry,
+    pub(crate) component_types: &'a ComponentTypeRegistry,
     pub(crate) providers: &'a ProviderRegistry,
     pub(crate) parameters: &'a BTreeMap<String, serde_json::Value>,
     /// What this process contributes to the environment (5.5): the
@@ -71,9 +71,9 @@ pub(crate) async fn open(
     instance_id: &str,
     seed: Seed<'_>,
 ) -> anyhow::Result<Opened> {
-    let guarantees = super::StoreFacts::of(&store.capabilities());
+    let persistent = store.is_persistent();
     let session = store.open(instance_id).await?;
-    match seeded(&session, instance_id, guarantees, seed).await {
+    match seeded(&session, instance_id, persistent, seed).await {
         Ok(opened) => Ok(opened),
         Err(error) => Err(super::runtime::close_failed_open(session.as_ref(), error).await),
     }
@@ -82,7 +82,7 @@ pub(crate) async fn open(
 async fn seeded(
     session: &Arc<dyn ConfigurationSession>,
     instance_id: &str,
-    guarantees: super::StoreFacts,
+    persistent: bool,
     seed: Seed<'_>,
 ) -> anyhow::Result<Opened> {
     let outcome = match seed.definition {
@@ -90,7 +90,7 @@ async fn seeded(
         Some(definition) => {
             let request = session.new_request_id().await?;
             let compile = || -> anyhow::Result<InitialConfiguration> {
-                let context = CompileContext::new(seed.factories, instance_id)
+                let context = CompileContext::new(seed.component_types, instance_id)
                     .with_provider_registry(seed.providers)
                     .with_parameters(seed.parameters)
                     .with_host_facts(seed.host)
@@ -102,12 +102,12 @@ async fn seeded(
                 crate::definition::check_configuration(
                     &desired,
                     &crate::definition::CheckContext::new(
-                        seed.factories,
+                        seed.component_types,
                         seed.providers,
                         seed.host,
                     ),
                 )?;
-                let desired = super::runtime::normalize_for_store(desired, guarantees)?;
+                let desired = super::runtime::normalize_for_store(desired, persistent)?;
                 let creation = AcceptedComponentCreation {
                     components: super::declarations::identities(&desired)
                         .into_iter()
@@ -133,6 +133,7 @@ async fn seeded(
         }
     };
     let committed = session.load().await?;
+    let committed = super::put_back_what_is_open(session.as_ref(), committed).await?;
     let outcome = match outcome {
         SeedOutcome::Stored { .. } => SeedOutcome::Stored {
             revision: committed.revision,

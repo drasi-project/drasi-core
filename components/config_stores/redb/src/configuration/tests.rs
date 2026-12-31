@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_lib::graph::{
-    ComponentAddition, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
-    ComponentSpecification, ImplementationIdentity,
+    ComponentDescriptor, ComponentId, ComponentName, ComponentRole, ComponentSpecification,
+    DesiredComponent, ImplementationIdentity,
 };
 use drasi_lib::management::{AcceptedComponentIdentity, ComponentIdAllocation};
 
@@ -33,10 +33,9 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         dependencies: BTreeMap::new(),
     };
     let mut desired = DesiredInstance::default();
-    let component =
-        ComponentAddition::declaration(ComponentName::try_new("orders")?, specification)
-            .auto_start(false)
-            .definition;
+    let mut orders =
+        DesiredComponent::declaration(ComponentName::try_new("orders")?, specification);
+    orders.lifecycle.auto_start = false;
     let mut record = drasi_lib::management::ComponentRecord {
         description: Some("Orders.".into()),
         ..Default::default()
@@ -46,8 +45,8 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
     desired
         .configuration
         .components
-        .insert(component.descriptor.id().clone(), record);
-    desired.topology.components.push(component);
+        .insert(orders.descriptor.id().clone(), record);
+    desired.topology.components.push(orders);
     desired.providers = vec![drasi_lib::management::DesiredProvider {
         name: "main".into(),
         role: drasi_contracts::definition::ResourceRole::StateStore,

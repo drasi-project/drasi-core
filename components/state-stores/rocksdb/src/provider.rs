@@ -33,7 +33,7 @@ use std::{path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use drasi_core::{
     graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
-    interface::{IndexError, IndexSet, SessionControl},
+    interface::{GraphLogStore, IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::{ComponentId, StorageScope};
 
@@ -48,10 +48,12 @@ use output::{ScopedLiveResultsWriter, ScopedOutboxWriter};
 use session::ScopedSession;
 
 /// The graph-scoped RocksDB state store: each query gets its own
-/// database under `path`, scoped by instance, graph and query.
+/// database under `path`, scoped by instance, graph and query. A logged graph has
+/// one database for all of it
+/// ([`GraphLogStore`](drasi_core::interface::GraphLogStore)).
 pub struct RocksDbGraphStateStore {
-    path: PathBuf,
-    options: RocksIndexOptions,
+    pub(crate) path: PathBuf,
+    pub(crate) options: RocksIndexOptions,
 }
 
 impl RocksDbGraphStateStore {
@@ -68,7 +70,7 @@ impl RocksDbGraphStateStore {
 /// The namespace of this provider's databases within a root.
 const NAMESPACE: &str = "computation";
 
-fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
+pub(crate) fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
     if id.is_empty()
         || id
             .chars()
@@ -198,6 +200,14 @@ impl StateStore for RocksDbGraphStateStore {
         })
         .await
         .map_err(IndexError::other)?
+    }
+
+    fn has_archive(&self) -> bool {
+        self.options.archive_enabled()
+    }
+
+    fn graph_log_store(&self) -> Option<&dyn GraphLogStore> {
+        Some(self)
     }
 
     /// Survives a process restart, with or without synced writes.

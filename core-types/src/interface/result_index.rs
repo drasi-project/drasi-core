@@ -78,7 +78,12 @@ pub trait ResultIndex: AccumulatorIndex + ResultSequenceCounter {}
 /// Accumulator state of a query, keyed by [`ResultKey`] and [`ResultOwner`].
 #[async_trait]
 pub trait AccumulatorIndex: LazySortedSetStore {
-    /// Removes every accumulator.
+    /// Removes every accumulator and every sorted set, also what the open session
+    /// stored. The recorded result sequence stays.
+    ///
+    /// During a session it is a write of the session: the reads that follow find
+    /// nothing, and a rollback brings everything back. With no session open it acts at
+    /// once.
     async fn clear(&self) -> Result<(), IndexError>;
     /// Returns the accumulator of a key and owner, if set.
     async fn get(
@@ -97,6 +102,10 @@ pub trait AccumulatorIndex: LazySortedSetStore {
 
 /// Counted sorted sets of numbers, used by aggregations such as `min` and
 /// `max`.
+///
+/// The numbers have the order of [`OrderedFloat`], and a set keeps each of them exactly:
+/// zero is one number, whatever its sign. The number of a set says nothing about an
+/// accumulator with the same hash.
 #[async_trait]
 pub trait LazySortedSetStore: Send + Sync {
     /// Returns the smallest value in the set greater than `value` (the smallest

@@ -17,9 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{DesiredInstance, ReferenceAddress, ResourceOrigin};
-use crate::definition::{
-    BootstrapEntry, ComponentEntry, GraphDefinition, InputEntry, ResourceRole,
-};
+use crate::definition::{BootstrapEntry, ComponentEntry, GraphDefinition, ResourceRole};
 use crate::graph::{ComponentConstruction, ComponentId, ConfigurationValue, ResourceId};
 
 /// A host's change of its own components, stores and providers (4.7).
@@ -33,8 +31,8 @@ pub struct HostChange {
     /// sections and stores, secret stores and identity providers in theirs,
     /// each named with the owner's prefix, `<owner>.`. Their inputs and
     /// references name the author's components and stores or the host's
-    /// own. `instance`, `defaults`, `parameters` and `isolation` describe the
-    /// author's instance and are refused.
+    /// own. `graph`, `instance`, `defaults`, `parameters` and `isolation`
+    /// describe the author's instance and are refused.
     #[serde(default)]
     pub put: GraphDefinition,
     /// Components, stores and providers of the host's own that it removes; a
@@ -144,7 +142,6 @@ pub(crate) fn without_providers(
                 name,
                 ..
             } => !removed.contains(&(*section, name.clone())),
-            ReferenceAddress::Resource { resource, .. } => !resources.contains(resource),
             _ => true,
         });
 }
@@ -179,42 +176,14 @@ pub(crate) fn uses(desired: &DesiredInstance, resource: &ResourceId) -> Option<S
 /// or a bootstrap provider from a removed component (or one renamed without
 /// `id`, which is a removal and an addition) is kept as written: compiled
 /// again, it waits for that name (`lib/spec/graph_topology.qnt`, T2, T3).
-/// `names` are the names of the components it may read, to tell a dotted
-/// name from `name.port`.
-pub(crate) fn rewire(
-    entry: &mut ComponentEntry,
-    renamed: &BTreeMap<String, String>,
-    names: &BTreeSet<String>,
-) {
-    let split = |text: &str| -> (String, Option<String>) {
-        if names.contains(text) {
-            return (text.to_owned(), None);
-        }
-        match text.rsplit_once('.') {
-            Some((name, port)) => (name.to_owned(), Some(port.to_owned())),
-            None => (text.to_owned(), None),
-        }
-    };
+pub(crate) fn rewire(entry: &mut ComponentEntry, renamed: &BTreeMap<String, String>) {
     let rename = |name: &mut String| {
         if let Some(new) = renamed.get(name.as_str()) {
             *name = new.clone();
         }
     };
-    let rename_text = |text: &mut String| {
-        let (mut name, port) = split(text);
-        if renamed.contains_key(&name) {
-            rename(&mut name);
-            *text = match port {
-                Some(port) => format!("{name}.{port}"),
-                None => name,
-            };
-        }
-    };
     for input in &mut entry.inputs {
-        match input {
-            InputEntry::Name(text) => rename_text(text),
-            InputEntry::Map(settings) => rename(&mut settings.from),
-        }
+        rename(input.from_mut());
     }
     if let Some(BootstrapEntry::Provider(provider)) = &mut entry.bootstrap {
         rename(&mut provider.provider);

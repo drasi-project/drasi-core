@@ -19,55 +19,6 @@ fn scoped(name: &str, role: ComponentRole, continuous_query: bool) -> ScopedComp
 }
 
 #[test]
-fn confirmation_span_names_follow_component_identity() {
-    let operation = ObservedOperation::Confirm;
-    assert_eq!(operation.label(), "confirm_outputs");
-    assert_eq!(operation.span_name(None), Some("component.confirm_outputs"));
-    for profile in [
-        TelemetryProfile::Off,
-        TelemetryProfile::Basic,
-        TelemetryProfile::Debug,
-        TelemetryProfile::Persistence,
-    ] {
-        for (role, continuous_query, expected) in [
-            (
-                ComponentRole::ContinuousModel,
-                true,
-                "query.confirm_outputs",
-            ),
-            (
-                ComponentRole::ContinuousModel,
-                false,
-                "continuous_model.confirm_outputs",
-            ),
-            (ComponentRole::Service, false, "component.confirm_outputs"),
-        ] {
-            tracing::subscriber::with_default(tracing_subscriber::registry(), || {
-                let graph =
-                    TelemetryOptions::new(TelemetrySettings::new(profile).with_metrics(false))
-                        .with_instance_id("instance")
-                        .resolve("graph", None)
-                        .unwrap();
-                let owner = graph
-                    .observations(scoped("component", role, continuous_query), 1)
-                    .unwrap();
-                let observation = owner
-                    .begin(operation, &ExecutionContext::default(), Default::default())
-                    .unwrap();
-                assert_eq!(
-                    observation
-                        .span()
-                        .metadata()
-                        .map(|metadata| metadata.name()),
-                    (profile == TelemetryProfile::Debug).then_some(expected),
-                    "{profile:?} {role:?} {continuous_query}",
-                );
-            });
-        }
-    }
-}
-
-#[test]
 fn processing_span_names_follow_component_identity() {
     for profile in [
         TelemetryProfile::Off,
@@ -80,49 +31,28 @@ fn processing_span_names_follow_component_identity() {
             (ComponentRole::ContinuousModel, false),
             (ComponentRole::Service, false),
         ] {
-            for operation in [
-                ObservedOperation::Transform,
-                ObservedOperation::Continue,
-                ObservedOperation::ServiceWork,
-            ] {
-                tracing::subscriber::with_default(tracing_subscriber::registry(), || {
-                    let graph =
-                        TelemetryOptions::new(TelemetrySettings::new(profile).with_metrics(false))
-                            .with_instance_id("instance")
-                            .resolve("graph", None)
-                            .unwrap();
-                    let owner = graph
-                        .observations(scoped("component", role, continuous_query), 1)
+            tracing::subscriber::with_default(tracing_subscriber::registry(), || {
+                let graph =
+                    TelemetryOptions::new(TelemetrySettings::new(profile).with_metrics(false))
+                        .with_instance_id("instance")
+                        .resolve("graph", None)
                         .unwrap();
-                    let expected = if continuous_query
-                        && matches!(
-                            operation,
-                            ObservedOperation::Transform | ObservedOperation::Continue
-                        ) {
-                        "query.process"
-                    } else if role == ComponentRole::ContinuousModel
-                        && matches!(
-                            operation,
-                            ObservedOperation::Transform | ObservedOperation::Continue
-                        )
-                    {
-                        "continuous_model.process"
-                    } else {
-                        "component.process"
-                    };
-                    let observation = owner
-                        .begin(operation, &ExecutionContext::default(), Default::default())
-                        .unwrap();
-                    assert_eq!(
-                        observation
-                            .span()
-                            .metadata()
-                            .map(|metadata| metadata.name()),
-                        (profile != TelemetryProfile::Off).then_some(expected),
-                        "{profile:?} {role:?} {continuous_query} {operation:?}",
-                    );
-                });
-            }
+                let owner = graph
+                    .observations(scoped("component", role, continuous_query), 1)
+                    .unwrap();
+                let observation = owner
+                    .begin(
+                        ObservedOperation::ServiceWork,
+                        &ExecutionContext::default(),
+                        Default::default(),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    observation.span.metadata().map(|metadata| metadata.name()),
+                    (profile != TelemetryProfile::Off).then_some("component.process"),
+                    "{profile:?} {role:?} {continuous_query}",
+                );
+            });
         }
     }
 }
@@ -160,10 +90,8 @@ fn implementation_identity_is_owned_by_the_component_generation() {
 }
 
 #[test]
-fn operation_span_replacement_preserves_the_original_timing_lease() {
-    use crate::observability::{
-        HandledBranchTracker, TraceContext, TraceContextAdapter, TraceContextGuard,
-    };
+fn an_operation_span_replaces_the_trace_of_its_parent() {
+    use crate::observability::{TraceContext, TraceContextAdapter, TraceContextGuard};
 
     fn context(id: u8) -> ExecutionContext {
         ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 0, None).unwrap())
@@ -193,9 +121,6 @@ fn operation_span_replacement_preserves_the_original_timing_lease() {
 
     for enabled in [false, true] {
         tracing::subscriber::with_default(tracing_subscriber::registry(), || {
-            let tracker = HandledBranchTracker::new(Default::default()).unwrap();
-            let parent = context(1).with_handled_branch(tracker.start().unwrap());
-            let token = parent.handled_branch().unwrap().token();
             let graph = TelemetryOptions::new(
                 TelemetrySettings::new(TelemetryProfile::Basic)
                     .with_metrics(false)
@@ -209,46 +134,12 @@ fn operation_span_replacement_preserves_the_original_timing_lease() {
                 .observations(scoped("source", ComponentRole::Source, false), 1)
                 .unwrap();
             let observation = owner
-                .begin(ObservedOperation::Publish, &parent, Default::default())
+                .begin(ObservedOperation::Start, &context(1), Default::default())
                 .unwrap();
             assert_eq!(
-                observation.context().trace(),
+                observation.scope.context().trace(),
                 context(if enabled { 2 } else { 1 }).trace()
             );
-            assert_eq!(
-                observation.context().handled_branch().unwrap().token(),
-                token
-            );
-            drop((observation, parent));
-            assert_eq!(tracker.diagnostics().unwrap().records, 0);
         });
-    }
-}
-
-#[test]
-fn query_hooks_stay_unbound_when_detail_collection_is_disabled() {
-    for profile in [
-        TelemetryProfile::Off,
-        TelemetryProfile::Basic,
-        TelemetryProfile::Persistence,
-        TelemetryProfile::Debug,
-    ] {
-        for tracing in [false, true] {
-            let graph = TelemetryOptions::new(
-                TelemetrySettings::new(profile)
-                    .with_metrics(false)
-                    .with_tracing(tracing),
-            )
-            .with_instance_id("instance")
-            .resolve("graph", None)
-            .unwrap();
-            let owner = graph
-                .observations(scoped("query", ComponentRole::ContinuousModel, true), 1)
-                .unwrap();
-            assert_eq!(
-                owner.query_observer().is_some(),
-                profile == TelemetryProfile::Debug && tracing
-            );
-        }
     }
 }

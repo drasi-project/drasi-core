@@ -92,7 +92,7 @@ use LifecycleState::{
 
 /// Every transition a component can make (`TRANSITIONS` in the model).
 /// `None` is a component that is not in the graph.
-const TRANSITIONS: [(Option<LifecycleState>, Option<LifecycleState>); 36] = [
+const TRANSITIONS: [(Option<LifecycleState>, Option<LifecycleState>); 38] = [
     (None, Some(Pending)),                   // added
     (Some(Pending), Some(Creating)),         // create
     (Some(Pending), Some(Disposing)),        // removed before it was built
@@ -103,9 +103,11 @@ const TRANSITIONS: [(Option<LifecycleState>, Option<LifecycleState>); 36] = [
     (Some(CreationFailed), Some(Disposing)), // removed
     (Some(Blocked), Some(Stopped)),          // dependency met
     (Some(Blocked), Some(Disposing)),        // dispose
+    (Some(Blocked), Some(Failed)),           // new setting refused, or damaged object put back
     (Some(Stopped), Some(Blocked)),          // dependency lost
     (Some(Stopped), Some(Starting)),         // start
     (Some(Stopped), Some(Disposing)),        // dispose
+    (Some(Stopped), Some(Failed)),           // new setting refused, or damaged object put back
     (Some(Starting), Some(Running)),         // ready
     (Some(Starting), Some(Quiescing)),       // pause
     (Some(Starting), Some(Quiesced)),        // held

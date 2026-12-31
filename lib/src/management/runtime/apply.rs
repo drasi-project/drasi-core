@@ -2,11 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Preparing a definition request against the current configuration: the
-//! compile (7.2), its directives and the refusals of 7.3, and the preview
+//! compile (7.2), its words and the refusals of 7.3, and the preview
 //! that stops before the commit.
 
 use super::*;
-use crate::definition::{CompileContext, DefinitionError, DefinitionIssue};
+use crate::application::supplied::{is_version_of_supplied, ADD_AGAIN};
+use crate::definition::{CompileContext, DefinitionError, DefinitionIssue, Location};
 use crate::management::apply::{self as requests, ApplyMode, DefinitionRequest};
 use crate::management::hosted;
 
@@ -14,13 +15,13 @@ use crate::management::hosted;
 pub(super) struct Prepared {
     /// The whole proposed desired state.
     pub(super) desired: DesiredInstance,
-    /// The request's directives, by ID.
+    /// The request's words by ID, and the restart of what it makes wait.
     pub(super) directives: Vec<ChangeDirective>,
 }
 
-impl Driver {
+impl Basis {
     /// Compiles `request` against the current configuration, taking new IDs
-    /// from `ids`, and checks it: its directives name what they apply to,
+    /// from `ids`, and checks it: its words name components that it keeps,
     /// and it makes none of the changes 7.3 refuses. Every problem is reported at its
     /// place in the definition.
     pub(super) fn prepare_definition(
@@ -28,15 +29,28 @@ impl Driver {
         request: &DefinitionRequest,
         ids: &mut ComponentIds,
         control: &GraphControl,
+        mode: RequestMode,
     ) -> Result<Prepared> {
+        if let (
+            Some(_),
+            DefinitionRequest::Apply { words, .. } | DefinitionRequest::Permanent { words, .. },
+        ) = (mode.all_or_nothing, request)
+        {
+            let issues = super::open_change::refused_words(words);
+            if !issues.is_empty() {
+                return Err(DefinitionError { issues }.into());
+            }
+        }
+        let with_object = self.with_object(request)?;
+        let request = with_object.as_ref().unwrap_or(request);
         let current = &self.current.desired;
         let providers = &self.temporary.providers;
-        let mut readers = BTreeSet::new();
         let (proposed, mut directives) = match request {
             DefinitionRequest::Apply {
                 definition,
                 mode,
                 removals,
+                words,
                 ..
             } => {
                 // The author's definition is compiled against the author's
@@ -45,7 +59,7 @@ impl Driver {
                 let mut authored = hosted::authored(current);
                 let mut definition = std::borrow::Cow::Borrowed(definition.as_ref());
                 if !removals.is_empty() {
-                    let export = CompileContext::new(&self.factories, &self.instance_id)
+                    let export = CompileContext::new(&self.component_types, &self.instance_id)
                         .with_provider_registry(providers);
                     let removed =
                         without_removals(&authored, &definition, *mode, removals, &export)?;
@@ -56,7 +70,6 @@ impl Driver {
                     for (section, name, entry) in removed.readers {
                         merged.section_mut(section).insert(name, entry);
                     }
-                    readers = removed.ids;
                 }
                 let proposed = self.compile_definition(
                     &definition,
@@ -66,60 +79,59 @@ impl Driver {
                     ids,
                     None,
                 )?;
-                let directives = requests::directive_ids(request.directives(), &proposed)?;
+                let directives = words.by_id(&proposed, |begins_again, id| {
+                    self.cannot_build_again(&proposed, begins_again, id)
+                })?;
                 (self.rehost(current, proposed, control, ids)?, directives)
             }
-            DefinitionRequest::Permanent { selection, .. } => {
+            DefinitionRequest::Permanent { selection, words } => {
                 let run = super::super::references::Run {
                     declarations: &current.parameters,
                     parameters: &self.parameters,
                 };
-                let proposed =
-                    requests::make_permanent(current, &self.factories, providers, &run, selection)?;
-                let directives = requests::directive_ids(request.directives(), &proposed)?;
+                let proposed = requests::make_permanent(
+                    current,
+                    &self.component_types,
+                    providers,
+                    &run,
+                    selection,
+                )?;
+                let directives = words.by_id(&proposed, |begins_again, id| {
+                    self.cannot_build_again(&proposed, begins_again, id)
+                })?;
                 (proposed, directives)
             }
             DefinitionRequest::Host(change) => {
                 (self.compile_host(change, control, ids)?, Vec::new())
             }
         };
-        let recreated = self.host_recreations(&proposed, control);
-        if !recreated.is_empty() {
-            directives.push(ChangeDirective::Replace(recreated));
-        }
-        let resolved = self.resolved_recreations(&proposed, control, &readers);
-        if !resolved.is_empty() {
-            directives.push(ChangeDirective::Replace(resolved));
-        }
         let replaced: BTreeSet<ComponentId> = directives
             .iter()
-            .flat_map(|directive| match directive {
-                ChangeDirective::Replace(ids) => ids.clone(),
-                _ => Vec::new(),
-            })
+            .flat_map(|directive| directive.components().iter().cloned())
             .collect();
         let restarted = self.waiting_restarts(&proposed, control, &replaced);
         if !restarted.is_empty() {
             directives.push(ChangeDirective::Restart(restarted));
         }
-        let mut issues = self.refused_updates(&proposed, &directives, control);
+        let mut issues = self.refused_versions(&proposed);
+        if mode.all_or_nothing.is_some() {
+            issues.extend(self.refused_as_all_or_nothing(&proposed, control));
+        }
         // Check point 1: the whole proposed state, and the plugin's own
         // rules for what the change adds or updates (5.5).
         let host = self.host_facts();
-        let resources = self.resource_claims()?;
-        let context =
-            crate::definition::CheckContext::new(&self.factories, &self.temporary.providers, &host)
-                .with_current(current)
-                .with_declarations(&self.declarations)
-                .with_resources(&resources)
-                .with_owner(match request {
-                    DefinitionRequest::Host(change) => Some(change.owner.as_str()),
-                    _ => None,
-                });
+        let context = crate::definition::CheckContext::new(
+            &self.component_types,
+            &self.temporary.providers,
+            &host,
+        )
+        .with_current(current)
+        .with_owner(match request {
+            DefinitionRequest::Host(change) => Some(change.owner.as_str()),
+            _ => None,
+        });
         issues.extend(crate::definition::compatibility_refusals(
-            &proposed,
-            &context,
-            crate::definition::CheckPoint::Configuration,
+            &proposed, &context,
         ));
         if !issues.is_empty() {
             return Err(DefinitionError { issues }.into());
@@ -130,11 +142,69 @@ impl Driver {
         })
     }
 
+    /// Checks what `request` writes about components whose object the program supplied: it
+    /// has no entry for one that is there. The request comes back with the version of the
+    /// type in the entry of its own object, so that this object is what the graph builds.
+    fn with_object(&self, request: &DefinitionRequest) -> Result<Option<DefinitionRequest>> {
+        let DefinitionRequest::Apply {
+            definition, object, ..
+        } = request
+        else {
+            return Ok(None);
+        };
+        let current = &self.current.desired;
+        let mut issues = Vec::new();
+        for (section, name, entry) in definition.components() {
+            let place = || Location::root().key(section.key()).key(name);
+            let mut components = current.topology.components.iter();
+            let held = components.find(|component| {
+                component.name.as_str() == name.as_str()
+                    || entry.id.as_ref() == Some(component.descriptor.id())
+            });
+            if let Some(held) = held.filter(|held| held.construction.is_supplied()) {
+                issues.push(DefinitionIssue::new(
+                    place().as_str(),
+                    format!(
+                        "the program supplied the object of `{}`, so no entry can change it; \
+                         {ADD_AGAIN}",
+                        held.name
+                    ),
+                ));
+            } else if held.is_some() && object.is_some() {
+                issues.push(DefinitionIssue::new(
+                    place().as_str(),
+                    format!("the instance already has a component named `{name}`"),
+                ));
+            }
+            if entry.version.as_deref().is_some_and(is_version_of_supplied) {
+                issues.push(DefinitionIssue::new(
+                    place().key("version").as_str(),
+                    "this is the version of an object that the program supplied, and no entry \
+                     can have it",
+                ));
+            }
+        }
+        if !issues.is_empty() {
+            return Err(DefinitionError { issues }.into());
+        }
+        let Some((name, object)) = object else {
+            return Ok(None);
+        };
+        let mut request = request.clone();
+        if let DefinitionRequest::Apply { definition, .. } = &mut request {
+            for section in crate::definition::RoleSection::ALL {
+                if let Some(entry) = definition.section_mut(section).get_mut(name) {
+                    entry.version = Some(object.implementation().version.to_string());
+                }
+            }
+        }
+        Ok(Some(request))
+    }
+
     /// Compiles `definition` against `base`: as the whole graph, or merged
     /// into it (7.8) and laid over it; as the components of host `owner`
-    /// when one is given (4.7). Parameter values and application
-    /// constructors count only for what the compiled definition declares: a
-    /// constructor stays supplied after its component is removed.
+    /// when one is given (4.7). Parameter values count only for what the
+    /// compiled definition declares.
     pub(super) fn compile_definition(
         &self,
         definition: &crate::definition::GraphDefinition,
@@ -153,20 +223,9 @@ impl Driver {
             .filter(|(name, _)| declared(name))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let applications: BTreeSet<String> = self
-            .applications
-            .names()
-            .into_iter()
-            .filter(|name| {
-                definition.components().any(|(_, each, entry)| {
-                    each == name && crate::definition::is_application_kind(&entry.kind)
-                })
-            })
-            .collect();
-        let mut host = self.host_facts();
-        host.application_components = applications;
+        let host = self.host_facts();
         let owners = hosted::reserved(&self.host_owners, &self.current.desired);
-        let mut context = CompileContext::new(&self.factories, &self.instance_id)
+        let mut context = CompileContext::new(&self.component_types, &self.instance_id)
             .with_provider_registry(&self.temporary.providers)
             .with_parameters(&parameters)
             .with_host_facts(&host)
@@ -181,7 +240,13 @@ impl Driver {
         }
         if merge {
             let compiled = crate::definition::compile_merge(definition, &context, ids)?;
-            Ok(requests::overlay(base, compiled))
+            let mut merged = requests::overlay(base, compiled);
+            crate::definition::connect_without_plugins(
+                &mut merged,
+                &self.current.desired,
+                &context,
+            );
+            Ok(merged)
         } else {
             Ok(crate::definition::compile_with_ids(
                 definition, &context, ids,
@@ -189,31 +254,31 @@ impl Driver {
         }
     }
 
-    /// The changes of a request to `proposed` that 7.3 refuses, each at the
-    /// component it changes: a version-only change; an application
-    /// component changed other than by a rename, unless `replace` builds it
-    /// again; a second update of a component whose earlier update is
-    /// incomplete; and new inputs of a created component whose factory binds
-    /// its own inputs, unless `replace` recreates it.
-    fn refused_updates(
+    /// `current` with each component matched against the graph again whose
+    /// plugin was not installed when a part that it uses changed (T4).
+    pub(super) fn matched_with_plugins(
         &self,
-        proposed: &DesiredInstance,
-        directives: &[ChangeDirective],
+        current: &DesiredInstance,
         control: &GraphControl,
-    ) -> Vec<DefinitionIssue> {
+        ids: &mut ComponentIds,
+    ) -> Result<DesiredInstance> {
+        let host = self.host_facts();
+        let owners = hosted::reserved(&self.host_owners, current);
+        let context = CompileContext::new(&self.component_types, &self.instance_id)
+            .with_provider_registry(&self.temporary.providers)
+            .with_parameters(&self.parameters)
+            .with_host_facts(&host)
+            .with_current(current)
+            .with_external_ids(control.allows_external_component_ids())
+            .with_host_owners(&owners);
+        let compiled = crate::definition::match_with_plugins(&context, ids)?;
+        normalize_for_store(requests::overlay(current, compiled), self.keeps())
+    }
+
+    /// The changes of a request to `proposed` that 7.3 refuses, each at the
+    /// component it changes: another version of the same kind.
+    fn refused_versions(&self, proposed: &DesiredInstance) -> Vec<DefinitionIssue> {
         let current = &self.current.desired;
-        let directed = |replace: bool| -> BTreeSet<&ComponentId> {
-            directives
-                .iter()
-                .flat_map(|directive| match (directive, replace) {
-                    (ChangeDirective::Replace(ids), true)
-                    | (ChangeDirective::Restart(ids), false) => ids.iter().collect(),
-                    _ => Vec::new(),
-                })
-                .collect()
-        };
-        let (replace, restart) = (directed(true), directed(false));
-        let publication = control.registry_snapshot();
         let mut issues = Vec::new();
         for after in &proposed.topology.components {
             let id = after.descriptor.id();
@@ -242,104 +307,15 @@ impl Driver {
                         old.implementation.version, old.implementation.name
                     ),
                 ));
-                continue;
-            }
-            let changed = old != new
-                || before.descriptor != after.descriptor
-                || before.role != after.role
-                || before.streams != after.streams;
-            if changed
-                && !replace.contains(id)
-                && crate::application::kinds::is_application(&old.implementation)
-            {
-                issues.push(DefinitionIssue::new(
-                    location.clone(),
-                    format!(
-                        "application component `{name}` cannot change in place, only be renamed; the `replace` directive builds it again"
-                    ),
-                ));
-                continue;
-            }
-            if changed || replace.contains(id) || restart.contains(id) {
-                if let Some(pending) = self
-                    .current
-                    .pending_updates
-                    .iter()
-                    .find(|pending| &pending.component_id == id)
-                {
-                    issues.push(DefinitionIssue::new(
-                        location.clone(),
-                        format!(
-                            "component `{name}` has an incomplete accepted update (operation {}); it can be updated again once that update completes",
-                            pending.operation_id
-                        ),
-                    ));
-                    continue;
-                }
-            }
-            if !replace.contains(id) && self.rebinds_inputs(&publication, proposed, id, old) {
-                issues.push(DefinitionIssue::new(
-                    format!("{location}.inputs"),
-                    format!(
-                        "component `{name}` binds its own inputs, which cannot change while it is built (CW-94); the `replace` directive recreates it with its new inputs"
-                    ),
-                ));
             }
         }
         issues
     }
 
-    /// The components of `proposed` whose wait for a part this request
-    /// resolves (`lib/spec/graph_topology.qnt`, T4), and the `readers` of a
-    /// component the request removes, which now wait for it (T3), while they
-    /// are built and their factory binds its own inputs. The request has no
-    /// fault of its own (T1), so each is recreated with its new inputs in
-    /// the same request (CW-94).
-    pub(super) fn resolved_recreations(
-        &self,
-        proposed: &DesiredInstance,
-        control: &GraphControl,
-        readers: &BTreeSet<ComponentId>,
-    ) -> Vec<ComponentId> {
-        let publication = control.registry_snapshot();
-        let current = &self.current.desired;
-        let none = crate::management::Awaiting::default();
-        current
-            .topology
-            .components
-            .iter()
-            .filter_map(|component| {
-                let id = component.descriptor.id();
-                let before = current
-                    .configuration
-                    .components
-                    .get(id)
-                    .map_or(&none, |record| &record.awaiting);
-                let after = proposed
-                    .configuration
-                    .components
-                    .get(id)
-                    .map(|record| &record.awaiting);
-                let kept = proposed
-                    .topology
-                    .components
-                    .iter()
-                    .any(|component| component.descriptor.id() == id);
-                let ComponentConstruction::Factory(specification) = &component.construction else {
-                    return None;
-                };
-                ((!before.is_empty() && after != Some(before) || readers.contains(id))
-                    && kept
-                    && self.rebinds_inputs(&publication, proposed, id, specification))
-                .then(|| id.clone())
-            })
-            .collect()
-    }
-
     /// The components of `proposed` that the request makes wait for
     /// another part while they run: a reader of a component the request
-    /// removes (`lib/spec/graph_topology.qnt`, T3) that no plan and no
-    /// `replace` rebuilds. Each is stopped and started again in the same
+    /// removes (`lib/spec/graph_topology.qnt`, T3) that no word of the
+    /// request gives a new object. Each is stopped and started again in the same
     /// request (a `restart`): the drain of the removed connection leaves it
     /// Quiesced, and its start waits, so it is Blocked and says what it
     /// waits for. A component the request recreates (`replaced`) is left
@@ -379,45 +355,66 @@ impl Driver {
             .collect()
     }
 
-    /// Whether the request to `proposed` changes the inputs of component
-    /// `id`, built from `specification`, while it is built and its factory
-    /// binds its own inputs, which needs it recreated (CW-94).
-    pub(super) fn rebinds_inputs(
-        &self,
-        publication: &crate::graph::GraphRegistrySnapshot,
-        proposed: &DesiredInstance,
-        id: &ComponentId,
-        specification: &crate::graph::ComponentSpecification,
-    ) -> bool {
-        let created = publication
-            .observed
-            .components
-            .get(id)
-            .is_some_and(|node| node.realization == RealizationState::Created);
-        created
-            && self
-                .factories
-                .get(&specification.implementation)
-                .is_some_and(|factory| factory.binds_inputs())
-            && update_planning::input_descriptions(&self.current.desired.topology, id)
-                != update_planning::input_descriptions(&proposed.topology, id)
-    }
-
     /// The change `request` would make, computed as an accepted request's
     /// is, without committing anything or allocating IDs for good, with
     /// what then waits.
     pub(super) async fn preview(
-        &mut self,
-        request: DefinitionRequest,
+        &self,
+        request: &DefinitionRequest,
         expected: Option<u64>,
-        request_id: Option<String>,
+        request_id: &str,
+        mode: RequestMode,
     ) -> Result<super::Previewed> {
-        anyhow::ensure!(
-            !self.shutdown.load(Ordering::Acquire),
-            ManagementError::Closed
-        );
-        self.settle_realization().await?;
-        self.refresh_committed().await?;
+        let (control, prepared) = self.proposed(request, expected, mode).await?;
+        self.previewed(request, request_id, mode, &control, prepared)
+            .await
+    }
+
+    /// As [`Self::preview`], while a change is carried out. The updates of that change count
+    /// as complete, as they are when the previewed request has its turn. None when the
+    /// answer needs a part of the graph that the change still works on: the preview then
+    /// takes its turn after the change.
+    pub(super) async fn preview_during_a_change(
+        &self,
+        request: &DefinitionRequest,
+        expected: Option<u64>,
+        request_id: &str,
+        mode: RequestMode,
+    ) -> Option<Result<super::Previewed>> {
+        let mut after = self.clone();
+        if let Some(object) = request.object() {
+            if let Err(error) = after.take_object(object) {
+                return Some(Err(error));
+            }
+        }
+        Arc::make_mut(&mut after.current).pending_updates.clear();
+        let preview = async {
+            let (control, prepared) = after.proposed(request, expected, mode).await?;
+            let directives = prepared.directives.clone();
+            let change = after.change_to(&prepared.desired, request_id, &[], directives)?;
+            if change.is_some_and(|change| self.is_at_work_on(&self.touched_by(&change))) {
+                return Ok(None);
+            }
+            let planned = after.previewed(request, request_id, mode, &control, prepared);
+            // A refusal can come from a part of the graph that the change still works on.
+            let Ok(previewed) = planned.await else {
+                return Ok(None);
+            };
+            // The change that is planned can reach further.
+            let reached = self.touched_by(&previewed.change);
+            Ok((!self.is_at_work_on(&reached)).then_some(previewed))
+        };
+        preview.await.transpose()
+    }
+
+    /// The configuration that `request` proposes, in normal form.
+    async fn proposed(
+        &self,
+        request: &DefinitionRequest,
+        expected: Option<u64>,
+        mode: RequestMode,
+    ) -> Result<(GraphControl, Prepared)> {
+        self.ends_the_keeping(request, mode)?;
         if let Some(expected) = expected {
             anyhow::ensure!(
                 expected == self.current.revision,
@@ -427,34 +424,43 @@ impl Driver {
                 }
             );
         }
-        let request_id = request_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let control = self.graph.get().await?.control();
         let mut ids = ComponentIds::for_request(control.allows_external_component_ids(), None);
-        let prepared = self.prepare_definition(&request, &mut ids, &control)?;
-        let desired = self.normalize_desired(prepared.desired)?;
-        let (updates, _) = self
-            .assess_transition(
-                &desired,
-                &request_id,
-                &prepared.directives,
-                &BTreeMap::new(),
-            )
+        let mut prepared = self.prepare_definition(request, &mut ids, &control, mode)?;
+        prepared.desired = normalize_for_store(prepared.desired, self.keeps())?;
+        Ok((control, prepared))
+    }
+
+    /// What a preview answers for `prepared`.
+    async fn previewed(
+        &self,
+        request: &DefinitionRequest,
+        request_id: &str,
+        mode: RequestMode,
+        control: &GraphControl,
+        prepared: Prepared,
+    ) -> Result<super::Previewed> {
+        let desired = prepared.desired;
+        let planned = self
+            .plan_updates(&desired, request_id, &prepared.directives)
             .await?;
-        let change = super::super::configuration_change(
-            &self.current,
-            &desired,
-            &request_id,
-            &updates,
-            prepared.directives,
-        )?;
+        let loses = self.losses(&desired, &planned);
+        let change = self.change_to(&desired, request_id, &planned.updates, prepared.directives)?;
         let mut change =
-            change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id));
+            change.unwrap_or_else(|| requests::empty_change(self.current.revision, request_id));
+        change.mode = mode.change_mode();
         change.owner = request.owner().map(str::to_owned);
         change.erased_unread = erased_unread(&change, &control.observed());
         Ok(super::Previewed {
             change,
-            findings: crate::management::Findings::between(&self.current.desired, &desired),
-            authored: crate::management::findings(&hosted::authored(&desired)),
+            findings: crate::management::Findings::from_waits(
+                self.waits_of(&self.current.desired),
+                self.waits_of(&desired),
+                self.warnings_of(&desired),
+            ),
+            authored: self.waits_of(&hosted::authored(&desired)),
+            loses,
+            ends_persistence: self.ends_the_keeping(request, mode)?,
         })
     }
 }
@@ -502,7 +508,6 @@ struct Removed {
         String,
         crate::definition::ComponentEntry,
     )>,
-    ids: BTreeSet<ComponentId>,
 }
 
 /// `authored` without the components a merge removes, by name, with what
@@ -512,7 +517,7 @@ struct Removed {
 /// removal is refused for what a reader requires (T1, T3): each reader the
 /// merge does not put is taken from its export, made with `export`, as
 /// `authored` has it before the removal, and waits for the removed name. A
-/// reader that has no entry (an object the program supplied) cannot wait,
+/// reader that has no entry (one without a component type) cannot wait,
 /// and the removal is refused at `remove`.
 fn without_removals(
     authored: &DesiredInstance,
@@ -561,7 +566,6 @@ fn without_removals(
         issues.dedup_by(|a, b| a.location == b.location && a.message == b.message);
         return Err(DefinitionError { issues }.into());
     }
-    removed.extend(own_helpers(authored, &removed));
     let named = |id: &ComponentId| {
         authored
             .topology
@@ -570,17 +574,20 @@ fn without_removals(
             .find(|component| component.descriptor.id() == id)
     };
     let mut readers = Vec::new();
-    let mut ids = BTreeSet::new();
+    let without_plugin = crate::definition::without_plugin(authored, export);
     for id in requests::readers_of(authored, &removed) {
         let Some(reader) = named(&id).filter(|reader| !putting.contains(reader.name.as_str()))
         else {
             continue;
         };
+        // `connect_without_plugins` makes such a reader wait.
+        if without_plugin.contains(&id) {
+            continue;
+        }
         let section = crate::definition::RoleSection::of(reader.role);
         match crate::definition::export_component(authored, export, &id) {
             Ok(crate::definition::ComponentExport::Entry(entry)) => {
                 readers.push((section, reader.name.to_string(), entry));
-                ids.insert(id);
             }
             Ok(crate::definition::ComponentExport::NoEntry(reason)) => {
                 issues.push(DefinitionIssue::new(
@@ -603,40 +610,5 @@ fn without_removals(
     Ok(Removed {
         base: requests::without(authored, &removed),
         readers,
-        ids,
     })
-}
-
-/// The scheduled sources that only the components `removed` read: a query
-/// built directly brings its own, and it goes with the query.
-fn own_helpers(authored: &DesiredInstance, removed: &BTreeSet<ComponentId>) -> Vec<ComponentId> {
-    use crate::graph::ComponentFactory as _;
-    let timer = crate::graph::QueryScheduledSourceFactory::default()
-        .descriptor()
-        .implementation
-        .clone();
-    let topology = &authored.topology;
-    topology
-        .components
-        .iter()
-        .filter(|component| {
-            matches!(
-                &component.construction,
-                crate::graph::ComponentConstruction::Factory(specification)
-                    if specification.implementation == timer
-            )
-        })
-        .map(|component| component.descriptor.id())
-        .filter(|helper| !removed.contains(*helper))
-        .filter(|helper| {
-            let mut readers = topology
-                .relationships
-                .iter()
-                .filter(|relationship| &relationship.definition.from.component == *helper)
-                .map(|relationship| &relationship.definition.to.component)
-                .peekable();
-            readers.peek().is_some() && readers.all(|reader| removed.contains(reader))
-        })
-        .cloned()
-        .collect()
 }

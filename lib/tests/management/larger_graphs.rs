@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The rules of the accepted design models on graphs of more than three
-//! components, through DrasiLib's public API only, with scripted components
-//! ([`crate::support::scripted`]) in place of plugins.
+//! components, through DrasiLib's public API only, with the scripted
+//! components of `drasi-scripted-components` in place of plugins.
 //!
 //! The models are checked on graphs of about three components; these tests
 //! run the same rules on chains, fan-outs, fan-ins, a diamond, two islands
@@ -29,19 +29,24 @@
 //!   which reads both; `big`, `low-stock`, `totals` and `archive`; the
 //!   reactions `email`, `audit`, `alert`, `report` and `dashboard`.
 
+use crate::support::query::Plugins;
 use std::time::Duration;
 
+use drasi_contracts::contract::{Data, Error, Loss};
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt};
-use drasi_lib::graph::{DisposeReason, LifecycleState, StateIntent};
+use drasi_lib::graph::LifecycleState;
 use drasi_lib::management::Request;
 use drasi_lib::status::{Cause, Fix, Problem};
 use drasi_lib::DrasiLib;
 
-use crate::support::scripted::{
-    Hook, Outcome, Script, UpdateAnswer, KEEPER, MODEL, REACTION, SOURCE,
-};
+use drasi_scripted_components::{Hook, Scripts, With};
+
+use super::new_data_path::builder;
+use crate::support::{wait_status, MODEL, REACTION, SOURCE};
 
 pub(super) const WAIT: Duration = Duration::from_secs(30);
+
+const EMPTY: &str = "version: 1\n";
 
 // ---------------------------------------------------------------------
 // Building the graphs.
@@ -90,7 +95,7 @@ impl Graph {
 
     /// The graph with `setting: value` on the entry `name`.
     fn with_setting(mut self, name: &str, value: u32) -> Self {
-        let extra = format!(", config: {{setting: {value}}}");
+        let extra = format!("setting: {value}");
         for (each, settings) in &mut self.sources {
             if each == name {
                 *settings = extra.clone();
@@ -117,26 +122,26 @@ impl Graph {
         let mut yaml = String::from("version: 1\n");
         if !self.sources.is_empty() {
             yaml.push_str("sources:\n");
-            for (name, extra) in &self.sources {
-                yaml.push_str(&format!("  {name}: {{kind: {SOURCE}{extra}}}\n"));
+            for (name, setting) in &self.sources {
+                yaml.push_str(&format!(
+                    "  {name}: {{kind: {SOURCE}, config: {{{setting}}}}}\n"
+                ));
             }
         }
         if !self.models.is_empty() {
             yaml.push_str("continuousModels:\n");
-            for (name, inputs, extra) in &self.models {
+            for (name, inputs, setting) in &self.models {
+                let reads = reads(inputs, setting);
                 yaml.push_str(&format!(
-                    "  {name}: {{kind: {MODEL}, bootstrap: none, inputs: [{}]{extra}}}\n",
-                    inputs.join(", ")
+                    "  {name}: {{kind: {MODEL}, bootstrap: none, {reads}}}\n"
                 ));
             }
         }
         if !self.reactions.is_empty() {
             yaml.push_str("reactions:\n");
-            for (name, inputs, extra) in &self.reactions {
-                yaml.push_str(&format!(
-                    "  {name}: {{kind: {REACTION}, inputs: [{}]{extra}}}\n",
-                    inputs.join(", ")
-                ));
+            for (name, inputs, setting) in &self.reactions {
+                let reads = reads(inputs, setting);
+                yaml.push_str(&format!("  {name}: {{kind: {REACTION}, {reads}}}\n"));
             }
         }
         yaml
@@ -145,6 +150,24 @@ impl Graph {
     fn definition(&self) -> GraphDefinition {
         GraphDefinition::from_yaml(&self.yaml()).expect("a definition")
     }
+}
+
+/// The inputs and the config of an entry. An IN port has one sender (C1), so a
+/// component with several inputs has a port for each, with the name of its sender.
+fn reads(inputs: &[String], setting: &str) -> String {
+    if let [input] = inputs {
+        return format!("inputs: [{input}], config: {{{setting}}}");
+    }
+    let each: Vec<String> = inputs
+        .iter()
+        .map(|input| format!("{{from: {input}, toPort: {input}}}"))
+        .collect();
+    let comma = if setting.is_empty() { "" } else { ", " };
+    format!(
+        "inputs: [{}], config: {{inputs: [{}]{comma}{setting}}}",
+        each.join(", "),
+        inputs.join(", ")
+    )
 }
 
 pub(super) const CHAIN_UPSTREAM: [&str; 3] = ["orders", "clean", "priced"];
@@ -247,8 +270,8 @@ fn mixed() -> Graph {
 /// An instance seeded with `graph`, started, and settled on its revision.
 /// A start that leaves a component failed is a partial start, which the
 /// tests of a failure expect, so the start's answer is not checked here.
-pub(super) async fn started(script: &Script, graph: &Graph) -> anyhow::Result<DrasiLib> {
-    let lib = script.builder(&graph.yaml()).build().await?;
+pub(super) async fn started(scripts: &Scripts, graph: &Graph) -> anyhow::Result<DrasiLib> {
+    let lib = builder(scripts, &graph.yaml()).build().await?;
     let _ = lib.start().await;
     settle(&lib).await?;
     Ok(lib)
@@ -319,11 +342,12 @@ pub(super) fn assert_one_cause(
 /// The hooks called on `name` after `mark`, with their objects, leaving out
 /// `pause` and `resume`: a change of the graph may pause and resume any
 /// started component (cs requestPause, requestResume).
-pub(super) fn hooks_since(script: &Script, mark: usize, name: &str) -> Vec<(Hook, u64)> {
-    script
+pub(super) fn hooks_since(scripts: &Scripts, mark: usize, name: &str) -> Vec<(Hook, u64)> {
+    scripts
         .calls_since(mark)
         .into_iter()
-        .filter(|call| call.component == name && !matches!(call.hook, Hook::Pause | Hook::Resume))
+        .filter(|call| call.component == name && call.hook.is_life())
+        .filter(|call| !matches!(call.hook, Hook::Pause | Hook::Resume))
         .map(|call| (call.hook, call.object))
         .collect()
 }
@@ -331,20 +355,20 @@ pub(super) fn hooks_since(script: &Script, mark: usize, name: &str) -> Vec<(Hook
 /// Rule (a) on `graph`: every component is built, initialized and started
 /// once on one object and is Running; nothing needs fixing.
 async fn starts_whole(graph: Graph) -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = script.builder(&graph.yaml()).build().await?;
+    let scripts = Scripts::new();
+    let lib = builder(&scripts, &graph.yaml()).build().await?;
     lib.start().await?;
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert!(lib.needs_fixing().await?.is_empty());
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
     for name in graph.names() {
-        let objects = script.objects_of(&name);
+        let objects = scripts.script(&name).objects();
         assert_eq!(objects.len(), 1, "{name}");
         // cs, VALID_CALLS: initialize from Pending, start from Stopped; no
         // hook twice.
         assert_eq!(
-            script.hooks_of(&name),
+            scripts.script(&name).hooks(),
             vec![
                 (Hook::Build, objects[0]),
                 (Hook::Initialize, objects[0]),
@@ -412,14 +436,11 @@ async fn a_mixed_graph_starts_whole() -> anyhow::Result<()> {
 /// each built, initialized and started once.
 #[tokio::test]
 async fn a_a_chain_applied_to_a_running_instance_runs_when_settled() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = DrasiLib::builder()
-        .with_component_factories(script.factories())
-        .build()
-        .await?;
+    let scripts = Scripts::new();
+    let lib = builder(&scripts, EMPTY).build().await?;
     lib.start().await?;
     let outcome = lib.apply(chain().definition()).await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision)).await??;
     assert!(
         settled.needs_fixing.is_empty(),
         "{:#?}",
@@ -428,8 +449,9 @@ async fn a_a_chain_applied_to_a_running_instance_runs_when_settled() -> anyhow::
     assert_states(&lib, chain().names(), LifecycleState::Running).await?;
     for name in chain().names() {
         assert_eq!(
-            script
-                .hooks_of(&name)
+            scripts
+                .script(&name)
+                .hooks()
                 .iter()
                 .map(|(hook, _)| *hook)
                 .collect::<Vec<_>>(),
@@ -452,15 +474,15 @@ async fn a_a_chain_applied_to_a_running_instance_runs_when_settled() -> anyhow::
 #[tokio::test]
 async fn c_a_merge_that_adds_the_absent_middle_starts_the_rest_of_the_chain() -> anyhow::Result<()>
 {
-    let script = Script::default();
-    let lib = started(&script, &chain().without("taxed")).await?;
+    let scripts = Scripts::new();
+    let lib = started(&scripts, &chain().without("taxed")).await?;
     let before = lib.needs_fixing().await?;
     let added = lib
         .apply(Request::merge(
             Graph::default().model("taxed", &["priced"]).definition(),
         ))
         .await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision)).await??;
     assert!(
         settled.needs_fixing.is_empty(),
         "{:#?}",
@@ -470,7 +492,7 @@ async fn c_a_merge_that_adds_the_absent_middle_starts_the_rest_of_the_chain() ->
     assert_eq!(added.findings.clears, before);
     assert_states(&lib, chain().names(), LifecycleState::Running).await?;
     for name in chain().names() {
-        assert_eq!(script.objects_of(&name).len(), 1, "{name}");
+        assert_eq!(scripts.script(&name).objects().len(), 1, "{name}");
     }
     lib.shutdown().await.result?;
     Ok(())
@@ -485,16 +507,16 @@ async fn c_a_merge_that_adds_the_absent_middle_starts_the_rest_of_the_chain() ->
 /// to Running on its own object; nothing needs fixing.
 #[tokio::test]
 async fn d_adding_the_removed_middle_again_brings_every_dependant_back() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = started(&script, &chain()).await?;
+    let scripts = Scripts::new();
+    let lib = started(&scripts, &chain()).await?;
     let removed = lib.remove_component("taxed").await?;
-    tokio::time::timeout(WAIT, lib.settled(removed.revision())).await??;
+    tokio::time::timeout(WAIT, lib.settled(removed.revision)).await??;
     let added = lib
         .apply(Request::merge(
             Graph::default().model("taxed", &["priced"]).definition(),
         ))
         .await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision)).await??;
     assert!(
         settled.needs_fixing.is_empty(),
         "{:#?}",
@@ -502,9 +524,13 @@ async fn d_adding_the_removed_middle_again_brings_every_dependant_back() -> anyh
     );
     assert_states(&lib, chain().names(), LifecycleState::Running).await?;
     for name in CHAIN_UPSTREAM.iter().chain(CHAIN_DOWNSTREAM.iter()) {
-        assert_eq!(script.objects_of(name).len(), 1, "{name} keeps its object");
+        assert_eq!(
+            scripts.script(name).objects().len(),
+            1,
+            "{name} keeps its object"
+        );
     }
-    assert_eq!(script.objects_of("taxed").len(), 2);
+    assert_eq!(scripts.script("taxed").objects().len(), 2);
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -518,17 +544,19 @@ async fn d_adding_the_removed_middle_again_brings_every_dependant_back() -> anyh
 /// reaction back; nothing needs fixing.
 #[tokio::test]
 async fn e_a_retry_brings_the_failed_branch_back() -> anyhow::Result<()> {
-    let script = Script::default();
-    script.next("us", Hook::Start, Outcome::FailTerminal);
+    let scripts = Scripts::new();
+    scripts
+        .script("us")
+        .fail_next(Hook::Start, Error::permanent("scripted"));
     let graph = fan_out();
-    let lib = started(&script, &graph).await?;
+    let lib = started(&scripts, &graph).await?;
     assert_eq!(state(&lib, "us").await?, LifecycleState::Failed);
     lib.retry_component("us").await?;
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
-    assert_eq!(script.objects_of("us").len(), 1, "the same object");
-    assert_eq!(script.count("us", Hook::Start), 2);
+    assert_eq!(scripts.script("us").objects().len(), 1, "the same object");
+    assert_eq!(scripts.script("us").count(Hook::Start), 2);
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -537,10 +565,12 @@ async fn e_a_retry_brings_the_failed_branch_back() -> anyhow::Result<()> {
 /// object and the whole island runs; nothing needs fixing.
 #[tokio::test]
 async fn e_a_retry_of_the_failed_creation_brings_the_island_back() -> anyhow::Result<()> {
-    let script = Script::default();
-    script.next("a-clean", Hook::Build, Outcome::FailTerminal);
+    let scripts = Scripts::new();
+    scripts
+        .script("a-clean")
+        .fail_next(Hook::Build, Error::permanent("scripted"));
     let graph = two_islands();
-    let lib = started(&script, &graph).await?;
+    let lib = started(&scripts, &graph).await?;
     assert_eq!(
         state(&lib, "a-clean").await?,
         LifecycleState::CreationFailed
@@ -549,49 +579,52 @@ async fn e_a_retry_of_the_failed_creation_brings_the_island_back() -> anyhow::Re
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
-    assert_eq!(script.count("a-clean", Hook::Build), 2);
+    assert_eq!(scripts.script("a-clean").count(Hook::Build), 2);
     lib.shutdown().await.result?;
     Ok(())
 }
 
 /// "never depends on a component that takes input from it"; dw W3: the
-/// creation of `a-clean` fails with a failure that can pass, at the build
-/// and at the retry that the start of the instance makes: `a-clean` is
-/// CreationFailed and its producer `a-source` runs, although no build of
-/// `a-clean` is under way. A retry request then builds it; it connects to
-/// its running producer, which is not started again, and the island runs.
-/// The test waits for the states and does not ask `settled` before the
-/// retry request: the graph's change status counts a retryable failed
-/// creation under the retry limit as work of the graph.
+/// creation of `a-clean` fails with a failure that can pass, at the build,
+/// at the retry that the start of the instance makes and at every retry of the
+/// graph's own: `a-clean` is CreationFailed and its producer `a-source` runs,
+/// although no build of `a-clean` is under way. A retry request then builds
+/// it; it connects to its running producer, which is not started again, and
+/// the island runs.
+/// Between two retries CreationFailed lasts as long as the delay before the
+/// next one, which can be less than a poll of the state. So the failure
+/// lasts until the graph has no retry left, and the state then rests.
 #[tokio::test]
 async fn e_a_retryable_failed_creation_holds_back_only_its_dependants() -> anyhow::Result<()> {
-    let script = Script::default();
-    // The first build, and the retry that the start of the instance makes.
-    for _ in 0..2 {
-        script.next("a-clean", Hook::Build, Outcome::FailRetryable);
+    let scripts = Scripts::new();
+    for _ in 0..(RETRIES + 5) {
+        scripts
+            .script("a-clean")
+            .fail_next(Hook::Build, Error::retryable("scripted"));
     }
     let graph = two_islands();
-    let lib = script.builder(&graph.yaml()).build().await?;
+    let lib = builder(&scripts, &graph.yaml()).build().await?;
     let _ = lib.start().await;
-    script
-        .wait_for("two builds of a-clean", |calls| {
-            calls
-                .iter()
-                .filter(|call| call.component == "a-clean" && call.hook == Hook::Build)
-                .count()
-                == 2
-        })
-        .await;
-    crate::support::scripted::wait_status(&lib, "a-clean", LifecycleState::CreationFailed).await;
+    scripts
+        .script("a-clean")
+        .wait_count(Hook::Build, 2)
+        .await
+        .expect("two builds of a-clean");
+    settle(&lib).await?;
+    // The first build, the retry that the start of the instance makes, and the retries of
+    // the graph's own.
+    assert_eq!(scripts.script("a-clean").count(Hook::Build), RETRIES + 2);
+    wait_status(&lib, "a-clean", LifecycleState::CreationFailed).await;
     // The producer of the failed component is not held back by it.
-    crate::support::scripted::wait_status(&lib, "a-source", LifecycleState::Running).await;
-    assert_eq!(script.count("a-source", Hook::Start), 1);
-    let mark = script.mark();
+    wait_status(&lib, "a-source", LifecycleState::Running).await;
+    assert_eq!(scripts.script("a-source").count(Hook::Start), 1);
+    scripts.script("a-clean").clear(Hook::Build);
+    let mark = scripts.mark();
     lib.retry_component("a-clean").await?;
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
-    assert!(hooks_since(&script, mark, "a-source").is_empty());
+    assert!(hooks_since(&scripts, mark, "a-source").is_empty());
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -602,16 +635,13 @@ const RETRIES: usize = drasi_lib::graph::DEFAULT_RETRY_LIMIT as usize;
 /// An instance with nothing in it, started; the graph is then applied, so
 /// that no start of the instance asks for a retry.
 async fn applied_to_a_running_instance(
-    script: &Script,
+    scripts: &Scripts,
     graph: &Graph,
 ) -> anyhow::Result<(DrasiLib, Vec<Cause>)> {
-    let lib = DrasiLib::builder()
-        .with_component_factories(script.factories())
-        .build()
-        .await?;
+    let lib = builder(scripts, EMPTY).build().await?;
     lib.start().await?;
     let outcome = lib.apply(graph.definition()).await?;
-    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision()))
+    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision))
         .await??
         .needs_fixing;
     Ok((lib, causes))
@@ -627,13 +657,15 @@ async fn applied_to_a_running_instance(
 /// whole graph runs.
 #[tokio::test]
 async fn e_a_build_that_always_fails_retryably_settles_at_the_retry_limit() -> anyhow::Result<()> {
-    let script = Script::default();
+    let scripts = Scripts::new();
     for _ in 0..(RETRIES + 5) {
-        script.next("a-mail", Hook::Build, Outcome::FailRetryable);
+        scripts
+            .script("a-mail")
+            .fail_next(Hook::Build, Error::retryable("scripted"));
     }
     let graph = two_islands();
-    let (lib, causes) = applied_to_a_running_instance(&script, &graph).await?;
-    assert_eq!(script.count("a-mail", Hook::Build), RETRIES + 1);
+    let (lib, causes) = applied_to_a_running_instance(&scripts, &graph).await?;
+    assert_eq!(scripts.script("a-mail").count(Hook::Build), RETRIES + 1);
     assert_eq!(state(&lib, "a-mail").await?, LifecycleState::CreationFailed);
     let others: Vec<String> = graph
         .names()
@@ -648,12 +680,12 @@ async fn e_a_build_that_always_fails_retryably_settles_at_the_retry_limit() -> a
         &["a-mail"],
     );
     assert_eq!(causes[0].fix, Fix::Retry);
-    script.clear("a-mail", Hook::Build);
+    scripts.script("a-mail").clear(Hook::Build);
     lib.retry_component("a-mail").await?;
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
-    assert_eq!(script.count("a-mail", Hook::Build), RETRIES + 2);
+    assert_eq!(scripts.script("a-mail").count(Hook::Build), RETRIES + 2);
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -667,14 +699,20 @@ async fn e_a_build_that_always_fails_retryably_settles_at_the_retry_limit() -> a
 /// the whole graph runs.
 #[tokio::test]
 async fn e_a_start_that_always_fails_retryably_settles_at_the_retry_limit() -> anyhow::Result<()> {
-    let script = Script::default();
+    let scripts = Scripts::new();
     for _ in 0..(RETRIES + 5) {
-        script.next("a-mail", Hook::Start, Outcome::FailRetryable);
+        scripts
+            .script("a-mail")
+            .fail_next(Hook::Start, Error::retryable("scripted"));
     }
     let graph = two_islands();
-    let (lib, causes) = applied_to_a_running_instance(&script, &graph).await?;
-    assert_eq!(script.count("a-mail", Hook::Start), RETRIES + 1);
-    assert_eq!(script.objects_of("a-mail").len(), 1, "the same object");
+    let (lib, causes) = applied_to_a_running_instance(&scripts, &graph).await?;
+    assert_eq!(scripts.script("a-mail").count(Hook::Start), RETRIES + 1);
+    assert_eq!(
+        scripts.script("a-mail").objects().len(),
+        1,
+        "the same object"
+    );
     assert_eq!(state(&lib, "a-mail").await?, LifecycleState::Failed);
     let others: Vec<String> = graph
         .names()
@@ -689,12 +727,12 @@ async fn e_a_start_that_always_fails_retryably_settles_at_the_retry_limit() -> a
         &["a-mail"],
     );
     assert_eq!(causes[0].fix, Fix::Retry);
-    script.clear("a-mail", Hook::Start);
+    scripts.script("a-mail").clear(Hook::Start);
     lib.retry_component("a-mail").await?;
     let causes = settle(&lib).await?;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
-    assert_eq!(script.count("a-mail", Hook::Start), RETRIES + 2);
+    assert_eq!(scripts.script("a-mail").count(Hook::Start), RETRIES + 2);
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -708,21 +746,20 @@ async fn e_a_start_that_always_fails_retryably_settles_at_the_retry_limit() -> a
 /// producer is started again.
 #[tokio::test]
 async fn e_a_reader_on_an_absent_store_holds_back_only_itself() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = DrasiLib::builder()
-        .with_component_factories(script.factories())
-        .with_management_resources(std::sync::Arc::new(
+    let scripts = Scripts::new();
+    let lib = builder(&scripts, EMPTY)
+        .with_plugins(&Plugins::new(std::sync::Arc::new(
             crate::support::definition::host_resources(),
-        ))
+        )))
         .build()
         .await?;
     lib.start().await?;
     let outcome = lib
         .apply(GraphDefinition::from_yaml(&format!(
-            "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  late: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\n  totals: {{kind: {KEEPER}, stateStore: disk, bootstrap: none, inputs: [late]}}\n"
+            "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  late: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\n  totals: {{kind: {MODEL}, config: {{accepts: [stateStore]}}, stateStore: disk, bootstrap: none, inputs: [late]}}\n"
         ))?)
         .await?;
-    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision()))
+    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision))
         .await??
         .needs_fixing;
     assert_states(&lib, ["orders", "late"], LifecycleState::Running).await?;
@@ -733,26 +770,26 @@ async fn e_a_reader_on_an_absent_store_holds_back_only_itself() -> anyhow::Resul
         |problem| matches!(problem, Problem::ResourceMissing { .. }),
         &["totals"],
     );
-    let mark = script.mark();
+    let mark = scripts.mark();
     let outcome = lib
         .apply(Request::merge(GraphDefinition::from_yaml(
             "version: 1\nstateStores:\n  disk: {kind: drasi.state-store/memory}\n",
         )?))
         .await?;
-    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision()))
+    let causes = tokio::time::timeout(WAIT, lib.settled(outcome.revision))
         .await??
         .needs_fixing;
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, ["orders", "late", "totals"], LifecycleState::Running).await?;
     assert_eq!(
-        hooks_since(&script, mark, "totals")
+        hooks_since(&scripts, mark, "totals")
             .into_iter()
             .map(|(hook, _)| hook)
             .collect::<Vec<_>>(),
         vec![Hook::Build, Hook::Initialize, Hook::Start]
     );
     for name in ["orders", "late"] {
-        assert!(hooks_since(&script, mark, name).is_empty(), "{name}");
+        assert!(hooks_since(&scripts, mark, name).is_empty(), "{name}");
     }
     lib.shutdown().await.result?;
     Ok(())
@@ -767,14 +804,14 @@ async fn e_a_reader_on_an_absent_store_holds_back_only_itself() -> anyhow::Resul
 /// pause and a resume, and upstream runs.
 #[tokio::test]
 async fn f_a_stop_in_the_middle_leaves_upstream_untouched() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = started(&script, &chain()).await?;
-    let mark = script.mark();
+    let scripts = Scripts::new();
+    let lib = started(&scripts, &chain()).await?;
+    let mark = scripts.mark();
     lib.stop_component("taxed").await?;
     settle(&lib).await?;
     assert_eq!(state(&lib, "taxed").await?, LifecycleState::Stopped);
     for name in CHAIN_UPSTREAM {
-        assert!(hooks_since(&script, mark, name).is_empty(), "{name}");
+        assert!(hooks_since(&scripts, mark, name).is_empty(), "{name}");
     }
     assert_states(&lib, CHAIN_UPSTREAM, LifecycleState::Running).await?;
     lib.shutdown().await.result?;
@@ -786,8 +823,8 @@ async fn f_a_stop_in_the_middle_leaves_upstream_untouched() -> anyhow::Result<()
 /// object; nothing needs fixing.
 #[tokio::test]
 async fn f_a_start_of_the_stopped_middle_brings_the_dependants_back() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = started(&script, &chain()).await?;
+    let scripts = Scripts::new();
+    let lib = started(&scripts, &chain()).await?;
     lib.stop_component("taxed").await?;
     settle(&lib).await?;
     lib.start_component("taxed").await?;
@@ -795,7 +832,7 @@ async fn f_a_start_of_the_stopped_middle_brings_the_dependants_back() -> anyhow:
     assert!(causes.is_empty(), "{causes:#?}");
     assert_states(&lib, chain().names(), LifecycleState::Running).await?;
     for name in chain().names() {
-        assert_eq!(script.objects_of(&name).len(), 1, "{name}");
+        assert_eq!(scripts.script(&name).objects().len(), 1, "{name}");
     }
     lib.shutdown().await.result?;
     Ok(())
@@ -812,21 +849,29 @@ async fn f_a_start_of_the_stopped_middle_brings_the_dependants_back() -> anyhow:
 /// object, and the whole diamond runs again.
 #[tokio::test]
 async fn g_a_replacement_at_the_top_of_a_diamond_builds_no_other_object() -> anyhow::Result<()> {
-    let script = Script::default();
+    let scripts = Scripts::new();
     let graph = diamond();
-    let lib = started(&script, &graph).await?;
-    script.update("orders", UpdateAnswer::NewObject);
+    let lib = started(&scripts, &graph).await?;
+    scripts.script("orders").loses(Ok(Loss::Object));
     let changed = graph.clone().with_setting("orders", 2);
     let outcome = lib.apply(changed.definition()).await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision)).await??;
     assert!(
         settled.needs_fixing.is_empty(),
         "{:#?}",
         settled.needs_fixing
     );
-    assert_eq!(script.objects_of("orders").len(), 2, "orders is replaced");
+    assert_eq!(
+        scripts.script("orders").objects().len(),
+        2,
+        "orders is replaced"
+    );
     for name in graph.names().into_iter().filter(|name| name != "orders") {
-        assert_eq!(script.objects_of(&name).len(), 1, "{name} is not rebuilt");
+        assert_eq!(
+            scripts.script(&name).objects().len(),
+            1,
+            "{name} is not rebuilt"
+        );
     }
     assert_states(&lib, graph.names(), LifecycleState::Running).await?;
     lib.shutdown().await.result?;
@@ -840,13 +885,18 @@ async fn g_a_replacement_at_the_top_of_a_diamond_builds_no_other_object() -> any
 /// A running chain in which `taxed` refused its update to `setting: 2`;
 /// returns the instance and the applied graph.
 pub(super) async fn refused_in_the_middle(
-    script: &Script,
+    scripts: &Scripts,
 ) -> anyhow::Result<(DrasiLib, Graph, Vec<Cause>)> {
-    let lib = started(script, &chain()).await?;
-    script.update("taxed", UpdateAnswer::Refuse);
+    let lib = started(scripts, &chain()).await?;
+    let taxed = scripts.script("taxed");
+    taxed.loses(Ok(Loss::None));
+    taxed.fail_next(
+        Hook::SettingsChanged,
+        Error::permanent("scripted refusal of the update"),
+    );
     let changed = chain().with_setting("taxed", 2);
     let outcome = lib.apply(changed.definition()).await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision)).await??;
     Ok((lib, changed, settled.needs_fixing))
 }
 
@@ -855,13 +905,13 @@ pub(super) async fn refused_in_the_middle(
 /// accepted definition stays accepted, and upstream runs.
 #[tokio::test]
 async fn h_a_refused_update_in_the_middle_fails_only_that_component() -> anyhow::Result<()> {
-    let script = Script::default();
-    let (lib, changed, _) = refused_in_the_middle(&script).await?;
+    let scripts = Scripts::new();
+    let (lib, changed, _) = refused_in_the_middle(&scripts).await?;
     assert_eq!(state(&lib, "taxed").await?, LifecycleState::Failed);
     assert_states(&lib, CHAIN_UPSTREAM, LifecycleState::Running).await?;
     assert_eq!(
-        lib.export_definition(ExportOptions::default()).await?,
-        lib.normalize_definition(changed.definition())?
+        Some(lib.export_definition(ExportOptions::default()).await?),
+        lib.preview(changed.definition()).await?.normal_form
     );
     lib.shutdown().await.result?;
     Ok(())
@@ -878,10 +928,10 @@ async fn h_a_refused_update_in_the_middle_fails_only_that_component() -> anyhow:
 /// needs fixing once it has settled.
 #[tokio::test]
 async fn i_one_request_with_several_changes_settles_and_its_findings_match() -> anyhow::Result<()> {
-    let script = Script::default();
-    let lib = started(&script, &mixed()).await?;
-    script.update("audit", UpdateAnswer::InPlace);
-    let audit = script.objects_of("audit")[0];
+    let scripts = Scripts::new();
+    let lib = started(&scripts, &mixed()).await?;
+    scripts.script("audit").loses(Ok(Loss::None));
+    let audit = scripts.script("audit").objects()[0];
     let put = Graph::default()
         .model("forecast", &["stock"])
         .reaction("pager", &["low-stock"])
@@ -890,7 +940,7 @@ async fn i_one_request_with_several_changes_settles_and_its_findings_match() -> 
     let outcome = lib
         .apply(Request::merge(put.definition()).remove("totals"))
         .await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision)).await??;
     assert_eq!(outcome.findings.will_wait, settled.needs_fixing);
     assert_eq!(lib.needs_fixing().await?, settled.needs_fixing);
     assert_one_cause(
@@ -918,8 +968,8 @@ async fn i_one_request_with_several_changes_settles_and_its_findings_match() -> 
     )
     .await?;
     assert_states(&lib, ["report", "dashboard"], LifecycleState::Blocked).await?;
-    assert_eq!(script.objects_of("audit"), vec![audit]);
-    assert_eq!(script.count("audit", Hook::Update), 1);
+    assert_eq!(scripts.script("audit").objects(), vec![audit]);
+    assert_eq!(scripts.script("audit").count(Hook::SettingsChanged), 1);
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -934,28 +984,24 @@ async fn i_one_request_with_several_changes_settles_and_its_findings_match() -> 
 #[tokio::test]
 async fn j_shutdown_of_the_mixed_graph_stops_and_disposes_each_component_once() -> anyhow::Result<()>
 {
-    let script = Script::default();
+    let scripts = Scripts::new();
     let graph = mixed();
-    let lib = started(&script, &graph).await?;
-    let mark = script.mark();
+    let lib = started(&scripts, &graph).await?;
+    let mark = scripts.mark();
     lib.shutdown().await.result?;
     for name in graph.names() {
-        let object = script.objects_of(&name)[0];
+        let object = scripts.script(&name).objects()[0];
         assert_eq!(
-            hooks_since(&script, mark, &name),
+            hooks_since(&scripts, mark, &name),
             vec![(Hook::Stop, object), (Hook::Dispose, object)],
             "{name}"
         );
-        let disposal = script
+        let disposal = scripts
             .calls_since(mark)
             .into_iter()
             .find(|call| call.component == name && call.hook == Hook::Dispose)
-            .and_then(|call| call.dispose);
-        assert_eq!(
-            disposal,
-            Some((DisposeReason::Shutdown, StateIntent::Preserve)),
-            "{name}"
-        );
+            .map(|call| call.with);
+        assert_eq!(disposal, Some(With::Dispose(Data::Keep)), "{name}");
     }
     Ok(())
 }

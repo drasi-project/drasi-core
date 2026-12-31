@@ -1,16 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A configuration change as graph data (specification 7.6): the change set
-//! the `drasi.source/configuration-changes` source publishes for it, and the
-//! graph elements of a whole configuration, which that source bootstraps
+//! A configuration change as graph data (specification 7.6): the changes
+//! that the `drasi.source/configuration-changes` source sends for it, and the
+//! items of a whole configuration, which a reader of that source starts
 //! with.
 //!
-//! Each record is published as the elements below, every one in the
-//! publishing source's namespace and with the labels DrasiLib's topology
-//! source uses for the same things:
+//! Each record is published as the items below, with the labels DrasiLib's
+//! topology source uses for the same things:
 //!
-//! | Record | Elements | Key |
+//! | Record | Items | Id |
 //! |---|---|---|
 //! | change | node `ConfigurationChange` | `change:<revision>` |
 //! | `instance` | node `Instance` | `instance:<instance ID>` |
@@ -19,11 +18,11 @@
 //! | `component` | node `Component`; relation `HAS_COMPONENT` from its `Graph`; relation `USES_RESOURCE` to each resource bound to it | the component ID |
 //! | `connection` | relation `FLOWS_TO` from producer to subscriber | `flows-to:<producer>:<port>:<subscriber>:<port>` |
 //!
-//! Identifiers other than component IDs and revisions are hex-encoded in a
-//! key, so a delimiter in an identifier cannot alias another element.
+//! Identifiers other than component IDs and revisions are hex-encoded in an
+//! id, so a delimiter in an identifier cannot alias another item.
 //!
 //! A node's properties are its record's fields in their stored form, so the
-//! change set loses nothing: `config` holds literals and unresolved
+//! changes lose nothing: `config` holds literals and unresolved
 //! references, never a resolved secret. A component's role is written as a
 //! definition names it (`source`, `continuousModel`, `reaction`, `service`,
 //! `bootstrapProvider`); its author-named bindings (`stateStore`, `identity`,
@@ -31,28 +30,24 @@
 //! `ownership`, `binding`) and entry (`kind` and its settings) are
 //! properties of their own. An update carries its record's before image, a
 //! deletion the deleted image, and the plan of each component update is on
-//! the change's node, under `plans`.
+//! the change's node, under `plans`. That node says the `mode` of the change
+//! (`bestEffort` or `allOrNothing`) and, for a change that puts an earlier
+//! configuration back, the revision that it `reverses` and the `reason`.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use anyhow::Context;
-use bytes::Bytes;
-use drasi_core_types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{ChangeRecord, ComponentRecord, ConfigurationChange, ConfigurationOperation};
-use crate::{
-    ChangeOperation, ChangeSet, ChangeSetId, ChangeSetRef, ComponentId, ElementImage,
-    GraphChangeCodec, Record, StreamId, UpdateSemantics,
-};
+use crate::contract::{Change, Changes, Item, Node, Relation};
 
 /// The label of a change's own node.
 pub const CHANGE_LABEL: &str = "ConfigurationChange";
 
 /// Where a configuration is published: the instance and graph its records
-/// belong to, and the source whose namespace its elements are in.
+/// belong to.
 #[derive(Debug, Clone, Copy)]
 pub struct Publication<'a> {
     /// The instance's ID, the key of its `Instance` node.
@@ -60,131 +55,70 @@ pub struct Publication<'a> {
     /// The graph's ID, the key of the `Graph` node each component's
     /// `HAS_COMPONENT` relation starts from.
     pub graph_id: &'a str,
-    /// The publishing source.
-    pub source: &'a ComponentId,
 }
 
 impl ConfigurationChange {
-    /// The change as one change set of graph elements on `stream`, numbered
-    /// by its revision (see the [module documentation](self)): the change's
-    /// own node, then the elements of each operation in order.
+    /// The change as graph data (see the [module documentation](self)): the
+    /// change's own node, then the items of each operation in order. They have
+    /// one cause, so they are one record.
     ///
     /// # Errors
     ///
-    /// Returns an error when a record cannot be written as properties or an
-    /// element cannot be encoded.
-    pub fn to_change_set(
-        &self,
-        publication: &Publication<'_>,
-        stream: &StreamId,
-    ) -> anyhow::Result<ChangeSetRef> {
-        let mut changes = Changes::default();
-        changes.added(publication.change(self)?)?;
+    /// Returns an error when a record cannot be written as properties.
+    pub fn to_changes(&self, publication: &Publication<'_>) -> anyhow::Result<Changes> {
+        let mut changes = vec![Change::insert(publication.change(self)?)];
         for operation in &self.operations {
             match operation {
                 ConfigurationOperation::Added { record } => {
-                    for (_, element) in publication.record(record)? {
-                        changes.added(element)?;
-                    }
+                    let items = publication.record(record)?;
+                    changes.extend(items.into_iter().map(Change::insert));
                 }
                 ConfigurationOperation::Updated { before, after, .. } => {
-                    let mut before: BTreeMap<String, Element> =
-                        publication.record(before)?.into_iter().collect();
-                    for (key, element) in publication.record(after)? {
-                        match before.remove(&key) {
-                            Some(previous) if previous == element => {}
-                            Some(previous) => changes.updated(previous, element)?,
-                            None => changes.added(element)?,
+                    let before = publication.record(before)?;
+                    let mut before: BTreeMap<_, _> = before
+                        .into_iter()
+                        .map(|item| (item.id().to_owned(), item))
+                        .collect();
+                    for item in publication.record(after)? {
+                        match before.remove(item.id()) {
+                            Some(previous) if previous == item => {}
+                            Some(previous) => {
+                                changes.push(Change::update(item).with_before(previous));
+                            }
+                            None => changes.push(Change::insert(item)),
                         }
                     }
-                    for element in before.into_values() {
-                        changes.deleted(element)?;
-                    }
+                    changes.extend(before.into_values().map(deleted));
                 }
                 ConfigurationOperation::Deleted { before } => {
-                    for (_, element) in publication.record(before)?.into_iter().rev() {
-                        changes.deleted(element)?;
-                    }
+                    let items = publication.record(before)?;
+                    changes.extend(items.into_iter().rev().map(deleted));
                 }
             }
         }
-        Ok(ChangeSet::try_new(
-            ChangeSetId::try_new(
-                stream.as_str(),
-                Bytes::copy_from_slice(&self.revision.to_be_bytes()),
-            )?,
-            GraphChangeCodec::schema().descriptor().clone(),
-            changes.operations,
-        )?)
+        Ok(changes)
     }
 }
 
-/// The elements of a whole configuration, `records`, as a snapshot of what
-/// its changes publish (see the [module documentation](self)). Change nodes
-/// are not part of it.
+/// The items of a whole configuration, `records`, as its changes publish them
+/// (see the [module documentation](self)). Change nodes are not part of it.
 ///
 /// # Errors
 ///
 /// Returns an error when a record cannot be written as properties.
-pub fn configuration_elements<'r>(
+pub fn configuration_items<'r>(
     records: impl IntoIterator<Item = &'r ChangeRecord>,
     publication: &Publication<'_>,
-) -> anyhow::Result<Vec<Element>> {
-    let mut elements = Vec::new();
+) -> anyhow::Result<Vec<Item>> {
+    let mut items = Vec::new();
     for record in records {
-        elements.extend(
-            publication
-                .record(record)?
-                .into_iter()
-                .map(|(_, element)| element),
-        );
+        items.extend(publication.record(record)?);
     }
-    Ok(elements)
+    Ok(items)
 }
 
-#[derive(Default)]
-struct Changes {
-    operations: Vec<ChangeOperation>,
-}
-
-impl Changes {
-    fn ordinal(&self) -> anyhow::Result<u64> {
-        Ok(u64::try_from(self.operations.len())?)
-    }
-
-    fn added(&mut self, element: Element) -> anyhow::Result<()> {
-        self.operations.push(ChangeOperation::Added {
-            ordinal: self.ordinal()?,
-            after: record(&element)?,
-        });
-        Ok(())
-    }
-
-    fn updated(&mut self, before: Element, after: Element) -> anyhow::Result<()> {
-        self.operations.push(ChangeOperation::Updated {
-            ordinal: self.ordinal()?,
-            before: Some(record(&before)?),
-            after: record(&after)?,
-            semantics: UpdateSemantics::Replace,
-        });
-        Ok(())
-    }
-
-    fn deleted(&mut self, before: Element) -> anyhow::Result<()> {
-        let before = record(&before)?;
-        self.operations.push(ChangeOperation::Deleted {
-            ordinal: self.ordinal()?,
-            identity: before.reference().clone(),
-            before: Some(before),
-        });
-        Ok(())
-    }
-}
-
-fn record(element: &Element) -> anyhow::Result<Record> {
-    Ok(GraphChangeCodec::element_record(&ElementImage::try_from(
-        element,
-    )?)?)
+fn deleted(before: Item) -> Change {
+    Change::delete(before.id()).with_before(before)
 }
 
 /// `value` as hexadecimal text, for an identifier inside a key.
@@ -219,53 +153,42 @@ fn flatten(properties: &mut Map<String, Value>, field: &str) -> anyhow::Result<(
     Ok(())
 }
 
+fn node(id: &str, label: &str, properties: Map<String, Value>) -> Item {
+    let node = Node::new(label, id);
+    let set = |node: Node, (name, value): (String, Value)| node.set(&name, value);
+    properties.into_iter().fold(node, set).into()
+}
+
+fn relation(
+    id: &str,
+    label: &str,
+    (from, to): (&str, &str),
+    properties: Map<String, Value>,
+) -> Item {
+    let relation = Relation::new(label, id, from, to);
+    let set = |relation: Relation, (name, value): (String, Value)| relation.set(&name, value);
+    properties.into_iter().fold(relation, set).into()
+}
+
 impl Publication<'_> {
-    fn reference(&self, key: &str) -> ElementReference {
-        ElementReference::new(self.source.as_str(), key)
-    }
-
-    fn node(&self, key: &str, label: &str, properties: Map<String, Value>) -> Element {
-        Element::Node {
-            metadata: ElementMetadata {
-                reference: self.reference(key),
-                labels: Arc::from([Arc::from(label)]),
-                effective_from: 0,
-            },
-            properties: ElementPropertyMap::from(Value::Object(properties)),
-        }
-    }
-
-    fn relation(
-        &self,
-        key: &str,
-        label: &str,
-        from: &str,
-        to: &str,
-        properties: Map<String, Value>,
-    ) -> Element {
-        Element::Relation {
-            metadata: ElementMetadata {
-                reference: self.reference(key),
-                labels: Arc::from([Arc::from(label)]),
-                effective_from: 0,
-            },
-            in_node: self.reference(from),
-            out_node: self.reference(to),
-            properties: ElementPropertyMap::from(Value::Object(properties)),
-        }
-    }
-
     fn graph_key(&self) -> String {
         format!("graph:{}", hex(self.graph_id))
     }
 
-    fn change(&self, change: &ConfigurationChange) -> anyhow::Result<Element> {
+    fn change(&self, change: &ConfigurationChange) -> anyhow::Result<Item> {
         let mut properties = Map::new();
         properties.insert("revision".into(), change.revision.into());
         properties.insert("fromRevision".into(), change.from_revision.into());
         properties.insert("requestId".into(), change.request_id.clone().into());
         if let Some(owner) = &change.owner {
             properties.insert("owner".into(), owner.clone().into());
+        }
+        properties.insert("mode".into(), serde_json::to_value(change.mode)?);
+        if let Some(reversed) = change.reverses {
+            properties.insert("reverses".into(), reversed.into());
+        }
+        if let Some(reason) = &change.reason {
+            properties.insert("reason".into(), serde_json::to_value(reason)?);
         }
         properties.insert(
             "directives".into(),
@@ -285,22 +208,18 @@ impl Publication<'_> {
         if !plans.is_empty() {
             properties.insert("plans".into(), Value::Object(plans));
         }
-        Ok(self.node(
-            &format!("change:{}", change.revision),
-            CHANGE_LABEL,
-            properties,
-        ))
+        let id = format!("change:{}", change.revision);
+        Ok(node(&id, CHANGE_LABEL, properties))
     }
 
-    /// The elements of `record`, keyed, its node first.
-    fn record(&self, record: &ChangeRecord) -> anyhow::Result<Vec<(String, Element)>> {
-        let keyed = |key: String, element: Element| (key, element);
+    /// The items of `record`, its node first.
+    fn record(&self, record: &ChangeRecord) -> anyhow::Result<Vec<Item>> {
         Ok(match record {
             ChangeRecord::Instance(instance) => {
                 let mut properties = object(&instance.settings)?;
                 properties.insert("id".into(), self.instance_id.into());
                 let key = format!("instance:{}", hex(self.instance_id));
-                vec![keyed(key.clone(), self.node(&key, "Instance", properties))]
+                vec![node(&key, "Instance", properties)]
             }
             ChangeRecord::Graph(graph) => {
                 let mut properties = object(graph)?;
@@ -309,17 +228,14 @@ impl Publication<'_> {
                     .context("a graph record has its ID")?;
                 properties.insert("id".into(), id);
                 let key = format!("graph:{}", hex(&graph.graph_id));
-                vec![keyed(key.clone(), self.node(&key, "Graph", properties))]
+                vec![node(&key, "Graph", properties)]
             }
             ChangeRecord::Resource(resource) => {
                 let mut properties = object(resource)?;
                 flatten(&mut properties, "specification")?;
                 flatten(&mut properties, "entry")?;
                 let key = format!("resource:{}", hex(resource.id.as_str()));
-                vec![keyed(
-                    key.clone(),
-                    self.node(&key, "BundleResource", properties),
-                )]
+                vec![node(&key, "BundleResource", properties)]
             }
             ChangeRecord::Component(component) => self.component(component)?,
             ChangeRecord::Connection(connection) => {
@@ -330,31 +246,27 @@ impl Publication<'_> {
                     connection.subscriber,
                     hex(connection.input_port.as_str())
                 );
-                vec![keyed(
-                    key.clone(),
-                    self.relation(
-                        &key,
-                        "FLOWS_TO",
-                        connection.producer.as_str(),
-                        connection.subscriber.as_str(),
-                        object(connection)?,
-                    ),
-                )]
+                let ends = (connection.producer.as_str(), connection.subscriber.as_str());
+                vec![relation(&key, "FLOWS_TO", ends, object(connection)?)]
             }
         })
     }
 
-    fn component(&self, component: &ComponentRecord) -> anyhow::Result<Vec<(String, Element)>> {
+    fn component(&self, component: &ComponentRecord) -> anyhow::Result<Vec<Item>> {
         let id = component.id.as_str();
         let mut properties = object(component)?;
         properties.insert("role".into(), component.role.as_str().into());
         flatten(&mut properties, "bindings")?;
-        let mut elements = vec![(id.to_owned(), self.node(id, "Component", properties))];
-        let owner = format!("has-component:{id}");
-        elements.push((
-            owner.clone(),
-            self.relation(&owner, "HAS_COMPONENT", &self.graph_key(), id, Map::new()),
-        ));
+        let graph = self.graph_key();
+        let mut items = vec![
+            node(id, "Component", properties),
+            relation(
+                &format!("has-component:{id}"),
+                "HAS_COMPONENT",
+                (&graph, id),
+                Map::new(),
+            ),
+        ];
         let mut resources: Vec<_> = component
             .dependencies
             .values()
@@ -364,18 +276,14 @@ impl Publication<'_> {
         resources.sort();
         resources.dedup();
         for resource in resources {
-            let key = format!("uses-resource:{id}:{}", hex(resource.as_str()));
-            elements.push((
-                key.clone(),
-                self.relation(
-                    &key,
-                    "USES_RESOURCE",
-                    id,
-                    &format!("resource:{}", hex(resource.as_str())),
-                    Map::new(),
-                ),
+            let resource = hex(resource.as_str());
+            items.push(relation(
+                &format!("uses-resource:{id}:{resource}"),
+                "USES_RESOURCE",
+                (id, &format!("resource:{resource}")),
+                Map::new(),
             ));
         }
-        Ok(elements)
+        Ok(items)
     }
 }

@@ -1,0 +1,18 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# High Risk Containers: a report of the list of images, which takes starting data.
+version: 1
+
+continuousModels:
+  risks:
+    kind: drasi.continuous-model/query
+    inputs: [devops]
+    config:
+      query: MATCH (i:RiskyImage) RETURN i.Id AS id
+      result: { label: Risk }
+
+reactions:
+  report:
+    kind: test.reaction/scripted
+    inputs: [risks]

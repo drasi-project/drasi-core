@@ -101,14 +101,6 @@ impl ComponentIds {
         Ok(self.allocations.clone())
     }
 
-    /// Derive a framework helper from an owner allocated in this same request.
-    /// The key must be immutable, never an editable component name. Possession
-    /// of an old UUID, including a removed owner, grants no authority here.
-    pub fn derive_owned(&mut self, owner: &ComponentId, key: &str) -> GraphResult<ComponentId> {
-        self.require_owned(owner)?;
-        self.authorize_derived(owner, ComponentId::derive_owned(owner, key)?)
-    }
-
     pub(crate) fn require_owned(&self, owner: &ComponentId) -> GraphResult<()> {
         if !self.issued.contains(owner) {
             return Err(GraphError::ExternalComponentId {
@@ -116,15 +108,5 @@ impl ComponentIds {
             });
         }
         Ok(())
-    }
-
-    pub(crate) fn authorize_derived(
-        &mut self,
-        owner: &ComponentId,
-        helper: ComponentId,
-    ) -> GraphResult<ComponentId> {
-        self.require_owned(owner)?;
-        self.issued.insert(helper.clone());
-        Ok(helper)
     }
 }

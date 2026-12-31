@@ -433,9 +433,6 @@ async fn run_application(options: &Options) -> Result<Value> {
                 Endpoint::new(query_id, PortId::try_new("out")?),
                 reaction_input.clone(),
             ),
-            Box::new(BoundedPipeConfig {
-                capacity: options.window,
-            }),
         );
     }
     core.apply(Request::merge(GraphDefinition::new()))
@@ -649,15 +646,9 @@ async fn run_plugins(options: &Options) -> Result<Value> {
             .bind_stream(endpoint(&id, "out")?, stream)
             .connect(
                 EdgeDefinition::new(endpoint("input", "out")?, endpoint(&id, "in")?),
-                Box::new(BoundedPipeConfig {
-                    capacity: options.window,
-                }),
             )
             .connect(
                 EdgeDefinition::new(endpoint(&id, "out")?, endpoint(&reaction, "in")?),
-                Box::new(BoundedPipeConfig {
-                    capacity: options.window,
-                }),
             );
     }
     drop(output);

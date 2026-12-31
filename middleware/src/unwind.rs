@@ -47,6 +47,11 @@ pub struct UnwindMapping {
 }
 
 impl UnwindMapping {
+    fn is_met_by(&self, parent: &Value) -> bool {
+        let condition = self.condition.as_ref();
+        condition.is_none_or(|condition| condition.execute_one(parent).is_some())
+    }
+
     fn item_id(&self, index: usize, item: &Value) -> String {
         match &self.key {
             Some(key) => match key.execute_one(item) {
@@ -147,17 +152,18 @@ impl SourceMiddleware for Unwind {
             let old_element_obj: Option<Value> = old_element.map(|x| x.as_ref().into());
 
             for mapping in mappings {
-                let mut change_map = HashMap::new();
+                // The children in the order of the list, and then those that are gone.
+                let mut children: Vec<(String, Vec<SourceChange>)> = Vec::new();
+                let mut places: HashMap<String, usize> = HashMap::new();
 
                 if let Some(new_obj) = &new_element_obj {
-                    if let Some(condition) = &mapping.condition {
-                        let condition_result = condition.execute_one(new_obj);
-                        if condition_result.is_none() {
-                            continue; // Skip this mapping if the condition is not met
-                        }
-                    }
-
-                    let selected = mapping.selector.execute(new_obj);
+                    // A parent that does not meet the condition has no children, and those
+                    // of its earlier form are gone.
+                    let selected = if mapping.is_met_by(new_obj) {
+                        mapping.selector.execute(new_obj)
+                    } else {
+                        Vec::new()
+                    };
 
                     let old_items: HashMap<String, Value> = match (&source_change, &old_element_obj)
                     {
@@ -266,16 +272,20 @@ impl SourceMiddleware for Unwind {
                             _ => {}
                         }
 
-                        change_map.insert(item_id.clone(), item_source_changes);
+                        // The last of several entries with one key counts.
+                        match places.get(&item_id) {
+                            Some(place) => children[*place].1 = item_source_changes,
+                            None => {
+                                places.insert(item_id.clone(), children.len());
+                                children.push((item_id, item_source_changes));
+                            }
+                        }
                     }
                 }
 
                 if let Some(old_obj) = &old_element_obj {
-                    if let Some(condition) = &mapping.condition {
-                        let condition_result = condition.execute_one(old_obj);
-                        if condition_result.is_none() {
-                            continue; // Skip this mapping if the condition is not met
-                        }
+                    if !mapping.is_met_by(old_obj) {
+                        continue;
                     }
 
                     let selected = mapping.selector.execute(old_obj);
@@ -283,7 +293,7 @@ impl SourceMiddleware for Unwind {
                     for (index, obj) in selected.iter().enumerate() {
                         let item_id = mapping.item_id(index, obj);
 
-                        if change_map.contains_key(&item_id) {
+                        if places.contains_key(&item_id) {
                             continue;
                         }
 
@@ -319,11 +329,12 @@ impl SourceMiddleware for Unwind {
                             });
                         }
 
-                        change_map.insert(item_id.clone(), item_source_changes);
+                        places.insert(item_id.clone(), children.len());
+                        children.push((item_id, item_source_changes));
                     }
                 }
 
-                for (_, changes) in change_map {
+                for (_, changes) in children {
                     results.extend(changes);
                 }
             }

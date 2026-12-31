@@ -54,9 +54,6 @@
         clippy::print_stderr
     )
 )]
-use drasi_core::interface::IndexError;
-use redis::{aio::MultiplexedConnection, cmd, AsyncCommands};
-
 pub mod checkpoint;
 /// The element index: elements, inbound and outbound relations and
 /// partial-join indexes.
@@ -71,6 +68,8 @@ mod owners;
 mod plugin;
 /// The accumulator (result) index of aggregations.
 pub mod result_index;
+#[cfg(test)]
+mod server_in_memory;
 pub(crate) mod session_state;
 mod storage_format;
 mod storage_models;
@@ -83,73 +82,3 @@ pub use live_results::GarnetLiveResultsWriter;
 pub use outbox::GarnetOutboxWriter;
 pub use plugin::GarnetStateStore;
 pub use session_state::{GarnetSessionControl, GarnetSessionState};
-
-trait ClearByPattern {
-    async fn clear(&self, pattern: String) -> Result<(), IndexError>;
-}
-
-impl ClearByPattern for MultiplexedConnection {
-    async fn clear(&self, pattern: String) -> Result<(), IndexError> {
-        let mut con = self.clone();
-        let mut con2 = self.clone();
-
-        let mut cursor = "0".to_string();
-        loop {
-            let mut cmd = cmd("SCAN");
-            let cmd = cmd.arg(remove_surrounding_quotes(&cursor));
-            let cmd = cmd.arg("MATCH");
-            let cmd = cmd.arg(&pattern);
-            let cmd = cmd.arg("COUNT");
-            let cmd = cmd.arg(100);
-
-            let result = match cmd.query_async::<Vec<redis::Value>>(&mut con).await {
-                Ok(v) => v,
-                Err(e) => return Err(crate::failure::redis(e)),
-            };
-
-            if result.len() < 2 {
-                break;
-            }
-
-            match &result[0] {
-                redis::Value::SimpleString(s) => {
-                    cursor = s.clone();
-                }
-                redis::Value::BulkString(d) => {
-                    if let Ok(s) = String::from_utf8(d.to_vec()) {
-                        cursor = s;
-                    }
-                }
-                _ => (),
-            }
-
-            if let redis::Value::Array(b) = &result[1] {
-                for k in b {
-                    if let redis::Value::BulkString(d) = k {
-                        if let Ok(k) = String::from_utf8(d.to_vec()) {
-                            match con2.del::<&str, ()>(remove_surrounding_quotes(&k)).await {
-                                Ok(_) => (),
-                                Err(e) => return Err(crate::failure::redis(e)),
-                            }
-                        }
-                    }
-                }
-            }
-
-            if cursor == "0" {
-                break;
-            }
-        }
-        Ok(())
-    }
-}
-
-fn remove_surrounding_quotes(s: &str) -> &str {
-    if s.len() >= 2
-        && (s.starts_with('"') && s.ends_with('"') || s.starts_with('\'') && s.ends_with('\''))
-    {
-        &s[1..s.len() - 1]
-    } else {
-        s
-    }
-}

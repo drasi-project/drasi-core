@@ -5,16 +5,7 @@
 
 use super::*;
 
-/// A query input update made by the refresh itself never triggers another.
-fn refreshes_query_inputs(operation: &AuthoringOperation) -> bool {
-    !matches!(operation, AuthoringOperation::QueryUpdate { .. })
-}
-
 impl Management {
-    pub(crate) fn persistent(&self) -> bool {
-        self.guarantees.persistent
-    }
-
     pub(crate) async fn open(
         instance_id: String,
         graph: Arc<InstanceGraph>,
@@ -23,15 +14,11 @@ impl Management {
         runtime: Arc<crate::graph::runtime::Runtime>,
         mut options: ManagementOptions,
     ) -> Result<Self> {
-        if let Some(factory) = runtime.query_factory() {
-            options.factories.select_query_factory(factory)?;
-        }
         let provider = options
             .store
             .unwrap_or_else(|| Arc::new(super::super::memory::MemoryConfigStore::default()));
-        let configuration_claims = provider.capabilities();
-        let guarantees = StoreFacts::of(&configuration_claims);
-        let owns_configuration = guarantees.persistent
+        let persistent = provider.is_persistent();
+        let owns_configuration = persistent
             || !matches!(
                 options.outcome,
                 crate::management::SeedOutcome::NoDefinition
@@ -44,16 +31,35 @@ impl Management {
             Some(committed) => Ok(committed),
             None => store.load().await,
         };
-        let current = match loaded {
-            Ok(current) => current,
+        let stored = match loaded {
+            Ok(stored) => stored,
             Err(error) => return Err(close_failed_restore(store.as_ref(), error).await),
         };
-        if let Err(error) = normalize_for_store(current.desired.clone(), guarantees) {
-            let error = error.context("invalid persisted desired configuration");
-            return Err(close_failed_restore(store.as_ref(), error).await);
-        }
+        // Before anything is built, started or pruned (rule 56).
+        let stored = match super::put_back_what_is_open(store.as_ref(), stored).await {
+            Ok(stored) => stored,
+            Err(error) => return Err(close_failed_restore(store.as_ref(), error).await),
+        };
+        let store = Arc::new(KeepingSession::new(store, persistent));
+        let mut current = stored.clone();
+        current.desired = match normalize_for_store(current.desired, persistent) {
+            Ok(desired) => desired,
+            Err(error) => {
+                let error = error.context("invalid persisted desired configuration");
+                return Err(close_failed_restore(store.as_ref(), error).await);
+            }
+        };
         let (desired, desired_rx) = watch::channel(current.clone());
-        let (registered, factories) = watch::channel(options.factories.clone());
+        let inspector = graph.get().await?.control().inspector();
+        options.program.opened(crate::application::Instance {
+            journal: crate::application::ConfigurationJournal {
+                store: Arc::downgrade(&(store.clone() as Arc<dyn ConfigurationSession>)),
+                committed: desired_rx.clone(),
+                graph_id: inspector.topology().graph_id.to_string(),
+            },
+            inspector,
+        });
+        let (types, component_types) = watch::channel(options.component_types.clone());
         let definitions = DefinitionContext {
             instance_id: instance_id.clone(),
             providers: options.temporary.providers.clone(),
@@ -62,10 +68,12 @@ impl Management {
         };
         let (status, status_rx) = watch::channel(ManagementStatus {
             revision: current.revision,
-            persistent: guarantees.persistent,
+            open_change: None,
+            persistence: store.persistence(),
             reconciling: true,
             error: None,
             applied: false,
+            waits_for_a_clean_up: false,
             topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
@@ -78,44 +86,29 @@ impl Management {
             .collect();
         let pruning_resolver = options.resources.clone();
         let pruning_stores = options.application_stores.clone();
-        let mut driver = Driver {
+        let basis = Basis {
             instance_id,
             graph: graph.clone(),
-            running: running.clone(),
-            shutdown,
-            factories: options.factories,
+            component_types: options.component_types,
             resolver: options.resources,
             runtime,
-            store,
-            guarantees,
-            configuration_claims,
-            declarations: Default::default(),
-            applied: DesiredInstance::default().topology,
-            pending_realization: None,
-            pending_bindings: Vec::new(),
-            pending_deprovision: reopened.clone(),
-            erased: BTreeSet::new(),
-            reopened_erasures: reopened,
-            pending_cleanup_target: None,
-            pending_activation_guard: None,
-            current,
-            desired,
-            registered,
-            status,
-            confirmed: confirmed.clone(),
-            transition: None,
+            persistence: store.persistence(),
+            stored: Arc::new(stored),
+            current: Arc::new(current),
+            applied: Arc::new(DesiredInstance::default().topology),
+            supplied: options.supplied,
             parameters: options.parameters,
             temporary: options.temporary,
             application_stores: options.application_stores,
-            applications: options.applications,
             isolation: options.isolation,
-            predictable_component_ids: options.predictable_component_ids,
-            isolated_applied: None,
             host_owners: options.host_owners,
+            losing_their_store: BTreeSet::new(),
+            has_values_to_store: false,
+            value_updates: BTreeMap::new(),
         };
         let pruner = Arc::new(super::super::pruning::Pruner::new(
             super::super::pruning::PruningContext {
-                instance_id: driver.instance_id.clone(),
+                instance_id: basis.instance_id.clone(),
                 graph: graph.clone(),
                 desired: desired_rx.clone(),
                 management: status_rx.clone(),
@@ -126,33 +119,57 @@ impl Management {
                 owns_configuration,
             },
         ));
+        let driver = Box::new(Driver {
+            owner_records: pruner.owner_records(),
+            published: watch::Sender::new(Arc::new(basis.clone())),
+            component_types: types,
+            basis,
+            running: running.clone(),
+            shutdown,
+            store,
+            pending_realization: None,
+            pending_deprovision: reopened.clone(),
+            erased: BTreeSet::new(),
+            reopened_erasures: reopened,
+            pending_cleanup_target: None,
+            pending_activation_guard: None,
+            desired,
+            status,
+            confirmed: confirmed.clone(),
+            isolated_applied: None,
+            is_matched: false,
+            open: None,
+            look_at: None,
+            in_the_graph: None,
+            owed: BTreeSet::new(),
+            again: None,
+            tries: 0,
+            values_are_due: false,
+        });
         // Check point 2 at each build (5.5).
         if let Err(error) = crate::management::creation::install(
-            &driver.runtime,
+            &driver.basis.runtime,
             crate::management::creation::ManagedCreationCheck {
-                factories: driver.factories.clone(),
-                providers: driver.temporary.providers.clone(),
-                host: driver.host_facts(),
+                component_types: component_types.clone(),
+                providers: driver.basis.temporary.providers.clone(),
+                host: driver.basis.host_facts(),
                 desired: desired_rx.clone(),
             },
         ) {
             return Err(close_failed_restore(driver.store.as_ref(), error).await);
         }
-        let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
-        let task = tokio::spawn(async move { driver.run(receive).await });
+        let task = tokio::spawn(driver.run(receive));
         let management = Self {
             commands,
             desired: desired_rx,
-            factories,
+            component_types,
             definitions,
             status: status_rx,
             task: tokio::sync::Mutex::new(ManagementTask::new(task)),
             graph,
             running,
             confirmed,
-            guarantees,
-            runtime: weak_runtime,
             pruner,
         };
         // Declarations and failures are visible on return, without requiring
@@ -194,26 +211,14 @@ impl Management {
                 !request.is_empty() && request.len() <= 1024,
                 "request ID must contain 1..=1024 bytes"
             );
-            let refresh = refreshes_query_inputs(&operation);
-            let receipt = self
-                .request(|reply| Command::Accept {
-                    expected,
-                    request,
-                    operation,
-                    activation: self.graph.startup_cancellation(),
-                    reply,
-                })
-                .await?;
-            if refresh {
-                // The request is accepted; a query that cannot bind yet keeps waiting.
-                if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
-                    log::warn!(
-                        "waiting query inputs were not bound: {chain_error}",
-                        chain_error = drasi_contracts::ErrorChain(&error)
-                    );
-                }
-            }
-            Ok(receipt)
+            self.request(|reply| Command::Accept {
+                expected,
+                request,
+                operation,
+                activation: self.graph.startup_cancellation(),
+                reply,
+            })
+            .await
         })
     }
 
@@ -226,8 +231,6 @@ impl Management {
 
     /// Accept against the current revision and a fresh request ID unless the
     /// caller supplies them.
-    // Boxed: the query input refresh submits its own updates through this
-    // handle, so the future type is recursive.
     pub(crate) fn accept_with(
         &self,
         expected: Option<u64>,
@@ -235,7 +238,7 @@ impl Management {
         operation: AuthoringOperation,
     ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
         Box::pin(async move {
-            self.accept_found(expected, request, operation)
+            self.accept_found(expected, request, operation, RequestMode::default())
                 .await
                 .map(|(receipt, _)| receipt)
         })
@@ -248,6 +251,7 @@ impl Management {
         expected: Option<u64>,
         request: Option<String>,
         operation: AuthoringOperation,
+        mode: RequestMode,
     ) -> BoxFuture<'_, Result<(AcceptanceReceipt, super::super::Findings)>> {
         Box::pin(async move {
             if let Some(request) = &request {
@@ -256,57 +260,19 @@ impl Management {
                     "request ID must contain 1..=1024 bytes"
                 );
             }
-            let refresh = refreshes_query_inputs(&operation);
-            let (receipt, findings) = self
-                .request(|reply| Command::AcceptAuto {
-                    expected,
-                    request,
-                    operation,
-                    activation: self.graph.startup_cancellation(),
-                    reply,
-                })
-                .await?;
-            if refresh {
-                // The request is accepted; a query that cannot bind yet keeps waiting.
-                if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
-                    log::warn!(
-                        "waiting query inputs were not bound: {chain_error}",
-                        chain_error = drasi_contracts::ErrorChain(&error)
-                    );
-                }
-            }
-            Ok((receipt, findings))
+            self.request(|reply| Command::AcceptAuto {
+                expected,
+                request,
+                operation,
+                mode,
+                activation: self.graph.startup_cancellation(),
+                reply,
+            })
+            .await
         })
     }
 
-    /// Binds the inputs of queries declared through the query adapter that
-    /// wait for a component this revision may have added or named. The
-    /// refresh runs after the revision is applied, outside the driver, and
-    /// only when some query waits.
-    async fn refresh_query_inputs(&self, revision: u64) -> Result<()> {
-        let Some(runtime) = self.runtime.upgrade() else {
-            return Ok(());
-        };
-        if !runtime.has_pending_query_inputs()? {
-            return Ok(());
-        }
-        let mut status = self.status.clone();
-        loop {
-            let current = status.borrow_and_update().clone();
-            if current.revision >= revision && !current.reconciling {
-                if current.error.is_some() || !current.applied {
-                    return Ok(());
-                }
-                break;
-            }
-            tokio::select! {
-                changed = status.changed() => { changed?; },
-                _ = self.commands.closed() => return Err(ManagementError::Closed.into()),
-            }
-        }
-        runtime.refresh_pending_query_inputs().await
-    }
-
+    #[cfg(test)]
     pub(crate) async fn wait_declared(&self, id: &ComponentId) -> Result<()> {
         let control = self.graph.get().await?.control();
         let mut publications = control.subscribe_registry();
@@ -346,8 +312,9 @@ impl Management {
         self.status.clone()
     }
 
-    /// Follows the committed configuration, with the accepted updates that
-    /// are still pending, as the driver confirms it.
+    /// Follows the committed configuration in the form that is used, with the
+    /// accepted updates that are still pending, as the driver confirms it. The updates of an
+    /// open change are not among them: the graph carries them out as one step.
     pub(crate) fn committed_updates(&self) -> watch::Receiver<CommittedConfiguration> {
         self.desired.clone()
     }
@@ -371,63 +338,21 @@ impl Management {
         }
     }
 
-    pub(crate) async fn wait_updates(&self, updates: &[AcceptedComponentUpdate]) -> Result<()> {
-        let mut desired = self.desired.clone();
-        let mut status = self.status.clone();
-        let mut observed = self.graph.get().await?.control().subscribe_observed();
-        loop {
-            let pending = desired
-                .borrow_and_update()
-                .pending_updates
-                .iter()
-                .any(|pending| {
-                    updates.iter().any(|update| {
-                        update.component_id == pending.component_id
-                            && update.operation_id == pending.operation_id
-                    })
-                });
-            if !pending {
-                return Ok(());
-            }
-            for update in updates {
-                if let Some(failure) = observed
-                    .borrow_and_update()
-                    .components
-                    .get(&update.component_id)
-                    .and_then(|node| node.failure.clone())
-                {
-                    return Err(GraphError::Reported {
-                        cause: failure.cause,
-                    }
-                    .into());
-                }
-            }
-            let current = status.borrow_and_update().clone();
-            anyhow::ensure!(
-                current.error.is_none(),
-                "accepted update failed: {:?}",
-                current.error
-            );
-            tokio::select! {
-                changed = desired.changed() => { changed?; },
-                changed = status.changed() => { changed?; },
-                changed = observed.changed() => { changed?; },
-                _ = self.commands.closed() => return Err(ManagementError::Closed.into()),
-            }
-        }
-    }
     /// Accepts a definition request (8.2) against `expected`, or the current
-    /// revision, under `request`, or a fresh request ID.
+    /// revision, under `request`, or a fresh request ID. An all-or-nothing request is
+    /// answered at its acceptance, as any other is, and its change is open from then on.
     pub(crate) async fn apply_definition(
         &self,
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
+        mode: RequestMode,
     ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
         self.accept_found(
             expected,
             request_id,
             AuthoringOperation::Definition(request),
+            mode,
         )
         .await
     }
@@ -438,11 +363,13 @@ impl Management {
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
+        mode: RequestMode,
     ) -> Result<super::Previewed> {
         self.request(|reply| Command::Preview {
             request,
             expected,
             request_id,
+            mode,
             reply,
         })
         .await
@@ -453,20 +380,38 @@ impl Management {
         name: String,
         expected: u64,
         request: String,
+        mode: RequestMode,
     ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
         self.request(|reply| Command::RestoreSnapshot {
             name,
             expected,
             request,
+            mode,
             reply,
         })
         .await
     }
 
-    /// The registered component factories and what else a definition is
-    /// compiled, normalized and exported against.
-    pub(crate) fn definition_context(&self) -> (FactoryRegistry, DefinitionContext) {
-        (self.factories.borrow().clone(), self.definitions.clone())
+    /// Withdraws the open all-or-nothing change `revision`: the configuration from before it
+    /// is put back. Gives the revision that did so.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ManagementError::ChangeNotOpen`] when `revision` is not the open change, and
+    /// the error of the store when it did not take the put-back. The driver then writes it
+    /// again by itself.
+    pub(crate) async fn withdraw(&self, revision: u64) -> Result<u64> {
+        self.request(|reply| Command::Withdraw(revision, reply))
+            .await
+    }
+
+    /// The registered component types, with those of the objects that the program supplied,
+    /// and what else a definition is compiled, normalized and exported against.
+    pub(crate) fn definition_context(&self) -> (ComponentTypeRegistry, DefinitionContext) {
+        (
+            self.component_types.borrow().clone(),
+            self.definitions.clone(),
+        )
     }
 
     pub(crate) fn configuration(&self) -> Result<CommittedConfiguration> {
@@ -479,18 +424,25 @@ impl Management {
     pub(crate) async fn status(&self) -> Result<ManagementStatus> {
         let mut status = self.status.borrow().clone();
         let desired = self.desired.borrow().clone();
+        // The driver has it there before it publishes the revision that ends the keeping.
+        status.persistence = self.status.borrow().persistence;
         if status.revision != desired.revision {
             status.revision = desired.revision;
-            status.reconciling = true;
-            status.error = None;
-            status.applied = false;
+            // The graph has nothing to do for a change that is only accepted.
+            if desired.open_change().is_none() {
+                status.reconciling = true;
+                status.error = None;
+                status.applied = false;
+            }
         }
+        status.open_change = desired.open_change().map(|open| open.revision);
+        let configuration = desired.for_the_graph();
         let running = *self.running.read().await;
         let handle = self.graph.get().await?;
-        let actual = observed_definition(&handle.control(), &desired.desired)?;
+        let actual = observed_definition(&handle.control(), configuration)?;
         status.resource_errors = resource_errors(
             &handle.observed(),
-            actual.as_ref().unwrap_or(&desired.desired.topology),
+            actual.as_ref().unwrap_or(&configuration.topology),
         );
         status.topology_converged = status.applied
             && status.error.is_none()
@@ -517,6 +469,11 @@ impl Management {
         self.request(|reply| Command::Reconcile(self.graph.startup_cancellation(), reply))
             .await
     }
+    /// Has the graph make the retry of one component that was asked for
+    /// ([`GraphControl::request_retry`]), also while it applies an open change.
+    pub(crate) async fn retry(&self) -> Result<ManagementStatus> {
+        self.request(Command::Retry).await
+    }
     /// Resolves the stored configuration's references with the values of
     /// this run before the instance starts; see `Driver::resolve_for_start`.
     pub(crate) async fn resolve_for_start(&self) -> Result<()> {
@@ -529,7 +486,8 @@ impl Management {
     ) -> Result<ManagementStatus> {
         let control = self.graph.get().await?.control();
         let initial = control.registry_snapshot();
-        let desired = self.configuration()?.desired.topology;
+        let configuration = self.configuration()?;
+        let desired = &configuration.for_the_graph().topology;
         // The native startup sweep leaves stopped constructions to management.
         // Join their reconciled generations under this startup's activation intent.
         let interrupted: BTreeSet<_> = desired
@@ -551,6 +509,13 @@ impl Management {
         let status = self
             .request(|reply| Command::Reconcile(cancellation.clone(), reply))
             .await?;
+        // A component that failed and gets a new object has the failure of the old one until
+        // the exchange, and that is no answer to this start.
+        cancellation.run(control.failed_are_switched()).await??;
+        let status = match status.error {
+            None => self.status_of_a_start().await?,
+            Some(_) => status,
+        };
         if interrupted.is_empty() || status.error.is_some() {
             return Ok(status);
         }
@@ -570,15 +535,22 @@ impl Management {
             .map(|(id, node)| (id.clone(), node.generation))
             .collect();
         if members.is_empty() {
-            return self.status().await;
+            return self.status_of_a_start().await;
         }
         let report = cancellation.run(control.start_members(members)).await??;
         crate::graph::runtime::accept_waiting_start(report, &control.observed())?;
-        self.status().await
+        self.status_of_a_start().await
     }
-    pub(crate) async fn register(&self, factory: Arc<dyn ComponentFactory>) -> Result<()> {
-        self.request(|reply| Command::Register(factory, reply))
-            .await
+
+    /// The status for a start whose own reconcile went well. While the driver works on an open
+    /// change it tries a step that did not go again, and the error of that step is no answer
+    /// to a start.
+    async fn status_of_a_start(&self) -> Result<ManagementStatus> {
+        let mut status = self.status().await?;
+        if status.open_change.is_some() || status.reconciling {
+            status.error = None;
+        }
+        Ok(status)
     }
     /// The journaled configuration changes after `after_revision`.
     pub(crate) async fn configuration_changes(
@@ -595,7 +567,6 @@ impl Management {
         request: String,
         desired: DesiredInstance,
         directives: Vec<ChangeDirective>,
-        plans: BTreeMap<ComponentId, AcceptedPlan>,
     ) -> Result<AcceptanceReceipt> {
         self.accept(
             expected,
@@ -606,7 +577,6 @@ impl Management {
                     additions: Vec::new(),
                 },
                 directives,
-                plans,
             },
         )
         .await

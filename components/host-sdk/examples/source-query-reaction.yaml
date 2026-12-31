@@ -2918,8 +2918,6 @@ topology:
       dynamically_replaceable: true
       rebind_on_subscriber_replace: false
       activation: Independent
-      propagate_failure: false
-      fence_producer_on_failure: false
       orphan_permitted: false
     pipe: !Bounded
       capacity: 32
@@ -2941,8 +2939,6 @@ topology:
       dynamically_replaceable: true
       rebind_on_subscriber_replace: false
       activation: Independent
-      propagate_failure: false
-      fence_producer_on_failure: false
       orphan_permitted: false
     pipe: !Bounded
       capacity: 32

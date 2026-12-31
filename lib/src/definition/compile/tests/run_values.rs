@@ -9,50 +9,35 @@
 use serde_json::json;
 
 use super::*;
-use crate::definition::{DefinitionIssue, Setting};
+use crate::definition::DefinitionIssue;
 use crate::management::references::resolve;
-use crate::management::{ConnectionSetting, ReferenceAddress, ResourceSetting};
+use crate::management::ReferenceAddress;
 
 const SETTINGS: &str = r#"
 version: 1
 parameters:
-  CAP: {default: 16}
   PORT: {default: 5432}
   LIMIT: {default: 25}
-  NODE: {default: Order}
+  HOST: {default: db}
   DIR: {default: /data}
-defaults:
-  pipeCapacity: ${env:DRASI_RUN_VALUES_PIPES:-32}
+  EXTRA: {env: DRASI_RUN_VALUES_EXTRA, default: 7}
 stateStores:
   main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
   orders:
     kind: test.source/source
-    config: {port: "${param:PORT}"}
-  feed:
-    kind: test.source/admitting
-    admission: {stateStore: main, capacity: "${param:CAP}"}
+    config: {port: "${param:PORT}", host: "${param:HOST}"}
 continuousModels:
   late:
     kind: test.continuous-model/model
-    inputs:
-      - from: orders
-        pipe: {capacity: "${param:CAP}"}
-        policy: {propagateFailure: "${env:DRASI_RUN_VALUES_PROPAGATE:-true}"}
-        config: {nodes: ["${param:NODE}"]}
-      - feed
+    inputs: [orders]
     config:
       query: "MATCH (o) WHERE o.total > ${param:LIMIT} RETURN o"
-  kept:
-    kind: test.continuous-model/stateful
-    inputs: [{from: late, pipe: {kind: qos, stateStore: main, capacity: "${param:CAP}"}}]
-    snapshots: {maxReaders: "${param:CAP}"}
 reactions:
-  audit:
-    kind: test.reaction/delivering
-    stateStore: main
-    inputs: [late]
-    delivery: {maxStreams: "${param:CAP}", receiptsPerStream: 4}
+  email:
+    kind: test.reaction/forms
+    inputs: [orders]
+    config: {count: 1, size: 1, share: 1.5, on: true, counts: ["${param:PORT}", "${param:EXTRA}"]}
 "#;
 
 fn compile_with(
@@ -60,11 +45,11 @@ fn compile_with(
     parameters: &BTreeMap<String, Value>,
 ) -> std::result::Result<DesiredInstance, DefinitionError> {
     let definition = GraphDefinition::from_yaml(text)?;
-    let factories = factories();
+    let component_types = component_types();
     let providers = providers();
     compile(
         &definition,
-        &CompileContext::new(&factories, INSTANCE)
+        &CompileContext::new(&component_types, INSTANCE)
             .with_provider_registry(&providers)
             .with_parameters(parameters),
     )
@@ -82,35 +67,9 @@ fn sites(desired: &DesiredInstance) -> BTreeMap<String, Vec<ReferenceAddress>> {
     sites
 }
 
-fn edge(desired: &DesiredInstance, from: &str, to: &str) -> EdgeDefinition {
-    relationship(desired, from, to).definition.clone()
-}
-
-/// The entry generated for a component's slot: `<kind>/<component id>`.
-fn resource(desired: &DesiredInstance, kind: &str, component: &str) -> ResourceId {
-    ResourceId::try_new(format!("{kind}/{}", id(desired, component))).unwrap()
-}
-
 #[test]
-fn references_outside_config_compile_to_their_values_and_record_where_they_land() {
+fn references_compile_to_their_values_and_record_where_they_land() {
     let desired = compile_with(SETTINGS, &BTreeMap::new()).unwrap();
-    let late = edge(&desired, "orders", "late");
-    let journal_reader = edge(&desired, "feed", "late");
-    let kept = edge(&desired, "late", "kept");
-    let audit = edge(&desired, "late", "audit");
-    assert_eq!(
-        relationship(&desired, "orders", "late").pipe,
-        DesiredPipe::Bounded { capacity: 16 }
-    );
-    assert!(
-        relationship(&desired, "orders", "late")
-            .policy
-            .propagate_failure
-    );
-    assert_eq!(
-        relationship(&desired, "late", "audit").pipe,
-        DesiredPipe::Bounded { capacity: 32 }
-    );
     let late_config = configuration(&desired, "late");
     assert_eq!(
         late_config["query"],
@@ -120,26 +79,10 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
         configuration(&desired, "orders")["port"],
         literal(json!(5432))
     );
-    let channel = ResourceId::try_new(format!("qos/{}/out/main", id(&desired, "late"))).unwrap();
-    let journal = ResourceId::try_new(format!("qos/{}/out/main", id(&desired, "feed"))).unwrap();
-    let delivery = resource(&desired, "delivery", "audit");
-    let snapshots = resource(&desired, "output-snapshots", "kept");
-    let ResourceEntry::Qos {
-        channel: settings, ..
-    } = &desired.topology.resource_configurations[&channel]
-    else {
-        panic!("a qos channel");
-    };
-    assert_eq!(settings.capacity.get(), 16);
-
-    let connection = |edge: &EdgeDefinition, setting| ReferenceAddress::Connection {
-        edge: edge.clone(),
-        setting,
-    };
-    let entry = |resource: &ResourceId, setting| ReferenceAddress::Resource {
-        resource: resource.clone(),
-        setting,
-    };
+    assert_eq!(
+        configuration(&desired, "email")["counts"],
+        literal(json!([5432, 7]))
+    );
     let configuration =
         |name: &str, pointer: &str, json_type: Option<&str>| ReferenceAddress::Configuration {
             component: id(&desired, name),
@@ -147,10 +90,6 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
             json_type: json_type.map(str::to_owned),
         };
     let expected: BTreeMap<String, Vec<ReferenceAddress>> = BTreeMap::from([
-        (
-            "defaults.pipeCapacity".into(),
-            vec![connection(&audit, ConnectionSetting::Capacity)],
-        ),
         (
             "stateStores.main.config.path".into(),
             vec![ReferenceAddress::Provider {
@@ -165,54 +104,25 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
             vec![configuration("orders", "/port", Some("integer"))],
         ),
         (
-            "sources.feed.admission.capacity".into(),
-            vec![
-                entry(&journal, ResourceSetting::Capacity),
-                connection(&journal_reader, ConnectionSetting::Capacity),
-            ],
+            "sources.orders.config.host".into(),
+            vec![configuration("orders", "/host", Some("string"))],
         ),
         (
-            "continuousModels.late.inputs[0].pipe.capacity".into(),
-            vec![connection(&late, ConnectionSetting::Capacity)],
+            "reactions.email.config.counts[0]".into(),
+            vec![configuration("email", "/counts/0", Some("integer"))],
         ),
         (
-            "continuousModels.late.inputs[0].policy.propagateFailure".into(),
-            vec![connection(&late, ConnectionSetting::PropagateFailure)],
-        ),
-        (
-            "continuousModels.late.inputs[0].config.nodes[0]".into(),
-            vec![configuration("late", "/inputs/0/nodes/0", Some("string"))],
+            "reactions.email.config.counts[1]".into(),
+            vec![configuration("email", "/counts/1", Some("integer"))],
         ),
         (
             "continuousModels.late.config.query".into(),
             vec![configuration("late", "/query", None)],
         ),
-        (
-            "continuousModels.kept.snapshots.maxReaders".into(),
-            vec![entry(&snapshots, ResourceSetting::MaxReaders)],
-        ),
-        (
-            "continuousModels.kept.inputs[0].pipe.capacity".into(),
-            vec![
-                entry(&channel, ResourceSetting::Capacity),
-                connection(&kept, ConnectionSetting::Capacity),
-            ],
-        ),
-        (
-            "reactions.audit.delivery.maxStreams".into(),
-            vec![entry(&delivery, ResourceSetting::MaxStreams)],
-        ),
     ]);
     assert_eq!(sites(&desired), expected);
-    // The parameter declarations are stored; the authored defaults keep
-    // their reference as written.
+    // The parameter declarations are stored.
     assert_eq!(desired.parameters.len(), 5);
-    assert_eq!(
-        desired.defaults.as_ref().unwrap().pipe_capacity,
-        Some(Setting::Reference(
-            "${env:DRASI_RUN_VALUES_PIPES:-32}".into()
-        ))
-    );
     assert_eq!(
         serde_json::from_value::<DesiredInstance>(serde_json::to_value(&desired).unwrap()).unwrap(),
         desired
@@ -222,34 +132,24 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
 #[test]
 fn a_later_run_resolves_every_site_with_its_own_values() {
     let stored = compile_with(SETTINGS, &BTreeMap::new()).unwrap();
-    std::env::set_var("DRASI_RUN_VALUES_PIPES", "48");
-    let parameters = BTreeMap::from([("CAP".to_owned(), json!(64)), ("LIMIT".into(), json!("30"))]);
+    std::env::set_var("DRASI_RUN_VALUES_EXTRA", "9");
+    let parameters =
+        BTreeMap::from([("HOST".to_owned(), json!("replica")), ("LIMIT".into(), json!("30"))]);
     let resolution = resolve(&stored, &parameters).unwrap();
-    std::env::remove_var("DRASI_RUN_VALUES_PIPES");
+    std::env::remove_var("DRASI_RUN_VALUES_EXTRA");
     let desired = &resolution.desired;
     assert_eq!(
-        relationship(desired, "orders", "late").pipe,
-        DesiredPipe::Bounded { capacity: 64 }
+        configuration(desired, "email")["counts"],
+        literal(json!([5432, 9]))
     );
     assert_eq!(
-        relationship(desired, "late", "audit").pipe,
-        DesiredPipe::Bounded { capacity: 48 }
+        configuration(desired, "orders")["host"],
+        literal(json!("replica"))
     );
-    let DesiredPipe::Qos(pipe) = &relationship(desired, "late", "kept").pipe else {
-        panic!("a qos pipe");
-    };
-    assert_eq!(pipe.definition.capacity.get(), 64);
     assert_eq!(
         configuration(desired, "late")["query"],
         literal(json!("MATCH (o) WHERE o.total > 30 RETURN o"))
     );
-    let delivery = resource(desired, "delivery", "audit");
-    let ResourceEntry::DeliveryReaction(ledger) =
-        &desired.topology.resource_configurations[&delivery]
-    else {
-        panic!("a delivery ledger");
-    };
-    assert_eq!(ledger.max_streams.get(), 64);
     // The references themselves are unchanged.
     assert_eq!(desired.configuration, stored.configuration);
     let changed: BTreeSet<_> = resolution
@@ -257,7 +157,7 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
         .iter()
         .map(|site| site.location(&desired.topology))
         .collect();
-    assert!(changed.contains("defaults.pipeCapacity"));
+    assert!(changed.contains("reactions.email.config.counts[1]"));
     assert!(changed.contains("continuousModels.late.config.query"));
     assert!(!changed.contains("sources.orders.config.port"));
     // A site written in a component's entry names the component by ID.
@@ -277,33 +177,51 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
 
 #[test]
 fn a_reference_that_does_not_resolve_is_refused_at_its_field() {
-    let text = "version: 1\nparameters:\n  CAP: {default: 4}\nsources:\n  orders: {kind: test.source/source}\n\
-                continuousModels:\n  late:\n    kind: test.continuous-model/model\n    inputs:\n      - from: orders\n        \
-                pipe: {capacity: \"${env:DRASI_RUN_VALUES_UNSET}\", maxBytes: \"${param:CAP}\"}\n        \
-                policy: {activation: \"${param:MISSING}\", requiredForBinding: \"x-${param:CAP}\"}\n";
+    let text = r#"
+version: 1
+parameters:
+  CAP: {default: 4}
+instance: {shutdownTimeoutMs: "x-${param:CAP}", activationTimeoutMs: "${env:DRASI_RUN_VALUES_UNSET}"}
+sources:
+  orders:
+    kind: test.source/source
+    config: {host: "${param:MISSING}"}
+"#;
     let error = compile_with(text, &BTreeMap::from([("EXTRA".into(), json!(1))])).unwrap_err();
     let at = |location| refused_at(&error, location);
-    assert!(at("continuousModels.late.inputs[0].pipe.capacity")
+    assert!(at("instance.activationTimeoutMs")
         .contains("the environment variable DRASI_RUN_VALUES_UNSET is unset"));
-    assert!(at("continuousModels.late.inputs[0].policy.activation")
-        .contains("parameter MISSING is not declared"));
-    assert!(
-        at("continuousModels.late.inputs[0].policy.requiredForBinding")
-            .contains("only a string setting takes a reference inside a longer string")
-    );
+    assert!(at("sources.orders.config.host").contains("parameter MISSING is not declared"));
+    assert!(at("instance.shutdownTimeoutMs")
+        .contains("only a string setting takes a reference inside a longer string"));
     assert!(at("parameters.EXTRA").contains("does not declare"));
 
-    let stored = compile_with(SETTINGS, &BTreeMap::new()).unwrap();
+    let text = r#"
+version: 1
+parameters:
+  ARCHIVE: {default: true}
+  LIMIT: {default: 25}
+stateStores:
+  scratch: {kind: drasi.state-store/memory, config: {enableArchive: "${param:ARCHIVE}"}}
+sources:
+  orders: {kind: test.source/stored, stateStore: scratch}
+continuousModels:
+  late:
+    kind: test.continuous-model/model
+    inputs: [orders]
+    config: {query: "MATCH (o) WHERE o.total > ${param:LIMIT} RETURN o"}
+"#;
+    let stored = compile_with(text, &BTreeMap::new()).unwrap();
     let error = match resolve(
         &stored,
-        &BTreeMap::from([("CAP".to_owned(), json!("lots")), ("LIMIT".into(), json!({"a": 1}))]),
+        &BTreeMap::from([("ARCHIVE".to_owned(), json!("lots")), ("LIMIT".into(), json!({"a": 1}))]),
     ) {
         Err(error) => error,
         Ok(_) => panic!("the values do not resolve"),
     };
     assert!(
-        refused_at(&error, "continuousModels.late.inputs[0].pipe.capacity")
-            .starts_with("`${param:CAP}`: resolves to \"lots\"")
+        refused_at(&error, "stateStores.scratch.config.enableArchive")
+            .starts_with("`${param:ARCHIVE}`: resolves to \"lots\"")
     );
     assert!(refused_at(&error, "continuousModels.late.config.query")
         .contains("cannot be part of a longer string"));
@@ -320,7 +238,7 @@ identityProviders:
 sources:
   "${env:NAME}": {kind: test.source/source}
   orders: {kind: "${env:KIND}", version: "${env:VERSION}"}
-  feed: {kind: test.source/feed, description: "${env:TEXT}", streams: {out: "${env:STREAM}"}}
+  feed: {kind: test.source/feed, description: "${env:TEXT}"}
 bootstrapProviders:
   history: {kind: test.bootstrap-provider/provider}
 continuousModels:
@@ -331,7 +249,7 @@ continuousModels:
     bootstrap: {provider: "${env:PROVIDER}"}
     inputs:
       - "${env:INPUT}"
-      - {from: "${param:FROM}", port: "${env:PORT}", toPort: "${env:TO_PORT}", as: "${env:LABEL}", pipe: {stateStore: "${env:PIPE_STORE}"}}
+      - {from: "${param:FROM}", port: "${env:PORT}", toPort: "${env:TO_PORT}"}
 "#;
     let error = compile_yaml(text).unwrap_err();
     for (location, field) in [
@@ -341,7 +259,6 @@ continuousModels:
         ("sources.orders.kind", "kind"),
         ("sources.orders.version", "version"),
         ("sources.feed.description", "description"),
-        ("sources.feed.streams.out", "out"),
         ("continuousModels.late.stateStore", "stateStore"),
         ("continuousModels.late.identity", "identity"),
         ("continuousModels.late.bootstrap.provider", "provider"),
@@ -349,11 +266,6 @@ continuousModels:
         ("continuousModels.late.inputs[1].from", "from"),
         ("continuousModels.late.inputs[1].port", "port"),
         ("continuousModels.late.inputs[1].toPort", "toPort"),
-        ("continuousModels.late.inputs[1].as", "as"),
-        (
-            "continuousModels.late.inputs[1].pipe.stateStore",
-            "stateStore",
-        ),
     ] {
         assert!(
             error.issues.contains(&DefinitionIssue::new(
@@ -364,10 +276,10 @@ continuousModels:
         );
     }
     let error = GraphDefinition::from_yaml(
-        "version: 1\nsources:\n  s: {kind: k, id: \"${env:ID}\", completion: \"${env:C}\", inputMerge: \"${env:M}\", autoStart: \"${env:A}\"}\n",
+        "version: 1\nsources:\n  s: {kind: k, id: \"${env:ID}\", autoStart: \"${env:A}\"}\n",
     )
     .unwrap_err();
-    for field in ["id", "completion", "inputMerge", "autoStart"] {
+    for field in ["id", "autoStart"] {
         assert!(
             refused_at(&error, &format!("sources.s.{field}"))
                 .starts_with(&format!("`{field}` takes no reference")),
@@ -392,7 +304,8 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let text = "version: 1\nparameters:\n  ARCHIVE: {default: false}\n  DIR: {default: /data}\n\
                 stateStores:\n  history: {kind: drasi.state-store/memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
                 main: {kind: test.state-store/indexes, config: {path: \"${param:DIR}/indexes\"}}\n\
-                continuousModels:\n  past: {kind: test.continuous-model/stateful, stateStore: history}\n  \
+                sources:\n  past: {kind: test.source/stored, stateStore: history}\n\
+                continuousModels:\n  \
                 kept: {kind: test.continuous-model/stateful, stateStore: main}\n";
     let stored = compile_with(text, &BTreeMap::new()).unwrap();
     let entry = |desired: &DesiredInstance, name: &str| {
@@ -436,66 +349,4 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     };
     assert_eq!(config("history")["enableArchive"], literal(json!(true)));
     assert_eq!(config("main")["path"], literal(json!("/var/drasi/indexes")));
-}
-
-/// A temporary file's limit takes a reference, recorded where it lands and
-/// resolved again for a later run; the state transfer selects a form, so a
-/// reference in its place is refused naming the field (3.10).
-#[test]
-fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
-    let text = |transfer: &str| {
-        format!(
-            "version: 1\nparameters:\n  BYTES: {{default: 1024}}\nsources:\n  orders: {{kind: test.source/source}}\n\
-             continuousModels:\n  late:\n    kind: test.continuous-model/model\n    inputs:\n      - from: orders\n        \
-             policy: {{stateTransfer: {transfer}}}\n"
-        )
-    };
-    let stored = compile_with(
-        &text("{temporaryFile: {maxFileBytes: \"${param:BYTES}\"}}"),
-        &BTreeMap::new(),
-    )
-    .unwrap();
-    let file = |bytes: u64| StateTransfer::TemporaryFile {
-        max_file_bytes: std::num::NonZeroU64::new(bytes).unwrap(),
-    };
-    assert_eq!(
-        relationship(&stored, "orders", "late")
-            .policy
-            .state_transfer,
-        file(1024)
-    );
-    assert_eq!(
-        sites(&stored)
-            ["continuousModels.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"],
-        vec![ReferenceAddress::Connection {
-            edge: edge(&stored, "orders", "late"),
-            setting: ConnectionSetting::MaxFileBytes,
-        }]
-    );
-    let resolution = resolve(
-        &stored,
-        &BTreeMap::from([("BYTES".to_owned(), json!(2048))]),
-    )
-    .unwrap();
-    assert_eq!(
-        relationship(&resolution.desired, "orders", "late")
-            .policy
-            .state_transfer,
-        file(2048)
-    );
-    let error = compile_with(
-        &text("{temporaryFile: {maxFileBytes: \"${param:BYTES}\"}}"),
-        &BTreeMap::from([("BYTES".to_owned(), json!(0))]),
-    )
-    .unwrap_err();
-    assert!(refused_at(
-        &error,
-        "continuousModels.late.inputs[0].policy.stateTransfer.temporaryFile.maxFileBytes"
-    )
-    .contains("at least 1"));
-    let error = compile_with(&text("\"${env:TRANSFER}\""), &BTreeMap::new()).unwrap_err();
-    assert_eq!(
-        refused_at(&error, "continuousModels.late.inputs[0].policy.stateTransfer"),
-        "`stateTransfer` takes no reference: it is part of the graph's shape, or a setting written literally"
-    );
 }

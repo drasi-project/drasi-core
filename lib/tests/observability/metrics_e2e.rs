@@ -17,292 +17,26 @@
 //! These tests verify that metrics structs are correctly incremented during
 //! normal operation using DrasiLib's public API.
 
-use crate::support::results;
-use crate::support::runtime as runtime_support;
-use drasi_lib::test_support::BuildWithQueries as _;
-
-use anyhow::{Context, Result};
-use drasi_lib::application::{ApplicationSourceHandle, PropertyMapBuilder};
-use drasi_lib::Query;
+use anyhow::Result;
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::timeout;
-
-/// A built-in application source named `name`, ready to add to an instance.
-fn application_source(
-    name: &str,
-    id: &str,
-) -> (
-    drasi_lib::graph::ComponentBatch,
-    drasi_lib::application::ApplicationSourceHandle,
-) {
-    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
-    let id = ComponentId::try_new(id).expect("fixture UUID");
-    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
-    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id,
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )
-    .expect("application source");
-    let output = source.output();
-    let batch = ComponentBatch::builder()
-        .source(
-            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-            Box::new(source),
-        )
-        .bind_stream(output, stream)
-        .build()
-        .expect("source batch");
-    (batch, handle)
-}
 
 // ============================================================================
 // Helper
 // ============================================================================
 
-async fn insert_person(
-    handle: &ApplicationSourceHandle,
-    id: &str,
-    name: &str,
-    age: i64,
-) -> Result<()> {
-    let props = PropertyMapBuilder::new()
-        .with_string("name", name)
-        .with_integer("age", age)
-        .build();
-    Ok(handle.send_node_insert(id, vec!["Person"], props).await?)
-}
-
 // ============================================================================
 // Tests
 // ============================================================================
 
-async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
-    use drasi_lib::graph::SourceProgressKey;
-
-    let (source, handle) =
-        application_source("progress-source", "00000000-0000-0000-0000-000000000401");
-    let progress_query = || {
-        Query::cypher("MATCH (p:Person) RETURN p.name AS name")
-            .input("progress-source")
-            .bootstrap(false)
-    };
-    // A query whose input does not exist yet waits and has no progress. A
-    // definition refuses an input whose producer is absent, so it is added
-    // in the query form.
-    let waiting = drasi_lib::builder::QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("waiting-query").expect("fixture component name"),
-    )
-    .query("MATCH (p:Person) RETURN p.name AS name")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("missing-source").expect("fixture component name"),
-    )
-    .auto_start(true)
-    .build();
-    let core = runtime_support::builder()
-        .with_allow_external_component_ids(true)
-        .with_id("progress-test")
-        .with_components(source)
-        .build_with_queries([waiting])
-        .await?;
-    core.add_continuous_model("progress-query", progress_query().auto_start(true))
-        .await?;
-    assert!(core.progress_metrics()?.is_empty());
-    core.start().await?;
-    let source_id = core
-        .graph_control()?
-        .component_handle_by_name(&drasi_lib::ComponentName::try_new("progress-source")?)?
-        .id()
-        .clone();
-    let query_id = core
-        .graph_control()?
-        .component_handle_by_name(&drasi_lib::ComponentName::try_new("progress-query")?)?
-        .id()
-        .clone();
-    let key = SourceProgressKey::Stream(drasi_lib::graph::StreamId::try_new(format!(
-        "{source_id}/out"
-    ))?);
-    let initial = core.progress_metrics()?;
-    assert_eq!(initial.len(), 1);
-    assert_eq!(initial[0].component_id, query_id);
-    assert!(initial[0].input_sequences.is_empty());
-    assert_eq!(initial[0].output_sequence, 0);
-    assert!(!initial[0].persistent);
-    insert_person(&handle, "p1", "Alice", 30).await?;
-    insert_person(&handle, "p2", "Bob", 25).await?;
-    insert_person(&handle, "p3", "Charlie", 35).await?;
-    handle
-        .send_node_insert(
-            "ignored",
-            vec!["Ignored"],
-            PropertyMapBuilder::new().build(),
-        )
-        .await?;
-    let completed = timeout(Duration::from_secs(5), async {
-        loop {
-            let snapshots = core.progress_metrics()?;
-            assert_eq!(snapshots.len(), 1);
-            let snapshot = &snapshots[0];
-            let input = snapshot.input_sequences.get(&key).copied().unwrap_or(0);
-            assert!(snapshot.output_sequence >= input.min(3));
-            if input == 4 {
-                break Result::<_>::Ok(snapshot.clone());
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .with_context(|| {
-        format!(
-            "expected committed input 4; actual={:?}",
-            core.progress_metrics()
-        )
-    })??;
-    assert_eq!(completed.output_sequence, 3);
-    assert_eq!(results::snapshot(&core, "progress-query").await?.len(), 3);
-    core.stop_component("progress-query").await?;
-    assert!(core.progress_metrics()?.is_empty());
-    crate::support::remove(&core, "progress-query").await?;
-    let added = core
-        .add_continuous_model(
-            "progress-query",
-            Query::cypher("MATCH (p:Person) RETURN p.name AS full_name")
-                .input("progress-source")
-                .bootstrap(false)
-                .auto_start(false),
-        )
-        .await?;
-    let replacement =
-        crate::support::settled_handle(&core, added.revision(), "progress-query").await?;
-    replacement.wait_created().await?;
-    assert_ne!(replacement.id(), &query_id);
-    assert!(core.progress_metrics()?.is_empty());
-    core.start_component("progress-query").await?;
-    insert_person(&handle, "p4", "Dora", 40).await?;
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let snapshots = core.progress_metrics()?;
-            if let Some(snapshot) = snapshots.first() {
-                if snapshot.input_sequences.get(&key) == Some(&5) {
-                    assert_ne!(
-                        snapshot.component_generation,
-                        completed.component_generation
-                    );
-                    assert_eq!(snapshot.output_sequence, 1);
-                    break Result::<_>::Ok(());
-                }
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .with_context(|| {
-        format!(
-            "expected replacement input 5; actual={:?}",
-            core.progress_metrics()
-        )
-    })??;
-    core.shutdown().await.result?;
-    assert!(core.progress_metrics().is_err());
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn query_progress_is_owned_on_current_thread() -> Result<()> {
-    query_progress_tracks_commits_not_output_counts().await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn query_progress_is_owned_on_multiple_threads() -> Result<()> {
-    query_progress_tracks_commits_not_output_counts().await
-}
-
-/// Test: Query output metrics are updated after processing events.
-#[tokio::test]
-async fn query_output_metrics_updated_after_events() -> Result<()> {
-    let (mock_source, handle) =
-        application_source("test-source", "00000000-0000-0000-0000-000000000402");
-
-    let core = Arc::new(
-        runtime_support::builder()
-            .with_allow_external_component_ids(true)
-            .with_id("metrics-test")
-            .with_components(mock_source)
-            .build()
-            .await?,
-    );
-    core.add_continuous_model(
-        "q1",
-        Query::cypher("MATCH (p:Person) RETURN p.name AS name, p.age AS age")
-            .input("test-source")
-            .outbox_capacity(100)
-            .auto_start(true)
-            .bootstrap(false),
-    )
-    .await?;
-
-    core.start().await?;
-
-    // Initially, metrics should show zero advances
-    let initial = core.component_metrics("q1").await?;
-    assert_eq!(initial.result_seq_advances, 0);
-
-    // Insert some data
-    insert_person(&handle, "p1", "Alice", 30).await?;
-    insert_person(&handle, "p2", "Bob", 25).await?;
-    insert_person(&handle, "p3", "Charlie", 35).await?;
-
-    // Wait until the query has committed all three results.
-    let q1 = drasi_core_types::ComponentName::try_new("q1").expect("fixture component name");
-    timeout(Duration::from_secs(5), async {
-        while results::snapshot(&core, q1.as_str()).await?.len() < 3 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        Result::<_>::Ok(())
-    })
-    .await
-    .with_context(|| "expected 3 query results")??;
-
-    // Metrics should now be updated
-    let metrics = core.component_metrics("q1").await?;
-    assert!(
-        metrics.result_seq_advances >= 3,
-        "Expected at least 3 sequence advances, got {}",
-        metrics.result_seq_advances
-    );
-    assert!(
-        metrics.live_results_count == 3,
-        "Expected 3 live results, got {}",
-        metrics.live_results_count
-    );
-    assert!(
-        metrics.outbox_latest_seq >= 3,
-        "Expected outbox latest seq >= 3, got {}",
-        metrics.outbox_latest_seq
-    );
-    assert!(
-        metrics.outer_transaction_duration_ns_last > 0,
-        "Expected non-zero last transaction duration"
-    );
-
-    Ok(())
-}
-
-/// Test: Query output metrics returns ComponentNotFound for non-existent query.
+/// The metrics of a component that is not in the graph are an error.
 #[tokio::test]
 async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
-    let application = crate::support::definition::Application::default();
     let core = Arc::new(
-        application
-            .source(
-                crate::support::definition::builder(
-                    r#"
+        crate::support::definition::builder(
+            r#"
 version: 1
 sources:
-  test-source: {kind: drasi.source/application}
+  test-source: {kind: test.source/scripted}
 continuousModels:
   q1:
     kind: drasi.continuous-model/query
@@ -310,12 +44,10 @@ continuousModels:
     inputs: [test-source]
     config: {query: "MATCH (p:Person) RETURN p.name AS name"}
 "#,
-                ),
-                "test-source",
-            )
-            .with_id("no-metrics-test")
-            .build()
-            .await?,
+        )
+        .with_id("no-metrics-test")
+        .build()
+        .await?,
     );
 
     core.start().await?;

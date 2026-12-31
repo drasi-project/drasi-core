@@ -1,374 +1,44 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use crate::support::query as query_support;
-use crate::support::results;
-use drasi_lib::definition::GraphDefinition;
-use drasi_lib::management::Request;
+use std::time::Duration;
 
-use std::{sync::Arc, time::Duration};
+use drasi_lib::graph::LifecycleState;
+use drasi_scripted_components::{Hook, Scripts};
 
-use drasi_lib::{graph::*, DrasiLib};
-use serde_json::json;
+use super::new_data_path::builder;
 
-const DEADLINE: Duration = Duration::from_secs(10);
-
-fn endpoint(id: u128, port: &str) -> Endpoint {
-    Endpoint::new(
-        fixture_support::component_id(id),
-        PortId::try_new(port).expect("fixture port"),
-    )
-}
-
-struct PluginInput {
-    descriptor: ComponentDescriptor,
-    receiver: tokio::sync::mpsc::Receiver<OutputEnvelope>,
-}
-
-struct PendingQuery {
-    descriptor: ComponentDescriptor,
-    entered: Arc<tokio::sync::Notify>,
-    stops: Arc<std::sync::atomic::AtomicUsize>,
-}
-
-#[async_trait::async_trait]
-impl Component for PendingQuery {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        self.entered.notify_one();
-        std::future::pending().await
-    }
-    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl ContinuousModel for PendingQuery {
-    async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("a pending query must not process input")
-    }
-}
+const DEFINITION: &str = "
+version: 1
+sources:
+  input: { kind: test.source/scripted }
+continuousModels:
+  pending: { kind: test.continuous-model/scripted, bootstrap: none, autoStart: false, inputs: [input] }
+reactions:
+  output: { kind: test.reaction/scripted, bootstrap: none, inputs: [pending] }
+";
 
 #[tokio::test]
 async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(20), async {
-        let core = DrasiLib::builder()
-            .with_allow_external_component_ids(true)
-            .with_component_factories(query_support::registry())
-            .build()
-            .await?;
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (_input, receiver) = tokio::sync::mpsc::channel(2);
-        let (sender, _output) = tokio::sync::mpsc::channel(2);
-        let batch = ComponentBatch::builder()
-            .source(
-                ComponentName::try_new("input")?,
-                Box::new(PluginInput {
-                    descriptor: ComponentDescriptor::try_new(
-                        fixture_support::component_id(113),
-                        vec![PortDescriptor::new(
-                            PortId::try_new("out")?,
-                            PortDirection::Output,
-                            GraphChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        )],
-                    )?,
-                    receiver,
-                }),
-            )
-            .continuous_model(
-                ComponentName::try_new("pending")?,
-                Box::new(PendingQuery {
-                    descriptor: ComponentDescriptor::try_new(
-                        fixture_support::component_id(753),
-                        vec![
-                            PortDescriptor::new(
-                                PortId::try_new("in")?,
-                                PortDirection::Input,
-                                GraphChangeCodec::schema().descriptor().clone(),
-                                PipeRequirements::default(),
-                            ),
-                            PortDescriptor::new(
-                                PortId::try_new("out")?,
-                                PortDirection::Output,
-                                QueryChangeCodec::schema().descriptor().clone(),
-                                PipeRequirements::default(),
-                            ),
-                        ],
-                    )?
-                    .with_continuous_query(),
-                    entered: entered.clone(),
-                    stops: stops.clone(),
-                }),
-            )
-            .reaction(
-                ComponentName::try_new("output")?,
-                Box::new(PluginOutput {
-                    descriptor: ComponentDescriptor::try_new(
-                        fixture_support::component_id(311),
-                        vec![PortDescriptor::new(
-                            PortId::try_new("in")?,
-                            PortDirection::Input,
-                            QueryChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        )],
-                    )?,
-                    sender,
-                }),
-            )
-            .lifecycle_policy(
-                fixture_support::component_id(753),
-                LifecyclePolicy { auto_start: false },
-            )
-            .bind_stream(endpoint(113, "out"), StreamId::try_new("input/out")?)
-            .bind_stream(endpoint(753, "out"), StreamId::try_new("pending/out")?)
-            .connect(
-                EdgeDefinition::new(endpoint(113, "out"), endpoint(753, "in")),
-                Box::new(BoundedPipeConfig { capacity: 2 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(753, "out"), endpoint(311, "in")),
-                Box::new(BoundedPipeConfig { capacity: 2 }),
-            )
-            .build()?;
-        core.apply(Request::merge(GraphDefinition::new()))
-            .provide(batch)
-            .await?;
+        let scripts = Scripts::new();
+        let pending = scripts.script("pending");
+        let gate = pending.hold(Hook::Start);
+        let core = builder(&scripts, DEFINITION).build().await?;
         core.start().await?;
-        let pending_name =
-            drasi_core_types::ComponentName::try_new("pending").expect("fixture component name");
-        let mut starting = Box::pin(core.start_component(pending_name.as_str()));
+        let mut starting = Box::pin(core.start_component("pending"));
         tokio::select! {
             result = &mut starting => panic!("query start did not remain pending: {result:?}"),
-            _ = entered.notified() => {}
+            entered = gate.entered() => entered.map_err(anyhow::Error::msg)?,
         }
         core.stop_component("pending").await?;
         assert!(starting.await.is_err());
         assert_eq!(
             core.component("pending").await?.state,
-            drasi_lib::graph::LifecycleState::Stopped
+            LifecycleState::Stopped
         );
-        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
-        core.shutdown().await.result?;
-        Ok::<_, anyhow::Error>(())
-    })
-    .await?
-}
-
-#[async_trait::async_trait]
-impl Component for PluginInput {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait::async_trait]
-impl Source for PluginInput {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        Ok(self.receiver.recv().await)
-    }
-}
-
-struct PluginOutput {
-    descriptor: ComponentDescriptor,
-    sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
-}
-
-#[async_trait::async_trait]
-impl Component for PluginOutput {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait::async_trait]
-impl Reaction for PluginOutput {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.sender.send(input.envelope).await?;
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
-) -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        use drasi_core::models::{
-            Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
-        };
-        let core = DrasiLib::builder()
-            .with_allow_external_component_ids(true)
-            .with_component_factories(query_support::registry())
-            .build()
-            .await?;
-        let definition = ContinuousQueryDefinition {
-            graph_id: core.graph_info().await?.id,
-            id: fixture_support::component_id(461),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: GraphQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("direct/out")?,
-            outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
-        };
-        let indexes = ResourceId::try_new("direct-indexes")?;
-        let mut query =
-            query_support::query_specification(&definition, QueryPublicationMode::Atomic)?;
-        query
-            .dependencies
-            .insert(Arc::from("indexes"), vec![indexes.clone()]);
-        let (sender, receiver) = tokio::sync::mpsc::channel(2);
-        let (output, mut received) = tokio::sync::mpsc::channel(2);
-        let batch = ComponentBatch::builder()
-            .source(
-                ComponentName::try_new("input")?,
-                Box::new(PluginInput {
-                    descriptor: ComponentDescriptor::try_new(
-                        fixture_support::component_id(113),
-                        vec![PortDescriptor::new(
-                            PortId::try_new("out")?,
-                            PortDirection::Output,
-                            GraphChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        )],
-                    )?,
-                    receiver,
-                }),
-            )
-            .declare_resource(ResourceSpecification {
-                id: indexes.clone(),
-                purpose: ResourcePurpose::StateStore,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from("direct-indexes"),
-            })?
-            .provide_resource(
-                indexes,
-                QueryStateStoreResource::handle(
-                    ResourcePurpose::StateStore,
-                    Arc::new(drasi_core::graph::InMemoryStateStore),
-                ),
-            )?
-            .component(
-                ComponentName::try_new("direct")?,
-                query,
-                query_support::query_factory(),
-            )
-            .reaction(
-                ComponentName::try_new("output")?,
-                Box::new(PluginOutput {
-                    descriptor: ComponentDescriptor::try_new(
-                        fixture_support::component_id(311),
-                        vec![PortDescriptor::new(
-                            PortId::try_new("in")?,
-                            PortDirection::Input,
-                            QueryChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        )],
-                    )?,
-                    sender: output,
-                }),
-            )
-            .bind_stream(endpoint(113, "out"), StreamId::try_new("input/out")?)
-            .bind_stream(endpoint(461, "out"), StreamId::try_new("direct/out")?)
-            .connect(
-                EdgeDefinition::new(endpoint(113, "out"), endpoint(461, "in")),
-                Box::new(BoundedPipeConfig { capacity: 2 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(461, "out"), endpoint(311, "in")),
-                Box::new(BoundedPipeConfig { capacity: 2 }),
-            )
-            .build()?;
-        core.apply(Request::merge(GraphDefinition::new()))
-            .provide(batch)
-            .await?;
-        let queries = core
-            .components(drasi_lib::status::ComponentFilter::role(
-                drasi_lib::ComponentRole::ContinuousModel,
-            ))
-            .await?;
-        assert_eq!(queries.len(), 1);
-        assert_eq!(queries[0].name, "direct");
-        // Added, not started.
-        assert!(
-            matches!(
-                queries[0].state,
-                drasi_lib::graph::LifecycleState::Pending
-                    | drasi_lib::graph::LifecycleState::Creating
-                    | drasi_lib::graph::LifecycleState::Stopped
-            ),
-            "{:?}",
-            queries[0].state
-        );
-        assert_eq!(
-            core.component_entry("direct")?
-                .1
-                .config
-                .as_ref()
-                .and_then(|config| config.get("query"))
-                .and_then(serde_json::Value::as_str),
-            Some("MATCH (n:Item) RETURN n.value AS value")
-        );
-        core.start().await?;
-        sender
-            .send(OutputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("out")?,
-                envelope: GraphChangeCodec::encode_change(
-                    SourceChange::Insert {
-                        element: Element::Node {
-                            metadata: ElementMetadata {
-                                reference: ElementReference::new("input", "one"),
-                                labels: vec![Arc::from("Item")].into(),
-                                effective_from: 1,
-                            },
-                            properties: ElementPropertyMap::from(json!({"value":42})),
-                        },
-                    },
-                    StreamId::try_new("input/out")?,
-                    1,
-                    None,
-                )?,
-            })
-            .await?;
-        let event = tokio::time::timeout(DEADLINE, received.recv())
-            .await?
-            .unwrap();
-        assert_eq!(QueryChangeCodec::query_sequence(&event)?, 1);
-        assert_eq!(
-            results::snapshot(&core, "direct").await?.to_vec(),
-            vec![json!({"value":42})]
-        );
-        let direct =
-            drasi_core_types::ComponentName::try_new("direct").expect("fixture component name");
-        assert_eq!(
-            core.component_metrics(direct.as_str()).await?.outbox_size,
-            1
-        );
+        assert_eq!(pending.count(Hook::Stop), 1);
+        assert_eq!(pending.count(Hook::Step), 0);
         core.shutdown().await.result?;
         Ok::<_, anyhow::Error>(())
     })

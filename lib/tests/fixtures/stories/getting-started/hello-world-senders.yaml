@@ -1,0 +1,16 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Getting Started, step 4: a query that reads a query.
+version: 1
+
+continuousModels:
+  hello-world-senders:
+    kind: drasi.continuous-model/query
+    inputs: [all-messages]
+    config:
+      query: |
+        MATCH (m:Message)
+        WHERE m.Message = 'Hello World'
+        RETURN m.MessageId AS Id, m.From AS Sender
+      result: { label: HelloWorldSender }

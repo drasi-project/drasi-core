@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::graph::{ObservedResource, ResourceOwnership, ResourceRealization};
+use crate::graph::ResourceOwnership;
 
 pub(super) fn construction_order<'a>(
     specifications: impl IntoIterator<Item = &'a ResourceSpecification>,
@@ -189,43 +189,6 @@ pub(super) fn validate_constructed_dependencies(
 }
 
 impl GraphControl {
-    /// Queue a complete snapshot of the resources used by a component generation.
-    ///
-    /// Specifications must be borrowed; graph-owned additions belong in
-    /// `add_component` or `reconcile`. Their IDs are attachment-local names,
-    /// scoped under `attached/<hex-encoded component ID>/<generation>/`.
-    /// An already registered instance keeps its existing ID and ownership.
-    /// Empty reports detach all previously reported, non-declared dependencies.
-    ///
-    /// This never waits for queue capacity or publication. The controller checks
-    /// the generation again when applying the report and discards retired reports.
-    pub fn observe_resources(
-        &self,
-        component: &ComponentId,
-        generation: ComponentGeneration,
-        mut bindings: Vec<(ResourceSpecification, ResourceHandle)>,
-    ) -> GraphResult<()> {
-        self.validate_observation_generation(component, generation)?;
-        validate_bindings(&bindings)?;
-        let owner = component
-            .as_str()
-            .as_bytes()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        for (specification, _) in &mut bindings {
-            specification.id = ResourceId::try_new(format!(
-                "attached/{owner}/{}/{}",
-                generation.0, specification.id
-            ))?;
-        }
-        self.queue_observation(controller::Command::ObserveResources {
-            component: component.clone(),
-            generation,
-            bindings,
-        })
-    }
-
     /// Queue explicitly reported plugin provenance without mutating descriptors.
     ///
     /// Both admission and publication reject conflicts with declared provenance
@@ -270,177 +233,6 @@ impl GraphControl {
                 mpsc::error::TrySendError::Closed(_) => GraphError::ControllerClosed,
             })
     }
-}
-
-fn validate_bindings(bindings: &[(ResourceSpecification, ResourceHandle)]) -> GraphResult<()> {
-    let mut unique = BTreeSet::new();
-    for (specification, handle) in bindings {
-        if specification.ownership != ResourceOwnership::Borrowed {
-            return Err(topology(
-                "resource observations cannot transfer graph cleanup ownership",
-            ));
-        }
-        if !unique.insert(specification.id.clone()) || specification.purpose != handle.purpose() {
-            return Err(topology("invalid attached provider bindings"));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn observe(
-    graph: &mut Graph,
-    component: ComponentId,
-    generation: ComponentGeneration,
-    bindings: Vec<(ResourceSpecification, ResourceHandle)>,
-    retired: &mut Vec<ResourceHandle>,
-) -> GraphResult<()> {
-    graph
-        .ids
-        .get(&component)
-        .ok_or(GraphError::StaleGeneration)?;
-    if graph
-        .observed()
-        .components
-        .get(&component)
-        .is_none_or(|node| node.generation != generation)
-    {
-        return Err(GraphError::StaleGeneration);
-    }
-    validate_bindings(&bindings)?;
-
-    let revision = GraphRevision(
-        graph
-            .snapshot
-            .revision
-            .0
-            .checked_add(1)
-            .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
-    );
-    let next = graph
-        .next_resource_generation
-        .checked_add(bindings.len() as u64)
-        .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
-    let previous = graph
-        .reported_resources
-        .get(&component)
-        .cloned()
-        .unwrap_or_default();
-    if let Some(attached) = graph.snapshot.component_resources.get_mut(&component) {
-        attached.retain(|id| !previous.contains(id));
-    }
-    let mut reported = BTreeSet::new();
-    let mut observed = Vec::new();
-    for (offset, (mut specification, handle)) in bindings.into_iter().enumerate() {
-        if let Some(existing) = graph
-            .resource_handles
-            .iter()
-            .find(|(_, existing)| same_provider(existing, &handle))
-            .map(|(id, _)| id.clone())
-        {
-            if !graph
-                .snapshot
-                .component_resources
-                .get(&component)
-                .is_some_and(|resources| resources.contains(&existing))
-            {
-                reported.insert(existing.clone());
-            }
-            graph
-                .snapshot
-                .component_resources
-                .entry(component.clone())
-                .or_default()
-                .insert(existing);
-            continue;
-        }
-        let mut id = specification.id.clone();
-        if graph.snapshot.resources.contains_key(&id) {
-            id = ResourceId::try_new(format!(
-                "{id}/{}",
-                graph.next_resource_generation + offset as u64
-            ))?;
-            while graph.snapshot.resources.contains_key(&id) {
-                id = ResourceId::try_new(format!("{id}/next"))?;
-            }
-            specification.id = id.clone();
-        }
-        graph.snapshot.resources.insert(id.clone(), specification);
-        graph.observation_resources.insert(id.clone());
-        graph.resource_handles.insert(id.clone(), handle);
-        graph
-            .snapshot
-            .component_resources
-            .entry(component.clone())
-            .or_default()
-            .insert(id.clone());
-        reported.insert(id.clone());
-        observed.push((
-            id,
-            ObservedResource {
-                realization: ResourceRealization::Created,
-                revision,
-                generation: graph.next_resource_generation + offset as u64,
-                transition_time: chrono::Utc::now(),
-                failure: None,
-            },
-        ));
-    }
-    graph.next_resource_generation = next;
-    graph.reported_resources.insert(component.clone(), reported);
-    let mut released = Vec::new();
-    for id in previous {
-        if graph.observation_resources.contains(&id)
-            && graph
-                .snapshot
-                .resources
-                .get(&id)
-                .is_some_and(|resource| resource.ownership == ResourceOwnership::Borrowed)
-            && !graph
-                .snapshot
-                .component_resources
-                .values()
-                .any(|resources| resources.contains(&id))
-            && !graph.snapshot.specifications.values().any(|spec| {
-                spec.dependencies
-                    .values()
-                    .flatten()
-                    .any(|resource| resource == &id)
-                    || spec
-                        .configuration
-                        .values()
-                        .any(|value| value.references(&id))
-            })
-            && !graph
-                .snapshot
-                .edges
-                .iter()
-                .any(|edge| edge.resources.contains_key(&id))
-            && !graph
-                .snapshot
-                .resource_dependencies
-                .values()
-                .any(|dependencies| dependencies.contains_key(&id))
-        {
-            graph.snapshot.resources.remove(&id);
-            graph.observation_resources.remove(&id);
-            graph.snapshot.resource_configurations.remove(&id);
-            graph.snapshot.resource_dependencies.remove(&id);
-            if let Some(handle) = graph.resource_handles.remove(&id) {
-                retired.push(handle);
-            }
-            released.push(id);
-        }
-    }
-    graph.snapshot.revision = revision;
-    graph.publish_desired();
-    controller::update(graph, |state| {
-        state.revision = revision;
-        state.resources.extend(observed);
-        for id in released {
-            state.resources.remove(&id);
-        }
-    });
-    Ok(())
 }
 
 pub(super) fn observe_plugin(
@@ -508,3 +300,6 @@ fn validate_plugin(
 pub(super) fn same_provider(left: &ResourceHandle, right: &ResourceHandle) -> bool {
     left.same_shared_instance(right)
 }
+
+#[cfg(test)]
+mod tests;

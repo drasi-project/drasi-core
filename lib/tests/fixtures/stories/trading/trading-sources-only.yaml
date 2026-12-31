@@ -1,0 +1,13 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Trading: the instance has only its sources at first.
+version: 1
+
+sources:
+  postgres-stocks:
+    kind: test.source/scripted           # the tables stocks, portfolio and watchlist
+  postgres-broker:
+    kind: test.source/scripted           # the table limit_orders
+  price-feed:
+    kind: test.source/scripted           # stock_prices, one for each symbol

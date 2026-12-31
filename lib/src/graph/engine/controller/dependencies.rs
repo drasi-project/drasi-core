@@ -15,42 +15,70 @@
 //! Dependency waits and the binding of members whose dependencies became ready.
 
 use super::*;
+use crate::graph::ResourceId;
 
+/// Whether the connection is one of the new object of its reader. The object that the reader
+/// has does not wait for it.
+pub(super) fn is_of_the_new_object(graph: &Graph, edge: &crate::graph::EdgeDefinition) -> bool {
+    let waits_for = graph.data_flow.waits_for_the_switch_of(edge);
+    waits_for.as_ref() == Some(&edge.to.component)
+}
+
+/// The producers of the connections into `id` that are not made yet. No component waits for
+/// a reader (P4).
 pub(super) fn binding_dependencies(graph: &Graph, id: &ComponentId) -> Vec<ComponentId> {
     let state = graph.observed();
-    let mut missing = BTreeSet::new();
     // A port describes what can be connected. Only desired relationships
     // impose a binding dependency.
-    for edge in graph.snapshot.edges.iter() {
-        if edge.policy.required_for_binding
+    let unmade = graph.snapshot.edges.iter().filter(|edge| {
+        !edge.policy.orphan_permitted
+            && &edge.definition.to.component == id
             && state.relationships[&edge.definition].binding != BindingState::Bound
-        {
-            if &edge.definition.from.component == id
-                && state.subscriber_holds_producer(&edge.definition)
-            {
-                missing.insert(edge.definition.to.component.clone());
-            }
-            if &edge.definition.to.component == id {
-                missing.insert(edge.definition.from.component.clone());
-            }
-        }
-    }
-    for edge in graph
-        .snapshot
-        .unbound_relationships
-        .iter()
-        .filter(|edge| edge.policy.required_for_binding)
-    {
-        if &edge.definition.from.component == id
-            && state.subscriber_holds_producer(&edge.definition)
-        {
-            missing.insert(edge.definition.to.component.clone());
-        }
-        if &edge.definition.to.component == id {
-            missing.insert(edge.definition.from.component.clone());
-        }
-    }
+            && !is_of_the_new_object(graph, &edge.definition)
+    });
+    let unbound = graph.snapshot.unbound_relationships.iter();
+    let unbound = unbound.filter(|edge| !edge.policy.orphan_permitted);
+    let missing: BTreeSet<_> = unmade
+        .map(|edge| &edge.definition)
+        .chain(unbound.map(|edge| &edge.definition))
+        .filter(|definition| &definition.to.component == id)
+        .map(|definition| definition.from.component.clone())
+        .collect();
     missing.into_iter().collect()
+}
+
+/// The resources that settings of a component name.
+pub(super) fn named_in(
+    specification: &super::super::ComponentSpecification,
+) -> impl Iterator<Item = &ResourceId> {
+    let configuration = specification.configuration.values();
+    let named = configuration.flat_map(super::super::ConfigurationValue::resources);
+    specification.dependencies.values().flatten().chain(named)
+}
+
+/// The resources that the accepted settings of the component name.
+fn named_resources<'a>(graph: &'a Graph, id: &ComponentId) -> impl Iterator<Item = &'a ResourceId> {
+    let specification = graph.snapshot.specifications.get(id);
+    specification.into_iter().flat_map(named_in)
+}
+
+/// The resources of an object with the accepted settings of the component: those that they
+/// name, and those that the graph keeps for it.
+pub(super) fn resources_of(graph: &Graph, id: &ComponentId) -> BTreeSet<ResourceId> {
+    let its_own = graph.snapshot.component_resources.get(id);
+    let its_own = its_own.into_iter().flatten();
+    named_resources(graph, id).chain(its_own).cloned().collect()
+}
+
+/// As [`resources_of`], for an object with the settings of `specification`.
+pub(super) fn resources_of_settings(
+    graph: &Graph,
+    id: &ComponentId,
+    specification: &super::super::ComponentSpecification,
+) -> BTreeSet<ResourceId> {
+    let its_own = graph.snapshot.component_resources.get(id);
+    let its_own = its_own.into_iter().flatten();
+    named_in(specification).chain(its_own).cloned().collect()
 }
 
 pub(super) fn creation_dependencies(
@@ -59,160 +87,90 @@ pub(super) fn creation_dependencies(
 ) -> Vec<crate::graph::DependencyWait> {
     use crate::graph::DependencyWait;
     let id = graph.nodes[index].descriptor.id();
-    let resources: BTreeSet<_> = graph
-        .snapshot
-        .specifications
-        .get(id)
-        .into_iter()
-        .flat_map(|specification| {
-            specification.dependencies.values().flatten().chain(
-                specification
-                    .configuration
-                    .values()
-                    .flat_map(super::super::ConfigurationValue::resources),
-            )
-        })
-        // A resource the component's scope must provide holds its build
-        // while no request has declared one (`graph_topology.qnt`, T2).
-        .chain(
-            graph
-                .snapshot
-                .awaiting
-                .get(id)
-                .into_iter()
-                .flatten()
-                .filter_map(|part| match part {
-                    crate::graph::AwaitedPart::Build(resource) => Some(resource),
-                    _ => None,
-                }),
-        )
-        .filter(|resource| !graph.resource_handles.contains_key(*resource))
-        .cloned()
-        .collect();
     let observed = graph.observed();
+    // A subscriber of a producer whose own inputs failed to bind is not
+    // built until they bind.
     let dependencies: BTreeSet<_> = graph
         .snapshot
         .edges
         .iter()
-        .filter(|edge| edge.policy.required_for_creation && &edge.definition.to.component == id)
+        .filter(|edge| &edge.definition.to.component == id)
         .map(|edge| &edge.definition.from.component)
-        .chain(
-            graph
-                .snapshot
-                .unbound_relationships
-                .iter()
-                .filter(|edge| {
-                    edge.policy.required_for_creation && &edge.definition.to.component == id
+        .filter(|producer| {
+            *producer != id
+                && observed.components.get(*producer).is_some_and(|node| {
+                    node.failure
+                        .as_ref()
+                        .is_some_and(|failure| failure.phase == FailurePhase::Binding)
                 })
-                .map(|edge| &edge.definition.from.component),
-        )
-        .chain(
-            graph
-                .snapshot
-                .subscriptions
-                .iter()
-                .filter(|(_, to)| to == id)
-                .map(|(from, _)| from),
-        )
-        .filter(|dependency| {
-            !observed.components.get(*dependency).is_some_and(|node| {
-                node.realization == RealizationState::Created && node.failure.is_none()
-            })
-        })
-        // A subscriber of a producer whose own inputs failed to bind is not
-        // built until they bind.
-        .chain(
-            graph
-                .snapshot
-                .edges
-                .iter()
-                .filter(|edge| &edge.definition.to.component == id)
-                .map(|edge| &edge.definition.from.component)
-                .filter(|producer| {
-                    *producer != id
-                        && observed.components.get(*producer).is_some_and(|node| {
-                            node.failure
-                                .as_ref()
-                                .is_some_and(|failure| failure.phase == FailurePhase::Binding)
-                        })
-                }),
-        )
-        .cloned()
-        .collect();
-    let factory = graph
-        .snapshot
-        .specifications
-        .get(id)
-        .filter(|specification| !graph.factories.contains_key(&specification.implementation));
-    let undeclared_streams: BTreeSet<_> = graph
-        .snapshot
-        .specifications
-        .get(id)
-        .and_then(|specification| graph.factories.get(&specification.implementation))
-        .filter(|factory| factory.binds_inputs())
-        .into_iter()
-        .flat_map(|_| {
-            let required = graph
-                .snapshot
-                .unbound_relationships
-                .iter()
-                .filter(|edge| edge.policy.required_for_binding);
-            graph
-                .snapshot
-                .edges
-                .iter()
-                .map(|edge| &edge.definition)
-                .chain(required.map(|edge| &edge.definition))
-                .filter(|definition| &definition.to.component == id)
-                .map(|definition| &definition.from)
-        })
-        .filter(|endpoint| {
-            !graph.ids.get(&endpoint.component).is_some_and(|index| {
-                let producer = &graph.nodes[*index];
-                // A seed provider sends addressed sessions, not a live stream.
-                is_bootstrap_port(graph, endpoint)
-                    || producer.output_streams.contains_key(&endpoint.port)
-            })
         })
         .cloned()
         .collect();
-    let declaration_waits = graph
-        .snapshot
-        .specifications
-        .get(id)
-        .and_then(|specification| specification.dependencies.get("declaration"))
-        .into_iter()
-        .flatten()
-        .filter_map(|resource| graph.resource_handles.get(resource))
-        .filter_map(|resource| resource.get::<crate::graph::QueryDeclaration>().ok())
-        .flat_map(|declaration| declaration.waiting.clone());
+    let dependencies = dependencies.into_iter();
     dependencies
-        .into_iter()
         .map(|id| DependencyWait::Component { id })
-        .chain(
-            undeclared_streams
-                .into_iter()
-                .map(|endpoint| DependencyWait::Stream { endpoint }),
-        )
-        .chain(
-            resources
-                .into_iter()
-                .map(|id| DependencyWait::Resource { id }),
-        )
-        .chain(factory.map(|specification| DependencyWait::Factory {
-            implementation: specification.implementation.clone(),
-        }))
-        .chain(declaration_waits)
+        .chain(absent_for_build(graph, index))
         .collect()
+}
+
+/// What the accepted settings of the component need for a build and the graph does not
+/// have.
+pub(super) fn absent_for_build(graph: &Graph, index: usize) -> Vec<crate::graph::DependencyWait> {
+    let id = graph.nodes[index].descriptor.id();
+    let node = graph.snapshot.component_by_id(id);
+    let settings = node.zip(graph.snapshot.specifications.get(id));
+    let mut waits = settings.map_or_else(Vec::new, |(node, settings)| {
+        absent_for(graph, &node.name, settings)
+    });
+    waits.extend(waits_for_room(graph, id));
+    waits
+}
+
+/// What an object of the component `name` with these settings needs and the graph does not
+/// have: a resource, the plugin, or something that nothing gives (`partOk` in
+/// `spec/drasilib_unit.qnt`).
+pub(super) fn absent_for(
+    graph: &Graph,
+    name: &ComponentName,
+    specification: &super::super::ComponentSpecification,
+) -> Vec<crate::graph::DependencyWait> {
+    use crate::graph::{component_type::Given, DependencyWait};
+    let component_type = graph.component_types.get(&specification.implementation);
+    if component_type.is_some_and(|it| it.has_no_object()) {
+        // Nothing that comes would give it another object: its creation fails.
+        return Vec::new();
+    }
+    let resources: BTreeSet<_> = named_in(specification)
+        .filter(|resource| !graph.resource_handles.contains_key(*resource))
+        .cloned()
+        .collect();
+    let mut waits: Vec<_> = resources
+        .into_iter()
+        .map(|id| DependencyWait::Resource { id })
+        .chain(waits_for_the_log(graph))
+        .collect();
+    match component_type {
+        Some(component_type) => {
+            let given = Given {
+                resources: &graph.resource_handles,
+                log: graph.snapshot.log.as_ref().map(|log| &log.store),
+            };
+            waits.extend(component_type.unmet_needs(name, specification, given));
+        }
+        None => waits.push(DependencyWait::ComponentType {
+            implementation: specification.implementation.clone(),
+        }),
+    }
+    waits
 }
 
 /// The components that may not start yet because a connection in their
 /// part of the graph is still to be made (7.7, Start): every component
-/// connected, through connections and subscriptions, to one being created
+/// connected, through connections, to one being created
 /// or to a connection whose endpoints are built but that is not bound yet.
 /// A component waiting for a dependency of its own, and a connection that
-/// cannot bind yet (an endpoint not built or failed, a pipe resource
-/// missing), do not hold the others.
+/// cannot bind yet (an endpoint not built or failed, or a switch that comes first), do not
+/// hold the others.
 pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<ComponentId> {
     let observed = graph.observed();
     let usable = |id: &ComponentId| {
@@ -251,10 +209,10 @@ pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<Com
             ) && state.failure.is_none()
         }) && built(&definition.from.component)
             && built(&definition.to.component)
-            && edge
-                .resources
-                .keys()
-                .all(|id| graph.resource_handles.contains_key(id))
+            && graph
+                .data_flow
+                .waits_for_the_switch_of(definition)
+                .is_none()
         {
             busy.insert(&definition.to.component);
         }
@@ -272,13 +230,6 @@ pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<Com
                 &edge.definition.to.component,
             )
         })
-        .chain(
-            graph
-                .snapshot
-                .subscriptions
-                .iter()
-                .map(|(from, to)| (from, to)),
-        )
         .collect();
     let mut held: BTreeSet<ComponentId> = busy.into_iter().cloned().collect();
     loop {
@@ -302,10 +253,11 @@ pub(super) fn awaits(graph: &Graph, id: &ComponentId) -> bool {
     graph.snapshot.awaiting.contains_key(id)
 }
 
-pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
+/// The parts that the entry of `id` names and the graph does not have
+/// (`lib/spec/graph_topology.qnt`, T2).
+pub(super) fn absent_parts(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
     use crate::graph::DependencyWait;
-    let observed = graph.observed();
-    let mut waiting: Vec<DependencyWait> = graph
+    graph
         .snapshot
         .awaiting
         .get(id)
@@ -315,313 +267,71 @@ pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph
             crate::graph::AwaitedPart::Component(name) => {
                 DependencyWait::ComponentName { name: name.clone() }
             }
-            crate::graph::AwaitedPart::Resource(id) | crate::graph::AwaitedPart::Build(id) => {
-                DependencyWait::Resource { id: id.clone() }
-            }
+            crate::graph::AwaitedPart::Port {
+                producer,
+                port,
+                reason,
+            } => DependencyWait::Port {
+                producer: producer.clone(),
+                port: port.clone(),
+                reason: reason.clone(),
+            },
         })
-        .collect();
-    for edge in graph.snapshot.edges.iter().filter(|edge| {
-        edge.policy.required_for_binding
+        .collect()
+}
+
+/// What the built component `id` waits for: the parts that its entry names and the graph
+/// does not have, and each connection into it that is not made yet. Its readers are none of
+/// it (P4).
+pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
+    use crate::graph::DependencyWait;
+    let observed = graph.observed();
+    let mut waiting = absent_parts(graph, id);
+    let mut wait = |part: DependencyWait| {
+        if !waiting.contains(&part) {
+            waiting.push(part);
+        }
+    };
+    let unmade = graph.snapshot.edges.iter().filter(|edge| {
+        !edge.policy.orphan_permitted
+            && &edge.definition.to.component == id
             && observed.relationships[&edge.definition].binding != BindingState::Bound
-    }) {
-        // A producer waits for the connection to a subscriber only while
-        // that subscriber holds its start (`ObservedGraph::subscriber_holds_producer`).
-        let producer_waits = observed.subscriber_holds_producer(&edge.definition);
-        for (endpoint, waits) in
-            [(&edge.definition.from, producer_waits), (&edge.definition.to, true)]
-        {
-            if waits && &endpoint.component == id {
-                let wait = DependencyWait::Connection {
-                    endpoint: endpoint.clone(),
-                };
-                if !waiting.contains(&wait) {
-                    waiting.push(wait);
-                }
-            }
-        }
+            && !is_of_the_new_object(graph, &edge.definition)
+    });
+    for edge in unmade {
+        wait(DependencyWait::Connection {
+            endpoint: edge.definition.to.clone(),
+        });
     }
-    for edge in graph
-        .snapshot
-        .unbound_relationships
-        .iter()
-        .filter(|edge| edge.policy.required_for_binding)
-    {
-        // A subscriber that is not in the graph holds nothing of its
-        // producer (`ObservedGraph::subscriber_holds_producer`): only the
-        // subscriber waits for the absent end of such a connection.
-        let pair = (&edge.definition.to.component == id)
-            .then_some((&edge.definition.to, &edge.definition.from.component));
-        if let Some((endpoint, dependency)) =
-            pair.filter(|(_, peer)| !observed.components.contains_key(*peer))
-        {
-            let missing = DependencyWait::Component {
-                id: dependency.clone(),
-            };
-            if !waiting.contains(&missing) {
-                waiting.push(missing);
-            }
-            let local = DependencyWait::Connection {
-                endpoint: endpoint.clone(),
-            };
-            if !waiting.contains(&local) {
-                waiting.push(local);
-            }
-        }
+    let absent = graph.snapshot.unbound_relationships.iter().filter(|edge| {
+        !edge.policy.orphan_permitted
+            && &edge.definition.to.component == id
+            && !observed
+                .components
+                .contains_key(&edge.definition.from.component)
+    });
+    for edge in absent {
+        wait(DependencyWait::Component {
+            id: edge.definition.from.component.clone(),
+        });
+        wait(DependencyWait::Connection {
+            endpoint: edge.definition.to.clone(),
+        });
     }
     waiting
 }
 
-/// Binds the declared edges whose endpoints became ready, when dependencies or
-/// the desired revision changed since the last pass.
-pub(super) async fn bind_dirty_dependencies(
-    graph: &mut Graph,
-    operations: &mut Operations,
-    controls: &mut PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    commands: &mut CommandReceiver,
-) -> GraphResult<()> {
-    if operations.bindings_dirty || operations.binding_revision != Some(graph.snapshot.revision) {
-        operations.bindings_dirty = false;
-        operations.binding_revision = Some(graph.snapshot.revision);
-        bind_ready_dependencies(graph, operations, controls, cancel, commands).await?;
-    }
-    Ok(())
-}
-
-/// Publishes as built (`Created`) each built component at rest whose
-/// connections held it and hold it no more, so that its start goes on: a
-/// producer whose subscriber's build failed or waits for an absent part
-/// after the producer was built (`ObservedGraph::subscriber_holds_producer`).
-/// A reconciliation does the same for the components it touches
-/// (`reconcile::realize`).
-// INVARIANT: the observed state has an entry for every node of this graph.
-#[allow(clippy::expect_used)]
-fn release_unheld(graph: &Graph, operations: &Operations) -> GraphResult<()> {
-    let observed = graph.observed();
-    let held: Vec<ComponentId> = observed
-        .components
-        .iter()
-        .filter(|(_, node)| {
-            node.realization == RealizationState::Blocked
-                && node.failure.is_none()
-                && !node.deferred
-        })
-        .map(|(id, _)| id.clone())
-        .collect();
-    for id in held {
-        let Some(&index) = graph.ids.get(&id) else {
-            continue;
-        };
-        if operations.active.contains_key(&index)
-            || operations.pending_creation.contains_key(&index)
-            || !binding_dependencies(graph, &id).is_empty()
-            || awaits(graph, &id)
-        {
-            continue;
-        }
-        let lease = graph.components[index].take()?;
-        if lease.initialized
-            && !lease.disposed
-            && !matches!(
-                lease.component,
-                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
-            )
-        {
-            update(graph, |state| {
-                let component = state.components.get_mut(&id).expect("component");
-                component.realization = RealizationState::Created;
-                component.waiting_for.clear();
-            });
-        }
-    }
-    Ok(())
-}
-
-pub(super) async fn bind_ready_dependencies(
-    graph: &mut Graph,
-    operations: &mut Operations,
-    controls: &mut PipeGuard,
-    cancel: &mut watch::Receiver<bool>,
-    commands: &mut CommandReceiver,
-) -> GraphResult<()> {
-    if graph.retirement_active() || operations.reconciliation.is_some() {
-        return Ok(());
-    }
-    release_unheld(graph, operations)?;
-    let observed = graph.observed();
-    let mut changes = Vec::new();
-    let mut bindings = super::super::TopologyBindings {
-        deferred_management_validation: graph
-            .management_protected
-            .load(std::sync::atomic::Ordering::Acquire),
-        ..Default::default()
-    };
-    let mut selected_edges = Vec::new();
-    let edges = graph
-        .edges
-        .iter()
-        .map(|(index, edge)| (Some(*index), &edge.definition, &edge.policy, &edge.pipe))
-        .chain(
-            graph
-                .snapshot
-                .unbound_relationships
-                .iter()
-                .filter(|edge| edge.policy.required_for_binding)
-                .map(|edge| (None, &edge.definition, &edge.policy, &edge.pipe)),
-        );
-    for (index, definition, policy, pipe) in edges {
-        let state = &observed.relationships[definition];
-        if state.binding != BindingState::Declared
-            || state.failure.is_some()
-            || pipe
-                .resource_dependencies()
-                .keys()
-                .any(|id| !graph.resource_handles.contains_key(id))
-        {
-            continue;
-        }
-        let (Some(from), Some(to)) = (
-            graph.ids.get(&definition.from.component),
-            graph.ids.get(&definition.to.component),
-        ) else {
-            continue;
-        };
-        let endpoints = [*from, *to];
-        if endpoints.iter().any(|endpoint| {
-            observed.components[graph.nodes[*endpoint].descriptor.id()]
-                .failure
-                .is_some()
-                || index.is_some() && operations.pending_creation.contains_key(endpoint)
-                || operations
-                    .active
-                    .get(endpoint)
-                    .is_some_and(|active| active.operation != Operation::Process)
-        }) || operations.conflicts(&endpoints.into_iter().collect(), true)
-        {
-            continue;
-        }
-        let mut constructed = true;
-        for endpoint in endpoints {
-            if index.is_some() && !operations.active.contains_key(&endpoint) {
-                match graph.components[endpoint].is_constructed() {
-                    Ok(ready) => constructed &= ready,
-                    Err(GraphError::OperationInProgress) => {
-                        operations.bindings_dirty = true;
-                        constructed = false;
-                    }
-                    Err(error) => {
-                        let failed = failure(error, FailurePhase::Binding);
-                        update(graph, |state| {
-                            // INVARIANT: declared relationship
-                            #[allow(clippy::expect_used)]
-                            let binding = state
-                                .relationships
-                                .get_mut(definition)
-                                .expect("declared relationship");
-                            binding.binding = BindingState::Failed;
-                            binding.availability = DataAvailability::Unavailable;
-                            binding.failure = Some(failed);
-                        });
-                        constructed = false;
-                    }
-                }
-            }
-        }
-        if !constructed {
-            continue;
-        }
-        if let (Some(index), super::super::DesiredPipe::External { binding, .. }) = (index, pipe) {
-            bindings
-                .pipes
-                .insert(binding.clone(), Box::new(graph.providers[&index].clone()));
-        }
-        selected_edges.push(definition.clone());
-        changes.push(reconcile::DesiredMutation::Bind(
-            super::super::DesiredRelationship {
-                definition: definition.clone(),
-                policy: policy.clone(),
-                pipe: pipe.clone(),
-            },
-        ));
-    }
-    if changes.is_empty() {
-        return Ok(());
-    }
-    let outcome = match reconcile::preview(graph, changes) {
-        Ok(preview) => {
-            // Recovery cuts can include unfinished siblings,
-            // not just the endpoints considered when selecting each edge.
-            let affected: BTreeSet<_> = preview
-                .paused()
-                .iter()
-                .filter_map(|id| graph.ids.get(id).copied())
-                .collect();
-            let retained_creations = preview.retained_initial_creations(graph, operations);
-            if operations.conflicts(&affected, true)
-                || !operations.propagated_stop.is_disjoint(&affected)
-                || affected.iter().any(|index| {
-                    // Initial wiring retains dormant endpoint creation; other
-                    // pending members and every active lifecycle still exclude it.
-                    (operations.pending_creation.contains_key(index)
-                        && !retained_creations.contains(graph.nodes[*index].descriptor.id()))
-                        || operations
-                            .active
-                            .get(index)
-                            .is_some_and(|active| active.operation != Operation::Process)
-                })
-            {
-                operations.bindings_dirty = true;
-                return Ok(());
-            }
-            reconcile::execute(
-                graph, operations, controls, cancel, preview, bindings, commands,
-            )
-            .await
-        }
-        Err(error) => Err(error),
-    };
-    let outcome = outcome.and_then(|report| {
-        if report.committed {
-            Ok(())
-        } else {
-            Err(GraphError::Component {
-                component: selected_edges[0].from.component.clone(),
-                operation: "bind deferred connections",
-                source: crate::graph::LifecycleReportError::Reconciliation(report).into(),
-            })
-        }
-    });
-    match outcome {
-        Ok(()) => Ok(()),
-        Err(GraphError::Cancelled) => Err(GraphError::Cancelled),
-        Err(error) => {
-            let failed = failure(error, FailurePhase::Binding);
-            log::error!("Deferred connection failed: {}", failed.cause);
-            update(graph, |state| {
-                for edge in selected_edges {
-                    if let Some(binding) = state.relationships.get_mut(&edge) {
-                        binding.binding = BindingState::Failed;
-                        binding.failure = Some(failed.clone());
-                        binding.availability = DataAvailability::Unavailable;
-                    }
-                }
-            });
-            Ok(())
-        }
-    }
-}
-
-pub(super) fn member_indices(
+pub(super) fn member_indices<'a>(
     graph: &Graph,
-    members: &BTreeMap<ComponentId, ComponentGeneration>,
+    members: impl IntoIterator<Item = (&'a ComponentId, &'a ComponentGeneration)>,
 ) -> GraphResult<BTreeSet<usize>> {
     members
-        .iter()
+        .into_iter()
         .map(|(id, generation)| {
             graph
                 .ids
                 .get(id)
-                .filter(|index| graph.components[**index].generation == *generation)
+                .filter(|index| graph.components[**index].is_named_by(*generation))
                 .copied()
                 .ok_or(GraphError::StaleGeneration)
         })

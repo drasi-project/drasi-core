@@ -11,7 +11,7 @@ use crate::definition::{
 use crate::management::apply as requests;
 use crate::management::hosted::{self, HostChange};
 
-impl Driver {
+impl Basis {
     /// The whole proposed state of `change`: the current configuration
     /// without the components it removes, with the components it puts
     /// merged in (7.8) as the owner's own.
@@ -35,6 +35,7 @@ impl Driver {
         }
         let put = &change.put;
         for (key, written) in [
+            ("graph", put.graph.is_some()),
             ("instance", put.instance.is_some()),
             ("defaults", put.defaults.is_some()),
             ("parameters", !put.parameters.is_empty()),
@@ -209,7 +210,7 @@ impl Driver {
             crate::definition::ComponentEntry,
         )>,
     > {
-        let export = CompileContext::new(&self.factories, &self.instance_id)
+        let export = CompileContext::new(&self.component_types, &self.instance_id)
             .with_provider_registry(&self.temporary.providers);
         let named = |id: &ComponentId| {
             current
@@ -307,7 +308,7 @@ impl Driver {
         };
         let before = named(current);
         let mut result = proposed;
-        let registry = self.factories.clone();
+        let registry = self.component_types.clone();
         for owner in owners.iter().map(String::as_str) {
             let after = named(&result);
             // A component renamed with its `id` keeps its ID, and is read
@@ -320,13 +321,12 @@ impl Driver {
                     (new != name).then(|| (name.clone(), new.clone()))
                 })
                 .collect();
-            let names: BTreeSet<String> = before.values().cloned().collect();
             let export = CompileContext::new(&registry, &self.instance_id)
                 .with_provider_registry(&self.temporary.providers);
             let mut definition = crate::definition::export_owned(current, &export, owner);
             for section in RoleSection::ALL {
                 for entry in definition.section_mut(section).values_mut() {
-                    hosted::rewire(entry, &renamed, &names);
+                    hosted::rewire(entry, &renamed);
                 }
             }
             // The owner's components as they are, so that each entry keeps
@@ -347,6 +347,10 @@ impl Driver {
                             .components
                             .insert(id.clone(), record.clone());
                     }
+                    // What it reads now, so that an input keeps its port.
+                    let edges = current.topology.relationships.iter();
+                    let edges = edges.filter(|edge| &edge.definition.to.component == id);
+                    base.topology.relationships.extend(edges.cloned());
                 }
             }
             let compiled = {
@@ -357,10 +361,8 @@ impl Driver {
                     .map(|(name, value)| (name.clone(), value.clone()))
                     .collect();
                 let owners = hosted::reserved(&self.host_owners, current);
-                // A host's own definition supplies no application component.
-                let mut host = self.host_facts();
-                host.application_components.clear();
-                let context = CompileContext::new(&self.factories, &self.instance_id)
+                let host = self.host_facts();
+                let context = CompileContext::new(&self.component_types, &self.instance_id)
                     .with_provider_registry(&self.temporary.providers)
                     .with_parameters(&parameters)
                     .with_host_facts(&host)
@@ -373,34 +375,5 @@ impl Driver {
             result = requests::overlay(&result, compiled);
         }
         Ok(result)
-    }
-
-    /// The host-owned components of `proposed` the request recreates: those
-    /// whose inputs it changes while they are built and their factory binds
-    /// its own inputs. Until inputs can be rebound in place (CW-94), adding
-    /// or removing such an input recreates the component (4.7).
-    pub(super) fn host_recreations(
-        &self,
-        proposed: &DesiredInstance,
-        control: &GraphControl,
-    ) -> Vec<ComponentId> {
-        let publication = control.registry_snapshot();
-        hosted::owned(proposed)
-            .into_keys()
-            .filter(|id| {
-                self.current
-                    .desired
-                    .topology
-                    .components
-                    .iter()
-                    .find(|component| component.descriptor.id() == id)
-                    .is_some_and(|before| match &before.construction {
-                        ComponentConstruction::Factory(specification) => {
-                            self.rebinds_inputs(&publication, proposed, id, specification)
-                        }
-                        ComponentConstruction::External { .. } => false,
-                    })
-            })
-            .collect()
     }
 }

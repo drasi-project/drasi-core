@@ -1,0 +1,227 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Trading: what the app adds to the instance when a run starts: the eleven queries of the
+# tutorial, word for word (app/src/services/queries.ts of the example), and the reaction
+# that the browser reads.
+version: 1
+
+continuousModels:
+  watchlist-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (w:watchlist)-[:ON_WATCHLIST]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins:
+        - id: ON_WATCHLIST
+          keys: [{ label: watchlist, property: symbol }, { label: stocks, property: symbol }]
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  portfolio-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (p:portfolio)-[:OWNS_STOCK]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WITH p,
+             s.name AS name,
+             sp.price AS currentPrice,
+             toFloat(p.purchase_price) AS avgCost,
+             (sp.price * p.quantity) AS currentValue,
+             (toFloat(p.purchase_price) * p.quantity) AS costBasis,
+             ((sp.price - toFloat(p.purchase_price)) * p.quantity) AS profitLoss,
+             ((sp.price - toFloat(p.purchase_price)) / toFloat(p.purchase_price) * 100) AS profitLossPercent
+        RETURN p.id AS id,
+               p.symbol AS symbol,
+               p.quantity AS quantity,
+               avgCost AS purchasePrice,
+               name,
+               currentPrice,
+               currentValue,
+               costBasis,
+               profitLoss,
+               profitLossPercent
+      joins:
+        - id: OWNS_STOCK
+          keys: [{ label: portfolio, property: symbol }, { label: stocks, property: symbol }]
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  top-gainers-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.price > sp.previous_close
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins:
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  top-losers-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.price < sp.previous_close
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins:
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  high-volume-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.volume > 10000000
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.volume AS volume,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins:
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  price-ticker-query:
+    kind: drasi.continuous-model/query
+    inputs: [price-feed]
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+
+  sector-performance-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        RETURN s.sector AS sector,
+               count(s) AS stockCount,
+               avg((sp.price - sp.previous_close) / sp.previous_close * 100) AS avgChangePercent,
+               sum(sp.volume) AS totalVolume,
+               min(sp.price) AS minPrice,
+               max(sp.price) AS maxPrice
+      joins:
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  portfolio-summary-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (p:portfolio)-[:OWNS_STOCK]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WITH sum(sp.price * p.quantity) AS totalValue,
+             sum(toFloat(p.purchase_price) * p.quantity) AS totalCost,
+             count(p) AS positionCount
+        RETURN totalValue,
+               totalCost,
+               (totalValue - totalCost) AS totalProfitLoss,
+               CASE WHEN totalCost > 0
+                    THEN ((totalValue - totalCost) / totalCost * 100)
+                    ELSE 0
+               END AS totalProfitLossPercent,
+               positionCount
+      joins:
+        - id: OWNS_STOCK
+          keys: [{ label: portfolio, property: symbol }, { label: stocks, property: symbol }]
+        - id: HAS_PRICE
+          keys: [{ label: stocks, property: symbol }, { label: stock_prices, property: symbol }]
+
+  active-orders-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-broker, price-feed]
+    config:
+      query: |
+        MATCH (o:limit_orders)-[:ORDER_HAS_PRICE]->(sp:stock_prices)
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               sp.price AS currentPrice,
+               o.quantity AS quantity,
+               o.status AS status,
+               o.created_at AS createdAt,
+               o.expires_at AS expiresAt,
+               ((toFloat(o.target_price) - sp.price) / sp.price * 100) AS distancePercent
+      joins:
+        - id: ORDER_HAS_PRICE
+          keys: [{ label: limit_orders, property: symbol }, { label: stock_prices, property: symbol }]
+
+  stale-orders-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-broker]
+    config:
+      query: |
+        MATCH (o:limit_orders)
+        WHERE o.status = 'pending'
+          AND o.stale_duration IS NOT NULL
+          AND drasi.trueFor(o.status = 'pending', duration({seconds: o.stale_duration}))
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               o.quantity AS quantity,
+               o.created_at AS createdAt,
+               o.expires_at AS expiresAt,
+               'STALE' AS alertType,
+               'Order pending past halfway to expiry' AS alertMessage
+
+  expiring-orders-query:
+    kind: drasi.continuous-model/query
+    inputs: [postgres-broker]
+    config:
+      query: |
+        MATCH (o:limit_orders)
+        WHERE o.status = 'stale'
+          AND o.expire_duration IS NOT NULL
+          AND o.stale_duration IS NOT NULL
+          AND drasi.trueFor(o.status = 'stale', duration({seconds: o.expire_duration - o.stale_duration}))
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               o.quantity AS quantity,
+               o.expires_at AS expiresAt,
+               'EXPIRED' AS alertType,
+               'Order expired - time limit reached' AS alertMessage
+
+reactions:
+  sse-stream:
+    kind: drasi.reaction/results-view
+    inputs:
+      - watchlist-query
+      - portfolio-query
+      - top-gainers-query
+      - top-losers-query
+      - high-volume-query
+      - price-ticker-query
+      - sector-performance-query
+      - portfolio-summary-query
+      - active-orders-query
+      - stale-orders-query
+      - expiring-orders-query

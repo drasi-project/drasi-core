@@ -1,0 +1,14 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Getting Started, step 4: the log prints both queries.
+version: 1
+
+reactions:
+  log-reaction:
+    kind: test.reaction/scripted
+    config: { inputs: [messages, senders] }
+    inputs:
+      - { from: all-messages, toPort: messages }
+      - { from: hello-world-senders, toPort: senders }
+    bootstrap: none

@@ -12,44 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::{
-    config::{ComponentName, DrasiLibConfig, RuntimeConfig},
-    DrasiLib,
-};
 use std::sync::Arc;
 
-/// A bare initialized instance with the reference query factory and no
-/// components.
-pub(crate) async fn empty_core() -> Arc<DrasiLib> {
-    let config = RuntimeConfig::new(
-        DrasiLibConfig {
-            id: "test-instance".into(),
-            allow_external_component_ids: true,
-            ..Default::default()
-        },
-        Default::default(),
-    );
-    let mut core = DrasiLib::new_with_middleware(
-        Arc::new(config),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    );
-    core.register_query_factory(crate::graph::test_query_factory())
-        .expect("explicit reference factory");
-    core.initialize().await.expect("computation fixture");
-    Arc::new(core)
-}
+use crate::config::RuntimeConfig;
 
-/// Returns the running query with this name, as its [`crate::queries::Query`]
-/// contract, checking that it executes through the graph runtime.
-pub(crate) async fn query_instance(
-    core: &DrasiLib,
-    name: &ComponentName,
-) -> anyhow::Result<Arc<dyn crate::queries::Query>> {
-    let id = core.resolve_component_name(name, "continuousModel")?;
-    let query = core.graph_runtime.query_instance(&id).await?;
-    assert!(
-        query.as_any().is::<crate::graph::runtime::GraphQuery>(),
-        "queries must execute through the graph runtime"
-    );
-    Ok(query)
+/// The settings of an instance with this ID and no time limit of its own.
+pub(crate) fn settings(id: &str) -> Arc<RuntimeConfig> {
+    Arc::new(RuntimeConfig {
+        id: id.to_owned(),
+        allow_external_component_ids: false,
+        state_stores: Default::default(),
+        activation_timeout_ms: None,
+        startup_timeout_ms: None,
+        shutdown_timeout_ms: None,
+        construction_timeout_ms: None,
+        resource_construction_timeout_ms: None,
+        cleanup_timeout_ms: None,
+        retry_limit: None,
+        change_time_limit_ms: None,
+        graph_clock: None,
+        runs_a_logged_graph: false,
+    })
 }

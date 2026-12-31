@@ -25,14 +25,14 @@ use redis::{cmd, AsyncCommands};
 use crate::{
     session_state::BufferReadResult,
     storage_models::{StoredElement, StoredElementContainer, StoredElementMetadata},
-    ClearByPattern,
 };
 
 use super::GarnetElementIndex;
 
 /// Redis key structure (hash-tagged for cluster compatibility):
 ///
-/// archive:{<query_id>}:{source_id}:{element_id} -> [element (sorted by ts)]
+/// archive:{<storage_key>}:{element_ref} -> [element (sorted by ts)], with one element
+/// for each ts. The `element_ref` is the one of [`GarnetElementIndex`].
 #[async_trait]
 impl ElementArchiveIndex for GarnetElementIndex {
     async fn get_element_as_at(
@@ -139,7 +139,6 @@ impl ElementArchiveIndex for GarnetElementIndex {
         if !self.archive_enabled {
             return Err(IndexError::ArchiveNotEnabled);
         }
-        let mut con = self.connection.clone();
         let key = self.key_formatter.get_archive_key(element_ref);
 
         let from = range.from;
@@ -156,74 +155,7 @@ impl ElementArchiveIndex for GarnetElementIndex {
             }
         };
 
-        // Eager collection with buffer merge
-        let redis_results: Vec<(Vec<u8>, f64)> = con
-            .zrangebyscore_withscores::<String, u64, u64, Vec<(Vec<u8>, f64)>>(
-                key.clone(),
-                from_timestamp,
-                to,
-            )
-            .await
-            .map_err(crate::failure::redis)?;
-
-        // Extract buffer deltas in a sync block so guard is dropped before stream creation
-        let candidates = {
-            let guard = self.session_state.lock()?;
-            let buffer = guard.as_ref().ok_or_else(|| {
-                crate::failure::permanent(std::io::Error::other(
-                    "read operation requires an active session",
-                ))
-            })?;
-            let mut candidates: Vec<(Vec<u8>, f64)> = Vec::new();
-
-            match buffer.zset_get_deltas(&key) {
-                BufferReadResult::Found(deltas) => {
-                    if deltas.full_replace {
-                        // Key was DEL'd then re-added — only use buffer additions
-                        for (member, score) in &deltas.added {
-                            if *score >= from_timestamp as f64 && *score <= to as f64 {
-                                candidates.push((member.clone(), *score));
-                            }
-                        }
-                    } else {
-                        for (member, score) in redis_results {
-                            if !deltas.removed.contains(&member) {
-                                if let Some(&new_score) = deltas.added.get(&member) {
-                                    if new_score >= from_timestamp as f64 && new_score <= to as f64
-                                    {
-                                        candidates.push((member, new_score));
-                                    }
-                                } else {
-                                    candidates.push((member, score));
-                                }
-                            }
-                        }
-
-                        // Collect seen members for O(1) dedup
-                        let seen: HashSet<Vec<u8>> =
-                            candidates.iter().map(|(m, _)| m.clone()).collect();
-
-                        for (member, score) in &deltas.added {
-                            if *score >= from_timestamp as f64
-                                && *score <= to as f64
-                                && !seen.contains(member)
-                            {
-                                candidates.push((member.clone(), *score));
-                            }
-                        }
-                    }
-                }
-                BufferReadResult::KeyDeleted => {}
-                BufferReadResult::NotInBuffer => {
-                    candidates = redis_results;
-                }
-            }
-            candidates
-        }; // guard dropped here
-
-        // Sort by score ascending
-        let mut candidates = candidates;
-        candidates.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        let candidates = self.archived_between(&key, from_timestamp, to).await?;
 
         let mut elements = Vec::new();
         for (bytes, _) in candidates {
@@ -244,9 +176,8 @@ impl ElementArchiveIndex for GarnetElementIndex {
     }
 
     async fn clear(&self) -> Result<(), IndexError> {
-        self.connection
-            .clear(format!("archive:{{{}}}:*", self.storage_key))
-            .await
+        let prefix = format!("archive:{{{}}}:", self.storage_key);
+        self.session_state.clear(&prefix).await
     }
 }
 
@@ -264,11 +195,86 @@ impl GarnetElementIndex {
             .map_err(crate::failure::permanent)
     }
 
-    /// Stores an archived version of an element.
+    /// The archived versions with a time from `from` to `to`, as the open session has
+    /// left them, each with its time and the earliest first.
+    async fn archived_between(
+        &self,
+        key: &str,
+        from: ElementTimestamp,
+        to: ElementTimestamp,
+    ) -> Result<Vec<(Vec<u8>, f64)>, IndexError> {
+        let mut con = self.connection.clone();
+        let redis_results: Vec<(Vec<u8>, f64)> = con
+            .zrangebyscore_withscores::<&str, u64, u64, Vec<(Vec<u8>, f64)>>(key, from, to)
+            .await
+            .map_err(crate::failure::redis)?;
+
+        // Extract buffer deltas in a sync block so guard is dropped before stream creation
+        let candidates = {
+            let guard = self.session_state.lock()?;
+            let buffer = guard.as_ref().ok_or_else(|| {
+                crate::failure::permanent(std::io::Error::other(
+                    "read operation requires an active session",
+                ))
+            })?;
+            let mut candidates: Vec<(Vec<u8>, f64)> = Vec::new();
+
+            match buffer.zset_get_deltas(key) {
+                BufferReadResult::Found(deltas) => {
+                    if deltas.full_replace {
+                        // Key was DEL'd then re-added — only use buffer additions
+                        for (member, score) in &deltas.added {
+                            if *score >= from as f64 && *score <= to as f64 {
+                                candidates.push((member.clone(), *score));
+                            }
+                        }
+                    } else {
+                        for (member, score) in redis_results {
+                            if !deltas.removed.contains(&member) {
+                                if let Some(&new_score) = deltas.added.get(&member) {
+                                    if new_score >= from as f64 && new_score <= to as f64 {
+                                        candidates.push((member, new_score));
+                                    }
+                                } else {
+                                    candidates.push((member, score));
+                                }
+                            }
+                        }
+
+                        // Collect seen members for O(1) dedup
+                        let seen: HashSet<Vec<u8>> =
+                            candidates.iter().map(|(m, _)| m.clone()).collect();
+
+                        for (member, score) in &deltas.added {
+                            if *score >= from as f64
+                                && *score <= to as f64
+                                && !seen.contains(member)
+                            {
+                                candidates.push((member.clone(), *score));
+                            }
+                        }
+                    }
+                }
+                BufferReadResult::KeyDeleted => {}
+                BufferReadResult::NotInBuffer => {
+                    candidates = redis_results;
+                }
+            }
+            candidates
+        }; // guard dropped here
+
+        // Sort by score ascending
+        let mut candidates = candidates;
+        candidates.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(candidates)
+    }
+
+    /// Stores an archived version of an element, in the place of the one with the same
+    /// time.
     ///
     /// # Errors
     ///
-    /// Returns an error if the Redis write fails.
+    /// Returns an error if the archive cannot be read or no session is open.
     pub async fn insert_archive(
         &self,
         metadata: &StoredElementMetadata,
@@ -284,13 +290,14 @@ impl GarnetElementIndex {
             )));
         }
 
-        let mut guard = self.session_state.lock()?;
-        let buffer = guard.as_mut().ok_or_else(|| {
-            crate::failure::permanent(std::io::Error::other(
-                "write operation requires an active session",
-            ))
-        })?;
-        buffer.zset_add(key, element_bytes, metadata.effective_from as f64);
-        Ok(())
+        // The members of a sorted set are apart by their bytes, not by their score.
+        let time = metadata.effective_from;
+        let replaced = self.archived_between(&key, time, time).await?;
+        self.session_state.with_active_buffer_required(|buffer| {
+            for (version, _) in replaced {
+                buffer.zset_remove(key.clone(), version);
+            }
+            buffer.zset_add(key, element_bytes, time as f64);
+        })
     }
 }

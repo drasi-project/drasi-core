@@ -107,6 +107,29 @@ fn acquire(key: &str) -> Held {
     }
 }
 
+/// The directory at `key`, held exclusively, or `None` while its database is
+/// open. Waits as [`acquire`] does, and never shares the database.
+pub(crate) fn acquire_closed(key: &str) -> Option<Exclusive> {
+    let directories = directories();
+    let mut held = directories.held.lock_recover();
+    loop {
+        match held.get(key) {
+            Some(Directory::Open(open)) if open.strong_count() > 0 => return None,
+            Some(_) => {}
+            None => {
+                held.insert(key.to_owned(), Directory::Busy);
+                return Some(Exclusive {
+                    key: key.to_owned(),
+                });
+            }
+        }
+        held = directories
+            .changed
+            .wait(held)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
 enum Held {
     Open(Arc<IndexDb>),
     Exclusive(Exclusive),
@@ -114,13 +137,13 @@ enum Held {
 
 /// A directory held exclusively, released when dropped unless it was
 /// opened.
-struct Exclusive {
+pub(crate) struct Exclusive {
     key: String,
 }
 
 impl Exclusive {
     /// The directory opened as `db`: dropping it releases the directory.
-    fn open(&self, db: rocksdb::TransactionDB) -> IndexDb {
+    pub(crate) fn open(&self, db: rocksdb::TransactionDB) -> IndexDb {
         IndexDb {
             db,
             _opening: Opening {
@@ -130,7 +153,7 @@ impl Exclusive {
     }
 
     /// Shares `db`, opened by [`Self::open`], with later openings.
-    fn publish(self, db: &Arc<IndexDb>) {
+    pub(crate) fn publish(self, db: &Arc<IndexDb>) {
         directories()
             .held
             .lock_recover()
@@ -205,6 +228,17 @@ pub(crate) fn erase_database(
     Ok(())
 }
 
+/// The options of every database, apart from those of its column families.
+pub(crate) fn database_options(options: &RocksIndexOptions) -> rocksdb::Options {
+    let mut db_opts = rocksdb::Options::default();
+    db_opts.create_if_missing(true);
+    db_opts.create_missing_column_families(true);
+    db_opts.set_write_buffer_manager(options.memory_budget().write_buffer_manager());
+    db_opts.set_use_direct_reads(options.direct_io());
+    db_opts.set_use_direct_io_for_flush_and_compaction(options.direct_io());
+    db_opts
+}
+
 /// Opens a unified RocksDB database with all column families needed for a query.
 ///
 /// This creates a single `IndexDb` instance containing all
@@ -234,12 +268,7 @@ pub fn open_unified_db(
     let storage_key = scope.component_key(query_id);
 
     let block_cache = options.memory_budget().block_cache();
-    let mut db_opts = rocksdb::Options::default();
-    db_opts.create_if_missing(true);
-    db_opts.create_missing_column_families(true);
-    db_opts.set_write_buffer_manager(options.memory_budget().write_buffer_manager());
-    db_opts.set_use_direct_reads(options.direct_io());
-    db_opts.set_use_direct_io_for_flush_and_compaction(options.direct_io());
+    let db_opts = database_options(options);
 
     let directory = storage_directory(Path::new(path), &storage_key);
     let Some(db_path) = directory.to_str() else {
@@ -253,9 +282,9 @@ pub fn open_unified_db(
         crate::owners::record(Path::new(path), &hashed, scope, query_id)?;
     }
 
-    let mut cfs = element_index::element_cf_descriptors(options);
-    cfs.extend(result_index::result_cf_descriptors(options));
-    cfs.extend(future_queue::future_queue_cf_descriptors(options));
+    let mut cfs = element_index::element_cf_descriptors(options, 0);
+    cfs.extend(result_index::result_cf_descriptors(options, 0));
+    cfs.extend(future_queue::future_queue_cf_descriptors(options, 0));
     cfs.push(checkpoint::stream_state_cf_descriptor(options));
     cfs.push(outbox::outbox_cf_descriptor(options));
     cfs.push(live_results::live_results_cf_descriptor(options));

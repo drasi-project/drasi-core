@@ -62,7 +62,6 @@
 //! ```
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -189,17 +188,7 @@ pub struct LogMessage {
 }
 
 impl LogMessage {
-    /// Create a new log message with the current timestamp.
-    pub fn new(
-        level: LogLevel,
-        message: impl Into<String>,
-        component_id: ComponentId,
-        role: ComponentRole,
-    ) -> Self {
-        Self::with_instance(level, message, "", component_id, role)
-    }
-
-    /// Create a new log message with instance ID.
+    /// Create a new log message of an instance with the current timestamp.
     pub fn with_instance(
         level: LogLevel,
         message: impl Into<String>,
@@ -280,13 +269,6 @@ pub struct ComponentLogRegistry {
     /// Broadcast channel capacity
     channel_capacity: usize,
     capture: std::sync::OnceLock<std::sync::Weak<super::log_runtime::RuntimeInner>>,
-}
-
-/// One host-assigned destination and key, independent of plugin-supplied fields.
-#[derive(Debug, Clone)]
-pub struct ComponentLogBinding {
-    pub registry: Arc<ComponentLogRegistry>,
-    pub key: ComponentLogKey,
 }
 
 impl std::fmt::Debug for ComponentLogRegistry {
@@ -374,15 +356,6 @@ impl ComponentLogRegistry {
     ) -> super::LoggingResult<()> {
         self.capture.set(capture).map_err(|_| {
             super::LoggingError::Configuration("log registry already has a capture owner".into())
-        })
-    }
-
-    /// Conservative log-only forwarding limit for log records.
-    pub fn log_level(&self) -> Option<log::LevelFilter> {
-        self.capture.get().map(|capture| {
-            capture
-                .upgrade()
-                .map_or(log::LevelFilter::Off, |capture| capture.max_level())
         })
     }
 

@@ -1,0 +1,41 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Getting Started, step 8a: a definition with two mistakes. A buffer of no records is no
+# buffer, and the log has no IN port `message`.
+version: 1
+
+sources:
+  my-postgres:
+    kind: test.source/scripted
+    ports: { out: { buffer: 0 } }
+
+continuousModels:
+  all-messages:
+    kind: drasi.continuous-model/query
+    inputs: [my-postgres]
+    config:
+      language: gql
+      query: |
+        MATCH (m:Message)
+        RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+      result: { label: Message }
+
+  hello-world-senders:
+    kind: drasi.continuous-model/query
+    inputs: [all-messages]
+    config:
+      query: |
+        MATCH (m:Message)
+        WHERE m.Message = 'Hello World'
+        RETURN m.MessageId AS Id, m.From AS Sender
+      result: { label: HelloWorldSender }
+
+reactions:
+  log-reaction:
+    kind: test.reaction/scripted
+    config: { inputs: [messages, senders] }
+    inputs:
+      - { from: all-messages, toPort: message }
+      - { from: hello-world-senders, toPort: senders }
+    bootstrap: none

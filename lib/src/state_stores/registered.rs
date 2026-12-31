@@ -16,47 +16,25 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use drasi_core::graph::StateStore;
 
-use super::{StateStoreRef, StateStoreSpec};
-
-/// A query names a state store that is not registered on its instance.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "state store '{name}' is not registered on this instance; register it with \
-     DrasiLibBuilder::with_state_store(\"{name}\", ...)"
-)]
-pub struct UnknownStateStore {
-    pub name: String,
-}
-
-/// The state stores registered on an instance, by name, and the storage
-/// of queries that do not select one.
+/// The state stores registered on an instance, by name.
 #[derive(Clone, Default)]
 pub struct StateStores {
     providers: BTreeMap<String, Arc<dyn StateStore>>,
-    default: Option<StateStoreRef>,
 }
 
 impl std::fmt::Debug for StateStores {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StateStores")
             .field("providers", &self.providers.keys().collect::<Vec<_>>())
-            .field("default", &self.default)
             .finish()
     }
 }
 
 impl StateStores {
-    pub fn new(
-        providers: impl IntoIterator<Item = (String, Arc<dyn StateStore>)>,
-        default: Option<StateStoreRef>,
-    ) -> Result<Self, UnknownStateStore> {
-        let providers: BTreeMap<_, _> = providers.into_iter().collect();
-        if let Some(StateStoreRef::Named(name)) = &default {
-            if !providers.contains_key(name) {
-                return Err(UnknownStateStore { name: name.clone() });
-            }
+    pub fn new(providers: impl IntoIterator<Item = (String, Arc<dyn StateStore>)>) -> Self {
+        Self {
+            providers: providers.into_iter().collect(),
         }
-        Ok(Self { providers, default })
     }
 
     /// The distinct registered providers. A provider registered under several
@@ -73,49 +51,5 @@ impl StateStores {
                     .any(|earlier| Arc::ptr_eq(earlier, provider))
             })
             .map(|(_, (name, provider))| (name.as_str(), provider))
-    }
-
-    /// The registered provider a query uses, under its distinct name in
-    /// [`providers`](Self::providers), when it selects one.
-    pub fn selected(
-        &self,
-        requested: Option<&StateStoreRef>,
-    ) -> Option<(&str, &Arc<dyn StateStore>)> {
-        let StateStoreRef::Named(name) = requested.or(self.default.as_ref())? else {
-            return None;
-        };
-        let selected = self.providers.get(name)?;
-        self.providers()
-            .find(|(_, provider)| Arc::ptr_eq(provider, selected))
-    }
-
-    pub fn get(&self, name: &str) -> Option<&Arc<dyn StateStore>> {
-        self.providers.get(name)
-    }
-
-    /// The storage applied to queries with no `state_store`, if any.
-    pub fn default_backend(&self) -> Option<&StateStoreRef> {
-        self.default.as_ref()
-    }
-
-    /// The storage a query uses: its own selection, else the instance
-    /// default, else volatile memory. A named provider must be registered.
-    pub fn resolve(
-        &self,
-        requested: Option<&StateStoreRef>,
-    ) -> Result<StateStoreRef, UnknownStateStore> {
-        let backend =
-            requested
-                .or(self.default.as_ref())
-                .cloned()
-                .unwrap_or(StateStoreRef::Inline(StateStoreSpec::Memory {
-                    enable_archive: false,
-                }));
-        if let StateStoreRef::Named(name) = &backend {
-            if !self.providers.contains_key(name) {
-                return Err(UnknownStateStore { name: name.clone() });
-            }
-        }
-        Ok(backend)
     }
 }

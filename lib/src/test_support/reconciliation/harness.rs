@@ -3,11 +3,11 @@
 
 //! Applying a definition to a recorded instance and checking what the
 //! controller did: [`apply`] runs the apply until the instance settles,
-//! then checks the correspondence and the order of its steps
+//! then checks the effects and the order of its steps
 //! ([`super::checks`]) and that the instance converged on the new
 //! configuration ([`converged`]).
 
-use super::checks::{correspondence, ordering, Correspondence, Transition, Violation};
+use super::checks::{executed, ordering, MutationIntent, Transition, Violation};
 use super::{Recording, Step};
 use crate::definition::{ExportOptions, GraphDefinition, RoleSection};
 use crate::graph::{
@@ -16,6 +16,7 @@ use crate::graph::{
 use crate::management::{apply_change, ApplyOptions, DesiredInstance};
 use crate::DrasiLib;
 use drasi_contracts::configuration_change::ConfigurationChange;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// What one checked apply did.
@@ -25,8 +26,8 @@ pub struct Checked {
     pub change: ConfigurationChange,
     /// The steps the controller executed for it.
     pub steps: Vec<Step>,
-    /// The executed mutations and the internal ones among them.
-    pub correspondence: Correspondence,
+    /// The mutations the controller executed.
+    pub executed: BTreeSet<MutationIntent>,
     /// The ordering rules the steps break.
     pub violations: Vec<Violation>,
 }
@@ -45,16 +46,15 @@ impl std::fmt::Display for Refused {
 pub const SETTLE: Duration = Duration::from_secs(15);
 
 /// Applies `definition` to `core` with `options`, waits until the instance
-/// settles on the new revision, and checks the transition: the executed
-/// mutations correspond to the change's ([`correspondence`]), and the
-/// instance converged ([`converged`]); when `expected` is given, the export
+/// settles on the new revision, and checks the transition: each executed
+/// mutation left its effect ([`executed`]), and the instance converged ([`converged`]); when `expected` is given, the export
 /// of the new configuration is its normal form. The ordering violations are
 /// returned for the caller to judge.
 ///
 /// # Errors
 ///
-/// The apply's refusal (with the context [`Refused`]), a correspondence
-/// problem or a convergence failure.
+/// The apply's refusal (with the context [`Refused`]), a mutation
+/// without its effect or a convergence failure.
 pub async fn apply(
     core: &DrasiLib,
     recording: &Recording,
@@ -83,9 +83,9 @@ pub async fn apply(
         settled: &settled,
         steps: &steps,
     };
-    let found = correspondence(&transition).map_err(|problems| {
+    let found = executed(&transition).map_err(|problems| {
         anyhow::anyhow!(
-            "the executed mutations do not correspond to the change:\n  {}\nsteps: {steps:#?}\nchange: {}",
+            "executed mutations left no effect:\n  {}\nsteps: {steps:#?}\nchange: {}",
             problems.join("\n  "),
             serde_json::to_string(&outcome.change).unwrap_or_default()
         )
@@ -95,7 +95,7 @@ pub async fn apply(
     Ok(Checked {
         change: outcome.change,
         steps,
-        correspondence: found,
+        executed: found,
         violations,
     })
 }
@@ -129,7 +129,7 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                     .collect::<Vec<_>>(),
                 before.pending_directives
             );
-            let status = core.reconcile_desired_state().await?;
+            let status = super::super::reconcile(core).await?;
             let committed = core.configuration()?;
             let observed = core.graph_control()?.observed();
             let topology = &committed.desired.topology;
@@ -257,7 +257,11 @@ pub async fn converged(core: &DrasiLib, expected: Option<&GraphDefinition>) -> a
     );
     if let Some(expected) = expected {
         let mut export = core.export_definition(ExportOptions::default()).await?;
-        let mut normal = core.normalize_definition(expected.clone())?;
+        let mut normal = core
+            .preview(expected.clone())
+            .await?
+            .normal_form
+            .ok_or_else(|| anyhow::anyhow!("a whole definition has a normal form"))?;
         for (section, name, entry) in expected.components() {
             if let Some(id) = &entry.id {
                 let stored = committed
@@ -387,17 +391,6 @@ pub fn topology_differences(committed: &DesiredTopology, running: &DesiredTopolo
     right.sort_by(|a, b| a.definition.cmp(&b.definition));
     if left != right {
         differ(format!("relationships {left:?} != {right:?}"));
-    }
-    let sorted = |list: &[(crate::graph::ComponentId, crate::graph::ComponentId)]| {
-        let mut list = list.to_vec();
-        list.sort();
-        list
-    };
-    if sorted(&committed.subscriptions) != sorted(&running.subscriptions) {
-        differ("subscriptions".into());
-    }
-    if committed.readiness_required != running.readiness_required {
-        differ("readiness".into());
     }
     for spec in &committed.resources {
         let other = running

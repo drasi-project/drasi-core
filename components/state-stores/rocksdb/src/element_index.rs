@@ -30,13 +30,16 @@ use drasi_core::{
     models::{Element, ElementReference, QueryJoin, QueryJoinKey},
 };
 use prost::{bytes::BytesMut, Message};
-use rocksdb::{Cache, Options, SliceTransform, Transaction, TransactionDB};
+use rocksdb::{Cache, Options, SliceTransform};
 use tokio::task;
 
 use crate::storage_models::{
     StoredElement, StoredElementContainer, StoredElementReference, StoredValue,
 };
-use crate::{RocksDbSessionState, RocksIndexOptions};
+use crate::{
+    index_session::{ComponentRows, IndexSession},
+    RocksDbSessionState, RocksIndexOptions,
+};
 
 mod archive_index;
 
@@ -45,12 +48,15 @@ mod archive_index;
 /// Column families:
 ///
 /// ```text
-/// - elements [hash128(source_id, element_id)] -> StoredElement
-/// - slots    [hash128(source_id, element_id)] -> Slot BitSet
-/// - inbound  [hash128(in_source_id, in_element_id) + slot{u16} + hash128(source_id, element_id)] -> null       {18 byte prefix}
-/// - outbound [hash128(out_source_id, out_element_id) + slot{u16} + hash128(source_id, element_id)] -> null     {18 byte prefix}
-/// - partial  [hash128(join_label, field_value, node_label, property) + len(source_id) + source_id + element_id] -> null {16 byte prefix}
+/// - elements [hash128(len(source_id) + source_id + element_id)] -> StoredElement
+/// - slots    [hash128(len(source_id) + source_id + element_id)] -> Slot BitSet
+/// - inbound  [hash128(len(in_source_id) + in_source_id + in_element_id) + slot{u16} + hash128(len(source_id) + source_id + element_id)] -> null       {18 byte prefix}
+/// - outbound [hash128(len(out_source_id) + out_source_id + out_element_id) + slot{u16} + hash128(len(source_id) + source_id + element_id)] -> null     {18 byte prefix}
+/// - partial  [hash128(join_label, field_value, node_label, property) + len(source_id){u64} + source_id + element_id] -> null {16 byte prefix}
 /// ```
+///
+/// In the log of a graph the id of the component (16 bytes) comes before each key
+/// and before each prefix.
 pub struct RocksDbElementIndex {
     context: Arc<Context>,
 }
@@ -60,7 +66,7 @@ pub struct Context {
     db: Arc<IndexDb>,
     join_spec_by_label: RwLock<IndexJoinsByLabel>,
     options: RocksIndexOptions,
-    session_state: Arc<RocksDbSessionState>,
+    session_state: IndexSession,
 }
 
 const ELEMENTS_CF: &str = "elements";
@@ -77,6 +83,15 @@ impl RocksDbElementIndex {
         db: Arc<IndexDb>,
         options: RocksIndexOptions,
         session_state: Arc<RocksDbSessionState>,
+    ) -> Self {
+        Self::in_session(db, options, IndexSession::OwnDatabase(session_state))
+    }
+
+    /// Creates the index in the session of its component.
+    pub(crate) fn in_session(
+        db: Arc<IndexDb>,
+        options: RocksIndexOptions,
+        session_state: IndexSession,
     ) -> Self {
         RocksDbElementIndex {
             context: Arc::new(Context {
@@ -95,9 +110,9 @@ impl ElementIndex for RocksDbElementIndex {
         let context = self.context.clone();
         let rows = task::spawn_blocking(move || {
             let slots = crate::column_family(&context.db, SLOT_CF)?;
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let mut rows: Vec<Arc<Element>> = Vec::new();
-                for entry in txn.iterator_cf(&slots, rocksdb::IteratorMode::Start) {
+                for entry in txn.iterator_from_start(&slots) {
                     let (key, affinity) = entry.map_err(IndexError::other)?;
                     if BitSet::from_bytes(&affinity).contains(slot) {
                         let key: ReferenceHash = key
@@ -127,7 +142,7 @@ impl ElementIndex for RocksDbElementIndex {
         let element_key = hash_element_ref(element_ref);
         let context = self.context.clone();
         let task = task::spawn_blocking(move || {
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let stored = get_element_internal(context.clone(), &element_key, txn)?;
                 match stored {
                     Some(stored) => {
@@ -157,7 +172,7 @@ impl ElementIndex for RocksDbElementIndex {
         let task = task::spawn_blocking(move || {
             context
                 .session_state
-                .with_txn(|txn| set_element_internal(context.clone(), txn, stored, &slot_affinity))
+                .change(|txn| set_element_internal(context.clone(), txn, stored, &slot_affinity))
         });
 
         match task.await {
@@ -173,7 +188,7 @@ impl ElementIndex for RocksDbElementIndex {
         let task = task::spawn_blocking(move || {
             context
                 .session_state
-                .with_txn(|txn| delete_element_internal(context.clone(), txn, &element_key))
+                .change(|txn| delete_element_internal(context.clone(), txn, &element_key))
         });
 
         match task.await {
@@ -193,7 +208,7 @@ impl ElementIndex for RocksDbElementIndex {
         let task = task::spawn_blocking(move || {
             let slot_cf = crate::column_family(&context.db, SLOT_CF)?;
 
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let prev_slots = match txn.get_cf(&slot_cf, element_key) {
                     Ok(Some(prev_slots)) => BitSet::from_bytes(&prev_slots),
                     Ok(None) => return Ok(None),
@@ -234,7 +249,7 @@ impl ElementIndex for RocksDbElementIndex {
             let inbound_cf = crate::column_family(&context.db, INBOUND_CF)?;
             let prefix = encode_inout_prefix(&element_key, slot);
 
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let mut results: Vec<Result<Arc<Element>, IndexError>> = Vec::new();
                 for item in txn.prefix_iterator_cf(&inbound_cf, prefix) {
                     match item {
@@ -289,7 +304,7 @@ impl ElementIndex for RocksDbElementIndex {
             let outbound_cf = crate::column_family(&context.db, OUTBOUND_CF)?;
             let prefix = encode_inout_prefix(&element_key, slot);
 
-            context.session_state.with_txn(|txn| {
+            context.session_state.read(|txn| {
                 let mut results: Vec<Result<Arc<Element>, IndexError>> = Vec::new();
                 for item in txn.prefix_iterator_cf(&outbound_cf, prefix) {
                     match item {
@@ -333,9 +348,9 @@ impl ElementIndex for RocksDbElementIndex {
 
     async fn clear(&self) -> Result<(), IndexError> {
         let context = self.context.clone();
-        let require_session = context.session_state.has_active_session()?;
+        let require_session = context.session_state.clears_in_a_session()?;
         let task = task::spawn_blocking(move || {
-            context.session_state.clear_column_families(
+            context.session_state.clear(
                 &[ELEMENTS_CF, SLOT_CF, INBOUND_CF, OUTBOUND_CF, PARTIAL_CF],
                 require_session,
             )
@@ -359,15 +374,15 @@ impl ElementIndex for RocksDbElementIndex {
     }
 }
 
-pub(crate) fn get_partial_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_partial_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut partial_opts = crate::cf_options::base_cf_options(block_cache);
-    partial_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(16));
+    partial_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 16));
     partial_opts
 }
 
-pub(crate) fn get_inout_index_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_inout_index_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut inout_bound_opts = crate::cf_options::base_cf_options(block_cache);
-    inout_bound_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(18));
+    inout_bound_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 18));
     inout_bound_opts
 }
 
@@ -375,27 +390,37 @@ pub(crate) fn get_elements_cf_options(block_cache: &Cache) -> Options {
     crate::point_lookup::point_lookup_cf_options(block_cache)
 }
 
-/// Collects all column family descriptors needed by the element index.
+/// Collects all column family descriptors needed by the element index. `component` is
+/// the length of what comes before each key.
 pub(crate) fn element_cf_descriptors(
     options: &RocksIndexOptions,
+    component: usize,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {
     let block_cache = options.memory_budget().block_cache();
     let mut cfs = vec![
         crate::sizing::descriptor(ELEMENTS_CF, get_elements_cf_options(block_cache), options),
         crate::sizing::descriptor(SLOT_CF, get_elements_cf_options(block_cache), options),
-        crate::sizing::descriptor(INBOUND_CF, get_inout_index_cf_options(block_cache), options),
         crate::sizing::descriptor(
-            OUTBOUND_CF,
-            get_inout_index_cf_options(block_cache),
+            INBOUND_CF,
+            get_inout_index_cf_options(block_cache, component),
             options,
         ),
-        crate::sizing::descriptor(PARTIAL_CF, get_partial_cf_options(block_cache), options),
+        crate::sizing::descriptor(
+            OUTBOUND_CF,
+            get_inout_index_cf_options(block_cache, component),
+            options,
+        ),
+        crate::sizing::descriptor(
+            PARTIAL_CF,
+            get_partial_cf_options(block_cache, component),
+            options,
+        ),
     ];
 
     if options.archive_enabled() {
         cfs.push(crate::sizing::descriptor(
             archive_index::ARCHIVE_CF,
-            archive_index::get_archive_cf_options(block_cache),
+            archive_index::get_archive_cf_options(block_cache, component),
             options,
         ));
     }
@@ -406,7 +431,7 @@ pub(crate) fn element_cf_descriptors(
 fn get_element_internal(
     context: Arc<Context>,
     element_key: &ReferenceHash,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
 ) -> Result<Option<StoredElement>, IndexError> {
     let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
 
@@ -424,7 +449,7 @@ fn get_element_internal(
 
 fn delete_element_internal(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     element_key: &ReferenceHash,
 ) -> Result<(), IndexError> {
     let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
@@ -499,7 +524,7 @@ fn delete_element_internal(
 
 fn set_element_internal(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     element: StoredElement,
     slot_affinity: &Vec<usize>,
 ) -> Result<(), IndexError> {
@@ -538,6 +563,12 @@ fn set_element_internal(
             },
             buf.freeze(),
         )
+    };
+
+    let old_element = if has_join_label(&context, &element)? {
+        get_element_internal(context.clone(), &key_hash, txn)?
+    } else {
+        None
     };
 
     match txn.put_cf(&element_cf, key_hash, &encoded_element) {
@@ -590,7 +621,7 @@ fn set_element_internal(
         }
     }
 
-    update_source_joins(context.clone(), txn, &element)?;
+    update_source_joins(context.clone(), txn, old_element.as_ref(), &element)?;
 
     if context.options.archive_enabled() {
         archive_index::insert_archive(
@@ -605,9 +636,25 @@ fn set_element_internal(
     Ok(())
 }
 
+/// Whether the element is a node with a label that a join reads.
+fn has_join_label(context: &Context, element: &StoredElement) -> Result<bool, IndexError> {
+    let StoredElement::Node(node) = element else {
+        return Ok(false);
+    };
+    let join_spec_by_label = context
+        .join_spec_by_label
+        .read_checked("RocksDB join configuration")
+        .map_err(IndexError::other)?;
+    let mut labels = node.metadata.labels.iter();
+    Ok(labels.any(|label| join_spec_by_label.contains_key(label)))
+}
+
+/// Moves a node between the joins. `old_element` is what the session had before
+/// `new_element`: an earlier change of the same step counts.
 fn update_source_joins(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
+    old_element: Option<&StoredElement>,
     new_element: &StoredElement,
 ) -> Result<(), IndexError> {
     match new_element {
@@ -631,10 +678,7 @@ fn update_source_joins(
 
                         match n.properties.get(&qjk.property) {
                             Some(new_value) => {
-                                let old_element =
-                                    read_committed_element(&context, &n.metadata.reference)?;
-
-                                if let Some(StoredElement::Node(old)) = &old_element {
+                                if let Some(StoredElement::Node(old)) = old_element {
                                     if let Some(old_value) = old.properties.get(&qjk.property) {
                                         if old_value == new_value {
                                             continue;
@@ -663,7 +707,7 @@ fn update_source_joins(
 
                                 if did_insert {
                                     //remove old partial joins
-                                    if let Some(old_element) = &old_element {
+                                    if let Some(old_element) = old_element {
                                         if let StoredElement::Node(old) = old_element {
                                             if let Some(old_value) =
                                                 old.properties.get(&qjk.property)
@@ -728,9 +772,7 @@ fn update_source_joins(
                             None => {
                                 // The node no longer has the join property: leave the join
                                 // it had through its old value.
-                                if let Some(StoredElement::Node(old)) =
-                                    read_committed_element(&context, &n.metadata.reference)?
-                                {
+                                if let Some(StoredElement::Node(old)) = old_element {
                                     if let Some(old_value) = old.properties.get(&qjk.property) {
                                         delete_source_join(
                                             context.clone(),
@@ -754,35 +796,9 @@ fn update_source_joins(
     Ok(())
 }
 
-/// Reads an element from the committed DB, bypassing the session transaction.
-///
-/// `update_source_joins` compares against the old element state; the new element
-/// is already written to the transaction, so a read through the transaction would
-/// return the new value.
-fn read_committed_element(
-    context: &Context,
-    reference: &StoredElementReference,
-) -> Result<Option<StoredElement>, IndexError> {
-    let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
-    match context
-        .db
-        .get_cf(&element_cf, hash_stored_element_ref(reference))
-    {
-        Ok(Some(data)) => match StoredElementContainer::decode(data.as_slice()) {
-            Ok(container) => match container.element {
-                Some(element) => Ok(Some(element)),
-                None => Err(IndexError::CorruptedData),
-            },
-            Err(e) => Err(IndexError::other(e)),
-        },
-        Ok(None) => Ok(None),
-        Err(e) => Err(IndexError::other(e)),
-    }
-}
-
 fn delete_source_joins(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     old_element: &StoredElement,
 ) -> Result<(), IndexError> {
     match old_element {
@@ -827,7 +843,7 @@ fn delete_source_joins(
 
 fn delete_source_join(
     context: Arc<Context>,
-    txn: &Transaction<'_, TransactionDB>,
+    txn: &ComponentRows<'_>,
     old_element: &StoredElementReference,
     query_join: &QueryJoin,
     join_key: &QueryJoinKey,
@@ -887,25 +903,20 @@ fn delete_source_join(
 pub type ReferenceHash = [u8; 16];
 
 fn hash_element_ref(element_ref: &ElementReference) -> ReferenceHash {
-    let bytes = element_ref
-        .namespace
-        .as_bytes()
-        .iter()
-        .chain(element_ref.element_id.as_bytes())
-        .copied()
-        .collect::<Vec<u8>>();
-
-    fastmurmur3::hash(bytes.as_slice()).to_be_bytes()
+    hash_identity(&element_ref.namespace, &element_ref.element_id)
 }
 
 fn hash_stored_element_ref(element_ref: &StoredElementReference) -> ReferenceHash {
-    let bytes = element_ref
-        .source_id
-        .as_bytes()
-        .iter()
-        .chain(element_ref.element_id.as_bytes())
-        .copied()
-        .collect::<Vec<u8>>();
+    hash_identity(&element_ref.source_id, &element_ref.element_id)
+}
+
+/// The length of the first part comes before it, so that two identities never have the
+/// same bytes.
+fn hash_identity(source_id: &str, element_id: &str) -> ReferenceHash {
+    let mut bytes = Vec::with_capacity(8 + source_id.len() + element_id.len());
+    bytes.extend_from_slice(&(source_id.len() as u64).to_be_bytes());
+    bytes.extend_from_slice(source_id.as_bytes());
+    bytes.extend_from_slice(element_id.as_bytes());
 
     fastmurmur3::hash(bytes.as_slice()).to_be_bytes()
 }
@@ -960,30 +971,24 @@ fn encode_partial_join_prefix(
 
 fn encode_partial_join_key(prefix: &[u8; 16], element_ref: &StoredElementReference) -> Vec<u8> {
     let source_id = element_ref.source_id.as_bytes();
-    let source_id_size = source_id.len() as u8;
     let mut data = Vec::with_capacity(64);
     data.extend_from_slice(prefix);
-    data.push(source_id_size);
+    data.extend_from_slice(&(source_id.len() as u64).to_be_bytes());
     data.extend_from_slice(source_id);
     data.extend_from_slice(element_ref.element_id.as_bytes());
     data
 }
 
 fn decode_partial_join_key(key: &[u8]) -> Result<StoredElementReference, IndexError> {
-    if key.len() < 17 {
-        return Err(IndexError::CorruptedData);
-    }
-    let source_id_size = key[16];
-    let source_id = match String::from_utf8(key[17..(17 + source_id_size as usize)].to_vec()) {
-        Ok(s) => s,
-        Err(_) => return Err(IndexError::CorruptedData),
-    };
-    let element_id = match String::from_utf8(key[(17 + source_id_size as usize)..].to_vec()) {
-        Ok(s) => s,
-        Err(_) => return Err(IndexError::CorruptedData),
-    };
+    let parts = key.get(16..).and_then(|rest| {
+        let (length, rest) = rest.split_first_chunk::<8>()?;
+        rest.split_at_checked(usize::try_from(u64::from_be_bytes(*length)).ok()?)
+    });
+    let (source_id, element_id) = parts.ok_or(IndexError::CorruptedData)?;
+    let text =
+        |bytes: &[u8]| String::from_utf8(bytes.to_vec()).map_err(|_| IndexError::CorruptedData);
     Ok(StoredElementReference {
-        source_id,
-        element_id,
+        source_id: text(source_id)?,
+        element_id: text(element_id)?,
     })
 }

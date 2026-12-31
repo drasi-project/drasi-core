@@ -7,35 +7,15 @@ use serde::{Deserialize, Serialize};
 /// Typed in-process pipe errors; provider errors retain their source chain.
 #[derive(Debug, thiserror::Error)]
 pub enum PipeError {
-    /// The capacity is zero or too large.
-    #[error("bounded pipe capacity is outside the supported nonzero range")]
-    InvalidCapacity,
     /// An envelope broke its contract.
     #[error(transparent)]
     Contract(#[from] ContractError),
     /// The pipe is closed.
     #[error("pipe is closed")]
     Closed,
-    /// The pipe's receiver was already taken.
-    #[error("pipe receiver has already been taken")]
-    ReceiverTaken,
-    #[error("broadcast receiver lagged by {skipped} envelopes")]
-    /// A broadcast receiver fell behind and missed envelopes.
-    Lagged {
-        /// The number of envelopes missed.
-        skipped: u64,
-    },
     /// The pipe's retained capacity is exhausted.
     #[error("retained pipe capacity is exhausted")]
     CapacityExhausted,
-    #[error("retained position {requested} is unavailable; oldest retained position is {oldest}")]
-    /// The requested retained position is no longer available.
-    PositionUnavailable {
-        /// The requested position.
-        requested: u64,
-        /// The oldest retained position.
-        oldest: u64,
-    },
     /// Whether durable storage accepted the envelope is unknown.
     #[error("durable acceptance could not be determined: {source}")]
     AcceptanceUnknown {

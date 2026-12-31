@@ -52,7 +52,10 @@ Each rule has a mark:
 6. **Decided.** Every change of the graph arrives as a definition: the
    whole graph, or a part of it with entries to add, update and remove.
    Start, stop and retry of one component are operations. They are not
-   changes, they get no revision, and they are not stored.
+   changes, they get no revision, and they are not stored. After a failed
+   creation a start is refused, and the retry is the request. An operation
+   that asks for what is already so is answered with success and changes
+   nothing. (2026-12-31)
 7. **Today.** DrasiLib checks a definition before it stores anything. A
    definition with a fault is refused whole, with every fault and its place.
    Nothing is stored and no revision is used.
@@ -94,7 +97,8 @@ Each rule has a mark:
 17. **Decided.** A component that cannot reach the accepted configuration
     is in error. This includes a component that refuses an update. It shows
     a failed state with the cause, and the rest of the graph goes on. (Rule
-    50 is the one case where the component keeps running.) The
+    50 is the one case where the component keeps running.) A component at
+    rest, Stopped or Blocked, goes to Failed directly, with no hook. The
     object that did not take the update still has the old configuration, so
     the graph does not start it again. The way out is a new definition for
     that component, a replacement, or a removal. The failed update does not
@@ -115,7 +119,9 @@ Each rule has a mark:
     previous configuration is put back. The components are not promised to
     be as they were: a component can end failed or stopped, because data and
     outside systems have moved on. A change that `email` has already sent is
-    not taken back.
+    not taken back. A component that could not be built before the change is
+    as it was: its creation is still failed, and a retry is the way out.
+    (2026-12-31)
 22. **New, agreed.** Putting the configuration back is a new revision
     with its own journal entry, which says that it reverses the entry before
     it. The journal then shows both. Journal entries cannot be changed
@@ -179,7 +185,8 @@ Each rule has a mark:
     object that a switch replaced is kept, also when a failure had damaged
     it. If the change goes back, the damaged object is the object of the
     component again, and the component is Failed as it was before the
-    change. The object is never started again: a start request replaces
+    change. It goes there directly from Stopped or Blocked, with no hook.
+    The object is never started again: a start request replaces
     it, as before the change.
 61. **Decided (2026-12-29).** A component has a standard method through
     which it is asked what gets lost by a planned change. If the component

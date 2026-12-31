@@ -12,29 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod continuous_model;
-mod input;
-mod recovery;
 pub(crate) mod runtime;
 pub(crate) mod schema;
-pub use continuous_model::{
-    AssignedContinuousModelConfig, ContinuousModelConfig, ContinuousModelEntry,
-    ContinuousModelRuntime,
-};
-pub use input::QueryInputConfig;
-pub use recovery::RecoveryPolicy;
+
+pub(crate) use runtime::is_time_limit;
+pub use runtime::RuntimeConfig;
+pub use schema::{ComponentId, ComponentName, QueryJoinConfig, QueryJoinKeyConfig};
 
 #[cfg(test)]
 mod tests;
-
-// Re-export runtime types
-pub use runtime::RuntimeConfig;
-
-// Re-export schema types
-pub use schema::{
-    AssignedQueryConfig, ComponentId, ComponentName, ComponentReference, DrasiLibConfig,
-    QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage, QueryResultConfig,
-    QuerySettings, ResolvedQueryConfig,
-};
-
-// Re-export snapshot types

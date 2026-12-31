@@ -203,8 +203,12 @@ impl ResourceTasks {
                 let result = tokio::time::timeout(timeout, job.wait())
                     .await
                     .map_err(|_| {
-                        job.identity
-                            .error(crate::workers::WorkerCleanupError::TimedOut { timeout }.into())
+                        job.identity.error(
+                            drasi_contracts::runtime::workers::WorkerCleanupError::TimedOut {
+                                timeout,
+                            }
+                            .into(),
+                        )
                     });
                 (job, result.and_then(|result| result))
             })
@@ -400,9 +404,6 @@ pub(super) fn construct(
 }
 
 pub(super) fn advance_construction(graph: &Graph) -> GraphResult<()> {
-    if graph.retirement_active() {
-        return Ok(());
-    }
     let observed = graph.observed();
     for (id, constructor) in &graph.resource_constructors {
         if graph.resource_handles.contains_key(id)

@@ -1,737 +1,253 @@
 // Copyright 2026 The Drasi Authors.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// Licensed under the Apache License, Version 2.0.
 
-#![cfg(test)]
+//! From a definition to objects: what is refused before an object is built, and what is
+//! built before a component starts.
 
-use crate::support as fixture_support;
-use fixture_support::FixtureGraphBuilderExt as _;
-
-use crate::support::graph_fixtures as graph_support;
-
-use std::{
-    collections::BTreeMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+use crate::support::query::Plugins;
+use crate::support::HostAccess as _;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
 };
 
-use async_trait::async_trait;
-use drasi_lib::graph::*;
-use graph_support::*;
+use drasi_contracts::contract::{prelude::*, ComponentObject, Secret};
+use drasi_lib::{error::DrasiError, graph::LifecycleState, DrasiLib};
+use drasi_scripted_components::{Hook, Scripts, With};
+use tokio::sync::Notify;
 
-struct SourceFactory {
-    descriptor: FactoryDescriptor,
-    creates: Arc<AtomicUsize>,
-    fail: bool,
-}
+use crate::support::{
+    definition::host_resources,
+    scripted_instance::{builder, hooks, in_time, settle, state, yaml, DEFINITION, STARTED},
+    wait_status,
+};
 
-fn implementation() -> ImplementationIdentity {
-    ImplementationIdentity::try_new("test.source/source", "1").expect("implementation")
-}
-
-fn specification(id: &drasi_core_types::ComponentId) -> ComponentSpecification {
-    ComponentSpecification {
-        descriptor: descriptor(id, &[], &["out"]),
-        role: ComponentRole::Source,
-        completion: None,
-        implementation: implementation(),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::new(),
-    }
-}
-
-fn factory(fail: bool, creates: Arc<AtomicUsize>) -> Arc<SourceFactory> {
-    Arc::new(SourceFactory {
-        descriptor: FactoryDescriptor {
-            implementation: implementation(),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: ConfigurationSchema::default(),
-            dependencies: BTreeMap::new(),
-        },
-        creates,
-        fail,
-    })
-}
-
-#[async_trait]
-impl ComponentFactory for SourceFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        self.creates.fetch_add(1, Ordering::SeqCst);
-        if self.fail {
-            return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                "invalid external component definition"
-            )));
-        }
-        if self
-            .descriptor
-            .configuration
-            .fields
-            .contains_key("credential")
-        {
-            assert_eq!(
-                context.configuration().get("credential"),
-                Some(&serde_json::json!("resolved-private-value"))
-            );
-        }
-        Ok(ConstructedComponent::source(Box::new(FiniteSource::new(
-            context.component_id.clone(),
-            vec![output(root(&context.component_id, "deployed-source", 1, &[3]))],
-        ))))
-    }
-}
-
-fn graph_builder(spec: ComponentSpecification, factory: Arc<dyn ComponentFactory>) -> GraphBuilder {
-    let id = spec.descriptor.id().clone();
-    let name = fixture_support::component_name();
-    Graph::builder("declarative")
-        .component(name, spec, factory)
-        .fixture_reaction(Box::new(CollectReaction::new(
-            drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-            "reaction",
-            &["in"],
-            Received::default(),
-        )))
-        .bind_stream(endpoint(&id, "out"), stream("deployed-source"))
-        .connect(
-            edge(
-                &id,
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID"),
-            ),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-}
-
-#[test]
-fn entire_definition_preflight_happens_before_any_factory_call() {
-    for fault in [
-        "version",
-        "role",
-        "schema",
-        "unknown-field",
-        "factory",
-        "plugin",
-        "resource-role",
-        "resource-type",
-        "secret-literal",
+/// The definition is checked as a whole: one fault in `orders`, and no object of the
+/// definition is built.
+#[tokio::test]
+async fn entire_definition_preflight_happens_before_any_build() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = builder(&scripts, "version: 1").build().await?;
+    core.start().await?;
+    let revision = core.configuration()?.revision;
+    let orders = "orders: { kind: test.source/scripted";
+    for (fault, entry, location) in [
+        (
+            "version",
+            "orders: { kind: test.source/scripted, version: '2'",
+            "sources.orders",
+        ),
+        (
+            "role",
+            "orders: { kind: test.reaction/scripted",
+            "sources.orders.kind",
+        ),
+        (
+            "unknown-field",
+            "orders: { kind: test.source/scripted, config: { unknown: 1 }",
+            "sources.orders.config.unknown",
+        ),
+        (
+            "component-type",
+            "orders: { kind: test.source/missing",
+            "sources.orders.kind",
+        ),
+        (
+            "resource-role",
+            "orders: { kind: test.source/scripted, identity: vault",
+            "sources.orders.identity",
+        ),
+        (
+            "secret-literal",
+            "orders: { kind: test.source/scripted, config: { password: must-not-be-seen }",
+            "sources.orders.config.password",
+        ),
     ] {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let mut factory = factory(false, calls.clone());
-        let mut spec = specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        );
-        match fault {
-            "version" => spec.configuration_version = 2,
-            "role" => spec.role = ComponentRole::Reaction,
-            "schema" => {
-                spec.descriptor = ComponentDescriptor::try_new(
-                    component(77),
-                    vec![PortDescriptor::new(
-                        port("out"),
-                        PortDirection::Output,
-                        named_schema("other"),
-                        PipeRequirements::default(),
-                    )],
-                )
-                .expect("descriptor")
-            }
-            "unknown-field" => {
-                spec.configuration.insert(
-                    Arc::from("unknown"),
-                    ConfigurationValue::Literal(serde_json::json!(1)),
+        let vault = "secretStores: { vault: { kind: drasi.secret-store/application } }";
+        let text = DEFINITION.replace(orders, entry) + vault;
+        match core.apply(yaml(&text)?).await {
+            Err(DrasiError::Refused(faults)) => {
+                let at: Vec<_> = faults.issues.iter().map(|issue| &issue.location).collect();
+                assert!(
+                    at.iter().any(|at| at.starts_with(location)),
+                    "{fault}: {at:?}"
+                );
+                assert!(
+                    !format!("{faults:?}").contains("must-not-be-seen"),
+                    "{fault}"
                 );
             }
-            "factory" => {
-                spec.implementation =
-                    ImplementationIdentity::try_new("test.state-store/missing", "1")
-                        .expect("identity")
-            }
-            "plugin" => {
-                spec.implementation.plugin = Some(PluginIdentity {
-                    id: Arc::from("plugin"),
-                    version: Arc::from("2"),
-                })
-            }
-            "resource-role" | "resource-type" => {
-                Arc::get_mut(&mut factory)
-                    .expect("unique factory")
-                    .descriptor
-                    .dependencies
-                    .insert(
-                        Arc::from("state"),
-                        ResourceRequirement::exactly_one::<usize>(ResourcePurpose::State),
-                    );
-                spec.dependencies.insert(
-                    Arc::from("state"),
-                    vec![ResourceId::try_new("test.state-store/missing").expect("resource id")],
-                );
-            }
-            "secret-literal" => {
-                Arc::get_mut(&mut factory)
-                    .expect("unique factory")
-                    .descriptor
-                    .configuration
-                    .fields
-                    .insert(
-                        Arc::from("credential"),
-                        ConfigurationField {
-                            constraint: None,
-                            value_type: ConfigurationType::String,
-                            required: true,
-                            secret: true,
-                        },
-                    );
-                spec.configuration.insert(
-                    Arc::from("credential"),
-                    ConfigurationValue::Literal(serde_json::json!("must-not-be-in-desired")),
-                );
-            }
-            _ => unreachable!(),
+            other => anyhow::bail!("{fault}: {other:?}"),
         }
-        let mut builder = graph_builder(spec, factory);
-        if matches!(fault, "resource-role" | "resource-type") {
-            let id = ResourceId::try_new("test.state-store/missing").expect("resource id");
-            builder = builder
-                .declare_resource(ResourceSpecification {
-                    id: id.clone(),
-                    purpose: if fault == "resource-role" {
-                        ResourcePurpose::SecretStore
-                    } else {
-                        ResourcePurpose::State
-                    },
-                    ownership: ResourceOwnership::Borrowed,
-                    binding: Arc::from("incorrect-state"),
-                })
-                .expect("resource declaration");
-            if fault == "resource-type" {
-                builder = builder
-                    .provide_resource(
-                        id,
-                        ResourceHandle::new(ResourcePurpose::State, Arc::new("not a usize")),
-                    )
-                    .expect("resource binding");
-            }
-        }
-        assert!(builder.build().is_err(), "{fault}");
-        assert_eq!(calls.load(Ordering::SeqCst), 0, "{fault}");
+        assert!(scripts.calls().is_empty(), "{fault}");
+        assert_eq!(core.configuration()?.revision, revision, "{fault}");
     }
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn missing_resource_waits_without_calling_the_factory() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut factory = factory(false, calls.clone());
-    Arc::get_mut(&mut factory)
-        .expect("unique factory")
-        .descriptor
-        .dependencies
-        .insert(
-            Arc::from("state"),
-            ResourceRequirement::exactly_one::<usize>(ResourcePurpose::State),
-        );
-    let resource = ResourceId::try_new("later-state").expect("resource id");
-    let mut spec = specification(
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
+async fn valid_specs_are_constructed_and_bound_before_activation() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let orders = scripts.script("orders");
+    let core = builder(&scripts, DEFINITION).build().await?;
+    settle(&core).await?;
+    let built = [Hook::Build, Hook::Initialize];
+    for name in ["orders", "big-orders", "email"] {
+        assert_eq!(state(&core, name).await?, LifecycleState::Stopped, "{name}");
+        assert_eq!(hooks(&scripts.script(name)), built, "{name}");
+    }
+    let graph = core.graph().await?;
+    let mut read = graph.connections.iter().filter(|it| it.from == "orders");
+    assert_eq!(read.next().map(|it| it.to.as_str()), Some("big-orders"));
+    assert_eq!(read.next(), None);
+    core.start().await?;
+    settle(&core).await?;
+    for name in ["orders", "big-orders", "email"] {
+        wait_status(&core, name, LifecycleState::Running).await;
+    }
+    assert_eq!(hooks(&orders)[..3], STARTED);
+    assert_eq!(orders.count(Hook::Build), 1);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_creation_retains_desired_spec_and_independent_instances() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let bad = scripts.script("orders");
+    let good = scripts.script("good");
+    bad.fail_next(
+        Hook::Build,
+        Error::permanent("invalid external component definition"),
     );
-    spec.dependencies
-        .insert(Arc::from("state"), vec![resource.clone()]);
-    let mut graph = graph_builder(spec, factory)
-        .build()
-        .expect("missing resources are valid deferred declarations");
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let run = graph.run().expect("controller");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        let deployment = control.deployment_report().await.expect("deployment");
-        assert!(matches!(
-            deployment.components[&component(77)],
-            CreationOutcome::Blocked { .. }
-        ));
-        let observed = control.observed();
-        let source = &observed.components[&component(77)];
-        assert!(source.failure.is_none());
-        assert!(source.waiting_for.contains(&DependencyWait::Resource {
-            id: resource.clone()
-        }));
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.expect("cleanup");
-}
-
-#[tokio::test]
-async fn valid_specs_are_constructed_and_bound_before_activation() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut graph = graph_builder(
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        ),
-        factory(false, calls.clone()),
+    let text = DEFINITION.replace(
+        "sources:",
+        "sources:\n  good: { kind: test.source/scripted }",
     )
-    .build()
-    .expect("valid graph");
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        graph.observed().components[&component(77)].realization,
-        RealizationState::Pending
+        + "  good-reaction: { kind: test.reaction/scripted, bootstrap: none, inputs: [good] }\n";
+    let core = builder(&scripts, &text).build().await?;
+    let started = core.start().await;
+    assert!(started.is_err(), "a start that is not whole says so");
+    settle(&core).await?;
+    let info = core.component("orders").await?;
+    assert_eq!(info.state, LifecycleState::CreationFailed);
+    let failure = format!("{:?}", info.failure.expect("the failure"));
+    assert!(
+        failure.contains("invalid external component definition"),
+        "{failure}"
     );
-    let run = graph.run().expect("controller");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        let deployed = control.deployment_report().await.expect("deployment");
-        assert_eq!(deployed.summary, OperationSummary::Completed);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(matches!(
-            deployed.components[&component(77)],
-            CreationOutcome::Created
-        ));
-        assert_eq!(
-            control.observed().components[&component(77)].lifecycle,
-            ComponentLifecycle::Stopped
-        );
-        assert_eq!(
-            control.observed().relationships[&edge(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID"),
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID")
-            )]
-                .binding,
-            BindingState::Bound
-        );
-        let startup = control
-            .start_components(GraphRevision(1), GraphSelection::All)
-            .await
-            .expect("start");
-        assert_eq!(startup.summary, OperationSummary::Completed);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
+    // What its producer does changes nothing in it (P4).
+    for name in ["big-orders", "email", "good", "good-reaction"] {
+        wait_status(&core, name, LifecycleState::Running).await;
+    }
+    let desired = core.configuration()?.desired.topology;
+    assert_eq!(desired.components.len(), 5);
+    assert_eq!(hooks(&bad), [Hook::Build]);
+    assert_eq!(good.count(Hook::Build), 1);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }
 
 #[tokio::test]
-async fn failed_creation_retains_desired_spec_and_independent_instances() {
-    let bad_calls = Arc::new(AtomicUsize::new(0));
-    let good_calls = Arc::new(AtomicUsize::new(0));
-    let received = Received::default();
-    let mut graph = graph_builder(
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c5")
-                .expect("fixture UUID"),
-        ),
-        factory(true, bad_calls.clone()),
-    )
-    .component(
-        ComponentName::try_new("good").expect("fixture name"),
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")
-                .expect("fixture UUID"),
-        ),
-        factory(false, good_calls.clone()),
-    )
-    .fixture_reaction(Box::new(CollectReaction::new(
-        drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000002d7")
-            .expect("fixture UUID"),
-        "good-reaction",
-        &["in"],
-        received.clone(),
-    )))
-    .bind_stream(
-        endpoint(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")
-                .expect("fixture UUID"),
-            "out",
-        ),
-        stream("good"),
-    )
-    .connect(
-        edge(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")
-                .expect("fixture UUID"),
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002d7")
-                .expect("fixture UUID"),
-        ),
-        Box::new(BoundedPipeConfig { capacity: 1 }),
-    )
-    .build()
-    .expect("valid declarations");
-    let run = graph.run().expect("controller");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        let deployed = control
-            .deployment_report()
-            .await
-            .expect("deployment results");
-        let CreationOutcome::CreationFailed(failure) = &deployed.components[&component(453)] else {
-            panic!("explicit failure");
-        };
-        assert_eq!(failure.disposition, FailureDisposition::Terminal);
-        assert!(matches!(
-            deployed.components[&component(101)],
-            CreationOutcome::Blocked { .. }
-        ));
-        assert!(matches!(
-            deployed.components[&component(463)],
-            CreationOutcome::Created
-        ));
-        assert_eq!(control.desired_snapshot().specifications.len(), 2);
-        let started = control
-            .start_components(GraphRevision(1), GraphSelection::All)
-            .await
-            .expect("partial startup");
-        assert!(matches!(
-            started.components[&component(453)],
-            StartOutcome::NotCreated
-        ));
-        assert!(matches!(
-            started.components[&component(463)],
-            StartOutcome::Started
-        ));
-        assert_eq!(bad_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(good_calls.load(Ordering::SeqCst), 1);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    assert_eq!(graph.snapshot().specifications.len(), 2);
-}
-
-struct Resolver;
-
-#[async_trait]
-impl ConfigurationResolver for Resolver {
-    fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
-        if key == "credential" {
-            Ok(())
-        } else {
-            anyhow::bail!("unknown secret reference")
-        }
-    }
-
-    async fn resolve(&self, _: &str) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::json!("resolved-private-value"))
-    }
-}
-
-#[tokio::test]
-async fn secret_resolution_is_runtime_only_and_missing_resource_stays_visible() {
+async fn secret_resolution_is_runtime_only_and_missing_resource_stays_visible() -> anyhow::Result<()>
+{
+    const RESOLVED: &str = "resolved-private-value";
     for supplied in [false, true] {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let mut factory = factory(false, calls.clone());
-        Arc::get_mut(&mut factory)
-            .expect("unique factory")
-            .descriptor
-            .configuration
-            .fields
-            .insert(
-                Arc::from("credential"),
-                ConfigurationField {
-                    constraint: None,
-                    value_type: ConfigurationType::String,
-                    required: true,
-                    secret: true,
-                },
-            );
-        let id = ResourceId::try_new("secrets").expect("resource");
-        let mut spec = specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        );
-        spec.configuration.insert(
-            Arc::from("credential"),
-            ConfigurationValue::Reference {
-                resource: id.clone(),
-                key: Arc::from("credential"),
-                secret: true,
-            },
-        );
-        let mut builder = graph_builder(spec, factory)
-            .declare_resource(ResourceSpecification {
-                id: id.clone(),
-                purpose: ResourcePurpose::SecretStore,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from("external-secret-store"),
-            })
-            .expect("declare resource");
+        let scripts = Scripts::new();
+        let orders = scripts.script("orders");
+        let mut resources = host_resources();
         if supplied {
-            builder = builder
-                .provide_resource(
-                    id.clone(),
-                    ResourceHandle::new(
-                        ResourcePurpose::SecretStore,
-                        Arc::new(ConfigurationResolverResource(Arc::new(Resolver))),
-                    ),
-                )
-                .expect("supply resource");
+            resources = resources.with_secret("vault", "credential", RESOLVED);
         }
-        let mut graph = builder.build().expect("preflight");
-        let run = graph.run().expect("controller");
-        let control = run.control();
-        let (result, ()) = tokio::join!(run, async {
-            let deployment = control.deployment_report().await.expect("deployment");
-            assert_eq!(calls.load(Ordering::SeqCst), usize::from(supplied));
-            if supplied {
-                assert!(matches!(
-                    deployment.components[&component(77)],
-                    CreationOutcome::Created
-                ));
-                assert_eq!(deployment.resources[&id], ResourceRealization::Created);
-            } else {
-                assert!(matches!(
-                    deployment.components[&component(77)],
-                    CreationOutcome::Blocked { .. }
-                ));
-                assert_eq!(deployment.resources[&id], ResourceRealization::Pending);
-            }
-            assert!(!format!("{:?}", control.desired_snapshot()).contains("resolved-private-value"));
-            control.cancel();
-        });
-        assert!(matches!(result, Err(GraphError::Cancelled)));
+        let text = "version: 1
+sources:
+  orders: { kind: test.source/scripted, config: { password: '${secret:credential}' } }
+secretStores: { vault: { kind: drasi.secret-store/application } }
+";
+        let core = builder(&scripts, text).with_plugins(&Plugins::new(Arc::new(resources)));
+        let core = core.build().await?;
+        let started = core.start().await;
+        settle(&core).await?;
+        assert_eq!(orders.count(Hook::Build), usize::from(supplied));
+        if supplied {
+            started?;
+            wait_status(&core, "orders", LifecycleState::Running).await;
+            let password = orders.calls().into_iter().find_map(|call| match call.with {
+                With::Build { settings, .. } => settings.password,
+                _ => None,
+            });
+            assert_eq!(password.as_ref().map(Secret::reveal), Some(RESOLVED));
+        } else {
+            assert_eq!(state(&core, "orders").await?, LifecycleState::Pending);
+            let causes = core.needs_fixing().await?;
+            let missing = causes.iter().any(|cause| cause.component == "orders");
+            assert!(missing, "{causes:?}");
+        }
+        let desired = core.graph_control()?.desired_snapshot();
+        assert!(!format!("{desired:?}").contains(RESOLVED));
+        assert!(!format!("{:?}", core.configuration()?).contains(RESOLVED));
+        in_time("the shutdown", core.shutdown()).await.result?;
     }
+    Ok(())
 }
 
-struct CleanupCounter(Arc<AtomicUsize>);
+/// A source whose `initialize` never ends.
+struct Endless;
 
-#[async_trait]
-impl ResourceCleanup for CleanupCounter {
-    async fn shutdown(&self) -> anyhow::Result<()> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
+#[derive(Settings)]
+struct EndlessSettings {}
 
-#[tokio::test]
-async fn explicit_disposal_cleans_owned_resources_but_never_borrowed_resources() {
-    let owned = Arc::new(AtomicUsize::new(0));
-    let borrowed = Arc::new(AtomicUsize::new(0));
-    let mut builder = graph_builder(
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        ),
-        factory(false, Arc::new(AtomicUsize::new(0))),
-    );
-    for (id, ownership, counter) in [
-        ("owned", ResourceOwnership::Graph, owned.clone()),
-        ("borrowed", ResourceOwnership::Borrowed, borrowed.clone()),
-    ] {
-        let id = ResourceId::try_new(id).expect("id");
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: id.clone(),
-                purpose: ResourcePurpose::State,
-                ownership,
-                binding: Arc::from(id.as_str()),
-            })
-            .expect("specification")
-            .provide_resource(
-                id,
-                ResourceHandle::new(ResourcePurpose::State, Arc::new(7usize))
-                    .with_cleanup(Arc::new(CleanupCounter(counter))),
-            )
-            .expect("resource");
-    }
-    let mut graph = builder.build().expect("graph");
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        graph.start().expect("scope"),
-    )
-    .await
-    .expect("finite graph must finish")
-    .expect("finite drain");
-    graph.dispose().await.expect("explicit resource disposal");
-    graph.dispose().await.expect("idempotent disposal");
-    assert_eq!(owned.load(Ordering::SeqCst), 1);
-    assert_eq!(borrowed.load(Ordering::SeqCst), 0);
-    assert!(matches!(
-        graph.start(),
-        Err(GraphError::InvalidState { .. })
-    ));
-}
+/// It gets a permit when an [`Endless`] is in its `initialize`.
+static INITIALIZING: Notify = Notify::const_new();
+/// How many were built and how many were dropped.
+static BUILT: AtomicUsize = AtomicUsize::new(0);
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
 
-struct PendingFactory {
-    descriptor: FactoryDescriptor,
-    entered: Arc<tokio::sync::Notify>,
-    active: Arc<AtomicUsize>,
-}
-
-struct ActiveConstruction(Arc<AtomicUsize>);
-impl Drop for ActiveConstruction {
+impl Drop for Endless {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        DROPPED.fetch_add(1, Ordering::SeqCst);
     }
 }
 
-#[async_trait]
-impl ComponentFactory for PendingFactory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+impl Component for Endless {
+    type Settings = EndlessSettings;
+    const KIND: &'static str = "test.source/endless";
+    fn ports(_: &EndlessSettings, ports: &mut Ports) -> Result<()> {
+        ports.output("out");
         Ok(())
     }
-    async fn create(
-        &self,
-        _: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        self.active.fetch_add(1, Ordering::SeqCst);
-        let _active = ActiveConstruction(self.active.clone());
-        self.entered.notify_one();
+    fn build(_: EndlessSettings, _: &Build) -> Result<Self> {
+        BUILT.fetch_add(1, Ordering::SeqCst);
+        Ok(Self)
+    }
+    async fn initialize(&mut self) -> Result<()> {
+        INITIALIZING.notify_one();
+        std::future::pending().await
+    }
+    fn into_object(self) -> ComponentObject {
+        ComponentObject::Source(Box::new(self))
+    }
+}
+
+impl Source for Endless {
+    async fn run(&self, _: &Outputs) -> Result<()> {
         std::future::pending().await
     }
 }
 
+/// P14: the object that was being made is dropped, and the shutdown does not wait for it.
 #[tokio::test(flavor = "current_thread")]
-async fn dropping_a_pending_construction_retains_desired_state_and_cancels_scoped_work() {
-    let entered = Arc::new(tokio::sync::Notify::new());
-    let active = Arc::new(AtomicUsize::new(0));
-    let descriptor = factory(false, Arc::new(AtomicUsize::new(0)))
-        .descriptor
-        .clone();
-    let mut graph = graph_builder(
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        ),
-        Arc::new(PendingFactory {
-            descriptor,
-            entered: entered.clone(),
-            active: active.clone(),
-        }),
-    )
-    .build()
-    .expect("graph");
-    let mut run = Box::pin(graph.run().expect("scope"));
-    let control = run.control();
-    tokio::select! {
-        result = &mut run => panic!("construction must stay pending: {result:?}"),
-        _ = entered.notified() => {}
-    }
-    assert_eq!(
-        control.observed().components[&component(77)].realization,
-        RealizationState::Creating
-    );
-    assert_eq!(active.load(Ordering::SeqCst), 1);
-    drop(run);
-    assert_eq!(
-        active.load(Ordering::SeqCst),
-        1,
-        "dropping the controller requests cancellation; the graph still owns the constructor task"
-    );
-    assert!(matches!(
-        control.deployment_report().await,
-        Err(GraphError::ControllerClosed)
-    ));
-    assert!(matches!(
-        control.startup_report().await,
-        Err(GraphError::ControllerClosed)
-    ));
-    graph
-        .shutdown()
-        .await
-        .expect("cleanup cancelled construction");
-    assert_eq!(active.load(Ordering::SeqCst), 0);
-    assert_eq!(graph.snapshot().specifications.len(), 1);
-}
-
-struct FailingCleanup(Arc<AtomicUsize>);
-#[async_trait]
-impl ResourceCleanup for FailingCleanup {
-    async fn shutdown(&self) -> anyhow::Result<()> {
-        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
-            anyhow::bail!("retryable cleanup failure");
-        }
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn failed_resource_cleanup_is_visible_and_explicitly_retryable() {
-    let counter = Arc::new(AtomicUsize::new(0));
-    let resource = ResourceId::try_new("state").expect("id");
-    let mut graph = graph_builder(
-        specification(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        ),
-        factory(false, Arc::new(AtomicUsize::new(0))),
-    )
-    .declare_resource(ResourceSpecification {
-        id: resource.clone(),
-        purpose: ResourcePurpose::State,
-        ownership: ResourceOwnership::Graph,
-        binding: Arc::from("state"),
-    })
-    .expect("declaration")
-    .provide_resource(
-        resource.clone(),
-        ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
-            .with_cleanup(Arc::new(FailingCleanup(counter.clone()))),
-    )
-    .expect("resource")
-    .build()
-    .expect("graph");
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        graph.start().expect("scope"),
-    )
-    .await
-    .expect("finite graph must finish")
-    .expect("drain");
-    assert!(matches!(
-        graph.dispose().await,
-        Err(GraphError::Cleanup { .. })
-    ));
-    assert_eq!(
-        graph.observed().resources[&resource].realization,
-        ResourceRealization::CleanupRequired
-    );
-    assert!(graph.observed().resources[&resource].failure.is_some());
-    graph.dispose().await.expect("explicit retry");
-    assert_eq!(counter.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        graph.observed().resources[&resource].realization,
-        ResourceRealization::Released
-    );
+async fn a_shutdown_ends_a_pending_construction() -> anyhow::Result<()> {
+    let one = "version: 1\nsources: { orders: { kind: test.source/endless } }";
+    let core: DrasiLib = builder(&Scripts::new(), one)
+        .with_component::<Endless>()
+        .build()
+        .await?;
+    in_time("the build", INITIALIZING.notified()).await;
+    assert_eq!(DROPPED.load(Ordering::SeqCst), 0);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    assert_eq!(BUILT.load(Ordering::SeqCst), 1);
+    assert_eq!(DROPPED.load(Ordering::SeqCst), 1, "the object is gone");
+    Ok(())
 }

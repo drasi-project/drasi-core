@@ -180,3 +180,52 @@ pub async fn min_value(config: &(impl QueryTestConfig + Send)) {
         assert_eq!(result, vec![]);
     }
 }
+
+/// The lowest and the highest of negative numbers with a fraction, while such numbers
+/// come and go.
+pub async fn min_and_max_of_negative_fractions(config: &(impl QueryTestConfig + Send)) {
+    let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
+    let parser = Arc::new(CypherParser::new(function_registry.clone()));
+    let builder = QueryBuilder::new(queries::min_and_max_query(), parser)
+        .with_function_registry(function_registry);
+    let query = config.config_query(builder).await.build().await;
+
+    let metadata = |id: &str, effective_from| ElementMetadata {
+        reference: ElementReference::new("test", id),
+        labels: Arc::new([Arc::from("Thing")]),
+        effective_from,
+    };
+    let steps = [
+        ("t1", Some(-1.25), [-1.25, -1.25]),
+        ("t2", Some(-1.75), [-1.75, -1.25]),
+        ("t3", Some(-0.5), [-1.75, -0.5]),
+        ("t4", Some(-0.75), [-1.75, -0.5]),
+        ("t5", Some(-2.5), [-2.5, -0.5]),
+        ("t5", None, [-1.75, -0.5]),
+        ("t3", None, [-1.75, -0.75]),
+        ("t2", None, [-1.25, -0.75]),
+        ("t4", None, [-1.25, -1.25]),
+    ];
+    let mut last = [None, None];
+    for (time, (id, value, expected)) in (1000..).zip(steps) {
+        let metadata = metadata(id, time);
+        let change = match value {
+            Some(value) => SourceChange::Insert {
+                element: Element::Node {
+                    metadata,
+                    properties: ElementPropertyMap::from(json!({ "Value": value })),
+                },
+            },
+            None => SourceChange::Delete { metadata },
+        };
+        let result = query.process_source_change(change).await.unwrap();
+        for context in &result {
+            let QueryPartEvaluationContext::Aggregation { after, .. } = context else {
+                panic!("not an aggregation: {context:?}");
+            };
+            last = ["min_value", "max_value"].map(|name| after.get(name).cloned());
+        }
+        let expected = expected.map(|number| Some(VariableValue::from(json!(number))));
+        assert_eq!(last, expected, "after the change of {id} to {value:?}");
+    }
+}

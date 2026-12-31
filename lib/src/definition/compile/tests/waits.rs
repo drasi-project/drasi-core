@@ -15,8 +15,8 @@ sources:
   stock: {kind: test.source/feed}
 continuousModels:
   late:
-    kind: test.continuous-model/model
-    inputs: [stock, orders, returns.out, {from: refunds, pipe: {kind: bounded, capacity: 4}}]
+    kind: test.continuous-model/join
+    inputs: [stock, orders, {from: returns, port: out}, {from: refunds, toPort: repaid}]
 "#;
 
 fn merge(
@@ -24,8 +24,8 @@ fn merge(
     current: &DesiredInstance,
 ) -> std::result::Result<DesiredInstance, DefinitionError> {
     let definition = GraphDefinition::from_yaml(text).unwrap();
-    let (factories, providers) = (factories(), providers());
-    let context = CompileContext::new(&factories, INSTANCE)
+    let (component_types, providers) = (component_types(), providers());
+    let context = CompileContext::new(&component_types, INSTANCE)
         .with_provider_registry(&providers)
         .with_current(current);
     let mut ids = ComponentIds::for_request(false, None);
@@ -65,7 +65,6 @@ fn an_input_from_an_absent_producer_is_kept_as_written_at_its_place() {
                 },
             ],
             bootstrap: None,
-            scope: Default::default(),
         }
     );
     // Only the input from `stock` is connected.
@@ -80,8 +79,9 @@ fn an_input_from_an_absent_producer_is_kept_as_written_at_its_place() {
     );
     // The export writes the inputs as written, and applying it changes
     // nothing.
-    let (factories, providers) = (factories(), providers());
-    let context = CompileContext::new(&factories, INSTANCE).with_provider_registry(&providers);
+    let (component_types, providers) = (component_types(), providers());
+    let context =
+        CompileContext::new(&component_types, INSTANCE).with_provider_registry(&providers);
     let exported = export(&desired, &context, ExportOptions::default()).unwrap();
     assert_eq!(exported.continuous_models["late"].inputs, written);
     let definition = GraphDefinition::from_yaml(WAITING).unwrap();
@@ -103,24 +103,12 @@ continuousModels:
     kind: test.continuous-model/model
     inputs:
       - {from: orders, toPort: nowhere}
-      - {from: orders, pipe: {kind: bounded, stateStore: memory}}
-      - {from: orders, pipe: {kind: qos, capacity: 0}}
+      - {from: orders, port: out, toPort: missing}
 "#,
     )
     .unwrap_err();
     assert!(refused_at(&error, "continuousModels.late.inputs[0].toPort").contains("`nowhere`"));
-    assert!(
-        refused_at(&error, "continuousModels.late.inputs[1].pipe.stateStore")
-            .contains("does not apply to a bounded pipe")
-    );
-    assert!(
-        refused_at(&error, "continuousModels.late.inputs[2].pipe.stateStore")
-            .contains("names its `stateStore`")
-    );
-    assert_eq!(
-        refused_at(&error, "continuousModels.late.inputs[2].pipe.capacity"),
-        "capacity is at least 1"
-    );
+    assert!(refused_at(&error, "continuousModels.late.inputs[1].toPort").contains("`missing`"));
 }
 
 #[test]
@@ -208,19 +196,13 @@ continuousModels:
 "#,
     )
     .unwrap();
-    // `big`'s processing state is kept in the store it names.
-    let processing = desired
-        .topology
-        .resource_dependencies
-        .iter()
-        .find(|(resource, _)| resource.as_str().starts_with("processing/"))
-        .map(|(_, dependencies)| dependencies)
-        .expect("a processing resource");
-    assert!(
-        processing
-            .keys()
-            .any(|resource| resource.as_str() == "state-store/disk"),
-        "{processing:?}"
+    // `big`'s state is kept in the store it names.
+    let ComponentConstruction::Factory(big) = &component(&desired, "big").construction else {
+        panic!("`big` has a type");
+    };
+    assert_eq!(
+        big.dependencies["state"],
+        [ResourceId::try_new("state-store/disk").unwrap()]
     );
     assert!(desired
         .topology
@@ -233,7 +215,7 @@ continuousModels:
             .values()
             .flatten()
             .any(|resource| resource.as_str() == "identity-provider/corp")),
-        ComponentConstruction::External { .. } => panic!("`api` has no factory"),
+        ComponentConstruction::External { .. } => panic!("`api` has no type"),
     }
 }
 
@@ -248,12 +230,30 @@ fn a_cycle_closed_through_a_waiting_name_is_refused_at_the_closing_entry() {
         &current,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("cycle"), "{error}");
+    assert_eq!(
+        refused_at(&error, "continuousModels.b.inputs[0]"),
+        "`b` reads `a`, which reads `b`. The connections of a graph make no cycle: each of \
+         these components would wait for the starting data of the next. Remove one of these inputs"
+    );
+    assert_eq!(error.issues.len(), 1, "{error}");
+}
+
+/// The entry of the merge is refused also when its name comes first.
+#[test]
+fn a_cycle_is_refused_at_the_input_that_the_merge_adds() {
+    let current = compile_yaml(
+        "version: 1\ncontinuousModels:\n  b: {kind: test.continuous-model/model, inputs: [a]}\n  c: {kind: test.continuous-model/model, inputs: [b]}\n",
+    )
+    .unwrap();
+    let error = merge(
+        "version: 1\ncontinuousModels:\n  a: {kind: test.continuous-model/model, inputs: [c]}\n",
+        &current,
+    )
+    .unwrap_err();
+    assert_eq!(error.issues.len(), 1, "{error}");
+    let message = refused_at(&error, "continuousModels.a.inputs[0]");
     assert!(
-        error
-            .issues
-            .iter()
-            .any(|issue| issue.location.starts_with("continuousModels.b")),
-        "{error}"
+        message.starts_with("`a` reads `c`, which reads `b`, which reads `a`."),
+        "{message}"
     );
 }

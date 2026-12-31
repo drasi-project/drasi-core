@@ -28,11 +28,11 @@ use prost::{
     bytes::{Bytes, BytesMut},
     Message,
 };
-use rocksdb::{Cache, Direction, IteratorMode, MergeOperands, Options, SliceTransform};
+use rocksdb::{Cache, Direction, MergeOperands, Options, SliceTransform};
 use tokio::task;
 
 use crate::storage_models::{StoredValueAccumulator, StoredValueAccumulatorContainer};
-use crate::{RocksDbSessionState, RocksIndexOptions};
+use crate::{index_session::IndexSession, RocksDbSessionState, RocksIndexOptions};
 
 /// RocksDB accumulator index store.
 ///
@@ -40,11 +40,15 @@ use crate::{RocksDbSessionState, RocksIndexOptions};
 ///
 /// ```text
 /// - values [set_id] -> ValueAccumulator
-/// - sorted-sets [set_id + value] -> count {8 byte prefix (set_id)}
+/// - sorted-sets [set_id + sortable(value)] -> count {8 byte prefix (set_id)}
+/// - metadata ["sequence" | "source_change_id"] -> the last change
 /// ```
+///
+/// In the log of a graph the id of the component (16 bytes) comes before each key
+/// and before each prefix.
 pub struct RocksDbResultIndex {
     db: Arc<IndexDb>,
-    session_state: Arc<RocksDbSessionState>,
+    session_state: IndexSession,
     // Retain the shared memory-budget/monitor lease for the index lifetime.
     _options: RocksIndexOptions,
 }
@@ -61,6 +65,15 @@ impl RocksDbResultIndex {
     pub fn new(
         db: Arc<IndexDb>,
         session_state: Arc<RocksDbSessionState>,
+        options: RocksIndexOptions,
+    ) -> Self {
+        Self::in_session(db, IndexSession::OwnDatabase(session_state), options)
+    }
+
+    /// Creates the index in the session of its component.
+    pub(crate) fn in_session(
+        db: Arc<IndexDb>,
+        session_state: IndexSession,
         options: RocksIndexOptions,
     ) -> Self {
         RocksDbResultIndex {
@@ -86,7 +99,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
         let task = task::spawn_blocking(move || {
             let values_cf = crate::column_family(&db, VALUES_CF)?;
 
-            session_state.with_txn(|txn| {
+            session_state.read(|txn| {
                 let data = txn.get_cf(&values_cf, set_id.to_be_bytes());
                 match data {
                     Ok(Some(v)) => {
@@ -126,7 +139,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
         let task = task::spawn_blocking(move || {
             let values_cf = crate::column_family(&db, VALUES_CF)?;
 
-            session_state.with_txn(|txn| match value {
+            session_state.change(|txn| match value {
                 None => txn
                     .delete_cf(&values_cf, set_id.to_be_bytes())
                     .map_err(IndexError::other),
@@ -147,9 +160,9 @@ impl AccumulatorIndex for RocksDbResultIndex {
 
     async fn clear(&self) -> Result<(), IndexError> {
         let session_state = self.session_state.clone();
-        let require_session = session_state.has_active_session()?;
+        let require_session = session_state.clears_in_a_session()?;
         let task = task::spawn_blocking(move || {
-            session_state.clear_column_families(&[VALUES_CF, SETS_CF], require_session)
+            session_state.clear(&[VALUES_CF, SETS_CF], require_session)
         });
 
         match task.await {
@@ -174,13 +187,11 @@ impl LazySortedSetStore for RocksDbResultIndex {
             let set_cf = crate::column_family(&db, SETS_CF)?;
             let prefix = set_id.to_be_bytes();
 
-            session_state.with_txn(|txn| {
+            session_state.read(|txn| {
                 match value {
                     Some(value) => {
                         let from_key = encode_next_set_value_key(set_id, value);
-                        for item in txn
-                            .iterator_cf(&set_cf, IteratorMode::From(&from_key, Direction::Forward))
-                        {
+                        for item in txn.iterator_cf(&set_cf, &from_key, Direction::Forward) {
                             match item {
                                 Ok((key, count)) => {
                                     if !key.starts_with(&prefix) {
@@ -240,7 +251,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
             let set_cf = crate::column_family(&db, SETS_CF)?;
             let key = encode_set_value_key(set_id, value);
 
-            session_state.with_txn(|txn| {
+            session_state.read(|txn| {
                 let data = txn.get_cf(&set_cf, key);
                 match data {
                     Ok(Some(v)) => decode_count(&v),
@@ -270,7 +281,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
             let set_cf = crate::column_family(&db, SETS_CF)?;
             let key = encode_set_value_key(set_id, value);
 
-            session_state.with_txn(|txn| {
+            session_state.change(|txn| {
                 txn.merge_cf(&set_cf, key, encode_count(delta))
                     .map_err(IndexError::other)
             })
@@ -298,7 +309,7 @@ impl ResultSequenceCounter for RocksDbResultIndex {
         let task = task::spawn_blocking(move || {
             let metadata_cf = crate::column_family(&db, METADATA_CF)?;
 
-            session_state.with_txn(|txn| {
+            session_state.change(|txn| {
                 txn.put_cf(&metadata_cf, "sequence", sequence.to_be_bytes())
                     .map_err(IndexError::other)?;
                 txn.put_cf(
@@ -322,7 +333,7 @@ impl ResultSequenceCounter for RocksDbResultIndex {
         let task = task::spawn_blocking(move || {
             let metadata_cf = crate::column_family(&db, METADATA_CF)?;
 
-            session_state.with_txn(|txn| {
+            session_state.read(|txn| {
                 let sequence = match txn
                     .get_cf(&metadata_cf, "sequence")
                     .map_err(IndexError::other)?
@@ -357,9 +368,9 @@ impl ResultSequenceCounter for RocksDbResultIndex {
     }
 }
 
-pub(crate) fn get_lss_cf_options(block_cache: &Cache) -> Options {
+pub(crate) fn get_lss_cf_options(block_cache: &Cache, component: usize) -> Options {
     let mut lss_opts = crate::cf_options::base_cf_options(block_cache);
-    lss_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(8));
+    lss_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(component + 8));
     lss_opts.set_merge_operator_associative("increment", increment_merge);
     lss_opts.set_compaction_filter("remove0", compact);
     lss_opts
@@ -373,47 +384,41 @@ pub(crate) fn get_metadata_cf_options(block_cache: &Cache) -> Options {
     crate::point_lookup::point_lookup_cf_options(block_cache)
 }
 
-/// Collects all column family descriptors needed by the result index.
+/// Collects all column family descriptors needed by the result index. `component` is
+/// the length of what comes before each key.
 pub(crate) fn result_cf_descriptors(
     options: &crate::RocksIndexOptions,
+    component: usize,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {
     let block_cache = options.memory_budget().block_cache();
     vec![
         crate::sizing::descriptor(VALUES_CF, get_value_cf_options(block_cache), options),
-        crate::sizing::descriptor(SETS_CF, get_lss_cf_options(block_cache), options),
+        crate::sizing::descriptor(SETS_CF, get_lss_cf_options(block_cache, component), options),
         crate::sizing::descriptor(METADATA_CF, get_metadata_cf_options(block_cache), options),
     ]
 }
 
-fn encode_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 20] {
-    let mut key = [0; 20];
-    let set_id_bytes = set_id.to_be_bytes();
-    let value_bytes = encode_sortable_f64(value.into_inner());
-    key[0..8].clone_from_slice(&set_id_bytes);
-    key[8..20].clone_from_slice(&value_bytes);
-    key
+fn encode_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 16] {
+    set_value_key(set_id, encode_sortable_f64(value.0))
 }
 
-fn encode_next_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 20] {
-    let mut key = [0; 20];
-    let set_id_bytes = set_id.to_be_bytes();
-    let value_bytes = increment_sortable_f64(value.0);
-    key[0..8].clone_from_slice(&set_id_bytes);
-    key[8..20].clone_from_slice(&value_bytes);
+/// Where the values above `value` begin.
+fn encode_next_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 16] {
+    // The highest number, NaN, is far below the end of the range.
+    set_value_key(set_id, encode_sortable_f64(value.0).saturating_add(1))
+}
+
+fn set_value_key(set_id: u64, value: u64) -> [u8; 16] {
+    let mut key = [0; 16];
+    key[0..8].copy_from_slice(&set_id.to_be_bytes());
+    key[8..16].copy_from_slice(&value.to_be_bytes());
     key
 }
 
 fn decode_set_value_key(key: &[u8]) -> Result<OrderedFloat<f64>, IndexError> {
-    if key.len() != 20 {
-        return Err(IndexError::CorruptedData);
-    }
-    let value_bytes: [u8; 12] = match key[8..20].try_into() {
-        Ok(v) => v,
-        Err(_) => return Err(IndexError::CorruptedData),
-    };
-    let val = decode_sortable_f64(&value_bytes);
-
-    Ok(OrderedFloat(val))
+    let value = key.get(8..).and_then(|value| value.try_into().ok());
+    let value = value.ok_or(IndexError::CorruptedData)?;
+    Ok(OrderedFloat(decode_sortable_f64(u64::from_be_bytes(value))))
 }
 
 fn encode_count(count: isize) -> Bytes {
@@ -471,49 +476,82 @@ fn compact(_level: u32, key: &[u8], value: &[u8]) -> rocksdb::compaction_filter:
     rocksdb::compaction_filter::Decision::Keep
 }
 
-fn encode_sortable_f64(f: f64) -> [u8; 12] {
-    let mut key = [0; 12];
+/// The sign of an `f64`, its highest bit.
+const SIGN: u64 = 1 << 63;
 
-    let int = {
-        let i = f.trunc() as i128;
-        (i + i64::MAX as i128) as u64
-    };
-
-    let frac = (f.abs().fract() * 1000000000.0).trunc() as u32;
-    key[0..8].copy_from_slice(&int.to_be_bytes());
-    key[8..12].copy_from_slice(&frac.to_be_bytes());
-    key
-}
-
-fn decode_sortable_f64(key: &[u8; 12]) -> f64 {
-    let int = {
-        let mut buf = [0; 8];
-        buf.copy_from_slice(&key[0..8]);
-        let i = u64::from_be_bytes(buf);
-        (i as i128 - i64::MAX as i128) as f64
-    };
-
-    let frac = {
-        let mut buf = [0; 4];
-        buf.copy_from_slice(&key[8..12]);
-        let i = u32::from_be_bytes(buf);
-        i as f64 / 1000000000.0
-    };
-
-    if int < 0.0 {
-        int - frac
+/// A number that sorts as `f` does among other numbers, in the order of
+/// [`OrderedFloat`]: zero is one number whatever its sign, and NaN is one number above
+/// all others. No precision is lost.
+fn encode_sortable_f64(f: f64) -> u64 {
+    let f = if f.is_nan() { f64::NAN.abs() } else { f + 0.0 };
+    let bits = f.to_bits();
+    // The bits of the positive numbers sort as they do, and those of the negative ones
+    // the other way round.
+    if bits & SIGN == 0 {
+        bits | SIGN
     } else {
-        int + frac
+        !bits
     }
 }
 
-fn increment_sortable_f64(value: f64) -> [u8; 12] {
-    let mut buf = [0; 16];
-    let val_bytes = encode_sortable_f64(value);
-    buf[4..16].copy_from_slice(&val_bytes);
-    let mut i = u128::from_be_bytes(buf);
-    i += 1;
-    let mut result = [0; 12];
-    result.copy_from_slice(&i.to_be_bytes()[4..16]);
-    result
+fn decode_sortable_f64(value: u64) -> f64 {
+    f64::from_bits(if value & SIGN == 0 {
+        !value
+    } else {
+        value & !SIGN
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bytes of numbers sort as the numbers do, and give each number back.
+    #[test]
+    fn the_bytes_of_numbers_sort_as_the_numbers_do() {
+        let smallest = f64::from_bits(1);
+        let numbers = [
+            f64::NEG_INFINITY,
+            f64::MIN,
+            -1e19,
+            -2.5,
+            -2.0,
+            -1.75,
+            -1.25,
+            -1.0,
+            -0.75,
+            -0.25,
+            -f64::MIN_POSITIVE,
+            -smallest,
+            0.0,
+            smallest,
+            f64::MIN_POSITIVE,
+            0.25,
+            0.3,
+            0.1 + 0.2,
+            0.75,
+            1.0,
+            1.25,
+            1e19,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+        ]
+        .map(OrderedFloat);
+        for (index, number) in numbers.iter().enumerate() {
+            let key = encode_set_value_key(7, *number);
+            let next = encode_next_set_value_key(7, *number);
+            assert_eq!(decode_set_value_key(&key).unwrap(), *number);
+            assert!(key < next, "{number}");
+            for higher in &numbers[index + 1..] {
+                let higher_key = encode_set_value_key(7, *higher);
+                assert!(next <= higher_key, "{number} and {higher}");
+            }
+            assert!(next < encode_set_value_key(8, numbers[0]));
+        }
+        for (one, other) in [(0.0, -0.0), (f64::NAN, -f64::NAN)] {
+            let [one, other] = [one, other].map(|it| encode_set_value_key(7, OrderedFloat(it)));
+            assert_eq!(one, other);
+        }
+    }
 }

@@ -11,8 +11,6 @@
 //!   that names a component of the same graph: DrasiLib stores its ID and an
 //!   export writes its name. In a setting an author writes it has no effect:
 //!   such a setting never names a component.
-//! - [`NESTED_KEYWORD`] (`x-drasi-nested`): a position that holds step
-//!   entries.
 //! - [`LOCATION_KEYWORD`] (`x-drasi-location`): a store plugin's location
 //!   setting. DrasiLib fills it for a `temporary` store, where an author never
 //!   writes it.
@@ -26,9 +24,6 @@ pub const DERIVED_KEYWORD: &str = "x-drasi-derived";
 
 /// The keyword that marks a position naming a component.
 pub const REFERENCE_KEYWORD: &str = "x-drasi-ref";
-
-/// The keyword that marks a position holding nested entries.
-pub const NESTED_KEYWORD: &str = "x-drasi-nested";
 
 /// The keyword, with the value `true`, that marks a store plugin's location
 /// setting.
@@ -61,7 +56,7 @@ pub enum DerivedSetting {
     Bootstrap,
     /// Whether the component's store is volatile.
     Volatile,
-    /// The component's publication: `atomic` or `nonAtomic`.
+    /// How the component gives out its results: always `atomic`.
     Publication,
     /// The component's own ID.
     ComponentId,
@@ -147,22 +142,4 @@ pub enum RecordNamespace {
     OutputDataset,
     /// The namespace each record arrives with; it cannot be named in advance.
     FromInput,
-}
-
-/// What a position marked [`NESTED_KEYWORD`] holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum NestedKind {
-    /// A list of step entries ([`super::StepEntry`]).
-    Steps,
-}
-
-impl NestedKind {
-    /// The marker's value in a schema.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Steps => "steps",
-        }
-    }
 }

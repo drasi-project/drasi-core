@@ -1,169 +1,40 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use crate::support::query as query_support;
-use crate::support::results;
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-};
+use crate::support::ExternalIds as _;
+use crate::support::{self as fixture_support, query, REACTION, SOURCE};
 
-use async_trait::async_trait;
 use drasi_lib::{
-    graph::{ComponentId, LifecycleState},
+    graph::{ComponentHandle, LifecycleState},
     management::Request,
     status::LogSelector,
-    DrasiError, DrasiLib, DrasiLibBuilder, Query,
+    DrasiError, DrasiLib, DrasiLibBuilder, Entry, Query,
 };
+use drasi_scripted_components::{Hook, Scripts};
 
-#[derive(Default)]
-struct StartGate {
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-    starts: AtomicUsize,
+/// The scripted source `name`, which is not started.
+async fn add_source(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentHandle> {
+    let source = Entry::kind(SOURCE).auto_start(false);
+    let added = core.add_source(name, source).await?;
+    fixture_support::settled_handle(core, added.revision, name).await
 }
 
-struct GatedSource {
-    descriptor: drasi_lib::graph::ComponentDescriptor,
-    gate: Arc<StartGate>,
-}
-
-#[async_trait]
-impl drasi_lib::graph::Component for GatedSource {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        self.gate.starts.fetch_add(1, Ordering::SeqCst);
-        self.gate.entered.notify_one();
-        self.gate.release.notified().await;
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    drasi_lib::passive_component_lifecycle!(@hook dispose, DisposeContext);
-}
-
-#[async_trait]
-impl drasi_lib::graph::Source for GatedSource {
-    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::graph::OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-
-/// A source named `name` whose start waits for `gate`.
-async fn add_gated_source(
-    core: &DrasiLib,
-    name: &str,
-    gate: Arc<StartGate>,
-) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
-    use drasi_lib::graph::{
-        ComponentAddition, ComponentDescriptor, ConstructedComponent, GraphChangeCodec,
-        PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
-    };
-    let id = ComponentId::generate();
-    let stream = StreamId::try_new(format!("{id}/out"))?;
-    let port = PortId::try_new("out")?;
-    let source = GatedSource {
-        descriptor: ComponentDescriptor::try_new(
-            id,
-            vec![PortDescriptor::new(
-                port.clone(),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-        )?,
-        gate,
-    };
-    fixture_support::add_component(
-        core,
-        ComponentAddition::new(
-            drasi_lib::ComponentName::try_new(name)?,
-            ConstructedComponent::source(Box::new(source)),
-        )
-        .auto_start(false)
-        .bind_stream(port, stream),
-    )
-    .await
-}
-
-async fn add_source(
-    core: &DrasiLib,
-    name: &drasi_core_types::ComponentName,
-) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
-    Ok(
-        fixture_support::add_application_source(core, name.as_str(), false)
-            .await?
-            .0,
-    )
-}
-
-/// A built-in application source named `name`, ready to add to an instance.
-fn graph_source(
-    name: &str,
-    id: &str,
-    auto_start: bool,
-) -> (
-    drasi_lib::graph::ComponentBatch,
-    drasi_lib::application::ApplicationSourceHandle,
-) {
-    use drasi_lib::graph::{ComponentBatch, ComponentId, LifecyclePolicy, StreamId};
-    let id = ComponentId::try_new(id).expect("fixture UUID");
-    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
-    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id.clone(),
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )
-    .expect("application source");
-    let output = source.output();
-    let batch = ComponentBatch::builder()
-        .source(
-            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-            Box::new(source),
-        )
-        .bind_stream(output, stream)
-        .lifecycle_policy(id, LifecyclePolicy { auto_start })
-        .build()
-        .expect("source batch");
-    (batch, handle)
-}
-
-fn builder() -> DrasiLibBuilder {
-    query_support::builder()
-}
-
-async fn core() -> anyhow::Result<DrasiLib> {
-    Ok(builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await?)
+/// The scripted kinds and the real query.
+fn builder(scripts: &Scripts) -> DrasiLibBuilder {
+    query::builder().with_id(scripts.instance().as_str())
 }
 
 #[tokio::test]
 async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow::Result<()> {
-    let core = core().await?;
+    let core = builder(&Scripts::new()).build().await?;
     core.start().await?;
 
-    let plain = add_source(
-        &core,
-        &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
-    )
-    .await?;
+    let plain = add_source(&core, "plain").await?;
     plain.wait_created().await?;
     let uuid_looking_name = plain.id().to_string();
     let uuid_looking_name =
         drasi_core_types::ComponentName::try_new(uuid_looking_name).expect("UUID-shaped name");
-    let uuid_named = add_source(&core, &uuid_looking_name).await?;
+    let uuid_named = add_source(&core, uuid_looking_name.as_str()).await?;
     uuid_named.wait_created().await?;
 
     assert_eq!(
@@ -184,11 +55,11 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     plain.wait_started().await?;
     assert_eq!(core.component("plain").await?.name, "plain");
     assert_eq!(uuid_named_info.name, uuid_looking_name.as_str());
-    assert!(core.component_schema("plain").await?.is_none());
+    assert!(core.component_schema("plain").await?.is_empty());
     assert!(core
         .component_schema(uuid_looking_name.as_str())
         .await?
-        .is_none());
+        .is_empty());
     drop(core.logs(LogSelector::Component("plain".into())).await?);
 
     let added = core
@@ -196,11 +67,11 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
             "view",
             Query::cypher("MATCH (n) RETURN n")
                 .input("plain")
-                .bootstrap(false)
+                .bootstrap(drasi_lib::Bootstrap::None)
                 .auto_start(false),
         )
         .await?;
-    let query = fixture_support::settled_handle(&core, added.revision(), "view").await?;
+    let query = fixture_support::settled_handle(&core, added.revision, "view").await?;
     query.wait_created().await?;
     let error = core.component("absent").await.unwrap_err();
     assert!(matches!(error, DrasiError::NotFound { ref name } if name == "absent"));
@@ -209,12 +80,16 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     Ok(())
 }
 
+const INPUT: &str = "00000000-0000-0000-0000-0000000006a1";
+
 #[tokio::test]
 async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::Result<()> {
-    let (input, _input) = graph_source("input", "00000000-0000-0000-0000-0000000006a1", false);
-    let core = builder()
-        .with_allow_external_component_ids(true)
-        .with_components(input)
+    let input = format!(
+        "version: 1\nsources:\n  input: {{ id: {INPUT}, kind: {SOURCE}, autoStart: false }}"
+    );
+    let core = builder(&Scripts::new())
+        .with_external_component_ids()
+        .with_definition_yaml(input)
         .build()
         .await?;
     let added = core
@@ -222,18 +97,21 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
             "view",
             Query::cypher("MATCH (n) RETURN n")
                 .input("input")
-                .bootstrap(false)
+                .bootstrap(drasi_lib::Bootstrap::None)
                 .auto_start(false),
         )
         .await?;
-    let source = core.graph_control().unwrap().component_handle_by_name(
-        &drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-    )?;
+    let source = fixture_support::settled_handle(&core, added.revision, "input").await?;
+    assert_eq!(source.id().to_string(), INPUT);
     source.wait_created().await?;
-    let query = fixture_support::settled_handle(&core, added.revision(), "view").await?;
+    let query = fixture_support::settled_handle(&core, added.revision, "view").await?;
     query.wait_created().await?;
-    let (reaction, _output) =
-        fixture_support::add_application_reaction(&core, "output", &["view"], false).await?;
+    let output = Entry::kind(REACTION)
+        .input("view")
+        .bootstrap(drasi_lib::Bootstrap::None)
+        .auto_start(false);
+    let added = core.add_reaction("output", output).await?;
+    let reaction = fixture_support::settled_handle(&core, added.revision, "output").await?;
     reaction.wait_created().await?;
 
     core.start().await?;
@@ -247,14 +125,12 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     let view = core.component("view").await?;
     assert_eq!(view.state, LifecycleState::Running);
     assert_eq!(&view.id, query.id());
-    assert!(results::snapshot(&core, "view").await?.is_empty());
     assert_eq!(view.name, "view");
     assert_eq!(
         core.component_entry("view")?.0,
         drasi_lib::definition::RoleSection::ContinuousModels
     );
     drop(core.logs(LogSelector::Component("view".into())).await?);
-    let _ = core.component_metrics("view").await?;
 
     let output = core.component("output").await?;
     assert_eq!(output.state, LifecycleState::Running);
@@ -281,14 +157,12 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     core.stop_component("output").await?;
     core.stop_component("view").await?;
 
-    // The query plugin accepts valid semantic updates; an unparsable one fails.
+    // A query without a text is refused.
     let error = core
-        .update_component("view", |entry| {
-            entry.setting("query", "MATCH (n RETURN n AS first_update")
-        })
+        .update_component("view", |entry| entry.setting("query", ""))
         .await
         .unwrap_err();
-    // A definition the plugin refuses is refused at the query's entry.
+    // A definition the kind refuses is refused at the query's entry.
     let DrasiError::Refused(refused) = &error else {
         panic!("a refused update: {error:#}");
     };
@@ -309,49 +183,42 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resolved_identity_survives_rename_and_name_reuse() -> anyhow::Result<()> {
-    let core = core().await?;
+    let scripts = Scripts::new();
+    let core = builder(&scripts).build().await?;
     core.start().await?;
 
-    let gate = Arc::new(StartGate::default());
-    let original = add_gated_source(&core, "reused", gate.clone()).await?;
+    let script = scripts.script("reused");
+    let gate = script.hold(Hook::Start);
+    let original = add_source(&core, "reused").await?;
     original.wait_created().await?;
-    let resolved = core
-        .graph_control()
-        .unwrap()
-        .component_handle_by_name(
-            &drasi_core_types::ComponentName::try_new("reused").expect("fixture component name"),
-        )?
-        .id()
-        .clone();
+    let resolved = core.component("reused").await?.id;
 
     let admitted_core = core.clone();
     let admitted = tokio::spawn(async move { admitted_core.start_component("reused").await });
-    tokio::time::timeout(std::time::Duration::from_secs(5), gate.entered.notified()).await?;
-    assert_eq!(gate.starts.load(Ordering::SeqCst), 1);
+    gate.entered().await.map_err(anyhow::Error::msg)?;
+    assert_eq!(script.count(Hook::Start), 1);
 
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        core.graph_control().unwrap().rename_component(
-            original.id(),
-            drasi_core_types::ComponentName::try_new("renamed").expect("fixture component name"),
-        ),
-    )
-    .await??;
-    let replacement = add_source(
-        &core,
-        &drasi_core_types::ComponentName::try_new("reused").expect("fixture component name"),
-    )
-    .await?;
-    replacement.wait_created().await?;
-    assert_ne!(replacement.id(), &resolved);
-    let reused = core.component("reused").await?;
-    assert_eq!(&reused.id, replacement.id());
-    assert_eq!(reused.state, LifecycleState::Stopped);
+    // The entry with its id under another name: the same component.
+    let (section, entry) = core.component_entry("reused")?;
+    assert_eq!(entry.id.as_ref(), Some(&resolved));
+    let renamed = fixture_support::one_entry(section, "renamed", entry);
+    let renamed = core.apply(Request::merge(renamed));
+    tokio::time::timeout(std::time::Duration::from_secs(5), renamed).await??;
+    // The graph has work as long as the start waits, so this waits for the state and
+    // not for the end of the change.
+    let source = Entry::kind(SOURCE).auto_start(false);
+    core.add_source("reused", source).await?;
+    let created = &[LifecycleState::Stopped];
+    let limit = std::time::Duration::from_secs(5);
+    fixture_support::wait_state(&core, "reused", created, limit).await?;
+    let replacement = core.component("reused").await?.id;
+    assert_ne!(replacement, resolved);
+    assert_eq!(replacement, fixture_support::declared_id(&core, "reused")?);
 
-    gate.release.notify_one();
+    gate.release();
     admitted.await??;
     original.wait_started().await?;
-    assert_eq!(gate.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(script.count(Hook::Start), 1);
     let renamed = core.component("renamed").await?;
     assert_eq!(renamed.id, resolved);
     assert_eq!(renamed.state, LifecycleState::Running);
@@ -361,7 +228,7 @@ async fn resolved_identity_survives_rename_and_name_reuse() -> anyhow::Result<()
     );
 
     core.start_component("reused").await?;
-    replacement.wait_started().await?;
+    fixture_support::wait_status(&core, "reused", LifecycleState::Running).await;
     assert_eq!(
         core.component("reused").await?.state,
         LifecycleState::Running
@@ -369,16 +236,7 @@ async fn resolved_identity_survives_rename_and_name_reuse() -> anyhow::Result<()
 
     crate::support::remove(&core, "renamed").await?;
     assert!(core.stop_component("renamed").await.is_err());
-    assert_eq!(
-        core.graph_control()
-            .unwrap()
-            .component_handle_by_name(
-                &drasi_core_types::ComponentName::try_new("reused")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        replacement.id()
-    );
+    assert_eq!(core.component("reused").await?.id, replacement);
     assert_eq!(
         core.component("reused").await?.state,
         LifecycleState::Running

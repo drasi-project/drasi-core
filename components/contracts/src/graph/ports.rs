@@ -12,10 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+    sync::Arc,
+};
 
 use crate::{
     data::{validate_identifier, validate_schema},
+    definition::{PortSchemaEntry, TransformEntry},
     ComponentId, ContractError, PluginIdentity, PortId, ReactionCompletion, Result,
     SchemaDescriptor,
 };
@@ -85,77 +90,6 @@ impl PipeRequirements {
     }
 }
 
-/// Immutable capability declaration, not a runtime or persistence configuration.
-/// Providers are responsible for actually honoring every advertised guarantee.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PipeCapabilities {
-    supported: BTreeSet<PipeCapability>,
-    capacity: Option<NonZeroUsize>,
-}
-
-impl PipeCapabilities {
-    /// Rejects inconsistent claims. This validates the declaration's structure,
-    /// not the correctness of a pipe implementation or its failure model.
-    pub fn try_new(
-        supported: impl IntoIterator<Item = PipeCapability>,
-        capacity: Option<NonZeroUsize>,
-    ) -> Result<Self> {
-        use PipeCapability::*;
-        let supported: BTreeSet<_> = supported.into_iter().collect();
-        for (capability, requires) in [
-            (Replay, DurableAcceptance),
-            (Transactions, ExplicitAcknowledgement),
-            (ExactlyOnce, DurableAcceptance),
-            (ExactlyOnce, ExplicitAcknowledgement),
-            (ExactlyOnce, Transactions),
-        ] {
-            if supported.contains(&capability) && !supported.contains(&requires) {
-                return Err(ContractError::InvalidCapabilities {
-                    capability,
-                    requires,
-                });
-            }
-        }
-        Ok(Self {
-            supported,
-            capacity,
-        })
-    }
-
-    /// Returns the initial bounded in-process pipe's declaration: only FIFO and
-    /// backpressure. No durability, replay, acknowledgements, or transactions.
-    /// This constructs a descriptor, not a functioning pipe.
-    pub fn volatile_bounded(capacity: NonZeroUsize) -> Self {
-        Self {
-            supported: BTreeSet::from([
-                PipeCapability::FifoPerStream,
-                PipeCapability::Backpressure,
-            ]),
-            capacity: Some(capacity),
-        }
-    }
-
-    pub fn supported(&self) -> &BTreeSet<PipeCapability> {
-        &self.supported
-    }
-
-    /// Returns the declared maximum buffered envelopes, or no declared finite bound.
-    pub const fn capacity(&self) -> Option<NonZeroUsize> {
-        self.capacity
-    }
-
-    pub fn validate(&self, requirements: &PipeRequirements) -> Result<()> {
-        for capability in requirements.required() {
-            if !self.supported.contains(capability) {
-                return Err(ContractError::UnsupportedCapability {
-                    capability: *capability,
-                });
-            }
-        }
-        Ok(())
-    }
-}
-
 /// What a port carries. Ports of different kinds never connect.
 ///
 /// Data outputs fan out live changes to their connected inputs. A connection
@@ -172,6 +106,15 @@ pub enum PortKind {
 impl PortKind {
     pub const fn is_data(&self) -> bool {
         matches!(self, Self::Data)
+    }
+}
+
+impl std::fmt::Display for PortKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Data => "data",
+            Self::Bootstrap => "starting data",
+        })
     }
 }
 
@@ -260,6 +203,47 @@ pub struct ComponentDescriptor {
     continuous_query: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_progress: Option<OutputProgress>,
+    #[serde(skip_serializing_if = "FlowSettings::is_default")]
+    flow: FlowSettings,
+}
+
+/// What a component that has inputs starts from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum StartsFrom {
+    /// The present state of each input.
+    #[default]
+    Inputs,
+    /// Nothing: it starts empty.
+    Nothing,
+    /// The data of this bootstrap provider; None while the graph does not have it, and
+    /// then the component does not start.
+    Provider(Option<ComponentId>),
+}
+
+/// What the definition says of the data flow at a component.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FlowSettings {
+    /// Its way to start.
+    pub starts_from: StartsFrom,
+    /// The size of the buffer of an OUT port, in records. A port that is not here has
+    /// the default size.
+    pub buffers: BTreeMap<PortId, NonZeroUsize>,
+    /// The transforms of an IN port or of an OUT port, in their order.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub transforms: BTreeMap<PortId, Vec<TransformEntry>>,
+    /// What an OUT port carries after its transforms, in the place of what the code of
+    /// the component says.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub schemas: BTreeMap<PortId, PortSchemaEntry>,
+    /// How long it waits for an input that lags, in milliseconds.
+    pub reorder_window_ms: u64,
+}
+
+impl FlowSettings {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
@@ -276,6 +260,8 @@ impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
             continuous_query: bool,
             #[serde(default)]
             output_progress: Option<OutputProgress>,
+            #[serde(default)]
+            flow: FlowSettings,
         }
         let value = Specification::deserialize(deserializer)?;
         let mut descriptor =
@@ -291,7 +277,7 @@ impl<'de> serde::Deserialize<'de> for ComponentDescriptor {
         if let Some(progress) = value.output_progress {
             descriptor = descriptor.with_output_progress(progress);
         }
-        Ok(descriptor)
+        Ok(descriptor.with_flow(value.flow))
     }
 }
 
@@ -330,6 +316,7 @@ impl ComponentDescriptor {
             plugin_identity: None,
             continuous_query: false,
             output_progress: None,
+            flow: FlowSettings::default(),
         })
     }
 
@@ -390,6 +377,16 @@ impl ComponentDescriptor {
         self
     }
 
+    /// What the definition says of the data flow at the component.
+    pub const fn flow(&self) -> &FlowSettings {
+        &self.flow
+    }
+
+    pub fn with_flow(mut self, flow: FlowSettings) -> Self {
+        self.flow = flow;
+        self
+    }
+
     /// Returns the explicit provenance of a preconstructed instance, not a construction recipe.
     pub fn plugin_identity(&self) -> Option<&PluginIdentity> {
         self.plugin_identity.as_ref()
@@ -405,16 +402,11 @@ impl ComponentDescriptor {
     }
 }
 
-/// Negotiates an edge before start, purely: direction, exact full schema descriptor,
-/// FIFO baseline, and both endpoints' required guarantees. No hash-only matching.
+/// Checks one connection before start, purely: the direction of both ports, their kind
+/// and the exact full schema descriptor. No hash-only matching.
 /// The host (DrasiLib's graph engine) also validates the DAG, roles, and producer
-/// stream ownership; this function neither starts components nor proves provider
-/// behavior.
-pub fn validate_connection(
-    output: &PortDescriptor,
-    input: &PortDescriptor,
-    pipe: &PipeCapabilities,
-) -> Result<()> {
+/// stream ownership.
+pub fn validate_connection(output: &PortDescriptor, input: &PortDescriptor) -> Result<()> {
     for (port, expected) in [
         (output, PortDirection::Output),
         (input, PortDirection::Input),
@@ -433,17 +425,10 @@ pub fn validate_connection(
             input: input.kind,
         });
     }
-    validate_schema(output.schema(), input.schema())?;
-    if !pipe.supported().contains(&PipeCapability::RankedEventOrder) {
-        pipe.validate(&PipeRequirements::new([PipeCapability::FifoPerStream]))?;
-    }
-    pipe.validate(output.requirements())?;
-    pipe.validate(input.requirements())
+    validate_schema(output.schema(), input.schema())
 }
 
-/// Rejects handling-dependent requirements at an acceptance-only reaction. The host
-/// (DrasiLib's graph engine) calls this for both endpoints' requirements (and any
-/// graph-level requirements) before starting a reaction. Pipe capabilities never upgrade a reaction.
+/// Rejects handling-dependent requirements at an acceptance-only reaction.
 /// Handled is necessary, not sufficient, for end-to-end transactional guarantees.
 pub fn validate_reaction_completion(
     completion: ReactionCompletion,
@@ -498,18 +483,15 @@ mod port_kind_tests {
 
     #[test]
     fn kinds_must_match_to_connect() {
-        let pipe = PipeCapabilities::volatile_bounded(NonZeroUsize::new(1).unwrap());
         assert!(validate_connection(
             &port(PortDirection::Output, PortKind::Bootstrap),
             &port(PortDirection::Input, PortKind::Bootstrap),
-            &pipe,
         )
         .is_ok());
         assert!(matches!(
             validate_connection(
                 &port(PortDirection::Output, PortKind::Bootstrap),
                 &port(PortDirection::Input, PortKind::Data),
-                &pipe,
             ),
             Err(ContractError::PortKindMismatch { .. })
         ));

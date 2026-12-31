@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use drasi_contracts::{ClassifiedError, FailureKind};
 
 fn fixture_id(name: &str) -> ComponentId {
     let value = match name {
@@ -41,8 +42,10 @@ fn outgoing_relationship_ranges_select_exact_producers_without_scanning_the_grap
         relationships: im::OrdMap::new(),
         resources: im::OrdMap::new(),
         deployment: None,
+        retirement_failures: Vec::new(),
         startup: None,
         retry_limit: DEFAULT_RETRY_LIMIT,
+        instance_runs: true,
     };
     for index in 0..1024 {
         for port in ["a", "z"] {
@@ -150,9 +153,12 @@ async fn total_deadline_is_not_restarted_between_phases() {
 
 #[test]
 fn failure_policy_preserves_classification_through_context_and_reporting() {
-    for disposition in [FailureDisposition::Retryable, FailureDisposition::Terminal] {
-        let source = anyhow::Error::new(ComponentOperationError::new(
-            disposition,
+    for (kind, disposition) in [
+        (FailureKind::Transient, FailureDisposition::Retryable),
+        (FailureKind::Permanent, FailureDisposition::Terminal),
+    ] {
+        let source = anyhow::Error::new(ClassifiedError::new(
+            kind,
             drasi_core::interface::IndexError::IoError,
         ))
         .context("operation");
@@ -216,7 +222,7 @@ fn structural_failure_policy_precedes_nested_transient_causes() {
             failure: Box::new(QueryExecutionError::Index(IndexError::IoError)),
             rollback: IndexError::IoError,
         }),
-        anyhow::Error::new(crate::graph::PipeError::AcceptanceUnknown {
+        anyhow::Error::new(drasi_contracts::PipeError::AcceptanceUnknown {
             source: IndexError::IoError.into(),
         }),
         anyhow::Error::new(GraphError::Cleanup {
@@ -256,21 +262,17 @@ fn a_broken_graph_invariant_is_internal_and_keeps_its_cause() {
 }
 
 #[test]
-fn uncertain_pipe_effects_and_mixed_cleanup_failures_are_terminal() {
-    for pipe in [
-        crate::graph::PipeError::AcceptanceUnknown {
+fn uncertain_admission_effects_and_mixed_cleanup_failures_are_terminal() {
+    for error in [
+        drasi_contracts::PipeError::AcceptanceUnknown {
             source: drasi_core::interface::IndexError::IoError.into(),
         },
-        crate::graph::PipeError::AcknowledgementUnknown {
+        drasi_contracts::PipeError::AcknowledgementUnknown {
             source: drasi_core::interface::IndexError::IoError.into(),
-        },
-        crate::graph::PipeError::PositionUnavailable {
-            requested: 4,
-            oldest: 8,
         },
     ] {
         assert_eq!(
-            pipe_failure_disposition(&pipe),
+            admission_failure_disposition(&error),
             FailureDisposition::Terminal
         );
     }
@@ -322,7 +324,7 @@ fn observed(
         deferred: false,
         exhausted: false,
         started: false,
-        lifecycle_requested: true,
+        to_run: true,
         skipped_inputs: 0,
         retries: 0,
         transition_time: Utc::now(),

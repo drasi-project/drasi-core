@@ -7,55 +7,39 @@
 use std::collections::BTreeMap;
 
 use drasi_contracts::definition::{
-    graph_definition_schema, step_entry_schema, NestedKind, DERIVED_KEYWORD, NESTED_KEYWORD,
-    REFERENCE_PATTERN, WHOLE_ONLY_REFERENCE_PATTERN,
+    graph_definition_schema, REFERENCE_PATTERN, WHOLE_ONLY_REFERENCE_PATTERN,
 };
 use serde_json::{json, Map, Value};
 
-use super::compile::{derived_setting, INTERNAL_KINDS};
 use super::{ProviderRegistry, ResourceRole};
-use crate::graph::{ConfigurationSchema, FactoryRegistry, PORT_FORMATS_KEY};
+use crate::graph::ComponentTypeRegistry;
 
-/// The definition of a step entry in the composed schema.
-const STEP_ENTRY: &str = "StepEntry";
-
-/// The JSON Schema of a graph definition whose kinds are those `factories`
+/// The JSON Schema of a graph definition whose kinds are those `component types`
 /// and `providers` register.
 ///
 /// Each registered kind adds one `if kind / then config` branch to the
-/// entries of its section: components, steps (the kinds that can take part
-/// in a transaction), stores, secret stores and identity providers. A kind
-/// registered in several versions has one branch, whose `config` is any of
-/// the versions' schemas. A plugin's `config` schema is the one it publishes
-/// (descriptions, defaults, items and every other detail), with its derived
-/// settings removed; a nested position is a list of steps, and every other value position takes a reference (3.10) as
-/// `if <reference> then <reference text> else <value>`, the form the
+/// entries of its section: components, stores, secret stores and identity
+/// providers. A kind registered in several versions has one branch, whose
+/// `config` is any of the versions' schemas. A plugin's `config` schema is
+/// the one it publishes (descriptions, defaults, items and every other
+/// detail); every value position takes a
+/// reference (3.10) as `if <reference> then <reference text> else <value>`, the form the
 /// format's own settings use. Outside `config`, text that is not such a
 /// setting (a name, a kind, a connection, a description) refuses a
-/// reference, as the compiler does. The internal kinds DrasiLib generates
-/// have no branch: a definition never names one.
-pub fn definition_schema(factories: &FactoryRegistry, providers: &ProviderRegistry) -> Value {
+/// reference, as the compiler does.
+pub fn definition_schema(
+    component_types: &ComponentTypeRegistry,
+    providers: &ProviderRegistry,
+) -> Value {
     let mut schema = graph_definition_schema();
     literal_text(&mut schema);
     let mut components: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    let mut steps: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for (identity, factory) in factories.implementations() {
-        if INTERNAL_KINDS.contains(&identity.name.as_ref())
-            || crate::application::kinds::is_application(identity)
-        {
+    for (identity, component_type) in component_types.implementations() {
+        // No entry can be written for an object that the program supplied.
+        if crate::application::supplied::is_supplied(identity) {
             continue;
         }
-        let config = config_schema(
-            factory.configuration_json_schema(),
-            &factory.descriptor().configuration,
-            factory.port_formats().map(|_| PORT_FORMATS_KEY),
-        );
-        if factory.transactional_step() {
-            steps
-                .entry(identity.name.to_string())
-                .or_default()
-                .push(config.clone());
-        }
+        let config = config_schema(component_type.settings_schema().clone());
         components
             .entry(identity.name.to_string())
             .or_default()
@@ -78,17 +62,11 @@ pub fn definition_schema(factories: &FactoryRegistry, providers: &ProviderRegist
                     .json_schema
                     .clone()
                     .unwrap_or_else(|| descriptor.configuration.json_schema()),
-                &descriptor.configuration,
-                None,
             ));
     }
     let Some(Value::Object(definitions)) = schema.get_mut("definitions") else {
         return schema;
     };
-    let mut step = step_entry_schema();
-    literal_text(&mut step);
-    branch(&mut step, steps);
-    definitions.insert(STEP_ENTRY.into(), step);
     if let Some(entry) = definitions.get_mut("ComponentEntry") {
         branch(entry, components);
     }
@@ -198,23 +176,10 @@ fn branch(entry: &mut Value, kinds: BTreeMap<String, Vec<Value>>) {
 }
 
 /// A plugin's `config` schema as an author writes it: the schema the
-/// plugin publishes, without its derived settings, with the format's types
-/// at nested positions. Every other value position takes a reference (3.10), except
-/// within `literal`, the setting a component's ports derive from.
-fn config_schema(
-    mut schema: Value,
-    configuration: &ConfigurationSchema,
-    literal: Option<&str>,
-) -> Value {
-    let derived: Vec<String> = configuration
-        .fields
-        .iter()
-        .filter(|(_, field)| derived_setting(field).is_some())
-        .map(|(name, _)| name.to_string())
-        .collect();
+/// plugin publishes. Every value position takes a reference (3.10).
+fn config_schema(mut schema: Value) -> Value {
     if let Value::Object(members) = &mut schema {
-        without(members, &derived);
-        inner(members, true, literal);
+        inner(members, true);
     }
     schema
 }
@@ -250,31 +215,6 @@ fn marker<'v>(members: &'v Map<String, Value>, keyword: &str) -> Option<&'v Valu
     })
 }
 
-/// Removes the derived settings among `members`' properties: those
-/// `derived` names and those the schema marks.
-fn without(members: &mut Map<String, Value>, derived: &[String]) {
-    let mut removed: Vec<String> = derived.to_vec();
-    if let Some(Value::Object(properties)) = members.get_mut("properties") {
-        removed.extend(
-            properties
-                .iter()
-                .filter(|(_, property)| {
-                    property
-                        .as_object()
-                        .is_some_and(|property| marker(property, DERIVED_KEYWORD).is_some())
-                })
-                .map(|(name, _)| name.clone()),
-        );
-        properties.retain(|name, _| !removed.contains(name));
-    }
-    if let Some(Value::Array(required)) = members.get_mut("required") {
-        required.retain(|name| {
-            name.as_str()
-                .is_none_or(|name| !removed.iter().any(|each| each == name))
-        });
-    }
-}
-
 /// Types one value position as an author writes it. With `references`, the
 /// position takes a reference instead of its value: a secret setting only a
 /// whole secret or environment reference, a text setting also parameters
@@ -283,27 +223,7 @@ fn authored(schema: &mut Value, references: bool) {
     let Value::Object(members) = schema else {
         return;
     };
-    let description = members.get("description").cloned();
-    let typed = |mut replacement: Map<String, Value>| {
-        if let Some(description) = &description {
-            replacement.insert("description".into(), description.clone());
-        }
-        Value::Object(replacement)
-    };
-    if let Some(NestedKind::Steps) = marker(members, NESTED_KEYWORD)
-        .and_then(|kind| serde_json::from_value::<NestedKind>(kind.clone()).ok())
-    {
-        let mut replacement = object(json!({
-            "type": "array",
-            "minItems": 1,
-            "items": {"$ref": format!("#/definitions/{STEP_ENTRY}")},
-        }));
-        replacement.insert(NESTED_KEYWORD.into(), NestedKind::Steps.as_str().into());
-        *schema = typed(replacement);
-        return;
-    }
-    members.remove(DERIVED_KEYWORD);
-    inner(members, references, None);
+    inner(members, references);
     if !references {
         return;
     }
@@ -341,14 +261,13 @@ fn authored(schema: &mut Value, references: bool) {
 /// items, also inside the schemas that apply to the same value. A condition
 /// (`if`) and a negation (`not`) are left as written, so that a reference,
 /// whose value is not known, neither meets a condition nor is refused by
-/// one. `literal` names a member that takes no reference.
-fn inner(members: &mut Map<String, Value>, references: bool, literal: Option<&str>) {
-    without(members, &[]);
+/// one.
+fn inner(members: &mut Map<String, Value>, references: bool) {
     for (key, child) in members.iter_mut() {
         match (key.as_str(), child) {
             ("properties", Value::Object(children)) => {
-                for (name, each) in children.iter_mut() {
-                    authored(each, references && literal != Some(name.as_str()));
+                for each in children.values_mut() {
+                    authored(each, references);
                 }
             }
             ("patternProperties", Value::Object(children)) => {
@@ -367,11 +286,11 @@ fn inner(members: &mut Map<String, Value>, references: bool, literal: Option<&st
             ("allOf" | "anyOf" | "oneOf", Value::Array(schemas)) => {
                 for schema in schemas {
                     if let Value::Object(schema) = schema {
-                        inner(schema, references, None);
+                        inner(schema, references);
                     }
                 }
             }
-            ("then" | "else", Value::Object(schema)) => inner(schema, references, None),
+            ("then" | "else", Value::Object(schema)) => inner(schema, references),
             _ => {}
         }
     }

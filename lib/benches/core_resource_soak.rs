@@ -3,7 +3,18 @@
 
 //! Isolated-process lifecycle qualification: cycles current-thread|multi-thread [replacement].
 //! Measures post-disposal live Rust bytes, Tokio tasks and process descriptors.
-//! Each graph owns a real temporary file and loopback listening socket.
+//! Each instance owns a real temporary file and loopback listening socket.
+//!
+//! A sample holds every worker thread of the runtime while it counts the tasks: tokio 1.54.1
+//! wakes the joiner of a task before it takes the task off the list that `num_alive_tasks`
+//! counts, so a task that is joined could be counted still. A thread that is held has
+//! finished both.
+//!
+//! The price: the count can miss a task that was aborted and not joined, when that task ends
+//! before the count. The test
+//! `a_close_returns_only_after_the_task_that_reads_the_events_has_ended` in
+//! `src/graph/engine/controller/data_flow.rs` guards that for the task that reads the events
+//! of the runner.
 
 #![allow(clippy::print_stdout)]
 
@@ -11,14 +22,20 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     net::TcpListener,
     path::Path,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 
 use anyhow::{ensure, Context, Result};
-use async_trait::async_trait;
-use drasi_lib::graph::*;
+use drasi_lib::contract::{self, component, Build, Settings};
+use drasi_lib::graph::LifecycleState;
+use drasi_lib::{status::ComponentFilter, DrasiLib};
+use futures::StreamExt as _;
 use serde::Serialize;
+use tokio::{runtime::RuntimeFlavor, sync::oneshot, task::JoinHandle};
 
 static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
 static LIVE_OWNERS: AtomicUsize = AtomicUsize::new(0);
@@ -84,41 +101,41 @@ impl Drop for Handles {
     }
 }
 
+#[derive(Settings)]
+struct TestSettings {
+    /// A new value takes a new object.
+    #[setting(default = 0)]
+    replacement: u64,
+}
+
 struct TestService {
-    descriptor: ComponentDescriptor,
     handles: Option<Handles>,
 }
 
-fn component_id(value: u128) -> ComponentId {
-    ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
-}
+#[component("bench/handles")]
+impl contract::Service for TestService {
+    type Settings = TestSettings;
 
-#[async_trait]
-impl Component for TestService {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
+    fn build(_: TestSettings, _: &Build) -> contract::Result<Self> {
+        Err(contract::Error::permanent(
+            "only the program has the folder",
+        ))
     }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
-        ensure!(self.handles.is_some(), "missing resource owner");
+
+    async fn start(&mut self) -> contract::Result<()> {
         STARTED.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
+
+    async fn run(&self) -> contract::Result<()> {
+        std::future::pending().await
+    }
+
+    async fn stop(&mut self, _: contract::StopMode) -> contract::Result<()> {
         if self.handles.take().is_some() {
             STOPPED.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
-}
-
-#[async_trait]
-impl Service for TestService {
-    async fn run(&mut self) -> Result<()> {
-        std::future::pending().await
     }
 }
 
@@ -144,10 +161,48 @@ struct Sample {
     descriptors: usize,
 }
 
-async fn sample(cycle: usize) -> Result<Sample> {
-    for _ in 0..32 {
-        tokio::task::yield_now().await;
+/// Every worker thread of the runtime, each held by one blocking task.
+#[derive(Default)]
+struct HeldWorkers {
+    tasks: Vec<JoinHandle<()>>,
+    /// Their end releases the threads, also after an error.
+    releases: Vec<mpsc::Sender<()>>,
+}
+
+impl HeldWorkers {
+    /// Holds none on a current-thread runtime: its one thread is the caller, which has
+    /// finished each task that it joined.
+    async fn hold() -> Result<Self> {
+        let runtime = tokio::runtime::Handle::current();
+        let mut held = Self::default();
+        if runtime.runtime_flavor() == RuntimeFlavor::CurrentThread {
+            return Ok(held);
+        }
+        for _ in 0..runtime.metrics().num_workers() {
+            let (holds, is_held) = oneshot::channel();
+            let (release, released) = mpsc::channel();
+            held.releases.push(release);
+            held.tasks.push(tokio::spawn(async move {
+                let _ = holds.send(());
+                // It ends with the error of a sender that is gone.
+                let _ = released.recv();
+            }));
+            is_held.await?;
+        }
+        Ok(held)
     }
+
+    async fn release(self) -> Result<()> {
+        drop(self.releases);
+        for task in self.tasks {
+            task.await?;
+        }
+        Ok(())
+    }
+}
+
+async fn sample(cycle: usize) -> Result<Sample> {
+    let workers = HeldWorkers::hold().await?;
     ensure!(
         LIVE_OWNERS.load(Ordering::SeqCst) == 0,
         "resource owner leaked"
@@ -155,116 +210,106 @@ async fn sample(cycle: usize) -> Result<Sample> {
     let descriptors = descriptors()?;
     let tokio_tasks = tokio::runtime::Handle::current()
         .metrics()
-        .num_alive_tasks();
-    Ok(Sample {
+        .num_alive_tasks()
+        - workers.tasks.len();
+    let sample = Sample {
         cycle,
         live_rust_bytes: LIVE_BYTES.load(Ordering::SeqCst),
         tokio_tasks,
         descriptors,
-    })
+    };
+    workers.release().await?;
+    Ok(sample)
+}
+
+/// A task that never ends is counted, and is not counted any more after its join.
+async fn sampler_sees_a_leak() -> Result<()> {
+    let baseline = sample(0).await?.tokio_tasks;
+    let leak = tokio::spawn(std::future::pending::<()>());
+    let leaked = sample(0).await?.tokio_tasks;
+    leak.abort();
+    let ended = leak.await;
+    let joined = sample(0).await?.tokio_tasks;
+    ensure!(
+        leaked == baseline + 1
+            && ended.is_err_and(|error| error.is_cancelled())
+            && joined == baseline,
+        "the sampler is broken: it counted {baseline} tasks, {leaked} with one more that never \
+         ends, and {joined} after that one was joined"
+    );
+    Ok(())
+}
+
+async fn all_running(core: &DrasiLib) -> Result<()> {
+    let mut updates = Box::pin(core.watch());
+    loop {
+        let components = core.components(ComponentFilter::default()).await?;
+        if components
+            .iter()
+            .all(|component| component.state == LifecycleState::Running)
+        {
+            return Ok(());
+        }
+        updates.next().await.context("the instance ended")?;
+    }
 }
 
 async fn cycle(path: &Path, stopped: bool, replacement: bool) -> Result<()> {
     let before = descriptors()?;
     let owners = if replacement { 16 } else { 1 };
-    let mut builder = Graph::builder("resource-soak");
+    let mut definition = String::from("version: 1\nservices:\n");
     for index in 0..owners {
-        let name = format!("handles-{index}");
-        builder = builder.service(
-            ComponentName::try_new(name.as_str())?,
-            Box::new(TestService {
-                descriptor: ComponentDescriptor::try_new(component_id(index as u128 + 1), vec![])?,
-                handles: Some(Handles::new(path)?),
-            }),
-        );
+        definition += &format!("  handles-{index}: {{ kind: bench.service/handles }}\n");
     }
-    let mut graph = builder.build()?;
-    ensure!(
-        descriptors()? >= before + 2 * owners,
-        "fixture did not open actual handles"
-    );
-    let run = graph.run()?;
-    let control = run.control();
-    let (running, stopped) = tokio::join!(run, async {
-        let result = async {
-            let started = control
-                .start_components(GraphRevision(1), GraphSelection::All)
-                .await?;
-            ensure!(
-                started.summary == OperationSummary::Completed,
-                "service did not start"
-            );
-            if replacement {
-                for index in 0..64 {
-                    let id = component_id((index % owners) as u128 + 1);
-                    let snapshot = control.desired_snapshot();
-                    let mut desired = snapshot
-                        .select(GraphSelection::Exact(vec![id]))?
-                        .components
-                        .into_iter()
-                        .next()
-                        .context("replacement service")?;
-                    let descriptor = desired.descriptor.clone();
-                    let binding = BindingToken::generate();
-                    desired.construction = ComponentConstruction::External {
-                        binding: binding.clone(),
-                    };
-                    let preview = control
-                        .preview(
-                            snapshot.revision,
-                            vec![DesiredMutation::ReplaceComponent(desired)],
-                        )
-                        .await?;
-                    let mut bindings = TopologyBindings::default();
-                    bindings.components.insert(
-                        binding,
-                        ConstructedComponent::service(Box::new(TestService {
-                            descriptor,
-                            handles: Some(Handles::new(path)?),
-                        })),
-                    );
-                    let report = control.reconcile(preview, bindings).await?;
-                    ensure!(
-                        report.summary == OperationSummary::Completed,
-                        "replacement failed: {report:?}"
-                    );
-                    ensure!(
-                        LIVE_OWNERS.load(Ordering::SeqCst) == owners,
-                        "replacement retained old handles"
-                    );
-                    ensure!(
-                        descriptors()? == before + 2 * owners,
-                        "replacement leaked descriptors"
-                    );
-                }
-            }
-            if stopped {
-                let report = control
-                    .stop_components(control.desired_snapshot().revision, GraphSelection::All)
-                    .await?;
+    let folder = path.to_owned();
+    let build = move |_, _: &Build| {
+        let handles = Some(Handles::new(&folder).map_err(contract::Error::permanent)?);
+        Ok(TestService { handles })
+    };
+    let core = DrasiLib::builder()
+        .with_id("resource-soak")
+        .with_component_fn::<TestService>(build)
+        .with_definition_yaml(definition)
+        .build()
+        .await?;
+    let ran = async {
+        core.start().await?;
+        all_running(&core).await?;
+        // With those that the instance itself opens.
+        let running = descriptors()?;
+        ensure!(
+            running >= before + 2 * owners,
+            "fixture did not open actual handles"
+        );
+        if replacement {
+            for index in 0..64 {
+                let name = format!("handles-{}", index % owners);
+                let update = core.update_component(name, move |entry| {
+                    entry.setting("replacement", index / owners + 1)
+                });
+                core.settled(update.await?.revision).await?;
+                all_running(&core).await?;
                 ensure!(
-                    report.summary == OperationSummary::Completed,
-                    "service did not stop"
+                    LIVE_OWNERS.load(Ordering::SeqCst) == owners,
+                    "replacement retained old handles"
                 );
+                ensure!(descriptors()? == running, "replacement leaked descriptors");
             }
-            Ok::<_, anyhow::Error>(())
         }
-        .await;
-        control.cancel();
-        result
-    });
-    graph.dispose().await?;
-    stopped?;
-    ensure!(
-        matches!(running, Ok(()) | Err(GraphError::Cancelled)),
-        "graph failed: {running:?}"
-    );
-    Ok(())
+        if stopped {
+            core.stop().await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    core.shutdown().await.result?;
+    ran
 }
 
 async fn measure(cycles: usize, replacement: bool) -> Result<serde_json::Value> {
     const WARMUP: usize = 64;
     const INTERVAL: usize = 32;
+    sampler_sees_a_leak().await?;
     let directory = tempfile::tempdir()?;
     let mut samples = Vec::with_capacity(cycles / INTERVAL + 2);
     for index in 0..WARMUP {
@@ -296,7 +341,8 @@ async fn measure(cycles: usize, replacement: bool) -> Result<serde_json::Value> 
         samples
             .iter()
             .all(|s| s.tokio_tasks == baseline.tokio_tasks),
-        "Tokio task count did not return to baseline"
+        "Tokio task count did not return to baseline: {:?}",
+        samples.iter().map(|s| s.tokio_tasks).collect::<Vec<_>>()
     );
     let mean_x = samples.iter().map(|s| s.cycle as f64).sum::<f64>() / samples.len() as f64;
     let mean_y = samples

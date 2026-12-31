@@ -15,7 +15,7 @@
 use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::IndexDb;
+use crate::{index_session::up_to_the_end_of, IndexDb};
 use async_trait::async_trait;
 use drasi_core::interface::{IndexError, SessionControl};
 use rocksdb::{
@@ -28,11 +28,15 @@ pub(crate) fn delete_transaction_prefix(
     column: &impl AsColumnFamilyRef,
     prefix: &[u8],
 ) -> Result<(), IndexError> {
+    let mut from = prefix.to_vec();
     loop {
         let mut keys = Vec::new();
         {
-            let entries =
-                transaction.iterator_cf(column, IteratorMode::From(prefix, Direction::Forward));
+            let entries = transaction.iterator_cf_opt(
+                column,
+                up_to_the_end_of(prefix),
+                IteratorMode::From(&from, Direction::Forward),
+            );
             for entry in entries.take(256) {
                 let (key, _) = entry.map_err(IndexError::other)?;
                 if !key.starts_with(prefix) {
@@ -41,8 +45,10 @@ pub(crate) fn delete_transaction_prefix(
                 keys.push(key);
             }
         }
-        if keys.is_empty() {
-            return Ok(());
+        // The next round does not go over what this one deletes.
+        match keys.last() {
+            Some(last) => from = last.to_vec(),
+            None => return Ok(()),
         }
         // A transaction mutation invalidates its iterator, including borrowed keys.
         for key in keys {

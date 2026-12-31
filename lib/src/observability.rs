@@ -12,49 +12,34 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Component logs, tracing integration and bounded lifecycle-event history.
+//! Component logs and tracing integration.
 //!
 //! These utilities observe components; they do not own component membership,
 //! processing or lifecycle.
 
-mod bootstrap;
 mod component_log;
-mod detail_metrics;
-mod event_history;
-mod handled_branch;
 mod log_runtime;
 mod operations;
 mod plugin_spans;
 mod plugin_telemetry;
-mod query_transaction;
-mod queues;
 mod telemetry;
 #[cfg(test)]
 mod tests;
 mod tracing_layer;
 mod worker;
 
-pub use bootstrap::{BootstrapTrace, SnapshotRead};
 pub use component_log::{
-    ComponentLogBinding, ComponentLogKey, ComponentLogRegistry, LogLevel, LogMessage, LogMetadata,
+    ComponentLogKey, ComponentLogRegistry, LogLevel, LogMessage, LogMetadata,
     DEFAULT_LOG_CHANNEL_CAPACITY, DEFAULT_MAX_LOGS_PER_COMPONENT,
 };
-pub(crate) use detail_metrics::*;
-pub use event_history::{
-    ComponentEventHistory, DEFAULT_EVENT_CHANNEL_CAPACITY, DEFAULT_MAX_EVENTS_PER_COMPONENT,
-};
 pub use log_runtime::{
-    default_log_level, get_or_init_global_registry, init_component_logging,
-    init_default_subscriber, ComponentLogRuntime, LogCaptureLosses, LogPolicy, LoggingError,
-    LoggingResult, DEFAULT_CAPTURE_CAPACITY, PLUGIN_LOG_TARGET,
+    get_or_init_global_registry, init_default_subscriber, ComponentLogRuntime, LogCaptureLosses,
+    LogPolicy, LoggingError, LoggingResult, DEFAULT_CAPTURE_CAPACITY, PLUGIN_LOG_TARGET,
 };
 pub(crate) use operations::*;
 pub use plugin_spans::{PluginSpanCollector, PluginTelemetryError};
-pub use query_transaction::QueryTransactionScope;
-pub use queues::QueueObservations;
-pub(crate) use queues::{discarded_pending, pending_depth, QueueBinding};
 // The telemetry contract (`drasi_contracts::telemetry`, with its facade)
 // is part of DrasiLib's observability API for embedders.
 pub use telemetry::*;
 pub use tracing_layer::ComponentLogLayer;
-pub use worker::{ReactionInput, ReactionWork, WorkerObservation, WorkerTelemetry};
+pub use worker::{ReactionWork, WorkerObservation, WorkerTelemetry};

@@ -7,16 +7,10 @@
 //!
 //! [`DrasiLib`]: crate::DrasiLib
 
-use std::sync::Arc;
-
-use drasi_core::models::SourceMiddlewareConfig;
-
-use crate::application::{ApplicationConstructor, ApplicationEntry};
-use crate::builder::Entry;
-use crate::config::{ComponentId, QueryJoinConfig, RecoveryPolicy};
-use crate::definition::{
-    BootstrapEntry, BootstrapMode, BootstrapProvider, InputEntry, InputSettings, PluginConfig,
-};
+use crate::application::{supplied::SuppliedObject, Function, OnChange};
+use crate::builder::{Bootstrap, Entry};
+use crate::config::{ComponentId, QueryJoinConfig};
+use crate::definition::{ComponentEntry, InputEntry, InputSettings, ObjectEntry, TransformEntry};
 
 /// The kind of the query plugin's Continuous Query.
 const QUERY_KIND: &str = "drasi.continuous-model/query";
@@ -67,15 +61,48 @@ impl Query {
         }
     }
 
-    /// Adds an input: a producer's name, or `name.port`. Inputs are read in
+    /// Adds an input: the name of a producer. Inputs are read in
     /// the order they are added.
     pub fn input(mut self, producer: impl Into<String>) -> Self {
         self.entry = self.entry.input(producer);
         self
     }
 
+    /// Sets what changes the records of an input before the query reads them, in this
+    /// order (`ports.<input>.transforms`). `input` is the name of the IN port: the name of
+    /// the component that it reads, or the `toPort` of the input.
+    ///
+    /// ```
+    /// use drasi_lib::{definition::TransformEntry, Query};
+    /// use serde_json::json;
+    ///
+    /// # fn main() -> Result<(), serde_json::Error> {
+    /// let total: TransformEntry = serde_json::from_value(json!({
+    ///     "kind": "promote",
+    ///     "config": { "mappings": [{ "path": "$.price.total", "targetName": "total" }] },
+    /// }))?;
+    /// let query = Query::cypher("MATCH (o:Order) WHERE o.total > 1000 RETURN o.total AS total")
+    ///     .input("orders")
+    ///     .transforms("orders", [total]);
+    /// # let _ = query;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn transforms(
+        mut self,
+        input: impl Into<String>,
+        transforms: impl IntoIterator<Item = TransformEntry>,
+    ) -> Self {
+        self.entry = self.entry.edit(|entry| {
+            let port = entry.ports.entry(input.into()).or_default();
+            port.transforms = transforms.into_iter().collect();
+        });
+        self
+    }
+
     /// Sets the state store that keeps the query's data. Default: the
-    /// definition's `defaults.stateStore`, else `memory`.
+    /// definition's `defaults.stateStore`, else `memory`. A logged graph refuses it: there
+    /// every query is in the store that `graph` names.
     pub fn state_store(mut self, store: impl Into<String>) -> Self {
         self.entry = self.entry.state_store(store);
         self
@@ -100,40 +127,14 @@ impl Query {
         self.setting("joins", joins.into_iter().collect::<Vec<_>>())
     }
 
-    /// Sets the middleware the inputs' pipelines name (the setting
-    /// `middleware`). Name a pipeline with [`input_pipeline`](Self::input_pipeline).
-    pub fn middleware(self, middleware: impl IntoIterator<Item = SourceMiddlewareConfig>) -> Self {
-        self.setting("middleware", middleware.into_iter().collect::<Vec<_>>())
-    }
-
     /// Sets the node label of the query's result rows (the setting
     /// `result.label`). Default: `Result`.
     pub fn result_label(self, label: impl Into<String>) -> Self {
         self.setting("result", serde_json::json!({ "label": label.into() }))
     }
 
-    /// Adds an input whose changes pass through the named middleware, in
-    /// order, before the query reads them: a producer's name, or
-    /// `name.port`, and the names of entries of [`middleware`](Self::middleware).
-    pub fn input_pipeline(
-        self,
-        producer: impl Into<String>,
-        pipeline: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        let pipeline: Vec<String> = pipeline.into_iter().map(Into::into).collect();
-        let mut config = PluginConfig::new();
-        config.insert("pipeline".into(), serde_json::json!(pipeline));
-        self.input_with(InputSettings {
-            from: producer.into(),
-            config: Some(config),
-            ..InputSettings::default()
-        })
-    }
-
     /// Adds an input written as a map: the producer and its port, the
-    /// query's settings for this input (`nodes`, `relations`, `pipeline`),
-    /// whether it supplies starting state (`initial_state`) and the pipe
-    /// that delivers it (for example its `capacity`).
+    /// size of its buffer and the query's settings for this input.
     pub fn input_with(mut self, input: InputSettings) -> Self {
         self.entry = self
             .entry
@@ -141,49 +142,10 @@ impl Query {
         self
     }
 
-    /// Sets whether the query takes the current state of its inputs before
-    /// their changes (`bootstrap: inputs`, the default) or starts empty
-    /// (`bootstrap: none`). One input can say otherwise with `initial_state`
-    /// in [`input_with`](Self::input_with).
-    pub fn bootstrap(mut self, from_inputs: bool) -> Self {
-        let mode = if from_inputs {
-            BootstrapMode::Inputs
-        } else {
-            BootstrapMode::None
-        };
-        self.entry = self
-            .entry
-            .edit(|entry| entry.bootstrap = Some(BootstrapEntry::Mode(mode)));
+    /// Sets what the query starts from. Default: [`Bootstrap::Inputs`].
+    pub fn bootstrap(mut self, bootstrap: Bootstrap) -> Self {
+        self.entry = self.entry.bootstrap(bootstrap);
         self
-    }
-
-    /// Takes the query's starting state from the bootstrap provider `name`,
-    /// an entry of the definition's `bootstrapProviders`.
-    pub fn bootstrap_provider(mut self, name: impl Into<String>) -> Self {
-        let provider = BootstrapProvider {
-            provider: name.into(),
-            pipe: None,
-        };
-        self.entry = self
-            .entry
-            .edit(|entry| entry.bootstrap = Some(BootstrapEntry::Provider(provider)));
-        self
-    }
-
-    /// Sets what happens to retained state that cannot be reused (the
-    /// setting `recovery`). Default: [`RecoveryPolicy::Strict`].
-    pub fn recovery(self, policy: RecoveryPolicy) -> Self {
-        let value = match policy {
-            RecoveryPolicy::Strict => "strict",
-            RecoveryPolicy::AutoReset => "autoReset",
-        };
-        self.setting("recovery", value)
-    }
-
-    /// Sets how many committed outputs the query keeps for replay and
-    /// restart delivery (the setting `outboxCapacity`). Default: 1000.
-    pub fn outbox_capacity(self, capacity: u64) -> Self {
-        self.setting("outboxCapacity", capacity)
     }
 
     /// Gives the query this component ID. An ID the instance does not have
@@ -202,23 +164,80 @@ impl From<Query> for Entry {
 
 /// A component as the builder's role methods and the shortcuts of
 /// [`crate::DrasiLib`] take it: an [`Entry`] (or anything that converts
-/// into one, such as [`Query`] or a plugin's settings struct), or an
-/// [`ApplicationEntry`], which carries the code that builds the component
-/// beside its entry.
-pub trait IntoEntry {
-    /// The entry, and the code of an application component.
-    fn into_entry(self) -> (Entry, Option<Arc<dyn ApplicationConstructor>>);
+/// into one, such as [`Query`] or a plugin's settings struct), an
+/// [`OnChange`], which has the function of the program beside its entry, or an
+/// [`ObjectEntry`], which has an object that the program built.
+///
+/// `Way` is there for the compiler, which finds it by itself: an [`ObjectEntry`] is no
+/// [`Entry`], and never becomes one.
+pub trait IntoEntry<Way = FromEntry> {
+    /// The entry, and what the program gives beside it.
+    fn into_entry(self) -> WrittenEntry;
 }
 
-impl<T: Into<Entry>> IntoEntry for T {
-    fn into_entry(self) -> (Entry, Option<Arc<dyn ApplicationConstructor>>) {
-        (self.into(), None)
+/// The `Way` of an entry of a definition ([`IntoEntry`]).
+#[derive(Debug)]
+pub struct FromEntry;
+
+/// The `Way` of an object of the program ([`IntoEntry`]).
+#[derive(Debug)]
+pub struct FromObject;
+
+/// An entry with what the program gives beside it ([`IntoEntry`]).
+#[derive(Debug)]
+pub struct WrittenEntry {
+    /// The entry, or the problem found while it was written.
+    pub(crate) entry: Result<ComponentEntry, String>,
+    pub(crate) beside: Option<Beside>,
+}
+
+/// Code of the program that a component runs, and no definition has.
+pub(crate) enum Beside {
+    Function(Function),
+    Object(SuppliedObject),
+}
+
+impl std::fmt::Debug for Beside {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Function(_) => formatter.write_str("Function"),
+            Self::Object(object) => object.fmt(formatter),
+        }
     }
 }
 
-impl IntoEntry for ApplicationEntry {
-    fn into_entry(self) -> (Entry, Option<Arc<dyn ApplicationConstructor>>) {
-        let (entry, code) = self.into_parts();
-        (entry, Some(code))
+impl<T: Into<Entry>> IntoEntry for T {
+    fn into_entry(self) -> WrittenEntry {
+        WrittenEntry {
+            entry: self.into().into_component_entry(),
+            beside: None,
+        }
+    }
+}
+
+impl IntoEntry for OnChange {
+    fn into_entry(self) -> WrittenEntry {
+        WrittenEntry {
+            entry: self.entry.into_component_entry(),
+            beside: Some(Beside::Function(self.function)),
+        }
+    }
+}
+
+impl IntoEntry<FromObject> for ObjectEntry {
+    fn into_entry(self) -> WrittenEntry {
+        let (entry, component, object) = self.into_parts();
+        let entry = entry.into_component_entry();
+        let object = entry.and_then(|entry| Ok((entry, SuppliedObject::new(component, object)?)));
+        match object {
+            Ok((entry, object)) => WrittenEntry {
+                entry: Ok(entry),
+                beside: Some(Beside::Object(object)),
+            },
+            Err(problem) => WrittenEntry {
+                entry: Err(problem),
+                beside: None,
+            },
+        }
     }
 }

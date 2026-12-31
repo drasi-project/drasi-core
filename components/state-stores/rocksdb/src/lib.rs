@@ -23,6 +23,10 @@
 //! writes ([`RocksIndexOptions::with_sync_writes`]) the write-ahead log is
 //! synced before a commit returns.
 //!
+//! The provider also keeps the log of a logged graph
+//! ([`GraphLogStore`](drasi_core::interface::GraphLogStore)), in one database for
+//! the graph. The indexes of its components are in that database too.
+//!
 //! Index clearing deletes data within the active transaction (or a standalone
 //! atomic write batch), preserving column families and their configured options.
 //! It does not drop/recreate schema or bypass rollback.
@@ -138,6 +142,8 @@ pub mod checkpoint;
 pub mod element_index;
 /// The future queue of time-scheduled re-evaluations.
 pub mod future_queue;
+mod graph_log;
+mod index_session;
 pub mod live_results;
 mod memory;
 mod options;

@@ -27,6 +27,9 @@ pub use drasi_core_types::interface::{
     ResultSequenceCounter,
 };
 pub use drasi_core_types::interface::{
+    GraphLog, GraphLogError, GraphLogStore, GraphWrite, LogChange, LogPart,
+};
+pub use drasi_core_types::interface::{
     MiddlewareError, MiddlewareSetupError, SourceMiddleware, SourceMiddlewareFactory,
 };
 pub use drasi_core_types::{CheckpointKey, OutputPartition, StorageScope, StorePartition};

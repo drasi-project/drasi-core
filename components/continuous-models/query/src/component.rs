@@ -100,7 +100,7 @@ impl ContinuousModelLogic for QueryLogic {
     }
 
     async fn reset(&self, evaluator: &QueryEvaluator) -> Result<()> {
-        // Core's shadow queue is reset with the same owned storage reset.
+        // The queue of delayed work is reset with the same owned storage reset.
         Ok(evaluator.future_queue().clear().await?)
     }
 

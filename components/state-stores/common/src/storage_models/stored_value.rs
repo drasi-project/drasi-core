@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{collections::HashMap, fmt, hash::Hasher, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt,
+    hash::Hasher,
+    sync::Arc,
+};
 
 use bincode::Options;
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
@@ -169,7 +174,8 @@ impl std::hash::Hash for StoredValue {
             }
             StoredValue::Float(f) => {
                 1.hash(state);
-                f.to_bits().hash(state)
+                // Equal numbers have equal hashes: zero is one number, whatever its sign.
+                (f + 0.0).to_bits().hash(state)
             }
             StoredValue::Integer(i) => {
                 2.hash(state);
@@ -244,7 +250,11 @@ impl StoredValueMap {
 
 impl std::hash::Hash for StoredValueMap {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for (key, value) in self.values.iter() {
+        // Equal maps have equal hashes, whatever the order of their entries, and the
+        // number of the entries keeps a nested map apart from what comes after it.
+        self.values.len().hash(state);
+        let entries: BTreeMap<_, _> = self.values.iter().collect();
+        for (key, value) in entries {
             key.hash(state);
             value.hash(state);
         }

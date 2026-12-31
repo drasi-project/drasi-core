@@ -1,571 +1,302 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_lib::test_support::lifecycle_contexts;
+//! The name and the ID of a component: how they are stored, and that a name has one
+//! owner.
 
-use async_trait::async_trait;
-use drasi_core::models::{Element, ElementMetadata, ElementReference, ElementValue, SourceChange};
-use drasi_lib::graph::*;
-use std::{
-    collections::BTreeMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
-    time::Duration,
+use crate::support::ExternalIds as _;
+use crate::support::HostAccess as _;
+use drasi_contracts::contract::Error;
+use drasi_lib::{
+    definition::{ExportOptions, GraphDefinitionExt},
+    graph::*,
+    management::Request,
+    DrasiError, DrasiLib, Entry,
 };
-use tokio::sync::mpsc;
+use drasi_scripted_components::{Hook, Scripts};
 
-const A: &str = "00000000-0000-4000-8000-000000000001";
-const B: &str = "00000000-0000-4000-8000-000000000002";
-const C: &str = "00000000-0000-4000-8000-000000000003";
-const D: &str = "00000000-0000-4000-8000-000000000004";
-const E: &str = "00000000-0000-4000-8000-000000000005";
-const OBSERVER: &str = "00000000-0000-4000-8000-000000000006";
-
-fn id(value: &str) -> ComponentId {
-    ComponentId::try_new(value).expect("component identity fixture")
-}
+use crate::support::{
+    apply_desired, declared_id,
+    scripted_instance::{builder, in_time, settle, started, state, yaml},
+    wait_status, REACTION, SOURCE,
+};
 
 fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("component identity fixture")
 }
 
-fn port(value: &str) -> PortId {
-    PortId::try_new(value).expect("component identity fixture")
-}
-
-fn stream() -> StreamId {
-    StreamId::try_new("orders-stream").expect("component identity fixture")
-}
-
-struct Fixture {
-    descriptor: ComponentDescriptor,
-    starts: Arc<AtomicUsize>,
-    stops: Arc<AtomicUsize>,
-    fail: bool,
-    input: Option<mpsc::Receiver<OutputEnvelope>>,
-    output: Option<mpsc::UnboundedSender<(u64, u64)>>,
-    processed: u64,
-}
-
-impl Fixture {
-    fn new(uuid: &str, direction: Option<PortDirection>) -> Self {
-        let ports = direction
-            .map(|direction| {
-                vec![PortDescriptor::new(
-                    port(if direction == PortDirection::Input {
-                        "in"
-                    } else {
-                        "out"
-                    }),
-                    direction,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )]
-            })
-            .unwrap_or_default();
-        Self {
-            descriptor: ComponentDescriptor::try_new(id(uuid), ports)
-                .expect("component identity fixture"),
-            starts: Arc::default(),
-            stops: Arc::default(),
-            fail: false,
-            input: None,
-            output: None,
-            processed: 0,
-        }
-    }
-}
-
-#[async_trait]
-impl Component for Fixture {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-
-    fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::json!({"secret": "must-not-appear-in-conflicts"}))
-    }
-
-    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
-        self.starts.fetch_add(1, Ordering::SeqCst);
-        anyhow::ensure!(!self.fail, "private-failure-details");
-        Ok(())
-    }
-
-    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
-        self.stops.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Service for Fixture {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-
-#[async_trait]
-impl Source for Fixture {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        Ok(self
-            .input
-            .as_mut()
-            .expect("component identity fixture")
-            .recv()
-            .await)
-    }
-}
-
-#[async_trait]
-impl Reaction for Fixture {
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.processed += 1;
-        self.output
-            .as_ref()
-            .expect("component identity fixture")
-            .send((input.envelope.system().sequence(), self.processed))?;
-        Ok(())
-    }
-}
-
-fn service(uuid: &str, label: &str) -> ComponentAddition {
-    ComponentAddition::new(
-        name(label),
-        ConstructedComponent::service(Box::new(Fixture::new(uuid, None))),
-    )
-    .auto_start(false)
-}
-
-fn rejected(error: &GraphError) -> &GraphError {
-    match error {
-        GraphError::AdditionRejected { cause, .. } => cause,
-        other => other,
-    }
-}
-
-fn specification(uuid: &str) -> ComponentSpecification {
-    ComponentSpecification {
-        descriptor: Fixture::new(uuid, None).descriptor,
-        role: ComponentRole::Service,
-        completion: None,
-        implementation: ImplementationIdentity::try_new("identity.service/service", "7")
-            .expect("component identity fixture"),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::new(),
-    }
-}
-
-struct Factory(FactoryDescriptor);
-
-#[async_trait]
-impl ComponentFactory for Factory {
-    fn declare(
-        &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let mut fixture = Fixture::new(A, None);
-        fixture.descriptor = context.specification.descriptor.clone();
-        Ok(ConstructedComponent::service(Box::new(fixture)))
-    }
-}
-
-#[test]
-fn named_topology_and_configuration_roundtrip_without_changing_execution_descriptors() {
-    let spec = specification(A);
-    let factory: Arc<dyn ComponentFactory> = Arc::new(Factory(FactoryDescriptor {
-        implementation: spec.implementation.clone(),
-        role: spec.role,
-        configuration_version: spec.configuration_version,
-        configuration: ConfigurationSchema {
-            fields: BTreeMap::new(),
-            allow_additional: false,
-        },
-        dependencies: BTreeMap::new(),
-    }));
-    let graph = Graph::builder("names")
-        .component(name("orders"), spec.clone(), factory.clone())
-        .build()
-        .expect("component identity fixture");
-    let snapshot = graph
-        .configuration_snapshot()
-        .expect("component identity fixture");
-    let encoded = serde_json::to_string(&snapshot).expect("component identity fixture");
-    let decoded: GraphConfigurationSnapshot =
-        serde_json::from_str(&encoded).expect("component identity fixture");
-    let desired = decoded
-        .reconstructible_topology()
-        .expect("component identity fixture");
+#[tokio::test]
+async fn named_topology_and_configuration_roundtrip_without_changing_execution_descriptors(
+) -> anyhow::Result<()> {
+    let text = format!("version: 1\nsources: {{ orders: {{ kind: {SOURCE} }} }}\n");
+    let scripts = Scripts::new();
+    let core = builder(&scripts, &text).build().await?;
+    settle(&core).await?;
+    let id = declared_id(&core, "orders")?;
+    let graph = core.graph_control()?.desired_snapshot();
+    let encoded = graph.select(GraphSelection::All)?.to_json()?;
+    let desired = DesiredTopology::from_json(&encoded)?;
     assert_eq!(desired.version, DESIRED_TOPOLOGY_VERSION);
     assert_eq!(desired.components[0].name, name("orders"));
-    assert_eq!(desired.components[0].descriptor.id(), &id(A));
+    assert_eq!(desired.components[0].descriptor.id(), &id);
+    assert_eq!(desired, DesiredTopology::from_json(&desired.to_json()?)?);
     assert_eq!(
-        desired,
-        DesiredTopology::from_json(&desired.to_json().expect("component identity fixture"))
-            .expect("component identity fixture")
+        graph
+            .select(GraphSelection::Exact(vec![id.clone()]))?
+            .components,
+        desired.components
     );
 
-    let mut bindings = TopologyBindings::default();
-    bindings
-        .factories
-        .register(factory)
-        .expect("component identity fixture");
-    let restored = desired.build(bindings).expect("component identity fixture");
+    // Another instance that is made from the exported definition has the same.
+    let exported = core.export_definition(ExportOptions::exact()).await?;
+    in_time("the shutdown", core.shutdown()).await.result?;
+    let restored = builder(&scripts, &exported.to_yaml())
+        .with_external_component_ids()
+        .build()
+        .await?;
+    settle(&restored).await?;
+    let again = restored.graph_control()?.desired_snapshot();
     assert_eq!(
-        restored
-            .snapshot()
-            .component_by_id(&id(A))
-            .expect("component identity fixture")
-            .name,
+        again.component_by_id(&id).expect("the same ID").name,
         name("orders")
     );
-    assert_eq!(restored.snapshot().specifications[&id(A)], spec);
-    assert_eq!(
-        restored
-            .snapshot()
-            .select(GraphSelection::Exact(vec![id(A)]))
-            .expect("component identity fixture"),
-        desired
-    );
+    assert_eq!(again.specifications[&id], graph.specifications[&id]);
+    in_time("the shutdown", restored.shutdown()).await.result?;
 
     let mut invalid = desired.clone();
     invalid.version = 1;
     assert!(invalid.validate_structure().is_err());
-    assert!(
-        DesiredTopology::from_json(&invalid.to_json().expect("component identity fixture"))
-            .is_err()
-    );
-    let mut missing_name = serde_json::to_value(&desired).expect("component identity fixture");
+    assert!(DesiredTopology::from_json(&invalid.to_json()?).is_err());
+    let mut missing_name = serde_json::to_value(&desired)?;
     missing_name["components"][0]
         .as_object_mut()
         .expect("component identity fixture")
         .remove("name");
     assert!(serde_json::from_value::<DesiredTopology>(missing_name).is_err());
-    let mut duplicate_name = desired.clone();
+
+    // One name of two components, and one ID.
+    let other = ComponentId::try_new("00000000-0000-0000-0000-000000000002")?;
     let mut duplicate = desired.components[0].clone();
-    duplicate.descriptor = specification(B).descriptor;
-    duplicate.construction = ComponentConstruction::Factory(specification(B));
+    duplicate.descriptor = ComponentDescriptor::try_new(other.clone(), Vec::new())?;
+    let mut duplicate_name = desired.clone();
     duplicate_name.components.push(duplicate);
-    assert!(matches!(
-        duplicate_name.validate_structure(),
-        Err(GraphError::DuplicateComponentName { existing }) if existing.id == id(A)
-    ));
-
-    let duplicate_id = Graph::builder("duplicates")
-        .service(name("source"), Box::new(Fixture::new(A, None)))
-        .service(name("reaction"), Box::new(Fixture::new(A, None)))
-        .build();
-    assert!(matches!(
-        duplicate_id,
-        Err(GraphError::DuplicateComponentId { existing })
-            if existing.id == id(A) && existing.name == name("source")
-    ));
+    let answer = duplicate_name.validate_structure();
+    assert!(
+        matches!(&answer, Err(GraphError::DuplicateComponentName { existing }) if existing.id == id),
+        "{answer:?}"
+    );
+    let mut duplicate = desired.components[0].clone();
+    duplicate.name = name("purchases");
+    let mut duplicate_id = desired.clone();
+    duplicate_id.components.push(duplicate);
+    let answer = duplicate_id.validate_structure();
+    assert!(
+        matches!(
+            &answer,
+            Err(GraphError::DuplicateComponentId { existing })
+                if existing.id == id && existing.name == name("orders")
+        ),
+        "{answer:?}"
+    );
+    let twice = format!(
+        "version: 1
+sources: {{ source: {{ id: {id}, kind: {SOURCE} }} }}
+reactions: {{ reaction: {{ id: {id}, kind: {REACTION} }} }}
+"
+    );
+    let refused = builder(&Scripts::new(), &twice).build().await.err();
+    let refused = format!("{:#}", refused.expect("two components have one ID"));
+    assert!(refused.contains(id.as_str()), "{refused}");
+    Ok(())
 }
 
-#[tokio::test]
-async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handles() {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let mut graph = Graph::empty(ComponentBatch::GRAPH_ID).expect("component identity fixture");
-        let run = graph.run().expect("component identity fixture");
-        let control = run.control();
-        let (result, ()) = tokio::join!(run, async {
-            control.deployment_report().await.expect("component identity fixture");
-            let original = control.add_component(service(A, "orders")).await.expect("component identity fixture");
-            original.wait_created().await.expect("component identity fixture");
-            for (uuid, label, same_id) in [(A, "other", true), (B, "orders", false)] {
-                let error = control
-                    .add_component(service(uuid, label))
-                    .await
-                    .expect_err("component identity fixture");
-                let existing = match (same_id, rejected(&error)) {
-                    (true, GraphError::DuplicateComponentId { existing })
-                    | (false, GraphError::DuplicateComponentName { existing }) => existing,
-                    _ => panic!("unexpected conflict: {error:?}"),
-                };
-                assert_eq!(existing.id, id(A));
-                assert_eq!(existing.name, name("orders"));
-                assert_eq!(existing.role, ComponentRole::Service);
-                assert_eq!(existing.lifecycle, Some(ComponentLifecycle::Stopped));
-                assert!(!format!("{existing:?}").contains("must-not-appear"));
-                let serialized = serde_json::to_value(existing).expect("component identity fixture");
-                assert_eq!(serialized["id"], A);
-                assert_eq!(serialized["name"], "orders");
-                assert_eq!(serialized["role"], "service");
-                assert!(serialized.get("configuration").is_none());
-                assert!(!serialized.to_string().contains("must-not-appear"));
-            }
-            let batch = ComponentBatch::builder()
-                .service(name("orders"), Box::new(Fixture::new(B, None)))
-                .build()
-                .expect("component identity fixture");
-            let error = control.preview(
-                control.desired_snapshot().revision,
-                batch.definition.components.into_iter().map(DesiredMutation::PutComponent).collect(),
-            ).await.expect_err("component identity fixture");
-            assert!(matches!(error, GraphError::DuplicateComponentName { existing } if existing.id == id(A)));
-
-            control.add_component(ComponentAddition::declaration(name("waiting"), specification(C))).await.expect("component identity fixture");
-            let error = control.add_component(service(D, "waiting")).await.expect_err("component identity fixture");
-            assert!(matches!(
-                rejected(&error),
-                GraphError::DuplicateComponentName { existing }
-                    if existing.id == id(C) && existing.implementation.as_ref().expect("component identity fixture").version.as_ref() == "7"
-            ));
-
-            let mut failed = Fixture::new(D, None);
-            failed.fail = true;
-            let failed = control.add_component(ComponentAddition::new(name("failed"), ConstructedComponent::service(Box::new(failed)))).await.expect("component identity fixture");
-            assert!(failed.wait_started().await.is_err());
-            let error = control.add_component(service(E, "failed")).await.expect_err("component identity fixture");
-            assert!(matches!(rejected(&error), GraphError::DuplicateComponentName { existing } if existing.id == id(D)));
-            assert!(!format!("{:?}", rejected(&error)).contains("private-failure-details"));
-
-            let revision = control.desired_snapshot().revision;
-            assert!(matches!(
-                original.rename(name("waiting")).await,
-                Err(GraphError::DuplicateComponentName { .. })
-            ));
-            assert_eq!(control.desired_snapshot().revision, revision);
-            let preview = control.preview(revision, vec![DesiredMutation::RemoveComponents {
-                selection: GraphSelection::Exact(vec![id(A)]),
-                policy: RemovalPolicy::Reject,
-            }]).await.expect("component identity fixture");
-            assert!(control.reconcile(preview, TopologyBindings::default()).await.expect("component identity fixture").committed);
-            let replacement = control.add_component(service(A, "orders")).await.expect("component identity fixture");
-            assert_ne!(original.generation(), replacement.generation());
-            assert!(matches!(original.rename(name("stale")).await, Err(GraphError::StaleGeneration)));
-            assert_eq!(control.component_handle_by_name(&name("orders")).expect("component identity fixture").generation(), replacement.generation());
-            control.cancel();
-        });
-        assert!(matches!(result, Err(GraphError::Cancelled)));
-    }).await.expect("component identity fixture");
-}
-
-#[tokio::test]
-async fn concurrent_add_and_rename_have_one_owner_per_name() {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let mut graph = Graph::empty("concurrent-names").expect("component identity fixture");
-        let run = graph.run().expect("component identity fixture");
-        let control = run.control();
-        let (result, ()) = tokio::join!(run, async {
-            control
-                .deployment_report()
-                .await
-                .expect("component identity fixture");
-            let (left, right) = tokio::join!(
-                control.add_component(service(A, "unique")),
-                control.add_component(service(B, "unique")),
-            );
-            assert_ne!(left.is_ok(), right.is_ok());
-            let winner = left.or(right).expect("component identity fixture");
-            assert_eq!(
-                control
-                    .component_handle_by_name(&name("unique"))
-                    .expect("component identity fixture")
-                    .id(),
-                winner.id()
-            );
-            let other = control
-                .add_component(service(C, "other"))
-                .await
-                .expect("component identity fixture");
-            let (left, right) = tokio::join!(
-                winner.rename(name("claimed")),
-                other.rename(name("claimed"))
-            );
-            assert_ne!(left.is_ok(), right.is_ok());
-            let expected = if left.is_ok() {
-                winner.id()
-            } else {
-                other.id()
-            };
-            assert_eq!(
-                control
-                    .component_handle_by_name(&name("claimed"))
-                    .expect("component identity fixture")
-                    .id(),
-                expected
-            );
-            let desired = control
-                .configuration_snapshot()
-                .expect("component identity fixture")
-                .topology;
-            desired
-                .validate_structure()
-                .expect("component identity fixture");
-            assert_eq!(desired.components.len(), 2);
-            control.cancel();
-        });
-        assert!(matches!(result, Err(GraphError::Cancelled)));
-    })
-    .await
-    .expect("component identity fixture");
-}
-
-async fn projection(source: &mut TopologySource) -> Vec<SourceChange> {
-    let mut changes = Vec::new();
-    while let Ok(event) = tokio::time::timeout(Duration::from_millis(20), source.next()).await {
-        changes.extend(
-            GraphChangeCodec::decode_changes(
-                &event
-                    .expect("component identity fixture")
-                    .expect("component identity fixture")
-                    .envelope,
-            )
-            .expect("component identity fixture"),
-        );
+/// The error of a refused request, which shows nothing of the settings or of the failure
+/// of the owner.
+fn refused<T>(name: &str, answer: drasi_lib::Result<T>) -> DrasiError {
+    let error = answer
+        .err()
+        .unwrap_or_else(|| panic!("`{name}` has two owners"));
+    let shown = format!("{error:#} {error:?}");
+    for hidden in ["must-not-appear", "private-failure-details"] {
+        assert!(!shown.contains(hidden), "{shown}");
     }
-    changes
+    error
+}
+
+/// The answer to an addition is the name that is taken, and nothing of its owner.
+fn name_is_taken<T>(name: &str, answer: drasi_lib::Result<T>) {
+    match refused(name, answer) {
+        DrasiError::NameTaken { name: taken } => assert_eq!(taken, name),
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// The definition is refused with one issue, at `location`, that has the ID of the owner.
+fn owner_is_named<T>(
+    name: &str,
+    location: &str,
+    owner: &ComponentId,
+    answer: drasi_lib::Result<T>,
+) {
+    match refused(name, answer) {
+        DrasiError::Refused(error) => {
+            let [issue] = &error.issues[..] else {
+                panic!("{name}: {error:?}");
+            };
+            assert_eq!(issue.location, location, "{name}");
+            assert!(issue.message.contains(owner.as_str()), "{name}: {issue:?}");
+        }
+        other => panic!("{name}: {other:?}"),
+    }
 }
 
 #[tokio::test]
-async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uuid() {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let (input, receiver) = mpsc::channel(2);
-        let (output, mut results) = mpsc::unbounded_channel();
-        let mut source = Fixture::new(A, Some(PortDirection::Output));
-        source.input = Some(receiver);
-        let source_starts = source.starts.clone();
-        let source_stops = source.stops.clone();
-        let mut reaction = Fixture::new(B, Some(PortDirection::Input));
-        reaction.output = Some(output);
-        let reaction_starts = reaction.starts.clone();
-        let reaction_stops = reaction.stops.clone();
-        let edge = EdgeDefinition::new(Endpoint::new(id(A), port("out")), Endpoint::new(id(B), port("in")));
-        let mut graph = Graph::builder("live-rename")
-            .source(name("orders"), Box::new(source))
-            .reaction(name("totals"), Box::new(reaction))
-            .bind_stream(Endpoint::new(id(A), port("out")), stream())
-            .connect(edge.clone(), Box::new(BoundedPipeConfig { capacity: 2 }))
-            .build().expect("component identity fixture");
-        let mut topology_source = TopologySource::new(id(OBSERVER), StreamId::try_new("topology").expect("component identity fixture"), graph.inspector());
-        let run = graph.start().expect("component identity fixture");
-        let control = run.control();
-        let (result, ()) = tokio::join!(run, async {
-            control.deployment_report().await.expect("component identity fixture");
-            let source = control.component_handle_by_name(&name("orders")).expect("component identity fixture");
-            let reaction = control.component_handle_by_id(&id(B)).expect("component identity fixture");
-            source.wait_started().await.expect("component identity fixture");
-            reaction.wait_started().await.expect("component identity fixture");
-            topology_source.start(&lifecycle_contexts::start()).await.expect("component identity fixture");
-            let before_projection = projection(&mut topology_source).await;
-            let before = control.desired_snapshot();
-            let binding = control.observed().relationships[&edge].generation;
-            let generation = source.generation();
+async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handles(
+) -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let failing = Error::permanent("private-failure-details");
+    scripts.script("failed").fail_next(Hook::Start, failing);
+    let core = started(&scripts, "version: 1").await?;
+    let source = || Entry::kind(SOURCE);
+    let secret = serde_json::json!("must-not-appear-in-conflicts");
+    let stopped = source().setting("setting", secret).auto_start(false);
+    core.add_source("orders", stopped).await?;
+    let waiting = Entry::kind(REACTION).input("absent");
+    core.add_reaction("waiting", waiting).await?;
+    core.add_source("failed", source()).await?;
+    settle(&core).await?;
+    let states = [
+        ("orders", LifecycleState::Stopped),
+        ("waiting", LifecycleState::Blocked),
+        ("failed", LifecycleState::Failed),
+    ];
+    let first = declared_id(&core, "orders")?;
+    let revision = core.configuration()?.revision;
+    // The graph names the first of two as the owner, and this ID is after every other.
+    let last = ComponentId::try_new("ffffffff-ffff-4fff-bfff-ffffffffffff")?;
+    for (name, expected) in states {
+        assert_eq!(state(&core, name).await?, expected, "{name}");
+        name_is_taken(name, core.add_source(name, source()).await);
+        name_is_taken(name, core.add_reaction(name, Entry::kind(REACTION)).await);
+        let owner = declared_id(&core, name)?;
+        if name == "orders" {
+            // Its ID under a second name.
+            let twice = format!(
+                "version: 1
+sources:
+  orders: {{ id: {first}, kind: {SOURCE} }}
+  other: {{ id: {first}, kind: {SOURCE} }}
+"
+            );
+            let answer = core.apply(Request::merge(yaml(&twice)?)).await;
+            owner_is_named(name, "sources.other.id", &owner, answer);
+        } else {
+            // The ID of `orders` with the name of another.
+            let renamed =
+                format!("version: 1\nsources: {{ {name}: {{ id: {first}, kind: {SOURCE} }} }}\n");
+            let answer = core.apply(Request::merge(yaml(&renamed)?)).await;
+            owner_is_named(name, &format!("sources.{name}"), &owner, answer);
+        }
+        // The one answer that says what the owner is: a second component of the name, by
+        // operations.
+        let mut desired = core.configuration()?.desired;
+        let nodes = &mut desired.topology.components;
+        let node = nodes.iter().find(|node| node.name.as_str() == name);
+        let mut second = node.expect("the owner").clone();
+        second.descriptor =
+            ComponentDescriptor::try_new(last.clone(), second.descriptor.ports().to_vec())?;
+        let ComponentConstruction::Factory(specification) = &mut second.construction else {
+            anyhow::bail!("{name}: it is made from a definition");
+        };
+        specification.descriptor = second.descriptor.clone();
+        nodes.push(second);
+        let answer = apply_desired(&core, revision, name, desired).await;
+        let DrasiError::Internal(error) = refused(name, answer) else {
+            anyhow::bail!("{name}: the graph refuses it");
+        };
+        let Some(GraphError::DuplicateComponentName { existing }) = error.downcast_ref() else {
+            anyhow::bail!("{name}: {error:?}");
+        };
+        assert_eq!((&existing.id, existing.name.as_str()), (&owner, name));
+        let role = match name {
+            "waiting" => ComponentRole::Reaction,
+            _ => ComponentRole::Source,
+        };
+        assert_eq!(existing.role, role, "{name}");
+        assert_eq!(core.configuration()?.revision, revision, "{name}");
+        assert_eq!(state(&core, name).await?, expected, "{name}");
+    }
 
-            for sequence in 1..=2 {
-                input.send(OutputEnvelope { execution_context: Default::default(),
-                    port: port("out"),
-                    envelope: GraphChangeCodec::encode_change(SourceChange::Delete {
-                        metadata: ElementMetadata {
-                            reference: ElementReference::new("business-records", "order"),
-                            labels: Arc::from([]),
-                            effective_from: sequence,
-                        },
-                    }, stream(), sequence, None).expect("component identity fixture"),
-                }).await.expect("component identity fixture");
-                assert_eq!(results.recv().await.expect("component identity fixture"), (sequence, sequence));
-                if sequence == 1 {
-                    control.rename_component(&id(A), name("purchases")).await.expect("component identity fixture");
-                    let preview = control.preview(control.desired_snapshot().revision, vec![DesiredMutation::RenameComponent {
-                        component: id(B), name: name("purchase-totals"),
-                    }]).await.expect("component identity fixture");
-                    assert!(preview.created().is_empty() && preview.replaced().is_empty());
-                    assert!(preview.updated().is_empty() && preview.restarted().is_empty() && preview.paused().is_empty());
-                    assert!(control.reconcile(preview, TopologyBindings::default()).await.expect("component identity fixture").committed);
-                }
-            }
-            assert_eq!(source.generation(), generation);
-            assert_eq!(source.observed().expect("component identity fixture").lifecycle, ComponentLifecycle::Running);
-            assert_eq!(source_starts.load(Ordering::SeqCst), 1);
-            assert_eq!(reaction_starts.load(Ordering::SeqCst), 1);
-            assert_eq!(source_stops.load(Ordering::SeqCst), 0);
-            assert_eq!(reaction_stops.load(Ordering::SeqCst), 0);
-            assert_eq!(control.observed().relationships[&edge].generation, binding);
-            let after = control.desired_snapshot();
-            assert_eq!(after.component_by_id(&id(A)).expect("component identity fixture").descriptor, before.component_by_id(&id(A)).expect("component identity fixture").descriptor);
-            assert_eq!(after.component_by_id(&id(A)).expect("component identity fixture").output_streams, before.component_by_id(&id(A)).expect("component identity fixture").output_streams);
-            assert_eq!(after.edges[0].definition, edge);
-            assert!(control.component_handle_by_name(&name("orders")).is_err());
-            let keeper = control.add_component(service(C, "orders")).await.expect("component identity fixture");
-            keeper.wait_created().await.expect("component identity fixture");
-            keeper.start().await.expect("component identity fixture");
-            assert_eq!(control.component_handle_by_name(&name("orders")).expect("component identity fixture").id(), &id(C));
-            assert_eq!(source.id(), &id(A));
-            assert_eq!(control.desired_snapshot().edges[0].definition.from.component, id(A));
+    core.remove_component("orders").await?;
+    settle(&core).await?;
+    core.add_source("orders", source().auto_start(false))
+        .await?;
+    settle(&core).await?;
+    let second = declared_id(&core, "orders")?;
+    assert_ne!(
+        first, second,
+        "a name that is used again is another component"
+    );
+    let control = core.graph_control()?;
+    assert!(control.component_handle_by_id(&first).is_err());
+    assert_eq!(
+        control.component_handle_by_name(&name("orders"))?.id(),
+        &second
+    );
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
 
-            for uuid in [A, B] {
-                assert_eq!(GraphEntityId::Component(id(uuid)).key(), uuid);
-                assert!(before_projection.iter().any(|change| matches!(change,
-                    SourceChange::Insert { element: Element::Node { metadata, .. } }
-                    if metadata.reference.element_id.as_ref() == uuid)));
-            }
-            assert!(before_projection.iter().any(|change| matches!(change,
-                SourceChange::Insert { element: Element::Relation { metadata, in_node, out_node, .. } }
-                if metadata.labels.iter().any(|label| label.as_ref() == "FLOWS_TO")
-                    && in_node.element_id.as_ref() == A && out_node.element_id.as_ref() == B)));
-            let changes = projection(&mut topology_source).await;
-            assert!(changes.iter().any(|change| matches!(change,
-                SourceChange::Update { element: Element::Node { metadata, properties }, .. }
-                if metadata.reference.element_id.as_ref() == A
-                    && properties.get("name") == Some(&ElementValue::String(Arc::from("purchases"))))));
-            assert!(!changes.iter().any(|change| matches!(change,
-                SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == A)));
-            assert!(GraphEntityId::Resource(ResourceId::try_new(A).expect("component identity fixture")).key().starts_with("resource:"));
+/// The names of the components, with their IDs.
+fn owners(core: &DrasiLib) -> anyhow::Result<Vec<(String, ComponentId)>> {
+    let components = core.configuration()?.desired.topology.components;
+    let mut owners: Vec<_> = components
+        .iter()
+        .map(|node| (node.name.to_string(), node.descriptor.id().clone()))
+        .collect();
+    owners.sort();
+    Ok(owners)
+}
 
-            source.stop().await.expect("component identity fixture");
-            reaction.stop().await.expect("component identity fixture");
-            let stopped_starts = source_starts.load(Ordering::SeqCst);
-            let stopped_stops = source_stops.load(Ordering::SeqCst);
-            source.rename(name("archived-orders")).await.expect("component identity fixture");
-            assert_eq!(source.observed().expect("component identity fixture").lifecycle, ComponentLifecycle::Stopped);
-            assert_eq!(source_starts.load(Ordering::SeqCst), stopped_starts);
-            assert_eq!(source_stops.load(Ordering::SeqCst), stopped_stops);
-            let mut desired = control.configuration_snapshot().expect("component identity fixture").topology;
-            desired.components.iter_mut().find(|node| node.descriptor.id() == &id(A)).expect("component identity fixture").name = name("saved-orders");
-            let preview = control.preview(control.desired_snapshot().revision, vec![DesiredMutation::SetTopology(desired)]).await.expect("component identity fixture");
-            assert!(preview.replaced().is_empty() && preview.restarted().is_empty() && preview.paused().is_empty());
-            assert!(control.reconcile(preview, TopologyBindings::default()).await.expect("component identity fixture").committed);
-            assert_eq!(source.observed().expect("component identity fixture").lifecycle, ComponentLifecycle::Stopped);
-            assert_eq!(source.generation(), generation);
-            assert_eq!(source_starts.load(Ordering::SeqCst), stopped_starts);
-            let snapshot = control.configuration_snapshot().expect("component identity fixture");
-            let decoded: GraphConfigurationSnapshot = serde_json::from_str(&serde_json::to_string(&snapshot).expect("component identity fixture")).expect("component identity fixture");
-            assert_eq!(decoded.topology, snapshot.topology);
-            assert_eq!(decoded.topology.components.iter().find(|node| node.descriptor.id() == &id(A)).expect("component identity fixture").name, name("saved-orders"));
-            topology_source.stop(&lifecycle_contexts::stop()).await.expect("component identity fixture");
-            control.cancel();
-        });
-        assert!(matches!(result, Err(GraphError::Cancelled)));
-    }).await.expect("component identity fixture");
+#[tokio::test]
+async fn concurrent_add_and_rename_have_one_owner_per_name() -> anyhow::Result<()> {
+    let core = started(&Scripts::new(), "version: 1").await?;
+    let (left, right) = tokio::join!(
+        core.add_source("unique", Entry::kind(SOURCE)),
+        core.add_reaction("unique", Entry::kind(REACTION)),
+    );
+    assert_ne!(left.is_ok(), right.is_ok());
+    assert_eq!(owners(&core)?.len(), 1);
+    core.remove_component("unique").await?;
+    core.add_source("winner", Entry::kind(SOURCE)).await?;
+    core.add_source("other", Entry::kind(SOURCE)).await?;
+    settle(&core).await?;
+    let winner = declared_id(&core, "winner")?;
+    let other = declared_id(&core, "other")?;
+    let claim = |id: &ComponentId| {
+        yaml(&format!(
+            "version: 1\nsources: {{ claimed: {{ id: {id}, kind: {SOURCE} }} }}\n"
+        ))
+    };
+    let (left, right) = tokio::join!(
+        core.apply(Request::merge(claim(&winner)?)),
+        core.apply(Request::merge(claim(&other)?)),
+    );
+    assert_ne!(left.is_ok(), right.is_ok());
+    let (owner, unchanged) = if left.is_ok() {
+        (winner, ("other".to_owned(), other))
+    } else {
+        (other, ("winner".to_owned(), winner))
+    };
+    settle(&core).await?;
+    assert_eq!(owners(&core)?, [("claimed".to_owned(), owner), unchanged]);
+    let desired = core
+        .graph_control()?
+        .desired_snapshot()
+        .select(GraphSelection::All)?;
+    desired.validate_structure()?;
+    assert_eq!(desired.components.len(), 2);
+    wait_status(&core, "claimed", LifecycleState::Running).await;
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
 }

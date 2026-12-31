@@ -77,12 +77,6 @@ pub(super) fn bind(
     })
 }
 
-/// Whether `scope` may report query observations: that of any continuous
-/// model, a Continuous Query or another.
-pub(super) fn observes_queries(scope: &TelemetryScope) -> bool {
-    scope.role() == Some(drasi_contracts::ComponentRole::ContinuousModel)
-}
-
 #[derive(Debug)]
 struct RuntimePluginTelemetry {
     owner: Weak<ComponentObservations>,
@@ -98,23 +92,6 @@ impl RuntimePluginTelemetry {
     fn reject(&self) -> TelemetrySubmission {
         self.diagnostics.record(TelemetryLoss::Invalid);
         TelemetrySubmission::Invalid
-    }
-
-    fn query_owner(&self) -> Result<Arc<ComponentObservations>> {
-        if !observes_queries(&self.config.scope) {
-            return Err(TelemetryError::Unsupported(
-                "query observations outside a continuous model's scope",
-            ));
-        }
-        if !self.lifetime.is_active()? {
-            return Err(TelemetryError::Retired);
-        }
-        let owner = self.owner.upgrade().ok_or(TelemetryError::Retired)?;
-        if owner.generation != self.config.generation || !owner.lifetime.is_active()? {
-            return Err(TelemetryError::Retired);
-        }
-        owner.bind_query_metrics()?;
-        Ok(owner)
     }
 }
 
@@ -148,51 +125,6 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
     }
     fn has_span_collector(&self) -> bool {
         self.spans.is_some()
-    }
-    fn supports_query_observations(&self) -> bool {
-        observes_queries(&self.config.scope)
-            && self.owner.upgrade().is_some_and(|owner| {
-                [
-                    "query.evaluate",
-                    "query.commit",
-                    "query.bootstrap",
-                    "component.scheduled",
-                    "query.prepare_input",
-                    "query.prepare_output",
-                    "query.finalize",
-                ]
-                .iter()
-                .any(|name| owner.config.policy().allows_span(name))
-                    || [
-                        drasi_contracts::telemetry::metric_names::QUERY_EVENTS_PROCESSED,
-                        drasi_contracts::telemetry::metric_names::QUERY_RESULTS_EMITTED,
-                        drasi_contracts::telemetry::metric_names::QUERY_ENGINE_DURATION,
-                        drasi_contracts::telemetry::metric_names::QUERY_COMMIT_DURATION,
-                        drasi_contracts::telemetry::metric_names::QUERY_OUTBOX_ENTRIES,
-                        drasi_contracts::telemetry::metric_names::QUERY_LIVE_RESULTS,
-                    ]
-                    .iter()
-                    .any(|name| owner.config.policy().allows_metric(name))
-            })
-    }
-    fn begin_query_observation(
-        &self,
-        request: &QueryObservationRequest,
-    ) -> Result<Option<Box<dyn QueryObservation>>> {
-        request.validate()?;
-        let owner = self.query_owner()?;
-        if !self.supports_query_observations() {
-            return Ok(None);
-        }
-        super::query_transaction::RuntimeQueryObservation::begin(
-            owner,
-            self.lifetime.clone(),
-            request,
-        )
-    }
-    fn query_observation_event(&self, event: QueryObservationEvent) -> Result<()> {
-        event.validate()?;
-        self.query_owner()?.graph_query_event(event, &self.lifetime)
     }
     fn is_active(&self) -> Result<bool> {
         self.lifetime.is_active()
@@ -306,67 +238,6 @@ impl Drop for ComponentObservations {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn query_observations_serve_every_continuous_model_and_validate_disabled_requests() {
-        use drasi_contracts::ComponentRole;
-        for (profile, enabled) in [
-            (TelemetryProfile::Off, false),
-            (TelemetryProfile::Off, true),
-            (TelemetryProfile::Debug, false),
-            (TelemetryProfile::Debug, true),
-        ] {
-            let active = profile != TelemetryProfile::Off && enabled;
-            let graph = TelemetryOptions::new(
-                TelemetrySettings::new(profile)
-                    .with_metrics(false)
-                    .with_tracing(enabled),
-            )
-            .with_instance_id("instance")
-            .resolve("graph", None)
-            .unwrap();
-            for (name, role, continuous_query) in [
-                ("continuousQuery", ComponentRole::ContinuousModel, true),
-                ("continuousModel", ComponentRole::ContinuousModel, false),
-                ("source", ComponentRole::Source, false),
-            ] {
-                let model = role == ComponentRole::ContinuousModel;
-                let id = crate::test_fixtures::named_component_id(name);
-                let mut component = crate::observability::ScopedComponent::new(id, role);
-                if continuous_query {
-                    component = component.with_continuous_query();
-                }
-                let owner = graph.observations(component.clone(), 1).unwrap();
-                let binding = bind(
-                    &owner,
-                    TelemetryScope::graph("instance", "graph")
-                        .unwrap()
-                        .scoped(component),
-                    "plugin",
-                    None,
-                )
-                .unwrap();
-                assert_eq!(binding.supports_query_observations(), active && model);
-                let mut request = QueryObservationRequest {
-                    kind: QueryObservationKind::Transaction,
-                    phase: QueryObservationPhase::Steady,
-                    parent: None,
-                    change_count: None,
-                };
-                let result = binding.begin_query_observation(&request);
-                if model {
-                    assert_eq!(result.unwrap().is_some(), active);
-                } else {
-                    assert!(matches!(result, Err(TelemetryError::Unsupported(_))));
-                }
-                request.change_count = Some(u64::MAX);
-                assert!(matches!(
-                    binding.begin_query_observation(&request),
-                    Err(TelemetryError::Invalid(_))
-                ));
-            }
-        }
-    }
 
     #[test]
     fn deferred_resource_bindings_follow_resource_owner_not_component_publications() {

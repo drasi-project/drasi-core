@@ -3,4 +3,7 @@
 
 mod close;
 mod journal;
+mod open_change;
 mod recovery;
+mod supplied;
+mod switch;

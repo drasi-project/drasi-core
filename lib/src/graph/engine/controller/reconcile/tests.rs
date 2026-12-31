@@ -2,29 +2,61 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::graph::{
-    ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentSpecification,
-    ConfigurationSchema, ConstructedComponent, ConstructionContext, Endpoint, FactoryDescriptor,
-    ImplementationIdentity, PipeRequirements, ResourceCleanup, ResourceRealization,
+use crate::{
+    graph::{
+        Endpoint, GraphBuilder, QueryStateStoreResource, ResourceCleanup, ResourcePurpose,
+        ResourceRealization, ResourceSpecification,
+    },
+    test_fixtures::{
+        rocks_provider,
+        scripted::{erased, failure, graph_component, graph_edge, graph_reaction, graph_source},
+    },
 };
 use async_trait::async_trait;
+use drasi_contracts::contract::{Changes, PushError};
+use drasi_core::{
+    graph::{IndexBundle, StateStore, StorageOwner},
+    interface::{IndexError, StorageDurability},
+};
+use drasi_scripted_components::{Hook, Script, ScriptedSource, Scripts};
+use std::time::Duration;
 
-struct TestSource(ComponentDescriptor);
-
-#[derive(Default)]
-struct RemovalAcquisition {
+/// A store on disk that counts who opens it. With `hangs`, an opening does not end.
+struct CountedStore {
+    disk: Arc<dyn StateStore>,
+    hangs: bool,
+    /// The openings that go on.
+    active: std::sync::atomic::AtomicUsize,
+    openings: std::sync::atomic::AtomicUsize,
+    returned: std::sync::atomic::AtomicUsize,
+    /// It is open for its owner until its clean-up succeeds.
     acquired: std::sync::atomic::AtomicBool,
     fail_cleanup: std::sync::atomic::AtomicBool,
-    active: std::sync::atomic::AtomicUsize,
-    returned: std::sync::atomic::AtomicUsize,
-    deletes: std::sync::atomic::AtomicUsize,
-    disposals: std::sync::atomic::AtomicUsize,
     cleanups: std::sync::atomic::AtomicUsize,
-    release: tokio::sync::Notify,
+}
+
+impl CountedStore {
+    fn new(folder: &std::path::Path, hangs: bool) -> Arc<Self> {
+        Arc::new(Self {
+            disk: rocks_provider(folder),
+            hangs,
+            active: Default::default(),
+            openings: Default::default(),
+            returned: Default::default(),
+            acquired: Default::default(),
+            fail_cleanup: Default::default(),
+            cleanups: Default::default(),
+        })
+    }
+
+    fn resource(self: &Arc<Self>) -> ResourceHandle {
+        QueryStateStoreResource::handle(ResourcePurpose::StateStore, self.clone())
+            .with_cleanup(self.clone())
+    }
 }
 
 #[async_trait]
-impl ResourceCleanup for RemovalAcquisition {
+impl ResourceCleanup for CountedStore {
     async fn shutdown(&self) -> anyhow::Result<()> {
         use std::sync::atomic::Ordering;
         self.cleanups.fetch_add(1, Ordering::SeqCst);
@@ -38,13 +70,8 @@ impl ResourceCleanup for RemovalAcquisition {
     }
 }
 
-struct RemovalFactory {
-    descriptor: FactoryDescriptor,
-    mode: u8,
-}
-
-struct ConstructionAttempt(Arc<RemovalAcquisition>);
-impl Drop for ConstructionAttempt {
+struct Opening<'a>(&'a CountedStore);
+impl Drop for Opening<'_> {
     fn drop(&mut self) {
         self.0
             .active
@@ -52,151 +79,98 @@ impl Drop for ConstructionAttempt {
     }
 }
 
-struct RemovalService(ComponentDescriptor, Arc<RemovalAcquisition>);
 #[async_trait]
-impl crate::graph::Component for RemovalService {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    async fn initialize(
-        &mut self,
-        _context: &crate::graph::InitializeContext,
-    ) -> anyhow::Result<()> {
-        anyhow::bail!("initialization failed after construction")
-    }
-    async fn dispose(&mut self, context: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            self.1
-                .deletes
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-        self.1
-            .disposals
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(start, pause, resume, stop);
-}
-#[async_trait]
-impl crate::graph::Service for RemovalService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
-}
-#[async_trait]
-impl ComponentFactory for RemovalFactory {
-    fn declare(
+impl StateStore for CountedStore {
+    async fn create_indexes(
         &self,
-        _context: &crate::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(crate::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> Result<ConstructedComponent, ComponentCreationError> {
+        scope: &str,
+        owner: &ComponentId,
+    ) -> Result<IndexBundle, IndexError> {
         use std::sync::atomic::Ordering;
-        let owner = context
-            .resources::<RemovalAcquisition>("acquisition")
-            .map_err(ComponentCreationError::terminal)?
-            .remove(0);
-        owner.acquired.store(true, Ordering::SeqCst);
-        owner.active.fetch_add(1, Ordering::SeqCst);
-        let _attempt = ConstructionAttempt(owner.clone());
-        if self.mode == 1 {
-            owner.release.notified().await;
+        self.openings.fetch_add(1, Ordering::SeqCst);
+        self.acquired.store(true, Ordering::SeqCst);
+        self.active.fetch_add(1, Ordering::SeqCst);
+        let _opening = Opening(self);
+        if self.hangs {
+            std::future::pending::<()>().await;
         }
-        if self.mode == 0 {
-            return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                "construction failed"
-            )));
-        }
-        owner.returned.fetch_add(1, Ordering::SeqCst);
-        Ok(ConstructedComponent::service(Box::new(RemovalService(
-            context.specification.descriptor.clone(),
-            owner,
-        ))))
+        let bundle = self.disk.create_indexes(scope, owner).await?;
+        self.returned.fetch_add(1, Ordering::SeqCst);
+        Ok(bundle)
     }
+
+    fn durability(&self) -> StorageDurability {
+        self.disk.durability()
+    }
+
+    async fn erase_owner(&self, owner: &StorageOwner) -> Result<(), IndexError> {
+        self.disk.erase_owner(owner).await
+    }
+}
+
+/// How the creation of the component ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Creation {
+    BuildFails,
+    /// Its store does not open, so that the graph cuts it.
+    IsCut,
+    InitializeFails,
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn destructive_declaration_removal_retains_acquisitions_and_constructed_owners() {
     use std::sync::atomic::Ordering;
-    for mode in 0..3 {
-        let owner = Arc::new(RemovalAcquisition::default());
-        let borrowed = Arc::new(RemovalAcquisition::default());
+    for ends in [Creation::BuildFails, Creation::IsCut, Creation::InitializeFails] {
+        let initialized = ends == Creation::InitializeFails;
+        let folder = tempfile::tempdir().unwrap();
+        let owner = CountedStore::new(&folder.path().join("owned"), ends == Creation::IsCut);
+        let borrowed = CountedStore::new(&folder.path().join("borrowed"), false);
+        let scripts = Scripts::new();
+        let failed = scripts.script("failed");
+        match ends {
+            Creation::BuildFails => failed.fail_next(Hook::Build, failure("construction failed")),
+            Creation::IsCut => {}
+            Creation::InitializeFails => failed.fail_next(
+                Hook::Initialize,
+                failure("initialization failed after construction"),
+            ),
+        }
         let id = ComponentId::generate();
         let resource = ResourceId::try_new("acquisition").unwrap();
         let borrowed_id = ResourceId::try_new("borrowed").unwrap();
-        let factory = Arc::new(RemovalFactory {
-            descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test.service/removal", "1")
-                    .unwrap(),
-                role: ComponentRole::Service,
-                configuration_version: 1,
-                configuration: ConfigurationSchema::default(),
-                dependencies: BTreeMap::from([(
-                    "acquisition".into(),
-                    crate::graph::ResourceRequirement::exactly_one::<RemovalAcquisition>(
-                        ResourcePurpose::State,
-                    ),
-                )]),
-            },
-            mode,
-        });
-        let specification = ComponentSpecification {
-            descriptor: ComponentDescriptor::try_new(id.clone(), vec![]).unwrap(),
-            role: ComponentRole::Service,
-            completion: None,
-            implementation: factory.descriptor.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::from([("acquisition".into(), vec![resource.clone()])]),
-        };
-        let mut graph = Graph::builder("removal")
+        let (mut specification, component_type) = graph_component::<ScriptedSource>(
+            id.clone(),
+            serde_json::json!({ "needs": ["indexStore"] }),
+        );
+        specification.dependencies = BTreeMap::from([("state".into(), vec![resource.clone()])]);
+        let mut builder = Graph::builder(scripts.instance().as_str())
             .component(
                 ComponentName::try_new("failed").unwrap(),
                 specification,
-                factory,
+                component_type,
             )
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                purpose: ResourcePurpose::State,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Graph,
                 binding: "acquisition".into(),
             })
             .unwrap()
-            .provide_resource(
-                resource.clone(),
-                ResourceHandle::new(ResourcePurpose::State, owner.clone())
-                    .with_cleanup(owner.clone()),
-            )
+            .provide_resource(resource.clone(), owner.resource())
             .unwrap()
             .declare_resource(ResourceSpecification {
                 id: borrowed_id.clone(),
-                purpose: ResourcePurpose::State,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "borrowed".into(),
             })
             .unwrap()
-            .provide_resource(
-                borrowed_id.clone(),
-                ResourceHandle::new(ResourcePurpose::State, borrowed.clone())
-                    .with_cleanup(borrowed.clone()),
-            )
-            .unwrap()
-            .construction_timeout(std::time::Duration::from_millis(50))
-            .build()
+            .provide_resource(borrowed_id.clone(), borrowed.resource())
             .unwrap();
+        if ends == Creation::IsCut {
+            builder = builder.construction_timeout(Duration::from_millis(50));
+        }
+        let mut graph = builder.build().unwrap();
         let run = graph.run().unwrap();
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
@@ -208,14 +182,19 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 .is_err());
             assert!(owner.acquired.load(Ordering::SeqCst));
             assert_eq!(owner.active.load(Ordering::SeqCst), 0);
-            owner.release.notify_one();
             tokio::task::yield_now().await;
+            assert_eq!(owner.openings.load(Ordering::SeqCst), 1);
             assert_eq!(
                 owner.returned.load(Ordering::SeqCst),
-                usize::from(mode == 2),
-                "an interrupted constructor cannot return an untracked late object"
+                usize::from(ends != Creation::IsCut)
             );
-            if mode == 2 {
+            assert_eq!(
+                failed.count(Hook::Build),
+                usize::from(ends != Creation::IsCut),
+                "a creation that was cut cannot make a late object"
+            );
+            assert_eq!(failed.count(Hook::Initialize), usize::from(initialized));
+            if initialized {
                 let mut preview = control
                     .preview(
                         control.desired_snapshot().revision,
@@ -234,8 +213,8 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 // The object was disposed when its initialization failed, so
                 // the removal erases only what the graph keeps for it.
                 assert!(report.committed, "{:?}", report.failures);
-                assert_eq!(owner.deletes.load(Ordering::SeqCst), 0);
-                assert_eq!(owner.disposals.load(Ordering::SeqCst), 1);
+                assert_eq!(erased(&failed), 0);
+                assert_eq!(failed.count(Hook::Dispose), 1);
                 assert!(owner.acquired.load(Ordering::SeqCst));
                 assert_eq!(owner.cleanups.load(Ordering::SeqCst), 0);
             }
@@ -244,7 +223,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 let mut preview = control
                     .preview(
                         control.desired_snapshot().revision,
-                        (mode != 2)
+                        (!initialized)
                             .then(|| DesiredMutation::RemoveComponents {
                                 selection: GraphSelection::Exact(vec![id.clone()]),
                                 policy: RemovalPolicy::Reject,
@@ -258,7 +237,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                     )
                     .await
                     .unwrap();
-                if mode != 2 {
+                if !initialized {
                     preview.delete_owned_resources.insert(id.clone());
                 }
                 let report = control
@@ -270,7 +249,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                     assert!(owner.acquired.load(Ordering::SeqCst));
                     assert!(
                         control.observed().resources[&resource].failure.is_some(),
-                        "mode {mode}: {report:?}"
+                        "{ends:?}: {report:?}"
                     );
                     assert_eq!(
                         control.observed().resources[&resource].realization,
@@ -282,11 +261,8 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                     assert!(report.failures.is_empty());
                     assert!(!owner.acquired.load(Ordering::SeqCst));
                 }
-                assert_eq!(owner.deletes.load(Ordering::SeqCst), 0);
-                assert_eq!(
-                    owner.disposals.load(Ordering::SeqCst),
-                    usize::from(mode == 2)
-                );
+                assert_eq!(erased(&failed), 0);
+                assert_eq!(failed.count(Hook::Dispose), usize::from(initialized));
                 assert_eq!(borrowed.cleanups.load(Ordering::SeqCst), 0);
             }
             assert_eq!(owner.cleanups.load(Ordering::SeqCst), 2);
@@ -295,158 +271,32 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
         assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
     }
 }
-#[async_trait]
-impl crate::graph::Component for TestSource {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    crate::passive_component_lifecycle!();
-}
-#[async_trait]
-impl crate::graph::Source for TestSource {
-    async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-struct TestReaction(ComponentDescriptor);
-#[async_trait]
-impl crate::graph::Component for TestReaction {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    crate::passive_component_lifecycle!();
-}
-#[async_trait]
-impl crate::graph::Reaction for TestReaction {
-    fn completion(&self) -> crate::graph::ReactionCompletion {
-        crate::graph::ReactionCompletion::Handled
-    }
-    async fn handle(&mut self, _: crate::graph::InputEnvelope) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-struct ReactionFactory(FactoryDescriptor);
-
-impl ReactionFactory {
-    fn new() -> Self {
-        Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test.reaction/reconcile", "1")
-                .unwrap(),
-            role: ComponentRole::Reaction,
-            configuration_version: 1,
-            configuration: ConfigurationSchema::default(),
-            dependencies: BTreeMap::new(),
-        })
-    }
-
-    fn specification(&self) -> ComponentSpecification {
-        ComponentSpecification {
-            descriptor: descriptor(2, false),
-            role: ComponentRole::Reaction,
-            completion: Some(crate::graph::ReactionCompletion::Handled),
-            implementation: self.0.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
-        }
-    }
-}
-
-#[async_trait]
-impl ComponentFactory for ReactionFactory {
-    fn declare(
-        &self,
-        context: &crate::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(
-            crate::graph::InstanceDeclaration::undeclared().with_fingerprints(
-                drasi_contracts::Fingerprints::runtime_only(
-                    1,
-                    &serde_json::to_value(context.configuration)?,
-                ),
-            ),
-        )
-    }
-
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.0
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::reaction(Box::new(TestReaction(
-            context.specification.descriptor.clone(),
-        ))))
-    }
-}
 
 fn id(value: u128) -> ComponentId {
     ComponentId::from_uuid(uuid::Uuid::from_u128(value))
 }
 
-struct StartingService {
-    descriptor: ComponentDescriptor,
-    hang: bool,
-    stops: Arc<std::sync::atomic::AtomicUsize>,
+fn component_name(name: &str) -> ComponentName {
+    ComponentName::try_new(name).unwrap()
 }
 
-#[async_trait]
-impl crate::graph::Component for StartingService {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
-        if self.hang {
-            std::future::pending::<()>().await;
-        }
-        Ok(())
-    }
-    async fn stop(&mut self, _context: &crate::graph::StopContext) -> anyhow::Result<()> {
-        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
-}
-
-#[async_trait]
-impl crate::graph::Service for StartingService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
+/// A graph of scripted sources that nobody reads, each with its number and its name.
+fn sources(scripts: &Scripts, members: &[(u128, &str)]) -> GraphBuilder {
+    let builder = Graph::builder(scripts.instance().as_str());
+    members.iter().fold(builder, |builder, (number, name)| {
+        let (specification, component_type) = graph_source(id(*number));
+        builder.component(component_name(name), specification, component_type)
+    })
 }
 
 #[tokio::test(start_paused = true)]
 async fn activation_deadline_is_local_and_every_attempted_owner_is_cleaned_up() {
-    let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut builder =
-        Graph::builder("bounded-activation").activation_timeout(std::time::Duration::from_secs(2));
-    for (number, name, hang) in [(3, "held", true), (4, "healthy", false)] {
-        builder = builder.service(
-            ComponentName::try_new(name).unwrap(),
-            Box::new(StartingService {
-                descriptor: ComponentDescriptor::try_new(id(number), Vec::new()).unwrap(),
-                hang,
-                stops: stops.clone(),
-            }),
-        );
-    }
-    let mut graph = builder.build().unwrap();
+    let scripts = Scripts::new();
+    let _held = scripts.script("held").hold(Hook::Start);
+    let mut graph = sources(&scripts, &[(3, "held"), (4, "healthy")])
+        .activation_timeout(Duration::from_secs(2))
+        .build()
+        .unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -469,38 +319,19 @@ async fn activation_deadline_is_local_and_every_attempted_owner_is_cleaned_up() 
         control.cancel();
     });
     assert!(result.is_err());
-    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 2);
-}
-
-fn descriptor(value: u128, output: bool) -> ComponentDescriptor {
-    ComponentDescriptor::try_new(
-        id(value),
-        vec![crate::graph::PortDescriptor::new(
-            crate::graph::PortId::try_new(if output { "out" } else { "in" }).unwrap(),
-            if output {
-                PortDirection::Output
-            } else {
-                PortDirection::Input
-            },
-            crate::graph::GraphChangeCodec::schema()
-                .descriptor()
-                .clone(),
-            PipeRequirements::default(),
-        )],
-    )
-    .unwrap()
+    let stops = ["held", "healthy"].map(|name| scripts.script(name).count(Hook::Stop));
+    assert_eq!(stops, [1, 1]);
 }
 
 #[tokio::test]
 async fn busy_start_group_does_not_drop_unrelated_start_requests() {
-    let (graph, mut operations, _, _, _) = fixture().await;
+    let (graph, mut operations, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
     let reaction = graph.ids[&id(2)];
-    crate::graph::engine::controller::publish_state(
-        &graph,
-        &id(1),
-        crate::graph::LifecycleState::Failed,
-    );
+    // It failed while it ran, so it is Failed after Stopping.
+    for state in [crate::graph::LifecycleState::Stopping, crate::graph::LifecycleState::Failed] {
+        crate::graph::engine::controller::publish_state(&graph, &id(1), state);
+    }
     crate::graph::engine::controller::publish_state(
         &graph,
         &id(2),
@@ -509,9 +340,19 @@ async fn busy_start_group_does_not_drop_unrelated_start_requests() {
     let mut held = graph.components[source].take().unwrap();
     held.attempted = true;
     let (reply, mut blocked) = oneshot::channel();
-    operations.begin_start(&graph, BTreeSet::from([source]), Some(reply), true);
+    operations.begin_start(
+        &graph,
+        BTreeSet::from([source]),
+        Some(reply),
+        StartedBy::Person,
+    );
     let (reply, independent) = oneshot::channel();
-    operations.begin_start(&graph, BTreeSet::from([reaction]), Some(reply), true);
+    operations.begin_start(
+        &graph,
+        BTreeSet::from([reaction]),
+        Some(reply),
+        StartedBy::Person,
+    );
     operations.advance_start(&graph).unwrap();
     assert!(matches!(
         blocked.try_recv(),
@@ -530,14 +371,13 @@ async fn busy_start_group_does_not_drop_unrelated_start_requests() {
 #[tokio::test]
 async fn individual_handle_start_waits_for_the_reconciliation_reservation() {
     for committed in [false, true] {
-        let (mut graph, mut operations, mut controls, _, _) = fixture().await;
+        let (mut graph, mut operations, _, _) = fixture().await;
         let component = id(1);
         let index = graph.ids[&component];
-        let generation = graph.components[index].generation;
+        let generation = graph.components[index].generation();
+        set_to_run(&graph, [&component], false);
         operations.reconciliation = Some(ReconciliationReservation {
             components: BTreeSet::from([component.clone()]),
-            resources: BTreeSet::new(),
-            resource_instances: Vec::new(),
             committed,
         });
         let (reply, mut result) = oneshot::channel();
@@ -546,11 +386,11 @@ async fn individual_handle_start_waits_for_the_reconciliation_reservation() {
         handle_command(
             &mut graph,
             &mut operations,
-            &mut controls,
             &mut cancel,
             Command::HandleStart {
                 component: component.clone(),
                 generation,
+                asked: Asked::Start,
                 reply,
             },
             &mut commands,
@@ -563,67 +403,30 @@ async fn individual_handle_start_waits_for_the_reconciliation_reservation() {
         ));
         assert_eq!(operations.handle_requests.len(), 1);
         assert!(
-            !begin_handle_requests(&mut graph, &mut operations, &controls, &mut cancel)
+            !begin_handle_requests(&mut graph, &mut operations, &mut cancel)
                 .await
                 .unwrap()
         );
-        assert!(!graph.observed().components[&component].lifecycle_requested);
+        assert!(!graph.observed().components[&component].to_run);
 
         operations.reconciliation = None;
         assert!(
-            begin_handle_requests(&mut graph, &mut operations, &controls, &mut cancel)
+            begin_handle_requests(&mut graph, &mut operations, &mut cancel)
                 .await
                 .unwrap()
         );
         assert!(operations.handle_requests.is_empty());
-        assert!(graph.observed().components[&component].lifecycle_requested);
+        assert!(graph.observed().components[&component].to_run);
         assert!(operations
             .starting
             .iter()
             .any(|group| group.pending.contains(&index)));
-        assert_eq!(graph.components[index].generation, generation);
+        assert_eq!(graph.components[index].generation(), generation);
     }
 }
 
-#[tokio::test]
-async fn deferred_binding_waits_for_a_busy_endpoint_without_failing_the_controller() {
-    let (mut graph, mut operations, mut controls, _, _) = fixture().await;
-    let edge = graph.snapshot.edges[0].definition.clone();
-    update(&graph, |state| {
-        state.relationships.get_mut(&edge).unwrap().binding = BindingState::Declared;
-    });
-    let held = graph.components[graph.ids[&id(1)]].take().unwrap();
-    let (_cancel, mut cancel) = watch::channel(false);
-    let (_sender, mut commands) = command_channel();
-    bind_ready_dependencies(
-        &mut graph,
-        &mut operations,
-        &mut controls,
-        &mut cancel,
-        &mut commands,
-    )
-    .await
-    .unwrap();
-    assert!(operations.bindings_dirty);
-    assert!(graph.observed().relationships[&edge].failure.is_none());
-    drop(held);
-    bind_ready_dependencies(
-        &mut graph,
-        &mut operations,
-        &mut controls,
-        &mut cancel,
-        &mut commands,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        graph.observed().relationships[&edge].binding,
-        BindingState::Bound
-    );
-}
-
 async fn created_group_start_waits_for_the_committed_binding_reservation() {
-    let (mut graph, mut operations, mut controls, _, _) = fixture().await;
+    let (mut graph, mut operations, _, _) = fixture().await;
     let members = BTreeMap::from([id(1), id(2)].map(|id| {
         let observed = graph.observed();
         assert_eq!(
@@ -633,10 +436,9 @@ async fn created_group_start_waits_for_the_committed_binding_reservation() {
         let generation = observed.components[&id].generation;
         (id, generation)
     }));
+    set_to_run(&graph, members.keys(), false);
     operations.reconciliation = Some(ReconciliationReservation {
         components: BTreeSet::from([id(2)]),
-        resources: BTreeSet::new(),
-        resource_instances: Vec::new(),
         committed: true,
     });
     let (_cancel, mut cancel) = watch::channel(false);
@@ -646,7 +448,6 @@ async fn created_group_start_waits_for_the_committed_binding_reservation() {
     handle_command(
         &mut graph,
         &mut operations,
-        &mut controls,
         &mut cancel,
         Command::Start {
             revision,
@@ -662,12 +463,16 @@ async fn created_group_start_waits_for_the_committed_binding_reservation() {
         result.await.unwrap(),
         Err(GraphError::OperationInProgress)
     ));
+    for id in members.keys() {
+        assert!(!graph.observed().components[id].to_run);
+    }
+    // The start of the instance says which members are to run, and their start does not.
+    set_to_run(&graph, members.keys(), true);
 
     let (reply, mut result) = oneshot::channel();
     handle_command(
         &mut graph,
         &mut operations,
-        &mut controls,
         &mut cancel,
         Command::StartMembers {
             members: members.clone(),
@@ -683,23 +488,26 @@ async fn created_group_start_waits_for_the_committed_binding_reservation() {
     ));
     assert_eq!(operations.handle_requests.len(), 1);
     assert!(
-        !begin_handle_requests(&mut graph, &mut operations, &controls, &mut cancel)
+        !begin_handle_requests(&mut graph, &mut operations, &mut cancel)
             .await
             .unwrap()
     );
-    for id in members.keys() {
-        assert!(!graph.observed().components[id].lifecycle_requested);
-    }
 
     operations.reconciliation = None;
     assert!(
-        begin_handle_requests(&mut graph, &mut operations, &controls, &mut cancel)
+        begin_handle_requests(&mut graph, &mut operations, &mut cancel)
             .await
             .unwrap()
     );
-    let report = reconcile::drive(&graph, &mut operations, &controls, &mut cancel, async {
-        result.await.map_err(|_| GraphError::ControllerClosed)?
-    })
+    let deadline = graph.cleanup_timeout;
+    let report = drive_reconciliation(
+        &mut graph,
+        &mut operations,
+        &mut cancel,
+        &mut commands,
+        deadline,
+        async { result.await.map_err(|_| GraphError::ControllerClosed)? },
+    )
     .await
     .unwrap();
     assert_eq!(report.summary, OperationSummary::Completed);
@@ -726,9 +534,9 @@ async fn created_group_start_waits_for_the_committed_binding_reservation_multi_t
 
 #[tokio::test]
 async fn stale_completion_keeps_the_current_operation_and_controller_alive() {
-    let (graph, mut operations, controls, _, _) = fixture().await;
+    let (graph, mut operations, _, _) = fixture().await;
     let index = graph.ids[&id(1)];
-    let generation = graph.components[index].generation;
+    let generation = graph.components[index].generation();
     operations
         .complete(
             &graph,
@@ -739,21 +547,18 @@ async fn stale_completion_keeps_the_current_operation_and_controller_alive() {
                 operation: Operation::Start,
                 result: Ok(Ok(())),
             },
-            &controls,
         )
         .unwrap();
     let (abort, _) = AbortHandle::new_pair();
     operations.active.insert(
         index,
         Active {
-            _admission_activation: None,
             epoch: OperationEpoch(2),
             operation: Operation::Start,
             abort,
-            quiesce: watch::channel(false).0,
-            pause_component: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            released_sends: Arc::default(),
-            outputs: Vec::new(),
+            withdrawn: Arc::default(),
+            asked: watch::channel(None).0,
+            settings: mpsc::unbounded_channel().0,
             reply: None,
         },
     );
@@ -767,7 +572,6 @@ async fn stale_completion_keeps_the_current_operation_and_controller_alive() {
                 operation: Operation::Start,
                 result: Ok(Ok(())),
             },
-            &controls,
         )
         .unwrap();
     assert_eq!(operations.active[&index].epoch, OperationEpoch(2));
@@ -775,12 +579,13 @@ async fn stale_completion_keeps_the_current_operation_and_controller_alive() {
 
 #[tokio::test]
 async fn reconciliation_rejects_changed_impact_without_changing_revision() {
-    let (mut graph, mut operations, mut controls, _, _) = fixture().await;
+    let (mut graph, mut operations, _, _) = fixture().await;
     let changes = vec![DesiredMutation::Restart(GraphSelection::Exact(vec![id(1)]))];
     let supplied = preview(&graph, changes.clone()).unwrap();
     assert!(supplied.rebind.is_empty());
+    let edge = graph.snapshot.edges[0].definition.clone();
     update(&graph, |state| {
-        state.components.get_mut(&id(1)).unwrap().exhausted = true;
+        state.relationships.get_mut(&edge).unwrap().binding = BindingState::Declared;
     });
     assert!(!preview(&graph, changes).unwrap().rebind.is_empty());
     let previous = graph.desired.borrow().clone();
@@ -789,7 +594,6 @@ async fn reconciliation_rejects_changed_impact_without_changing_revision() {
     let error = execute(
         &mut graph,
         &mut operations,
-        &mut controls,
         &mut cancel,
         supplied,
         TopologyBindings::default(),
@@ -803,112 +607,23 @@ async fn reconciliation_rejects_changed_impact_without_changing_revision() {
 }
 
 #[tokio::test]
-async fn all_declaration_paths_reject_invalid_streams_and_subscription_cycles() {
-    let (mut graph, _, _, _, _) = fixture().await;
+async fn all_declaration_paths_reject_invalid_streams() {
+    let (graph, _, _, _) = fixture().await;
     let original = graph.desired.borrow().clone();
     for port in ["out", "undeclared"] {
-        let mut addition = super::super::super::addition::ComponentAddition::new(
-            ComponentName::try_new("duplicate").unwrap(),
-            ConstructedComponent::source(Box::new(TestSource(descriptor(5, true)))),
-        );
-        addition.definition.streams.insert(
+        let (specification, _) = graph_source(id(5));
+        let mut added = DesiredComponent::declaration(component_name("duplicate"), specification);
+        added.streams.insert(
             crate::graph::PortId::try_new(port).unwrap(),
             crate::graph::StreamId::try_new("source/out").unwrap(),
         );
-        let mut pending = Some(addition);
-        assert!(super::super::super::addition::insert(&mut graph, &mut pending).is_err());
-        assert!(
-            pending.is_some(),
-            "rejection must retain supplied ownership"
-        );
+        assert!(preview(&graph, vec![DesiredMutation::PutComponent(added)]).is_err());
         assert!(Arc::ptr_eq(&original, &graph.desired.borrow()));
     }
-    let mut desired = graph.snapshot.select(GraphSelection::All).unwrap();
-    desired.subscriptions.push((id(2), id(1)));
-    assert!(desired.validate_structure().is_err());
-    assert!(preview(&graph, vec![DesiredMutation::SetTopology(desired)]).is_err());
-    for pair in [(id(1), id(1)), (id(1), id(6))] {
-        let mut desired = graph.snapshot.select(GraphSelection::All).unwrap();
-        desired.subscriptions.push(pair);
-        assert!(preview(&graph, vec![DesiredMutation::SetTopology(desired)]).is_err());
-    }
-}
-
-#[tokio::test]
-async fn rejected_control_refresh_preserves_the_live_configuration() {
-    let (mut graph, mut operations, mut controls, _, _) = fixture().await;
-    let previous = graph.desired.borrow().clone();
-    let revision = graph.snapshot.revision;
-    graph.peers.close().unwrap();
-    let (reply, result) = oneshot::channel();
-    let (_cancel, mut cancel) = watch::channel(false);
-    let (_sender, mut commands) = command_channel();
-    handle_command(
-        &mut graph,
-        &mut operations,
-        &mut controls,
-        &mut cancel,
-        Command::Subscriptions {
-            connections: vec![(id(1), id(2))],
-            subscriber: None,
-            management_access: false,
-            reply,
-        },
-        &mut commands,
-    )
-    .await
-    .unwrap();
-    assert!(result.await.unwrap().is_err());
-    assert!(graph.snapshot.subscriptions.is_empty());
-    assert_eq!(graph.snapshot.revision, revision);
-    assert!(Arc::ptr_eq(&previous, &graph.desired.borrow()));
-}
-
-#[tokio::test]
-async fn failed_reconciliation_retains_boundary_and_resume_failures() {
-    let (mut graph, mut operations, mut controls, _, _) = fixture().await;
-    let source = graph.ids[&id(1)];
-    operations.paused.insert(source);
-    crate::graph::engine::controller::publish_state(
-        &graph,
-        &id(1),
-        crate::graph::LifecycleState::Quiesced,
-    );
-    let edge = graph.snapshot.edges[0].definition.clone();
-    let plan = preview(
-        &graph,
-        vec![DesiredMutation::Bind(DesiredRelationship {
-            definition: edge,
-            policy: Default::default(),
-            pipe: DesiredPipe::Bounded { capacity: 3 },
-        })],
-    )
-    .unwrap();
-    let held = graph.components[source].take().unwrap();
-    let (_cancel, mut cancel) = watch::channel(false);
-    let (_sender, mut commands) = command_channel();
-    let report = execute(
-        &mut graph,
-        &mut operations,
-        &mut controls,
-        &mut cancel,
-        plan,
-        TopologyBindings::default(),
-        &mut commands,
-    )
-    .await
-    .unwrap();
-    assert!(!report.committed);
-    assert!(report.ensure_committed().is_err());
-    assert_eq!(report.summary, OperationSummary::CompletedWithFailures);
-    assert_eq!(report.failures.len(), 2);
-    assert_eq!(report.failures[0].phase, FailurePhase::Removal);
-    assert_eq!(report.failures[1].phase, FailurePhase::Activation);
-    drop(held);
 }
 
 async fn preflight_waits_for_retained_metadata_retirement() {
-    let (mut graph, mut operations, mut controls, _, prepared) = fixture().await;
+    let (mut graph, mut operations, _, prepared) = fixture().await;
     drop(prepared);
     let plan = preview(&graph, vec![]).unwrap();
     let (release, released) = tokio::sync::oneshot::channel();
@@ -941,7 +656,6 @@ async fn preflight_waits_for_retained_metadata_retirement() {
         let preparation = prepare_owned(
             &mut graph,
             &mut operations,
-            &mut controls,
             &mut cancel,
             &mut commands,
             &plan,
@@ -962,7 +676,6 @@ async fn preflight_waits_for_retained_metadata_retirement() {
     assert!(graph.tasks.preparations.is_empty());
     drop(prepared);
     drop(operations);
-    drop(controls);
     graph.shutdown().await.unwrap();
 }
 
@@ -976,176 +689,66 @@ async fn preflight_waits_for_retained_metadata_retirement_multi_thread() {
     preflight_waits_for_retained_metadata_retirement().await;
 }
 
-#[derive(Default)]
-struct StartupBindingControl {
-    initializing: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-    initializations: std::sync::atomic::AtomicUsize,
-    disposals: std::sync::atomic::AtomicUsize,
+/// What a graph gets to add the two components of [`startup_binding_batch`].
+struct StartupBinding {
+    definition: DesiredTopology,
+    bindings: TopologyBindings,
 }
 
-struct StartupBindingSource {
-    descriptor: ComponentDescriptor,
-    control: Arc<StartupBindingControl>,
-}
-
-#[async_trait]
-impl crate::graph::Component for StartupBindingSource {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-
-    async fn initialize(
-        &mut self,
-        _context: &crate::graph::InitializeContext,
-    ) -> anyhow::Result<()> {
-        self.control
-            .initializations
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.control.initializing.notify_one();
-        self.control.release.notified().await;
-        Ok(())
-    }
-
-    crate::passive_component_lifecycle!(start, stop);
-
-    async fn dispose(&mut self, _: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        self.control
-            .disposals
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(pause, resume);
-}
-
-#[async_trait]
-impl crate::graph::Source for StartupBindingSource {
-    async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-
-struct StartupBindingSourceFactory {
-    descriptor: FactoryDescriptor,
-    control: Arc<StartupBindingControl>,
-}
-
-impl StartupBindingSourceFactory {
-    fn new(control: Arc<StartupBindingControl>) -> Self {
-        Self {
-            descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test.source/startup-binding", "1")
-                    .unwrap(),
-                role: ComponentRole::Source,
-                configuration_version: 1,
-                configuration: ConfigurationSchema::default(),
-                dependencies: BTreeMap::new(),
-            },
-            control,
-        }
-    }
-
-    fn specification(&self) -> ComponentSpecification {
-        ComponentSpecification {
-            descriptor: descriptor(1, true),
-            role: ComponentRole::Source,
-            completion: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
-        }
-    }
-}
-
-#[async_trait]
-impl ComponentFactory for StartupBindingSourceFactory {
-    fn declare(
-        &self,
-        _context: &crate::graph::DeclareContext<'_>,
-    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
-        Ok(crate::graph::InstanceDeclaration::undeclared())
-    }
-    fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
-    }
-
-    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn create(
-        &self,
-        context: ConstructionContext,
-    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::source(Box::new(
-            StartupBindingSource {
-                descriptor: context.specification.descriptor.clone(),
-                control: self.control.clone(),
-            },
-        )))
-    }
-}
-
-fn startup_binding_batch(
-    source: Option<Arc<StartupBindingSourceFactory>>,
-) -> crate::graph::ComponentBatch {
-    let reaction = Arc::new(ReactionFactory::new());
-    let edge = EdgeDefinition::new(
-        Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
-        Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
-    );
-    let mut builder = Graph::builder("startup-binding")
-        .component(
-            ComponentName::try_new("reaction").unwrap(),
-            reaction.specification(),
-            reaction,
-        )
+/// A source and a reaction that reads it, which do not start by themselves. Without the
+/// source, the connection of the reaction waits for it.
+fn startup_binding_batch(scripts: &Scripts, with_source: bool) -> StartupBinding {
+    let edge = graph_edge(&id(1), &id(2));
+    let (specification, reaction) = graph_reaction(id(2));
+    let mut component_types = vec![reaction.clone()];
+    let mut builder = Graph::builder(scripts.instance().as_str())
+        .component(component_name("reaction"), specification, reaction)
         .lifecycle_policy(id(2), LifecyclePolicy { auto_start: false });
-    let missing_source = source.is_none();
-    if let Some(source) = source {
+    if with_source {
+        let (specification, source) = graph_source(id(1));
+        component_types.push(source.clone());
         builder = builder
-            .component(
-                ComponentName::try_new("source").unwrap(),
-                source.specification(),
-                source,
-            )
+            .component(component_name("source"), specification, source)
             .lifecycle_policy(id(1), LifecyclePolicy { auto_start: false })
             .bind_stream(
                 edge.from.clone(),
                 crate::graph::StreamId::try_new("source/out").unwrap(),
             )
-            .connect(
-                edge.clone(),
-                Box::new(crate::graph::BoundedPipeConfig { capacity: 2 }),
-            );
+            .connect(edge.clone());
     }
-    let mut batch = builder.build_components().unwrap();
-    if missing_source {
-        batch
-            .definition
-            .boundary_relationships
-            .push(DesiredRelationship {
-                definition: edge,
-                policy: Default::default(),
-                pipe: DesiredPipe::Bounded { capacity: 2 },
-            });
+    let graph = builder.build().unwrap();
+    let mut definition = graph.snapshot().select(GraphSelection::All).unwrap();
+    if !with_source {
+        definition.boundary_relationships.push(DesiredRelationship {
+            definition: edge,
+            policy: Default::default(),
+        });
     }
-    batch.bindings.deferred_management_validation = true;
-    batch.bindings.defer_activation = true;
-    batch
+    let mut bindings = TopologyBindings {
+        deferred_management_validation: true,
+        defer_activation: true,
+        ..Default::default()
+    };
+    for component_type in component_types {
+        bindings.component_types.insert(component_type).unwrap();
+    }
+    StartupBinding {
+        definition,
+        bindings,
+    }
 }
 
 async fn start_members_joins_committed_construction_and_binding() {
-    let state = Arc::new(StartupBindingControl::default());
-    let batch = startup_binding_batch(Some(Arc::new(StartupBindingSourceFactory::new(
-        state.clone(),
-    ))));
+    let scripts = Scripts::new();
+    let source = scripts.script("source");
+    let initializer = source.hold(Hook::Initialize);
+    let mut batch = startup_binding_batch(&scripts, true);
+    // The members of a start are to run: the start of the instance has said so.
+    for node in &mut batch.definition.components {
+        node.lifecycle.auto_start = node.descriptor.id() == &id(2);
+    }
     let edge = batch.definition.relationships[0].definition.clone();
-    let mut graph = Graph::builder("startup-binding").build().unwrap();
+    let mut graph = Graph::builder(scripts.instance().as_str()).build().unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let scenario = async {
@@ -1163,7 +766,7 @@ async fn start_members_joins_committed_construction_and_binding() {
             .unwrap()
             .ensure_committed()
             .unwrap();
-        state.initializing.notified().await;
+        initializer.entered().await.unwrap();
         let mut observations = control.subscribe_observed();
         // The reaction is created after its source (7.7): it waits for it.
         observations
@@ -1198,7 +801,7 @@ async fn start_members_joins_committed_construction_and_binding() {
                 }
             }
         }
-        state.release.notify_one();
+        initializer.release();
         let replied_before_binding = premature.is_some();
         let report = match premature {
             Some(result) => result,
@@ -1224,13 +827,8 @@ async fn start_members_joins_committed_construction_and_binding() {
         .await
         .expect("startup must settle after releasing the committed initializer");
     assert!(matches!(result, Err(GraphError::Cancelled)));
-    assert_eq!(
-        state
-            .initializations
-            .load(std::sync::atomic::Ordering::SeqCst),
-        1
-    );
-    assert_eq!(state.disposals.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(source.count(Hook::Initialize), 1);
+    assert_eq!(source.count(Hook::Dispose), 1);
     assert!(
         !premature,
         "start replied before its declared input could bind: {report:?}"
@@ -1258,8 +856,9 @@ async fn start_members_joins_committed_construction_and_binding_multi_thread() {
 }
 
 async fn start_members_preserves_missing_declaration_waits() {
-    let batch = startup_binding_batch(None);
-    let mut graph = Graph::builder("startup-binding").build().unwrap();
+    let scripts = Scripts::new();
+    let batch = startup_binding_batch(&scripts, false);
+    let mut graph = Graph::builder(scripts.instance().as_str()).build().unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let scenario = async {
@@ -1324,112 +923,27 @@ async fn start_members_preserves_missing_declaration_waits_multi_thread() {
     start_members_preserves_missing_declaration_waits().await;
 }
 
-#[derive(Default)]
-struct StopReservationControl {
-    hold_start: std::sync::atomic::AtomicBool,
-    hold_stop: std::sync::atomic::AtomicBool,
-    starts: std::sync::atomic::AtomicUsize,
-    stops: std::sync::atomic::AtomicUsize,
-    completed_stops: std::sync::atomic::AtomicUsize,
-    runs: std::sync::atomic::AtomicUsize,
-    joined_runs: std::sync::atomic::AtomicUsize,
-    start_entered: tokio::sync::Notify,
-    stop_entered: tokio::sync::Notify,
-    release_start: tokio::sync::Notify,
-    release_stop: tokio::sync::Notify,
+fn completed_stops(script: &Script) -> usize {
+    let calls = script.calls().into_iter();
+    calls
+        .filter(|call| call.hook == Hook::Stop && call.succeeded)
+        .count()
 }
 
-struct StopReservationService {
-    descriptor: ComponentDescriptor,
-    control: Arc<StopReservationControl>,
-}
-
-struct StopReservationRun(Arc<StopReservationControl>);
-
-impl Drop for StopReservationRun {
-    fn drop(&mut self) {
-        self.0
-            .joined_runs
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-#[async_trait]
-impl crate::graph::Component for StopReservationService {
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-
-    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
-        self.control
-            .starts
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if self
-            .control
-            .hold_start
-            .swap(false, std::sync::atomic::Ordering::SeqCst)
-        {
-            self.control.start_entered.notify_one();
-            self.control.release_start.notified().await;
-        }
-        Ok(())
-    }
-
-    async fn stop(&mut self, _context: &crate::graph::StopContext) -> anyhow::Result<()> {
-        self.control
-            .stops
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if self
-            .control
-            .hold_stop
-            .swap(false, std::sync::atomic::Ordering::SeqCst)
-        {
-            self.control.stop_entered.notify_one();
-            self.control.release_stop.notified().await;
-        }
-        self.control
-            .completed_stops
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
-    }
-    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
-}
-
-#[async_trait]
-impl crate::graph::Service for StopReservationService {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        self.control
-            .runs
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _owned = StopReservationRun(self.control.clone());
-        std::future::pending().await
-    }
+/// Whether the last `run` of the source has ended: then it can send nothing.
+async fn run_is_joined(source: &Script) -> bool {
+    let outputs = source.outputs().await.expect("the source ran");
+    matches!(
+        outputs.push("out", Changes::new()).await,
+        Err(PushError::NotRunning)
+    )
 }
 
 async fn stop_members_joins_real_reconciliation(precommit: bool) {
-    use std::sync::atomic::Ordering::SeqCst;
-
-    let target = Arc::new(StopReservationControl::default());
-    let sibling = Arc::new(StopReservationControl::default());
-    let unrelated = Arc::new(StopReservationControl::default());
-    let mut builder = Graph::builder("stop-reservation-witness");
-    for (number, name, state) in [
-        (3, "target", target.clone()),
-        (4, "sibling", sibling.clone()),
-        (5, "unrelated", unrelated.clone()),
-    ] {
-        builder = builder.service(
-            ComponentName::try_new(name).unwrap(),
-            Box::new(StopReservationService {
-                descriptor: ComponentDescriptor::try_new(id(number), Vec::new()).unwrap(),
-                control: state,
-            }),
-        );
-    }
-    let mut graph = builder.build().unwrap();
+    let scripts = Scripts::new();
+    let [target, sibling, _] = ["target", "sibling", "unrelated"].map(|name| scripts.script(name));
+    let members = [(3, "target"), (4, "sibling"), (5, "unrelated")];
+    let mut graph = sources(&scripts, &members).build().unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let scenario = async {
@@ -1454,11 +968,13 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
         target_handle.wait_started().await.unwrap();
         unrelated_handle.wait_started().await.unwrap();
         let initial_revision = control.desired_snapshot().revision;
+        target.wait_count(Hook::Run, 1).await.unwrap();
+        let (mut held_stop, mut held_start) = (None, None);
         let restart = if precommit {
-            target.hold_stop.store(true, SeqCst);
+            held_stop = Some(target.hold(Hook::Stop));
             vec![id(3)]
         } else {
-            sibling.hold_start.store(true, SeqCst);
+            held_start = Some(sibling.hold(Hook::Start));
             vec![id(3), id(4)]
         };
         let preview = control
@@ -1470,15 +986,15 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
             .unwrap();
         let reconciliation = control.reconcile(preview, TopologyBindings::default());
         tokio::pin!(reconciliation);
-        if precommit {
+        if let Some(held_stop) = &held_stop {
             tokio::select! {
                 result = &mut reconciliation => panic!("reconciliation bypassed held stop: {result:?}"),
-                _ = target.stop_entered.notified() => {}
+                entered = held_stop.entered() => entered.unwrap(),
             }
-        } else {
+        } else if let Some(held_start) = &held_start {
             tokio::select! {
                 result = &mut reconciliation => panic!("reconciliation bypassed held activation: {result:?}"),
-                _ = sibling.start_entered.notified() => {}
+                entered = held_start.entered() => entered.unwrap(),
             }
             let mut registry = control.subscribe_registry();
             loop {
@@ -1496,11 +1012,12 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
                 }
                 registry.changed().await.unwrap();
             }
-            target.hold_stop.store(true, SeqCst);
+            held_stop = Some(target.hold(Hook::Stop));
         }
+        let held_stop = held_stop.expect("a held stop");
         let held_revision = control.desired_snapshot().revision;
         let held_target = target_handle.observed().unwrap();
-        let completed_before_stop = target.completed_stops.load(SeqCst);
+        let completed_before_stop = completed_stops(&target);
 
         let queued_start = control.start_members(BTreeMap::from([(id(3), members[&id(3)])]));
         tokio::pin!(queued_start);
@@ -1538,6 +1055,8 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
             .stop_members(BTreeMap::from([(id(5), members[&id(5)])]))
             .await
             .unwrap();
+        // A stop of members is the stop of the instance, and it starts nothing until its start.
+        control.instance_starts().await.unwrap();
         let unrelated_start = control
             .start_members(BTreeMap::from([(id(5), members[&id(5)])]))
             .await
@@ -1557,19 +1076,18 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
         let start_superseded_while_reserved = early_start.as_ref().is_some_and(|result| {
             matches!(result, Err(GraphError::StartSuperseded { component }) if component == &id(3))
         });
-        let completed_while_reserved = target.completed_stops.load(SeqCst);
+        let completed_while_reserved = completed_stops(&target);
 
-        if precommit {
-            target.release_stop.notify_one();
-        } else {
-            sibling.release_start.notify_one();
+        match &held_start {
+            None => held_stop.release(),
+            Some(held_start) => held_start.release(),
         }
         let reconciled = reconciliation.await.unwrap();
         let mut completed_before_callback_release = None;
         if !precommit && !stop_was_early {
             tokio::select! {
                 result = &mut stop => completed_before_callback_release = Some(result),
-                _ = target.stop_entered.notified() => {}
+                entered = held_stop.entered() => entered.unwrap(),
             }
             if completed_before_callback_release.is_none() {
                 tokio::select! {
@@ -1582,8 +1100,8 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
             }
         }
         let stop_completed_before_cleanup = completed_before_callback_release.is_some();
-        target.hold_stop.store(false, SeqCst);
-        target.release_stop.notify_one();
+        target.clear(Hook::Stop);
+        held_stop.release();
         let stopped = match early_stop.or(completed_before_callback_release) {
             Some(result) => result,
             None => stop.await,
@@ -1593,10 +1111,10 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
             None => queued_start.await,
         };
         let final_target = target_handle.observed().unwrap();
-        let starts_before_cancel = target.starts.load(SeqCst);
-        let runs_before_cancel = target.runs.load(SeqCst);
-        let joined_before_cancel = target.joined_runs.load(SeqCst);
-        let completed_after_stop = target.completed_stops.load(SeqCst);
+        let starts_before_cancel = target.count(Hook::Start);
+        let runs_before_cancel = target.count(Hook::Run);
+        let joined_before_cancel = run_is_joined(&target).await;
+        let completed_after_stop = completed_stops(&target);
         control.cancel();
         (
             initial_revision,
@@ -1750,10 +1268,7 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
         final_target.generation, held_target.generation,
         "a restart and its queued stop must keep the same actual generation"
     );
-    assert_eq!(
-        runs_before_cancel, joined_before_cancel,
-        "processing ownership must be joined"
-    );
+    assert!(joined_before_cancel, "processing ownership must be joined");
     if precommit {
         assert!(
             matches!(
@@ -1764,8 +1279,7 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
              starts={starts_before_cancel}; completed_stops={completed_after_stop}"
         );
         assert_eq!(
-            (runs_before_cancel, joined_before_cancel),
-            (1, 1),
+            runs_before_cancel, 1,
             "the superseded activation must not launch a second processing owner"
         );
     } else {
@@ -1800,47 +1314,26 @@ async fn stop_members_joins_committed_activation_reconciliation_multi_thread() {
     stop_members_joins_real_reconciliation(false).await;
 }
 
-async fn fixture() -> (
-    Graph,
-    Operations,
-    PipeGuard,
-    ReconciliationPreview,
-    Prepared,
-) {
-    let reaction_factory = Arc::new(ReactionFactory::new());
-    let edge = EdgeDefinition::new(
-        Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
-        Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
-    );
-    let mut graph = Graph::builder("commit-faults")
-        .source(
-            ComponentName::try_new("source").unwrap(),
-            Box::new(TestSource(descriptor(1, true))),
-        )
-        .component(
-            ComponentName::try_new("reaction").unwrap(),
-            reaction_factory.specification(),
-            reaction_factory,
-        )
+async fn fixture() -> (Graph, Operations, ReconciliationPreview, Prepared) {
+    let scripts = Scripts::new();
+    let edge = graph_edge(&id(1), &id(2));
+    let (source, source_type) = graph_source(id(1));
+    let (reaction, reaction_type) = graph_reaction(id(2));
+    let mut graph = Graph::builder(scripts.instance().as_str())
+        .component(component_name("source"), source, source_type)
+        .component(component_name("reaction"), reaction, reaction_type)
         .bind_stream(
             edge.from.clone(),
             crate::graph::StreamId::try_new("source/out").unwrap(),
         )
-        .connect(
-            edge.clone(),
-            Box::new(crate::graph::BoundedPipeConfig { capacity: 2 }),
-        )
+        .connect(edge.clone())
         .build()
         .unwrap();
     let (_cancel, mut cancel) = watch::channel(false);
     let mut operations = Operations::default();
-    let controls = deploy(&mut graph, &mut cancel, &mut operations)
+    deploy(&mut graph, &mut cancel, &mut operations)
         .await
         .unwrap();
-    for &index in &graph.order {
-        operations.attach_control(&graph, index).unwrap();
-    }
-    operations.refresh_connections(&graph).unwrap();
     let desired = graph
         .snapshot
         .select(GraphSelection::All)
@@ -1856,7 +1349,6 @@ async fn fixture() -> (
             DesiredMutation::Bind(DesiredRelationship {
                 definition: edge,
                 policy: Default::default(),
-                pipe: DesiredPipe::Bounded { capacity: 3 },
             }),
         ],
     )
@@ -1867,101 +1359,15 @@ async fn fixture() -> (
         TopologyBindings::default(),
     )
     .unwrap();
-    (graph, operations, controls, plan, prepared)
+    (graph, operations, plan, prepared)
 }
 
 #[tokio::test]
-async fn failed_commit_preflight_preserves_slots_bindings_counters_and_publications() {
-    for fault in 0..6 {
-        let (mut graph, mut operations, mut controls, mut plan, mut prepared) = fixture().await;
-        match fault {
-            0 => graph.next_generation = u64::MAX,
-            1 => graph.next_edge = usize::MAX,
-            2 => graph.next_binding_generation = u64::MAX,
-            3 => {
-                graph.next_resource_generation = u64::MAX;
-                plan.resources
-                    .insert(ResourceId::try_new("exhaustion-probe").unwrap());
-            }
-            _ => {}
-        }
-        let reaction_index = graph.ids[&id(2)];
-        let held = (fault == 4).then(|| graph.components[reaction_index].take().unwrap());
-        let old_slot = graph.components[reaction_index].clone();
-        let peer = operations.peer_controls[&reaction_index].clone();
-        if fault == 5 {
-            graph.peers.remove(&id(2), old_slot.generation).unwrap();
-        }
-        let desired = graph.desired.borrow().clone();
-        let observed = graph.observed();
-        let inspection = graph.inspector.snapshot();
-        let counters = (
-            graph.next_generation,
-            graph.next_edge,
-            graph.next_binding_generation,
-            graph.next_resource_generation,
-        );
-        let provider_ids = graph.providers.keys().copied().collect::<Vec<_>>();
-        let edge_ids = graph.edges.keys().copied().collect::<Vec<_>>();
-        let old_controls = controls.0.clone();
-        let error = commit_desired(
-            &mut graph,
-            &mut operations,
-            &mut controls,
-            &plan,
-            &mut prepared,
-        )
-        .unwrap_err();
-        match fault {
-            0..=3 => assert!(matches!(error, GraphError::Internal { .. })),
-            4 => assert!(matches!(error, GraphError::OperationInProgress)),
-            5 => assert!(matches!(
-                error,
-                GraphError::Control(crate::graph::ControlError::StaleComponent { .. })
-            )),
-            _ => unreachable!(),
-        }
-        assert!(Arc::ptr_eq(&desired, &graph.desired.borrow()));
-        assert!(Arc::ptr_eq(&observed, &graph.observed()));
-        assert!(Arc::ptr_eq(&inspection, &graph.inspector.snapshot()));
-        assert!(Arc::ptr_eq(&old_slot, &graph.components[reaction_index]));
-        assert_eq!(
-            counters,
-            (
-                graph.next_generation,
-                graph.next_edge,
-                graph.next_binding_generation,
-                graph.next_resource_generation
-            )
-        );
-        assert_eq!(
-            provider_ids,
-            graph.providers.keys().copied().collect::<Vec<_>>()
-        );
-        assert_eq!(edge_ids, graph.edges.keys().copied().collect::<Vec<_>>());
-        for (id, before) in old_controls {
-            assert!(Arc::ptr_eq(&before, &controls.0[&id]));
-        }
-        drop(held);
-        assert_eq!(
-            graph.components[reaction_index]
-                .take()
-                .unwrap()
-                .inputs
-                .len(),
-            1
-        );
-        if fault != 5 {
-            peer.not_ready().unwrap();
-        }
-    }
-}
-
-#[tokio::test]
-async fn commit_publishes_one_coherent_revision_and_fences_replaced_control() {
-    let (mut graph, mut operations, mut controls, plan, mut prepared) = fixture().await;
+async fn commit_publishes_one_coherent_revision_and_takes_the_replaced_object_out() {
+    let (mut graph, mut operations, mut plan, mut prepared) = fixture().await;
+    // As it is for an object that cannot be built beside the old one.
+    plan.replace = std::mem::take(&mut plan.beside);
     let old_slot = graph.components[graph.ids[&id(2)]].clone();
-    let old_control = operations.peer_controls[&graph.ids[&id(2)]].clone();
     // A reconciliation stops and disposes a replaced component before it
     // commits: the component is published as Disposing.
     crate::graph::engine::controller::publish_state(
@@ -1969,37 +1375,28 @@ async fn commit_publishes_one_coherent_revision_and_fences_replaced_control() {
         &id(2),
         crate::graph::LifecycleState::Disposing,
     );
+    assert_eq!(plan.replace, BTreeSet::from([id(2)]));
+    let before = old_slot.generation();
     let previous = graph.inspector.snapshot();
-    commit_desired(
-        &mut graph,
-        &mut operations,
-        &mut controls,
-        &plan,
-        &mut prepared,
-    )
-    .unwrap();
+    commit_desired(&mut graph, &mut operations, &plan, &mut prepared).unwrap();
     let next = graph.inspector.snapshot();
     assert_eq!(next.sequence, previous.sequence + 1);
     assert_eq!(next.desired.revision, next.observed.revision);
     assert_eq!(next.desired.revision, plan.desired.revision);
-    assert!(next.observed.components[&id(2)].generation > old_slot.generation);
-    assert!(matches!(
-        old_control.not_ready(),
-        Err(crate::graph::ControlError::StaleComponent { .. })
-    ));
-    assert!(old_slot.value.lock().unwrap().is_none());
-    for index in graph.order.clone() {
-        operations.attach_control(&graph, index).unwrap();
-    }
-    operations.refresh_connections(&graph).unwrap();
-    operations.peer_controls[&graph.ids[&id(2)]]
-        .not_ready()
-        .unwrap();
+    assert!(next.observed.components[&id(2)].generation > before);
+    // The next object is built in the same slot.
+    let slot = &graph.components[graph.ids[&id(2)]];
+    assert!(Arc::ptr_eq(slot, &old_slot));
+    assert_eq!(
+        slot.generation(),
+        next.observed.components[&id(2)].generation
+    );
+    assert!(!slot.is_constructed());
 }
 
 #[tokio::test]
 async fn draining_stop_keeps_suspended_start_members_in_their_original_report() {
-    let (graph, mut operations, controls, _, _) = fixture().await;
+    let (graph, mut operations, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
     let reaction = graph.ids[&id(2)];
     // The reaction processes: it is published as running.
@@ -2012,27 +1409,31 @@ async fn draining_stop_keeps_suspended_start_members_in_their_original_report() 
         .launch(&graph, reaction, Operation::Process)
         .unwrap();
     let (reply, mut started) = oneshot::channel();
-    operations.begin_start(&graph, BTreeSet::from([source]), Some(reply), true);
-    let (_cancel, mut cancel) = watch::channel(false);
-    quiesce_before_stop(
+    operations.begin_start(
         &graph,
-        &mut operations,
-        &controls,
-        &mut cancel,
-        &BTreeSet::from([source, reaction]),
-    )
-    .await
-    .unwrap();
+        BTreeSet::from([source]),
+        Some(reply),
+        StartedBy::Person,
+    );
+    let (reply, _stopped) = oneshot::channel();
+    operations.begin_drain(
+        &graph,
+        BTreeSet::from([source, reaction]),
+        DrainReply::Stop(reply),
+    );
+    operations.advance_drains(&graph).unwrap();
+    operations.advance_start(&graph).unwrap();
     assert!(matches!(
         started.try_recv(),
         Err(oneshot::error::TryRecvError::Empty)
     ));
     assert_eq!(operations.starting[0].pending, BTreeSet::from([source]));
     assert!(!operations.active.contains_key(&source));
-    let (reply, _) = oneshot::channel();
-    operations
-        .begin_stop(&graph, BTreeSet::from([source, reaction]), reply)
-        .unwrap();
+    while !operations.draining.is_empty() {
+        let completion = operations.futures.next().await.unwrap();
+        operations.complete(&graph, completion).unwrap();
+        operations.advance_drains(&graph).unwrap();
+    }
     operations.advance_start(&graph).unwrap();
     let report = started.await.unwrap().unwrap();
     assert!(matches!(
@@ -2045,7 +1446,7 @@ async fn draining_stop_keeps_suspended_start_members_in_their_original_report() 
 #[tokio::test]
 async fn resume_collects_all_failures_and_still_restarts_later_members() {
     for failed_ids in [vec![id(2)], vec![id(2), id(1)]] {
-        let (graph, mut operations, _controls, _, _) = fixture().await;
+        let (graph, mut operations, _, _) = fixture().await;
         let selected = BTreeSet::from([id(2), id(1)]);
         for id in &selected {
             operations.paused.insert(graph.ids[id]);
@@ -2112,15 +1513,15 @@ async fn resume_collects_all_failures_and_still_restarts_later_members() {
 }
 
 async fn reconciliation_wires_retained_inflight_constructor() {
-    let state = Arc::new(StartupBindingControl::default());
-    let mut batch = startup_binding_batch(Some(Arc::new(StartupBindingSourceFactory::new(
-        state.clone(),
-    ))));
+    let scripts = Scripts::new();
+    let script = scripts.script("source");
+    let initializer = script.hold(Hook::Initialize);
+    let mut batch = startup_binding_batch(&scripts, true);
     let desired = batch.definition.clone();
     let edge = desired.relationships[0].definition.clone();
     batch.definition.relationships.clear();
     let initial = batch.definition;
-    let mut graph = Graph::builder("startup-binding").build().unwrap();
+    let mut graph = Graph::builder(scripts.instance().as_str()).build().unwrap();
     let previous = graph.snapshot.select(GraphSelection::All).unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
@@ -2132,13 +1533,13 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                     previous,
                     initial.clone(),
                     batch.bindings,
-                    BTreeMap::new(),
+                    None,
                     BTreeSet::new(),
                     BTreeMap::new(),
                 )
                 .await?
                 .ensure_committed()?;
-            state.initializing.notified().await;
+            initializer.entered().await.unwrap();
             let source = control.component_handle_by_id(&id(1))?;
             let reaction = control.component_handle_by_id(&id(2))?;
             let mut wiring = Box::pin(control.reconcile_components(
@@ -2149,7 +1550,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                     defer_activation: true,
                     ..Default::default()
                 },
-                BTreeMap::new(),
+                None,
                 BTreeSet::new(),
                 BTreeMap::new(),
             ));
@@ -2157,7 +1558,6 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                 std::task::Poll::Ready(result) => Some(result),
                 std::task::Poll::Pending => None,
             };
-            control.retired_resources().await?;
             let mut observed = control.subscribe_observed();
             let premature = match premature {
                 Some(result) => Some(result),
@@ -2178,10 +1578,15 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                     .wait_for(|state| state.relationships.contains_key(&edge))
                     .await?;
             }
+            // The wiring makes the last revision, and the controller answers while the
+            // construction is held.
+            control
+                .preview(control.desired_snapshot().revision, vec![])
+                .await?;
             let source_before = source.observed()?;
             let reaction_before = reaction.observed()?;
             let held_binding = control.observed().relationships.get(&edge).cloned();
-            state.release.notify_one();
+            initializer.release();
             let report = match premature {
                 Some(result) => result?,
                 None => wiring.await?,
@@ -2206,7 +1611,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
             let source_after = source.observed()?;
             let reaction_after = reaction.observed()?;
             let binding = control.observed().relationships.get(&edge).cloned();
-            let early_disposals = state.disposals.load(std::sync::atomic::Ordering::SeqCst);
+            let early_disposals = script.count(Hook::Dispose);
             Ok::<_, anyhow::Error>((
                 source_before,
                 reaction_before,
@@ -2219,7 +1624,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
             ))
         })
         .await;
-        state.release.notify_one();
+        initializer.release();
         control.cancel();
         result
     });
@@ -2252,19 +1657,15 @@ async fn reconciliation_wires_retained_inflight_constructor() {
     assert!(!source_after.started);
     assert!(!reaction_after.started);
     let held_binding = held_binding.expect("initial wiring waited for retained initialization");
-    assert_eq!(held_binding.binding, BindingState::Declared);
+    // A connection does not wait for the build of its ends.
+    assert_eq!(held_binding.binding, BindingState::Bound);
     assert!(held_binding.failure.is_none());
     let binding = binding.expect("managed wiring did not retain the actual relationship");
     assert_eq!(binding.binding, BindingState::Bound);
     assert!(binding.failure.is_none());
     assert_eq!(early_disposals, 0);
-    assert_eq!(
-        state
-            .initializations
-            .load(std::sync::atomic::Ordering::SeqCst),
-        1
-    );
-    assert_eq!(state.disposals.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(script.count(Hook::Initialize), 1);
+    assert_eq!(script.count(Hook::Dispose), 1);
 }
 
 #[tokio::test(flavor = "current_thread")]

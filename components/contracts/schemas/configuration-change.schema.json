@@ -4,23 +4,15 @@
   "definitions": {
     "AcceptedPlan": {
       "additionalProperties": false,
-      "description": "A component update the configuration owner accepted: the factory's plan\nand the operation ID that identifies its execution across retries and\nprocess recovery. With the update's before and after images it is the\nwhole accepted update.",
+      "description": "A component update that the configuration owner accepted: what it loses, and\nthe operation ID that identifies its execution across retries and process\nrecovery. With the update's before and after images, and a `restart`\ndirective of the same change that names the component, it is the whole\naccepted update.",
       "properties": {
-        "data": {
+        "loses": {
           "allOf": [
             {
-              "$ref": "#/definitions/ComponentUpdateData"
+              "$ref": "#/definitions/Loss"
             }
           ],
-          "description": "What happens to the component's data."
-        },
-        "mode": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/ComponentUpdateMode"
-            }
-          ],
-          "description": "Whether the component is updated in place, restarted or recreated."
+          "description": "What the update loses."
         },
         "operationId": {
           "description": "The stable identity of the update's execution.",
@@ -29,121 +21,7 @@
       },
       "required": [
         "operationId",
-        "mode",
-        "data"
-      ],
-      "type": "object"
-    },
-    "Activation": {
-      "description": "Whether the producer must be running before the subscriber.",
-      "oneOf": [
-        {
-          "const": "independent",
-          "description": "The two start independently.",
-          "type": "string"
-        },
-        {
-          "const": "requiresRunning",
-          "description": "The producer must be running first.",
-          "type": "string"
-        }
-      ]
-    },
-    "Admission": {
-      "additionalProperties": false,
-      "description": "The durable journal of the writes a source accepts from outside the graph.\nIt never drops an accepted write: a full journal refuses the submission,\nso it has no `retention`.",
-      "properties": {
-        "capacity": {
-          "description": "The journal's capacity. Default 10000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "maxEntryBytes": {
-          "description": "The largest entry accepted. Default 67108864.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "maxProducers": {
-          "description": "The most writers kept. Default 64.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "receiptsPerProducer": {
-          "description": "The receipts kept per writer. Default 128.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "stateStore": {
-          "description": "The state store that holds the journal.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "stateStore"
+        "loses"
       ],
       "type": "object"
     },
@@ -156,42 +34,9 @@
           "type": "string"
         },
         {
-          "const": "inputMerge",
-          "description": "`inputMerge`.",
-          "type": "string"
-        },
-        {
-          "const": "waitForSubscribers",
-          "description": "`waitForSubscribers`.",
-          "type": "string"
-        },
-        {
           "const": "bootstrap",
           "description": "`bootstrap: inputs`.",
           "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The stream of one output port under `streams`.",
-          "properties": {
-            "stream": {
-              "additionalProperties": false,
-              "properties": {
-                "port": {
-                  "description": "The port.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "port"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "stream"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -214,7 +59,7 @@
           "type": "integer"
         },
         "producer": {
-          "description": "The producer, when it is present and the input waits only for the\nstore of its pipe: the input names it by its ID, so a rename of the\nproducer with `id` keeps it.",
+          "description": "The producer, when it is present and the input waits only for a port\nof it: the input names it by its ID, so a rename of the producer with\n`id` keeps it.",
           "type": [
             "string",
             "null"
@@ -242,47 +87,11 @@
           "then": true
         },
         "inputs": {
-          "description": "Each input whose producer, or whose pipe's store, is absent, with\nits position in `inputs`, in the order of their positions.",
+          "description": "Each input whose producer, or whose port of its producer, is absent, with\nits position in `inputs`, in the order of their positions.",
           "items": {
             "$ref": "#/definitions/AwaitedInput"
           },
           "type": "array"
-        },
-        "scope": {
-          "description": "The resources its kind requires of its scope that no entry provides\nand that its entry does not name (`lib/spec/graph_topology.qnt`,\n`ScopeNotProvided`): a secret store when it requires `secrets`, an\nidentity provider when it requires `identity`. It cannot be built\nuntil a request declares one.",
-          "items": {
-            "$ref": "#/definitions/ResourceRole"
-          },
-          "type": "array",
-          "uniqueItems": true
-        }
-      },
-      "type": "object"
-    },
-    "BootstrapPipe": {
-      "additionalProperties": false,
-      "description": "The pipe from a bootstrap provider.",
-      "properties": {
-        "capacity": {
-          "description": "The queue's capacity. Default `defaults.bootstrapPipeCapacity`.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
         }
       },
       "type": "object"
@@ -291,16 +100,6 @@
       "additionalProperties": false,
       "description": "A bootstrap provider that supplies starting state.",
       "properties": {
-        "pipe": {
-          "description": "The connection from the provider.",
-          "else": {
-            "$ref": "#/definitions/BootstrapPipe"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "provider": {
           "description": "The provider's name under `bootstrapProviders`.",
           "type": "string"
@@ -311,61 +110,12 @@
       ],
       "type": "object"
     },
-    "BootstrapWindow": {
-      "additionalProperties": false,
-      "description": "What is kept for a subscriber while it subscribes.",
-      "properties": {
-        "maxBytes": {
-          "description": "The most bytes kept.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "maxEnvelopes": {
-          "description": "The most envelopes kept.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
-      "type": "object"
-    },
     "ChangeDirective": {
-      "description": "A directive as a change records it, naming components by ID.",
+      "description": "What a request asks for once and no definition can say, as a change records it: a word\nof the request, or the restart that DrasiLib adds. It names components by ID.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Recreate these components, even if unchanged.",
+          "description": "Each of these components gets a new object, which goes on with the data.",
           "properties": {
             "replace": {
               "items": {
@@ -381,7 +131,23 @@
         },
         {
           "additionalProperties": false,
-          "description": "Restart these components (see [`Directive::Restart`]).",
+          "description": "Each of these components throws its data away and begins again, and so does each\nreader after it.",
+          "properties": {
+            "beginAgain": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "beginAgain"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The request makes these running components wait: each is stopped, and starts again\nwhen what it waits for is there. DrasiLib adds it, and no request can ask for it.",
           "properties": {
             "restart": {
               "items": {
@@ -394,10 +160,20 @@
             "restart"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "ChangeMode": {
+      "description": "What happens to a change of which a part fails.",
+      "oneOf": [
+        {
+          "const": "bestEffort",
+          "description": "Each component is changed on its own, and nothing is put back.",
+          "type": "string"
         },
         {
-          "const": "retire",
-          "description": "Authorise retiring the recovery domain the change removes.",
+          "const": "allOrNothing",
+          "description": "The change is applied whole, or the configuration before it is put\nback.",
           "type": "string"
         }
       ]
@@ -443,6 +219,16 @@
               },
               "then": true
             },
+            "graph": {
+              "description": "The authored `graph`: whether the graph logs its data.",
+              "else": {
+                "$ref": "#/definitions/GraphEntry"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
             "graphId": {
               "description": "The graph's ID.",
               "type": "string"
@@ -460,14 +246,6 @@
               },
               "description": "The declared parameters. The values of a run are never stored.",
               "type": "object"
-            },
-            "pipeRequirements": {
-              "description": "The capabilities every pipe of the graph must have.",
-              "items": {
-                "$ref": "#/definitions/PipeCapability"
-              },
-              "type": "array",
-              "uniqueItems": true
             },
             "record": {
               "const": "graph",
@@ -566,17 +344,9 @@
               "uniqueItems": true
             },
             "authoredIds": {
-              "description": "The IDs its author wrote: its own and its steps' (6.3).",
+              "description": "The ID its author wrote (6.3).",
               "items": {
                 "type": "string"
-              },
-              "type": "array",
-              "uniqueItems": true
-            },
-            "authoredInitialState": {
-              "description": "The input connections its author wrote with `initialState: true`\n(3.6): each requires `startingState` of its producer (M1.d), with\nor without a state lane.",
-              "items": {
-                "$ref": "#/definitions/ConnectionKey"
               },
               "type": "array",
               "uniqueItems": true
@@ -654,16 +424,6 @@
             "descriptor": {
               "description": "Its ports and declared facts."
             },
-            "fingerprints": {
-              "description": "The fingerprints its declaration returned when it was configured,\nwith their version: a change is planned from them (7.3).",
-              "else": {
-                "$ref": "#/definitions/StoredFingerprints"
-              },
-              "if": {
-                "type": "null"
-              },
-              "then": true
-            },
             "hostPlugin": {
               "description": "The plugin package the host reported for it.",
               "else": {
@@ -677,14 +437,6 @@
             "id": {
               "description": "The component's ID.",
               "type": "string"
-            },
-            "inputMerge": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/InputMerge"
-                }
-              ],
-              "description": "How it merges its inputs."
             },
             "inputOrder": {
               "description": "Its input connections in the order its `inputs` are written, when\nnothing else keeps that order.",
@@ -742,11 +494,6 @@
               "const": "component",
               "type": "string"
             },
-            "recovery": {
-              "description": "The recovery it asserts, in the stored form of the graph's recovery\nrequirements.",
-              "items": true,
-              "type": "array"
-            },
             "references": {
               "description": "The environment and parameter references that land in its\nconfiguration.",
               "items": {
@@ -777,23 +524,12 @@
               "description": "The output stream of each output port.",
               "type": "object"
             },
-            "subscriptions": {
-              "description": "The producers it subscribes to by name before they exist.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
             "version": {
               "description": "The factory's version.",
               "type": [
                 "string",
                 "null"
               ]
-            },
-            "waitForSubscribers": {
-              "description": "Whether its producers wait for it before they report ready\n(`waitForSubscribers`).",
-              "type": "boolean"
             }
           },
           "required": [
@@ -802,8 +538,7 @@
             "name",
             "role",
             "descriptor",
-            "autoStart",
-            "inputMerge"
+            "autoStart"
           ],
           "type": "object"
         },
@@ -827,9 +562,6 @@
               "description": "The producer's output port.",
               "type": "string"
             },
-            "pipe": {
-              "description": "The pipe, in DrasiLib's stored form."
-            },
             "policy": {
               "description": "The relationship policy, in DrasiLib's stored form."
             },
@@ -842,7 +574,7 @@
               "type": "string"
             },
             "references": {
-              "description": "The environment and parameter references that land in its pipe or\npolicy.",
+              "description": "The environment and parameter references that land in it.",
               "items": {
                 "$ref": "#/definitions/ReferenceSite"
               },
@@ -863,7 +595,6 @@
             "inputPort",
             "producer",
             "outputPort",
-            "pipe",
             "policy"
           ],
           "type": "object"
@@ -874,26 +605,6 @@
       "additionalProperties": false,
       "description": "The stores, identity and settings an author named for a component, in\nnormal form.",
       "properties": {
-        "admission": {
-          "description": "The `admission` settings.",
-          "else": {
-            "$ref": "#/definitions/Admission"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "delivery": {
-          "description": "The `delivery` settings.",
-          "else": {
-            "$ref": "#/definitions/Delivery"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "identity": {
           "description": "The named identity provider, or `none`.",
           "else": {
@@ -904,25 +615,21 @@
           },
           "then": true
         },
-        "publication": {
-          "description": "The `publication` mode.",
-          "else": {
-            "$ref": "#/definitions/Publication"
+        "ports": {
+          "additionalProperties": {
+            "$ref": "#/definitions/PortEntry"
           },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+          "description": "The `ports` settings.",
+          "type": "object"
         },
-        "snapshots": {
-          "description": "The `snapshots` settings.",
-          "else": {
-            "$ref": "#/definitions/SnapshotsBinding"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+        "reorderWindowMs": {
+          "description": "The `reorderWindowMs`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "stateStore": {
           "description": "The named state store.",
@@ -960,46 +667,6 @@
         {
           "const": "bootstrapProvider",
           "description": "Serves bootstrap snapshots through bootstrap output ports only. It has\nno data ports and answers addressed bootstrap requests per session.",
-          "type": "string"
-        }
-      ]
-    },
-    "ComponentUpdateData": {
-      "description": "What happens to component-owned processing state during an update.",
-      "oneOf": [
-        {
-          "const": "preserve",
-          "description": "Preserve state that the component author has determined remains compatible.",
-          "type": "string"
-        },
-        {
-          "const": "rebootstrap",
-          "description": "Rebuild state from an authoritative bootstrap with a consistent live handover.",
-          "type": "string"
-        },
-        {
-          "const": "reset",
-          "description": "Discard incompatible component-owned state and use configured streaming/replay\nstartup, without promising reconstruction from an authoritative snapshot.",
-          "type": "string"
-        }
-      ]
-    },
-    "ComponentUpdateMode": {
-      "description": "How a supported update changes the current component instance.",
-      "oneOf": [
-        {
-          "const": "inPlace",
-          "description": "Pause processing and update the same activated object.",
-          "type": "string"
-        },
-        {
-          "const": "restart",
-          "description": "Stop, update and start the same initialized object.",
-          "type": "string"
-        },
-        {
-          "const": "recreate",
-          "description": "Retire the old object and construct a new object with the same logical UUID.",
           "type": "string"
         }
       ]
@@ -1055,7 +722,7 @@
               "type": "string"
             },
             "plan": {
-              "description": "For a component, the accepted update: how it is applied and what\nhappens to its data, as its factory planned it, under the\noperation ID its execution is tracked by. None for a change that\nrestarts nothing, such as a new name or description.",
+              "description": "For a component, the accepted update: what it loses, as its type\nanswered, under the operation ID its execution is tracked by. None for a change that\nrestarts nothing, such as a new name or description.",
               "else": {
                 "$ref": "#/definitions/AcceptedPlan"
               },
@@ -1237,101 +904,6 @@
       ],
       "type": "object"
     },
-    "ConnectionSetting": {
-      "description": "A setting of a connection's pipe or policy, which a reference may fill.",
-      "oneOf": [
-        {
-          "const": "Capacity",
-          "description": "The pipe's capacity.",
-          "type": "string"
-        },
-        {
-          "const": "MaxBytes",
-          "description": "A bounded pipe's size limit.",
-          "type": "string"
-        },
-        {
-          "const": "LagPolicy",
-          "description": "A broadcast pipe's lag policy.",
-          "type": "string"
-        },
-        {
-          "const": "Retention",
-          "description": "A retained or `qos` pipe's retention.",
-          "type": "string"
-        },
-        {
-          "const": "GapPolicy",
-          "description": "A retained or `qos` pipe's gap policy.",
-          "type": "string"
-        },
-        {
-          "const": "Subscriber",
-          "description": "A `qos` pipe's subscriber name.",
-          "type": "string"
-        },
-        {
-          "const": "Start",
-          "description": "A `qos` pipe's subscription start.",
-          "type": "string"
-        },
-        {
-          "const": "MaxFileBytes",
-          "description": "`policy.stateTransfer.temporaryFile.maxFileBytes`.",
-          "type": "string"
-        },
-        {
-          "const": "BootstrapWindowEnvelopes",
-          "description": "`policy.bootstrapWindow.maxEnvelopes`.",
-          "type": "string"
-        },
-        {
-          "const": "BootstrapWindowBytes",
-          "description": "`policy.bootstrapWindow.maxBytes`.",
-          "type": "string"
-        },
-        {
-          "const": "RequiredForCreation",
-          "description": "`policy.requiredForCreation`.",
-          "type": "string"
-        },
-        {
-          "const": "RequiredForBinding",
-          "description": "`policy.requiredForBinding`.",
-          "type": "string"
-        },
-        {
-          "const": "DynamicallyReplaceable",
-          "description": "`policy.dynamicallyReplaceable`.",
-          "type": "string"
-        },
-        {
-          "const": "RebindOnSubscriberReplace",
-          "description": "`policy.rebindOnSubscriberReplace`.",
-          "type": "string"
-        },
-        {
-          "const": "Activation",
-          "description": "`policy.activation`.",
-          "type": "string"
-        },
-        {
-          "const": "PropagateFailure",
-          "description": "`policy.propagateFailure`.",
-          "type": "string"
-        },
-        {
-          "const": "FenceProducerOnFailure",
-          "description": "`policy.fenceProducerOnFailure`.",
-          "type": "string"
-        },
-        {
-          "const": "OrphanPermitted",
-          "description": "`policy.orphanPermitted`.",
-          "type": "string"
-        }
-      ]
-    },
     "Defaults": {
       "additionalProperties": false,
       "description": "Graph-wide defaults. They are stored, so components added later get them.",
@@ -1343,26 +915,14 @@
             "null"
           ]
         },
-        "bootstrapPipeCapacity": {
-          "description": "The capacity of a bootstrap provider's pipe. Default `pipeCapacity`.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+        "buffer": {
+          "description": "The size of the buffer of an output port that names none, in records.\nDefault 1000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "identity": {
           "description": "The identity provider of every component that takes credentials and\nnames none.",
@@ -1371,43 +931,14 @@
             "null"
           ]
         },
-        "pipeCapacity": {
-          "description": "The capacity of a pipe that names none. Default 32.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "pipeRequirements": {
-          "description": "Capabilities every pipe of the graph must have.",
-          "items": {
-            "$ref": "#/definitions/PipeRequirement"
-          },
-          "type": "array"
-        },
-        "snapshots": {
-          "description": "Limits of readers of current output.",
-          "else": {
-            "$ref": "#/definitions/SnapshotDefaults"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+        "reorderWindowMs": {
+          "description": "The `reorderWindowMs` of a component with inputs that names none. Default 0.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "stateStore": {
           "description": "The state store of every component that names none. Default\n`memory`.",
@@ -1421,62 +952,6 @@
         }
       },
       "type": "object"
-    },
-    "Delivery": {
-      "additionalProperties": false,
-      "description": "A reaction's delivery tracking. Every setting is required.",
-      "properties": {
-        "maxStreams": {
-          "description": "The most input streams tracked.",
-          "else": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "if": {
-            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          }
-        },
-        "receiptsPerStream": {
-          "description": "The receipts kept per stream.",
-          "else": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "if": {
-            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "maxStreams",
-        "receiptsPerStream"
-      ],
-      "type": "object"
-    },
-    "GapPolicy": {
-      "description": "What a receiver that needs a dropped entry does.",
-      "oneOf": [
-        {
-          "const": "strict",
-          "description": "It fails.",
-          "type": "string"
-        },
-        {
-          "const": "skipWithNotification",
-          "description": "The loss is logged and counted.",
-          "type": "string"
-        }
-      ]
     },
     "GeneratedFor": {
       "additionalProperties": false,
@@ -1497,54 +972,54 @@
       ],
       "type": "object"
     },
-    "HandledBranchLatency": {
+    "GraphEntry": {
       "additionalProperties": false,
-      "description": "Source-to-reaction timing limits. `{}` turns timing on with the defaults.",
+      "description": "`graph`: whether the graph logs the data that flows. It is one choice for\nthe whole graph, not one for each component. None of its keys takes a\n`${...}` reference.",
       "properties": {
-        "maxBytes": {
-          "description": "The most bytes kept.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GraphKind"
             }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+          ],
+          "description": "`memory` or `logged`."
         },
-        "maxRecords": {
-          "description": "The most records kept.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+        "stateStore": {
+          "description": "The state store that has the log and the data of every component.\nA logged graph needs it, and a memory graph takes none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stepsBehind": {
+          "description": "How many steps the store of a logged graph may be behind the graph.\nDefault 0: every step is stored as it happens. A memory graph takes\nnone.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
+      "required": [
+        "kind"
+      ],
       "type": "object"
+    },
+    "GraphKind": {
+      "description": "The two kinds of graph.",
+      "oneOf": [
+        {
+          "const": "memory",
+          "description": "A memory graph: it stores none of the data that flows. A component can\nstill keep its state in a store.",
+          "type": "string"
+        },
+        {
+          "const": "logged",
+          "description": "A logged graph: it stores all of the data that flows, and the data of\nevery component, in one store.",
+          "type": "string"
+        }
+      ]
     },
     "IdentityBinding": {
       "description": "A component's `identity` as written.",
@@ -1598,7 +1073,7 @@
       "type": "object"
     },
     "InputEntry": {
-      "description": "A producer, `producer.port`, or an input map.",
+      "description": "The name of a producer, or an input map.",
       "else": {
         "$ref": "#/definitions/InputSettings"
       },
@@ -1614,51 +1089,8 @@
       "description": "A field of an input whose stored home, the connection, keeps only its\neffective value (3.13, rule 5).",
       "oneOf": [
         {
-          "const": "label",
-          "description": "`as`.",
-          "type": "string"
-        },
-        {
-          "const": "pipeKind",
-          "description": "`pipe.kind`.",
-          "type": "string"
-        },
-        {
-          "const": "stateTransfer",
-          "description": "`policy.stateTransfer`.",
-          "type": "string"
-        },
-        {
-          "const": "maxEntryBytes",
-          "description": "A `qos` pipe's `maxEntryBytes`, a setting of its channel.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A setting of its `pipe` or `policy`.",
-          "properties": {
-            "setting": {
-              "$ref": "#/definitions/ConnectionSetting"
-            }
-          },
-          "required": [
-            "setting"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "InputMerge": {
-      "description": "How a component with several inputs takes their events.",
-      "oneOf": [
-        {
-          "const": "arrival",
-          "description": "In the order they arrive.",
-          "type": "string"
-        },
-        {
-          "const": "eventTime",
-          "description": "Among the inputs with an event ready, the earliest event time.",
+          "const": "toPort",
+          "description": "`toPort`, of a component that names its input ports after its producers.",
           "type": "string"
         }
       ]
@@ -1667,13 +1099,6 @@
       "additionalProperties": false,
       "description": "An input written as a map.",
       "properties": {
-        "as": {
-          "description": "The input's label. Default the producer's name, or `name.port` for\na port other than the producer's primary one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "config": {
           "additionalProperties": true,
           "description": "The subscriber plugin's settings for this one input.",
@@ -1685,33 +1110,6 @@
         "from": {
           "description": "The producer's name.",
           "type": "string"
-        },
-        "initialState": {
-          "description": "Whether this input supplies starting state; overrides the\ncomponent's `bootstrap`.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "pipe": {
-          "description": "How the connection delivers.",
-          "else": {
-            "$ref": "#/definitions/PipeEntry"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "policy": {
-          "description": "The connection's behaviour.",
-          "else": {
-            "$ref": "#/definitions/PolicyEntry"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
         },
         "port": {
           "description": "The producer's output port. Default its primary output port.",
@@ -1765,6 +1163,27 @@
             "null"
           ]
         },
+        "changeTimeLimitMs": {
+          "description": "The time limit of an all-or-nothing change that names none, from its\nacceptance. Default 60000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
         "cleanupTimeoutMs": {
           "description": "Per-owner cleanup deadline. Default 5000.",
           "else": {
@@ -1807,11 +1226,20 @@
           },
           "then": true
         },
-        "feedbackShutdown": {
-          "description": "Drain same-graph feedback before a whole-graph stop. Default `false`.",
+        "id": {
+          "description": "The instance's ID, read only when the builder sets none. Default\n`drasi-lib`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resourceConstructionTimeoutMs": {
+          "description": "Per-resource construction deadline. Default 30000.",
           "else": {
             "else": {
-              "type": "boolean"
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
             },
             "if": {
               "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
@@ -1826,18 +1254,11 @@
           },
           "then": true
         },
-        "id": {
-          "description": "The instance's ID, read only when the builder sets none. Default\n`drasi-lib`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "resourceConstructionTimeoutMs": {
-          "description": "Per-resource construction deadline. Default 30000.",
+        "retryLimit": {
+          "description": "How many times the graph tries a component that failed again by\nitself; `0` for never. Default 5.",
           "else": {
             "else": {
-              "format": "uint64",
+              "format": "uint32",
               "minimum": 0,
               "type": "integer"
             },
@@ -1923,21 +1344,6 @@
       },
       "type": "object"
     },
-    "LagPolicy": {
-      "description": "What a broadcast receiver that falls behind does.",
-      "oneOf": [
-        {
-          "const": "report",
-          "description": "The receiver fails, saying what it missed.",
-          "type": "string"
-        },
-        {
-          "const": "skipWithNotification",
-          "description": "The loss is logged and counted.",
-          "type": "string"
-        }
-      ]
-    },
     "LinkLimits": {
       "additionalProperties": false,
       "description": "Span link limits.",
@@ -1987,6 +1393,26 @@
       },
       "type": "object"
     },
+    "Loss": {
+      "description": "What a planned change of a component throws away (Rule G6). A later value\nloses more.",
+      "oneOf": [
+        {
+          "const": "nothing",
+          "description": "Nothing: the running object goes on.",
+          "type": "string"
+        },
+        {
+          "const": "object",
+          "description": "The object: a new one goes on with the data.",
+          "type": "string"
+        },
+        {
+          "const": "data",
+          "description": "The data: the component begins again.",
+          "type": "string"
+        }
+      ]
+    },
     "OutputSnapshotSelector": {
       "additionalProperties": false,
       "description": "One allow-listed output: a component and, optionally, one of its output\nports. An omitted port selects the component's primary output when a read\nis opened.",
@@ -2033,323 +1459,6 @@
       },
       "type": "object"
     },
-    "PipeCapability": {
-      "description": "Provider promises which must be negotiated before a graph starts.\nThese descriptors implement no delivery guarantees by themselves.",
-      "oneOf": [
-        {
-          "const": "FifoPerStream",
-          "description": "FIFO for each logical producer stream using authoritative sequence.",
-          "type": "string"
-        },
-        {
-          "const": "RankedEventOrder",
-          "description": "Merge available source heads by event time and query-local rank, without\nmoving a later logical source sequence ahead of an earlier admitted one.",
-          "type": "string"
-        },
-        {
-          "const": "Backpressure",
-          "description": "Capacity pressure waits/rejects explicitly rather than silently dropping.",
-          "type": "string"
-        },
-        {
-          "const": "DurableAcceptance",
-          "description": "Successful enqueue survives the provider's documented crash boundary.",
-          "type": "string"
-        },
-        {
-          "const": "ExplicitAcknowledgement",
-          "description": "Delivered events have an explicit, separate handling acknowledgement.",
-          "type": "string"
-        },
-        {
-          "const": "Replay",
-          "description": "Provider can replay retained data from a supported position.",
-          "type": "string"
-        },
-        {
-          "const": "RetainedHistory",
-          "description": "Retained history within the declared storage lifetime; not crash durability.",
-          "type": "string"
-        },
-        {
-          "const": "Transactions",
-          "description": "Provider supports atomic delivery/ack operations in a negotiated scope.",
-          "type": "string"
-        },
-        {
-          "const": "ExactlyOnce",
-          "description": "Exactly-once within the transport's negotiated scope, NOT arbitrary\ndownstream effects. A future host must negotiate that scope separately.",
-          "type": "string"
-        }
-      ]
-    },
-    "PipeEntry": {
-      "additionalProperties": false,
-      "description": "How one connection delivers. `kind` defaults to `bounded`; each kind\ntakes only its own settings.",
-      "properties": {
-        "capacity": {
-          "description": "The pipe's capacity. Default `defaults.pipeCapacity` for `bounded`\nand `broadcast`; required for `retained` and `qos`.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "gapPolicy": {
-          "description": "`retained`, `qos`: what a receiver that needs a dropped entry does.\nDefault `strict`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/GapPolicy"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "kind": {
-          "description": "The pipe's kind. Default `bounded`.",
-          "else": {
-            "$ref": "#/definitions/PipeKind"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "lagPolicy": {
-          "description": "`broadcast`: what a receiver that falls behind does. Default `report`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/LagPolicy"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "maxBytes": {
-          "description": "`bounded`: also bound the queue by size.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "maxEntryBytes": {
-          "description": "`qos`: the largest entry accepted. Default 67108864.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "recovery": {
-          "description": "`qos`: the producer publishes again after a restart without\nduplicating.",
-          "else": {
-            "$ref": "#/definitions/QosRecovery2"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "retention": {
-          "description": "`retained`, `qos`: what happens when full. Default `backpressure`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/Retention"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "start": {
-          "description": "`qos`: where a new subscriber begins. Default `earliest`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/SubscriptionStart"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "stateStore": {
-          "description": "`retained`, `qos`: the state store that keeps the history; required.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "subscriber": {
-          "description": "`qos`: the name the channel keeps a position for. Default the\nsubscriber's component ID.",
-          "else": {
-            "else": {
-              "type": "string"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
-      "type": "object"
-    },
-    "PipeKind": {
-      "description": "A pipe's kind.",
-      "oneOf": [
-        {
-          "const": "bounded",
-          "description": "A queue in memory.",
-          "type": "string"
-        },
-        {
-          "const": "broadcast",
-          "description": "Drops the oldest when full.",
-          "type": "string"
-        },
-        {
-          "const": "retained",
-          "description": "History kept in a store.",
-          "type": "string"
-        },
-        {
-          "const": "qos",
-          "description": "A channel kept in a store, with a read position per subscriber.",
-          "type": "string"
-        }
-      ]
-    },
-    "PipeRequirement": {
-      "description": "A capability every pipe of the graph must have.",
-      "oneOf": [
-        {
-          "const": "fifoPerStream",
-          "description": "FIFO for each producer stream.",
-          "type": "string"
-        },
-        {
-          "const": "rankedEventOrder",
-          "description": "Inputs merged by event time and rank.",
-          "type": "string"
-        },
-        {
-          "const": "backpressure",
-          "description": "A full pipe makes the producer wait.",
-          "type": "string"
-        },
-        {
-          "const": "durableAcceptance",
-          "description": "An accepted entry survives a crash.",
-          "type": "string"
-        },
-        {
-          "const": "explicitAcknowledgement",
-          "description": "Delivered entries are acknowledged separately.",
-          "type": "string"
-        },
-        {
-          "const": "replay",
-          "description": "Retained entries can be read again.",
-          "type": "string"
-        },
-        {
-          "const": "retainedHistory",
-          "description": "History is kept.",
-          "type": "string"
-        },
-        {
-          "const": "transactions",
-          "description": "Atomic delivery and acknowledgement.",
-          "type": "string"
-        },
-        {
-          "const": "exactlyOnce",
-          "description": "Exactly-once delivery.",
-          "type": "string"
-        }
-      ]
-    },
     "PluginIdentity": {
       "description": "The plugin package an implementation comes from.",
       "properties": {
@@ -2368,181 +1477,226 @@
       ],
       "type": "object"
     },
-    "PolicyEntry": {
+    "PortEntry": {
       "additionalProperties": false,
-      "description": "A connection's behaviour. Every key is optional.",
+      "description": "The settings of one port of a component.",
       "properties": {
-        "activation": {
-          "description": "Whether the producer must be running first. Default `requiresRunning`\nwhen the input supplies starting state, else `independent`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/Activation"
+        "buffer": {
+          "description": "The most records that the buffer of an output port holds, for all its\nreaders. A reader that has not read the oldest record when a new one comes\nloses its place. Default `defaults.buffer`, else 1000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "schema": {
+          "additionalProperties": false,
+          "description": "What an output port carries, after its transforms. It takes the place of the\nschema in the code of the component. With transforms and without this, the\nrecords are not checked.",
+          "properties": {
+            "nodes": {
+              "description": "The nodes, one for each label.",
+              "items": {
+                "additionalProperties": false,
+                "description": "The nodes or the rows with one label.",
+                "properties": {
+                  "label": {
+                    "description": "The label.",
+                    "type": "string"
+                  },
+                  "properties": {
+                    "description": "The properties that are known.",
+                    "items": {
+                      "additionalProperties": false,
+                      "description": "One property of an item.",
+                      "properties": {
+                        "dataType": {
+                          "description": "The type of the value, when it is known.",
+                          "enum": [
+                            "string",
+                            "integer",
+                            "float",
+                            "boolean",
+                            "timestamp",
+                            "json",
+                            null
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "description": {
+                          "description": "What the property is, for a person.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "description": "The name.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
+            "relations": {
+              "description": "The relations, one for each label.",
+              "items": {
+                "additionalProperties": false,
+                "description": "The relations with one label.",
+                "properties": {
+                  "from": {
+                    "description": "The label of the node that it goes from, when it is known.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "description": "The label.",
+                    "type": "string"
+                  },
+                  "properties": {
+                    "description": "The properties that are known.",
+                    "items": {
+                      "additionalProperties": false,
+                      "description": "One property of an item.",
+                      "properties": {
+                        "dataType": {
+                          "description": "The type of the value, when it is known.",
+                          "enum": [
+                            "string",
+                            "integer",
+                            "float",
+                            "boolean",
+                            "timestamp",
+                            "json",
+                            null
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "description": {
+                          "description": "What the property is, for a person.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "description": "The name.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "to": {
+                    "description": "The label of the node that it goes to, when it is known.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             },
-            "then": {
-              "type": "string"
+            "rows": {
+              "description": "The rows. All rows of a port have one label.",
+              "items": {
+                "additionalProperties": false,
+                "description": "The nodes or the rows with one label.",
+                "properties": {
+                  "label": {
+                    "description": "The label.",
+                    "type": "string"
+                  },
+                  "properties": {
+                    "description": "The properties that are known.",
+                    "items": {
+                      "additionalProperties": false,
+                      "description": "One property of an item.",
+                      "properties": {
+                        "dataType": {
+                          "description": "The type of the value, when it is known.",
+                          "enum": [
+                            "string",
+                            "integer",
+                            "float",
+                            "boolean",
+                            "timestamp",
+                            "json",
+                            null
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "description": {
+                          "description": "What the property is, for a person.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "description": "The name.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             }
           },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+          "type": [
+            "object",
+            "null"
+          ]
         },
-        "bootstrapWindow": {
-          "description": "What is kept for a subscriber while it subscribes. Default 1024\nenvelopes and 16 MiB.",
-          "else": {
-            "$ref": "#/definitions/BootstrapWindow"
+        "transforms": {
+          "description": "What changes a record at the port, in this order. At an output port that is\nbefore the check against the schema, and every reader gets the result. At an\ninput port only this component gets it.",
+          "items": {
+            "$ref": "#/definitions/TransformEntry"
           },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "dynamicallyReplaceable": {
-          "description": "The connection may be rebound while running. Default `true`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "fenceProducerOnFailure": {
-          "description": "The subscriber's failure stops the producer. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "orphanPermitted": {
-          "description": "The connection may stay unbound. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "propagateFailure": {
-          "description": "The producer's failure fails the subscriber. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "rebindOnSubscriberReplace": {
-          "description": "Rebind when the subscriber is recreated. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "requiredForBinding": {
-          "description": "The connection must bind for the subscriber to run. Default `true`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "requiredForCreation": {
-          "description": "The subscriber cannot be created without the producer. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "stateTransfer": {
-          "description": "How starting state travels, written literally. Default `stream`.",
-          "else": {
-            "$ref": "#/definitions/StateTransfer"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
+          "type": "array"
         }
       },
       "type": "object"
@@ -2673,184 +1827,50 @@
       ],
       "type": "object"
     },
-    "Publication": {
-      "description": "Whether output is published in the same commit as the component's state.",
-      "oneOf": [
-        {
-          "const": "atomic",
-          "description": "In the same commit.",
-          "type": "string"
-        },
-        {
-          "const": "nonAtomic",
-          "description": "Separately.",
-          "type": "string"
-        }
-      ]
-    },
-    "QosChannelSettings": {
-      "additionalProperties": false,
-      "description": "One producer stream and its retention settings. Subscribers are not part\nof the channel: each edge's pipe names its own subscriber.",
-      "properties": {
-        "capacity": {
-          "description": "The number of entries the channel retains.",
-          "format": "uint",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "durable": {
-          "description": "Whether the channel is journaled in a durable store.",
-          "type": "boolean"
-        },
-        "maxEntryBytes": {
-          "description": "The largest journal entry, in bytes (default\n[`DEFAULT_MAX_ENTRY_BYTES`]).",
-          "format": "uint",
-          "minimum": 1,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "retention": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/QosRetention"
-            }
-          ],
-          "description": "What the channel does when it is full."
-        },
-        "stream": {
-          "description": "The producer stream the channel carries.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "stream",
-        "capacity",
-        "durable",
-        "retention"
-      ],
-      "type": "object"
-    },
-    "QosRecovery": {
-      "description": "A QoS channel's recovery: client admission for a source, or output replay\nreceipts for a producer. The construction scope and graph come from the\nowning instance during resolution, never from the entry.",
+    "PutBackReason": {
+      "description": "Why the configuration before an all-or-nothing change was put back.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Client admission with bounded retry receipts.",
+          "description": "A component failed because of the change.",
           "properties": {
-            "component": {
-              "description": "The admitting source.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "admission",
-              "type": "string"
-            },
-            "maxProducers": {
-              "description": "The most producers with retained sessions.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
-            },
-            "receiptsPerProducer": {
-              "description": "The most retry receipts kept per producer.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
+            "failed": {
+              "additionalProperties": false,
+              "properties": {
+                "cause": {
+                  "description": "Its failure.",
+                  "type": "string"
+                },
+                "component": {
+                  "description": "The component's name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "component",
+                "cause"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "kind",
-            "component",
-            "maxProducers",
-            "receiptsPerProducer"
+            "failed"
           ],
           "type": "object"
         },
         {
-          "additionalProperties": false,
-          "description": "Output replay receipts.",
-          "properties": {
-            "kind": {
-              "const": "replay",
-              "type": "string"
-            },
-            "receiptCapacity": {
-              "description": "The most replay receipts kept.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "kind",
-            "receiptCapacity"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "QosRecovery2": {
-      "additionalProperties": false,
-      "description": "A QoS channel's replay recovery.",
-      "properties": {
-        "kind": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/QosRecoveryKind"
-            }
-          ],
-          "description": "Always `replay`."
-        },
-        "receiptCapacity": {
-          "description": "The receipts kept.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    "QosRecoveryKind": {
-      "description": "The kind of a QoS channel's recovery.",
-      "oneOf": [
-        {
-          "const": "replay",
-          "description": "The producer publishes its outputs again.",
-          "type": "string"
-        }
-      ]
-    },
-    "QosRetention": {
-      "description": "What a QoS channel does when its retained history is full.",
-      "oneOf": [
-        {
-          "const": "backpressure",
-          "description": "Refuse new input until subscribers acknowledge.",
+          "const": "timeLimit",
+          "description": "The time limit of the change passed.",
           "type": "string"
         },
         {
-          "const": "pruneOldest",
-          "description": "Drop the oldest input; lagging subscribers detect the gap.",
+          "const": "withdrawn",
+          "description": "The host withdrew the change.",
+          "type": "string"
+        },
+        {
+          "const": "newInstance",
+          "description": "A new instance found the change unfinished in its store.",
           "type": "string"
         }
       ]
@@ -2904,7 +1924,7 @@
           "type": "string"
         },
         "field": {
-          "description": "The field of the definition, for example `defaults.pipeCapacity`, or\nof the component's entry, for example `inputs[0].pipe.capacity`.",
+          "description": "The field of the definition, for example\n`instance.activationTimeoutMs`, or of the component's entry, for example\n`config.port`.",
           "type": "string"
         }
       },
@@ -3074,46 +2094,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "A QoS channel.",
-          "properties": {
-            "channel": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/QosChannelSettings"
-                }
-              ],
-              "description": "The channel's stream and retention settings."
-            },
-            "kind": {
-              "const": "qos",
-              "type": "string"
-            },
-            "provider": {
-              "description": "The host state store instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of purpose `StateStore`.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "recovery": {
-              "description": "Client admission or output replay receipts.",
-              "else": {
-                "$ref": "#/definitions/QosRecovery"
-              },
-              "if": {
-                "type": "null"
-              },
-              "then": true
-            }
-          },
-          "required": [
-            "kind",
-            "channel"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "A component's saved input positions.",
           "properties": {
             "component": {
@@ -3133,34 +2113,6 @@
             "kind",
             "component",
             "stateStore"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Delivery tracking for a reaction.",
-          "properties": {
-            "kind": {
-              "const": "deliveryReaction",
-              "type": "string"
-            },
-            "maxStreams": {
-              "description": "The most delivery streams tracked.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
-            },
-            "receiptsPerStream": {
-              "description": "The most receipts kept per stream.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "kind",
-            "maxStreams",
-            "receiptsPerStream"
           ],
           "type": "object"
         },
@@ -3216,20 +2168,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "The transactional continuous model registry.",
-          "properties": {
-            "kind": {
-              "const": "transactionalContinuousModels",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "A time merge's durable buffer.",
           "properties": {
             "component": {
@@ -3265,144 +2203,6 @@
             "configurationVersion",
             "component",
             "stateStore"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The history a `retained` pipe keeps. A durable history is stored in\nthe entry's single resource dependency, a store of role\n`StateStore`; a volatile one is kept in memory and has none.",
-          "properties": {
-            "capacity": {
-              "description": "The number of entries kept.",
-              "format": "uint",
-              "minimum": 1,
-              "type": "integer"
-            },
-            "durable": {
-              "description": "Whether the history is kept in a durable store.",
-              "type": "boolean"
-            },
-            "kind": {
-              "const": "retainedHistory",
-              "type": "string"
-            },
-            "retention": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/QosRetention"
-                }
-              ],
-              "description": "What the history does when it is full."
-            }
-          },
-          "required": [
-            "kind",
-            "capacity",
-            "retention",
-            "durable"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The graph's own inspector. DrasiLib resolves this kind itself.",
-          "properties": {
-            "kind": {
-              "const": "inspection",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The instance's journal of configuration changes. DrasiLib resolves\nthis kind itself.",
-          "properties": {
-            "kind": {
-              "const": "configurationJournal",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A component's queue of scheduled work. DrasiLib resolves this kind\nitself.",
-          "properties": {
-            "component": {
-              "description": "The component whose scheduled work is queued.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "scheduling",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "component"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Storage shared by a producer and its QoS journals in one transaction\ngroup, from a named host state store.",
-          "properties": {
-            "component": {
-              "description": "The producer that owns the group.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "sharedStorage",
-              "type": "string"
-            },
-            "provider": {
-              "description": "The host state store instance.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "provider",
-            "component"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A QoS journal in a shared storage group.",
-          "properties": {
-            "channel": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/QosChannelSettings"
-                }
-              ],
-              "description": "The channel's stream and retention settings."
-            },
-            "kind": {
-              "const": "sharedQos",
-              "type": "string"
-            },
-            "recovery": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/QosRecovery"
-                }
-              ],
-              "description": "The channel's output replay receipts."
-            }
-          },
-          "required": [
-            "kind",
-            "channel",
-            "recovery"
           ],
           "type": "object"
         },
@@ -3495,71 +2295,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
-          "description": "The channel that keeps one producer port's output in a store.",
-          "properties": {
-            "channel": {
-              "additionalProperties": false,
-              "properties": {
-                "component": {
-                  "description": "The producer.",
-                  "type": "string"
-                },
-                "port": {
-                  "description": "The producer's port.",
-                  "type": "string"
-                },
-                "stateStore": {
-                  "description": "The state store's name.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "component",
-                "port",
-                "stateStore"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "channel"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The history of the `retained` pipe of one connection.",
-          "properties": {
-            "pipe": {
-              "additionalProperties": false,
-              "properties": {
-                "connection": {
-                  "allOf": [
-                    {
-                      "$ref": "#/definitions/ConnectionKey"
-                    }
-                  ],
-                  "description": "The connection."
-                },
-                "stateStore": {
-                  "description": "The state store that keeps the history.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "connection",
-                "stateStore"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "pipe"
-          ],
-          "type": "object"
-        },
-        {
           "const": "graph",
           "description": "The graph as a whole.",
           "type": "string"
@@ -3610,21 +2345,6 @@
       ],
       "type": "object"
     },
-    "Retention": {
-      "description": "What happens when a durable channel is full.",
-      "oneOf": [
-        {
-          "const": "backpressure",
-          "description": "The producer waits.",
-          "type": "string"
-        },
-        {
-          "const": "pruneOldest",
-          "description": "The oldest entries are dropped.",
-          "type": "string"
-        }
-      ]
-    },
     "Sampling": {
       "description": "`always`, `never`, or a fraction of root traces from 0 to 1.",
       "else": {
@@ -3653,120 +2373,6 @@
           "type": "string"
         }
       ]
-    },
-    "SnapshotDefaults": {
-      "additionalProperties": false,
-      "description": "Default limits of readers of current output.",
-      "properties": {
-        "maxReaders": {
-          "description": "The most concurrent readers. Default 16.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "timeoutMs": {
-          "description": "How long a read may take. Default 300000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
-      "type": "object"
-    },
-    "SnapshotsBinding": {
-      "additionalProperties": false,
-      "description": "A component's `snapshots` as written. The outputs it may read are always\nits own inputs, derived from them, and are not stored here.",
-      "properties": {
-        "maxReaders": {
-          "description": "The most concurrent readers.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "timeoutMs": {
-          "description": "How long a read may take.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
-      "type": "object"
-    },
-    "StartAfter": {
-      "additionalProperties": false,
-      "description": "A start after a position.",
-      "properties": {
-        "after": {
-          "description": "The position.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "after"
-      ],
-      "type": "object"
     },
     "StateStoreByRole": {
       "additionalProperties": false,
@@ -3823,80 +2429,6 @@
         "type": "string"
       }
     },
-    "StateTransfer": {
-      "description": "`stream`, or `{temporaryFile: {maxFileBytes}}`.",
-      "else": {
-        "$ref": "#/definitions/TemporaryFileTransfer"
-      },
-      "if": {
-        "type": "string"
-      },
-      "then": {
-        "$ref": "#/definitions/StateTransferName"
-      }
-    },
-    "StateTransferName": {
-      "description": "A named state transfer.",
-      "oneOf": [
-        {
-          "const": "stream",
-          "description": "Starting state travels on the stream.",
-          "type": "string"
-        }
-      ]
-    },
-    "StoredFingerprints": {
-      "additionalProperties": false,
-      "description": "The schema of stored [`crate::Fingerprints`]: the kind's fingerprint\nversion and the state and runtime fingerprints, each 64 lowercase hex\ndigits.",
-      "properties": {
-        "runtime": {
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
-        },
-        "state": {
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
-        },
-        "version": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "version",
-        "state",
-        "runtime"
-      ],
-      "type": "object"
-    },
-    "SubscriptionStart": {
-      "description": "`earliest`, `latest`, or `{after: <position>}`.",
-      "else": {
-        "$ref": "#/definitions/StartAfter"
-      },
-      "if": {
-        "type": "string"
-      },
-      "then": {
-        "$ref": "#/definitions/SubscriptionStartName"
-      }
-    },
-    "SubscriptionStartName": {
-      "description": "A named start.",
-      "oneOf": [
-        {
-          "const": "earliest",
-          "description": "The oldest retained entry.",
-          "type": "string"
-        },
-        {
-          "const": "latest",
-          "description": "The next entry.",
-          "type": "string"
-        }
-      ]
-    },
     "TelemetryEntry": {
       "additionalProperties": false,
       "description": "DrasiLib's own telemetry settings. Where traces and metrics are sent is\nthe host's choice.",
@@ -3916,16 +2448,6 @@
             }
           },
           "type": "array"
-        },
-        "handledBranchLatency": {
-          "description": "Source-to-reaction timing. Absent means off.",
-          "else": {
-            "$ref": "#/definitions/HandledBranchLatency"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
         },
         "linkLimits": {
           "description": "The links, and bytes of linked context, one span carries.",
@@ -3996,25 +2518,6 @@
         },
         "requirePluginMetrics": {
           "description": "Refuse to start without plugin metrics. Default `false`.",
-          "else": {
-            "else": {
-              "type": "boolean"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "requirePluginQueryObservations": {
-          "description": "Refuse to start without plugin query observations. Default `false`.",
           "else": {
             "else": {
               "type": "boolean"
@@ -4117,46 +2620,22 @@
         }
       ]
     },
-    "TemporaryFileLimits": {
+    "TransformEntry": {
       "additionalProperties": false,
-      "description": "A temporary file's limits.",
+      "description": "One transform of a port.",
       "properties": {
-        "maxFileBytes": {
-          "description": "The largest file.",
-          "else": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "if": {
-            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          }
+        "config": {
+          "additionalProperties": true,
+          "description": "The settings of the transform. They take no reference.",
+          "type": "object"
+        },
+        "kind": {
+          "description": "`decoder`, `jq`, `map`, `parseJson`, `promote`, `relabel` or `unwind`. `jq` is\nonly in a build with the feature `jq`, and `unwind` only at an input port.",
+          "type": "string"
         }
       },
       "required": [
-        "maxFileBytes"
-      ],
-      "type": "object"
-    },
-    "TemporaryFileTransfer": {
-      "additionalProperties": false,
-      "description": "Starting state through a temporary file.",
-      "properties": {
-        "temporaryFile": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/TemporaryFileLimits"
-            }
-          ],
-          "description": "The file's limits."
-        }
-      },
-      "required": [
-        "temporaryFile"
+        "kind"
       ],
       "type": "object"
     }
@@ -4164,7 +2643,7 @@
   "description": "One accepted change of an instance's desired configuration.",
   "properties": {
     "directives": {
-      "description": "The request's one-time directives, naming components and stores by\nID.",
+      "description": "What the request asks for once, naming components by ID.",
       "items": {
         "$ref": "#/definitions/ChangeDirective"
       },
@@ -4183,6 +2662,14 @@
       "minimum": 0,
       "type": "integer"
     },
+    "mode": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ChangeMode"
+        }
+      ],
+      "description": "What the request asked for if a part of the change fails."
+    },
     "operations": {
       "description": "The operations, in the order of their keys ([`RecordKey`]).",
       "items": {
@@ -4197,9 +2684,28 @@
         "null"
       ]
     },
+    "reason": {
+      "description": "Why the reversed change was put back. Set exactly when `reverses` is.",
+      "else": {
+        "$ref": "#/definitions/PutBackReason"
+      },
+      "if": {
+        "type": "null"
+      },
+      "then": true
+    },
     "requestId": {
       "description": "The request's idempotency ID.",
       "type": "string"
+    },
+    "reverses": {
+      "description": "The revision of the entry that this one reverses: the configuration\nbefore an all-or-nothing change is put back. None for every other\nchange. An entry that reverses is best effort.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "revision": {
       "description": "The revision this change produces.",
@@ -4212,6 +2718,7 @@
     "revision",
     "fromRevision",
     "requestId",
+    "mode",
     "operations"
   ],
   "title": "Configuration change",

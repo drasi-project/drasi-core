@@ -1,0 +1,301 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Long random runs on the graphs of the tutorials, through the public API of DrasiLib, as a
+//! host uses it: data, failures, slow readers, requests of the user and changes of the graph,
+//! in any order. After each line of a script, and at each rest, the rules that a host can see
+//! are checked (`checks.rs`).
+//!
+//! A seed makes the whole script, and says whether the graph runs on one thread or on two.
+//! It does not fix the order of the tasks inside the graph, so a failure that depends on that
+//! order may need more than one run of its seed.
+//!
+//! | Variable | What it says |
+//! |---|---|
+//! | `DRASI_RANDOM_SEED` | the first seed |
+//! | `DRASI_RANDOM_SCRIPTS` | how many scripts, one for each seed |
+//! | `DRASI_RANDOM_LINES` | how many lines of each script, to find the shortest start that fails |
+//!
+//! A long run by hand is the same test under `cargo test`, which has no limit of time:
+//!
+//! ```text
+//! DRASI_RANDOM_SEED=1000 DRASI_RANDOM_SCRIPTS=2000 cargo test --locked -p drasi-test-graph \
+//!     --test random_runs observability -- --nocapture
+//! ```
+
+mod checks;
+mod findings;
+mod graphs;
+mod run;
+mod script;
+
+use std::{
+    fmt::Write as _,
+    panic::{catch_unwind, AssertUnwindSafe},
+    time::{Duration, Instant},
+};
+
+use checks::{Reached, TO_REACH};
+use graphs::Graph;
+use run::{Finding, Run};
+use script::{script, Line, Text};
+
+const SCRIPTS: u64 = 40;
+const LINES: usize = 60;
+/// A campaign stops after so many seeds that fail.
+const ENOUGH: usize = 5;
+/// How long the search for a shorter script that fails goes on.
+const SHORTEN: Duration = Duration::from_secs(10);
+
+fn variable(name: &str) -> Option<u64> {
+    let value = std::env::var(name).ok()?;
+    Some(value.parse().expect("a number"))
+}
+
+/// What a script did that ended well.
+struct Ended {
+    reached: Reached,
+    longest: Duration,
+    notes: Vec<String>,
+}
+
+/// A rule that a script broke, how far the script came, and the graph then.
+struct Failed {
+    finding: Finding,
+    lines: usize,
+    text: String,
+}
+
+/// Runs the lines on a graph of their own. The seed says on how many threads.
+fn one_script(graph: &Graph, seed: u64, lines: &[Line]) -> Result<Ended, Failed> {
+    let mut runtime = match threads(seed) {
+        1 => tokio::runtime::Builder::new_current_thread(),
+        _ => tokio::runtime::Builder::new_multi_thread(),
+    };
+    if threads(seed) > 1 {
+        runtime.worker_threads(threads(seed));
+    }
+    let runtime = runtime.enable_all().build().expect("a runtime");
+    let ended = AssertUnwindSafe(|| runtime.block_on(the_lines(graph, lines)));
+    catch_unwind(ended).unwrap_or_else(|_| {
+        Err(Failed {
+            finding: Finding {
+                rule: "the test program does not panic",
+                read: "see the output".into(),
+            },
+            lines: lines.len(),
+            text: String::new(),
+        })
+    })
+}
+
+fn threads(seed: u64) -> usize {
+    if seed.is_multiple_of(2) {
+        1
+    } else {
+        2
+    }
+}
+
+async fn the_lines(graph: &Graph, lines: &[Line]) -> Result<Ended, Failed> {
+    let mut run = match Run::begin(graph).await {
+        Ok(run) => run,
+        Err(finding) => {
+            return Err(Failed {
+                finding,
+                lines: 0,
+                text: "the graph did not start\n".into(),
+            })
+        }
+    };
+    let mut failed = None;
+    for (at, line) in lines.iter().enumerate() {
+        if let Err(finding) = run.line(line).await {
+            failed = Some((finding, at + 1, format!("after line {}", at + 1)));
+            break;
+        }
+    }
+    if failed.is_none() {
+        let ended = run.end().await.err();
+        failed = ended.map(|finding| (finding, lines.len(), "at the end, after every line".into()));
+    }
+    // The script came to a known finding.
+    let is_known = |finding: &Finding| finding.rule.starts_with("finding ");
+    let failed = failed.filter(|(finding, ..)| {
+        let is_known = is_known(finding);
+        if is_known {
+            run.reached.saw(finding.rule);
+        }
+        !is_known
+    });
+    let Some((finding, done, place)) = failed else {
+        return Ok(Ended {
+            reached: run.reached,
+            longest: run.longest,
+            notes: run.notes,
+        });
+    };
+    let text = format!("{place}:\n{}", the_graph_now(&run).await);
+    Err(Failed {
+        finding,
+        lines: done,
+        text,
+    })
+}
+
+/// The lines without each part that the same rule fails without. The order of the tasks can
+/// differ from run to run, so a part that is still here may be one that a run needed by
+/// chance.
+fn shortest(graph: &Graph, seed: u64, lines: &[Line], failed: Failed) -> (Vec<Line>, Failed) {
+    let began = Instant::now();
+    let mut lines = lines[..failed.lines].to_vec();
+    let mut failed = failed;
+    let mut part = lines.len();
+    while part > 0 {
+        let (mut at, mut is_shorter) = (0, false);
+        while at < lines.len() {
+            if began.elapsed() > SHORTEN {
+                return (lines, failed);
+            }
+            let mut less = lines.clone();
+            less.drain(at..(at + part).min(lines.len()));
+            match one_script(graph, seed, &less) {
+                Err(other) if other.finding.rule == failed.finding.rule => {
+                    less.truncate(other.lines);
+                    (lines, failed, is_shorter) = (less, other, true);
+                }
+                _ => at += part,
+            }
+        }
+        if !is_shorter || part > 1 {
+            part /= 2;
+        }
+    }
+    (lines, failed)
+}
+
+fn numbered(graph: &Graph, lines: &[Line]) -> String {
+    let mut text = String::new();
+    for (at, line) in lines.iter().enumerate() {
+        let _ = writeln!(text, "{:>4}  {}", at + 1, Text(graph, line));
+    }
+    text
+}
+
+async fn the_graph_now(run: &Run<'_>) -> String {
+    let mut text = String::new();
+    let seen = match run.look().await {
+        Ok(seen) => seen,
+        Err(finding) => return format!("{finding:?}"),
+    };
+    for component in run.graph.all() {
+        let name = run.graph.name_of(component);
+        let Some(info) = &seen.infos[component] else {
+            let _ = writeln!(text, "  `{name}` is not in the graph");
+            continue;
+        };
+        let inputs = seen.metrics[component].iter().flat_map(|it| &it.inputs);
+        let inputs: Vec<_> = inputs.map(|it| (&*it.from, it.position)).collect();
+        let (state, flow, sent) = (info.state, info.flow, seen.sent(component));
+        let _ = writeln!(
+            text,
+            "  `{name}` is {state}, {flow:?}, sent {sent:?}, is at {inputs:?}"
+        );
+    }
+    let _ = writeln!(text, "what needs fixing:");
+    for cause in &seen.causes {
+        let _ = writeln!(text, "  {cause:?}");
+    }
+    text
+}
+
+/// Runs the scripts of a test. Returns what they did, for the output of the test.
+#[track_caller]
+fn campaign(test: &str, graph: &Graph, first: u64) -> String {
+    let is_by_hand = std::env::vars_os().any(|(name, _)| {
+        let name = name.to_string_lossy();
+        name.starts_with("DRASI_RANDOM_")
+    });
+    let first = variable("DRASI_RANDOM_SEED").unwrap_or(first);
+    let scripts = variable("DRASI_RANDOM_SCRIPTS").unwrap_or(SCRIPTS);
+    let length = variable("DRASI_RANDOM_LINES").map_or(LINES, |it| it as usize);
+    let began = Instant::now();
+    let mut reached = Reached::default();
+    let (mut longest, mut notes) = (Duration::ZERO, Vec::new());
+    let mut failures: Vec<String> = Vec::new();
+    for seed in first..first + scripts {
+        let lines = script(graph, seed, length);
+        let failed = match one_script(graph, seed, &lines) {
+            Ok(ended) => {
+                reached.join(&ended.reached);
+                longest = longest.max(ended.longest);
+                notes.extend(ended.notes);
+                continue;
+            }
+            Err(failed) => failed,
+        };
+        let (name, threads) = (graph.name, threads(seed));
+        let Finding { rule, read } = &failed.finding;
+        let mut text = format!(
+            "graph {name}, seed {seed}, {threads} threads: {rule} does not hold: {read}\n{}{}run it \
+             again (the seed does not fix the order of the tasks inside the graph):\n  \
+             DRASI_RANDOM_SEED={seed} DRASI_RANDOM_SCRIPTS=1 DRASI_RANDOM_LINES={length} cargo \
+             test --locked -p drasi-test-graph --test random_runs {test} -- --exact --nocapture\n",
+            failed.text,
+            numbered(graph, &lines[..failed.lines]),
+        );
+        let (short, failed) = shortest(graph, seed, &lines, failed);
+        let read = &failed.finding.read;
+        let short = numbered(graph, &short);
+        let _ = write!(text, "the shortest script: {read}\n{}{short}", failed.text);
+        failures.push(text);
+        if failures.len() == ENOUGH {
+            break;
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    if !is_by_hand {
+        let missing: Vec<_> = TO_REACH
+            .iter()
+            .filter(|what| !reached.0.contains_key(*what))
+            .collect();
+        assert!(missing.is_empty(), "no script reached {missing:?}");
+    }
+    let mut said = format!(
+        "{}: {scripts} scripts of {length} lines from seed {first} in {:?}; the longest wait for a \
+         rest: {longest:?}\n",
+        graph.name,
+        began.elapsed()
+    );
+    for (what, times) in &reached.0 {
+        let _ = writeln!(said, "  {times:>5}  {what}");
+    }
+    for note in notes {
+        let _ = writeln!(said, "  slow: {note}");
+    }
+    said
+}
+
+macro_rules! random_runs {
+    ($($(#[$doc:meta])* $name:ident: $graph:ident from $seed:literal;)*) => {$(
+        $(#[$doc])*
+        #[test]
+        fn $name() {
+            println!("{}", campaign(stringify!($name), &graphs::$graph, $seed));
+        }
+    )*};
+}
+
+random_runs! {
+    g7_s3_c2_random_runs_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1;
+    g7_s3_c2_random_runs_of_getting_started: GETTING_STARTED from 1;
+    g7_s3_c2_random_runs_of_building_comfort: BUILDING_COMFORT from 1;
+    g7_s3_c2_random_runs_of_curbside_pickup: CURBSIDE_PICKUP from 1;
+    g7_s3_c2_random_runs_of_observability: OBSERVABILITY from 1;
+    /// The models are Continuous Queries, so what needs the script of a model is not checked.
+    g7_c2_random_runs_with_real_queries: WITH_QUERIES from 1;
+    /// C5: at each rest the Graph Time goes over the window, and then nothing is held back.
+    c5_random_runs_with_a_window: WITH_A_WINDOW from 1;
+    /// Every run above checks it too. These are other seeds.
+    b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000;
+}

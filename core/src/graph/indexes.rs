@@ -17,7 +17,9 @@ use std::sync::Arc;
 use crate::ComponentId;
 use async_trait::async_trait;
 
-use crate::interface::{CheckpointStore, IndexError, IndexSet, LiveResultsWriter, OutboxWriter};
+use crate::interface::{
+    CheckpointStore, GraphLogStore, IndexError, IndexSet, LiveResultsWriter, OutboxWriter,
+};
 
 use super::{
     AtomicResultTransaction, QueryExecutionError, Result, StorageDurability, TransactionDomain,
@@ -246,6 +248,20 @@ pub trait StateStore: Send + Sync {
     /// [`StorageDurability::is_volatile`] derives from it whether data is
     /// lost on restart, which selects bootstrap and replay behavior.
     fn durability(&self) -> StorageDurability;
+
+    /// Whether the archive of its bundles keeps the earlier versions of the elements.
+    /// A store that does not say it has none.
+    fn has_archive(&self) -> bool {
+        false
+    }
+
+    /// This store as one that keeps the log of a logged graph: all of the data of the
+    /// graph, in one line of writes. The indexes of a component in that log have an
+    /// archive when [`has_archive`](Self::has_archive) says so. A store that does not say
+    /// it cannot keep one.
+    fn graph_log_store(&self) -> Option<&dyn GraphLogStore> {
+        None
+    }
 
     /// The actual prerequisite of a namespace-only wrapper. This is a declared
     /// ownership link, never a matching path or a shared transaction guarantee.

@@ -831,6 +831,82 @@ mod canonical_mutation {
             .collect()
     }
 
+    /// The entries of the list in their order, the last one of two with one key, then the
+    /// children that are gone, and the parent.
+    #[tokio::test]
+    async fn the_children_come_in_the_order_of_the_list() {
+        let entry = |id: &str, name: &str| json!({"containerID": id, "name": name});
+        let old = statuses(json!([
+            entry("z", ""),
+            entry("c", ""),
+            entry("y", ""),
+            entry("x", "")
+        ]));
+        let index = index_with(&pod(0, old)).await;
+        let new = ["e", "c", "a", "d", "b", "h", "g", "f"].map(|id| entry(id, "first"));
+        let new = [new.to_vec(), vec![entry("a", "last")]].concat();
+        let change = SourceChange::replace(pod(1, statuses(json!(new))));
+        let result = subject().process(change, &index).await.unwrap();
+        let ids = result.iter().map(|change| match change {
+            SourceChange::Replace { element } => element.metadata().reference.element_id.clone(),
+            SourceChange::Delete { metadata } => metadata.reference.element_id.clone(),
+            other => panic!("{other:?}"),
+        });
+        let ids: Vec<_> = ids
+            .map(|id| id.rsplit('-').next().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            ids,
+            ["e", "c", "a", "d", "b", "h", "g", "f", "z", "y", "x", "p1"]
+        );
+        let SourceChange::Replace { element } = &result[2] else {
+            panic!("{result:?}");
+        };
+        assert_eq!(element.properties()["name"], (&json!("last")).into());
+    }
+
+    /// The parent had children, and after an update or a replacement it does not meet the
+    /// condition any more: they are gone. One that never met it has none to take away.
+    #[tokio::test]
+    async fn a_parent_that_no_longer_meets_the_condition_loses_its_children() {
+        let subject = UnwindFactory::new()
+            .create(&SourceMiddlewareConfig {
+                name: "test".into(),
+                kind: "unwind".into(),
+                config: json!({"Pod": [{
+                    "selector": "$.status.containerStatuses[*]",
+                    "label": "Container",
+                    "key": "$.containerID",
+                    "relation": "OWNS",
+                    "condition": "$[?(@.phase == 'Running')]"
+                }]})
+                .as_object()
+                .unwrap()
+                .clone(),
+            })
+            .unwrap();
+        let in_phase = |time: u64, phase: &str| {
+            let mut properties = statuses(json!([{"containerID": "c1", "name": "nginx"}]));
+            properties["phase"] = json!(phase);
+            pod(time, properties)
+        };
+        for (earlier, gone) in [
+            ("Running", vec![CHILD.to_string(), format!("{CHILD}$rel")]),
+            ("Pending", vec![]),
+        ] {
+            let index = index_with(&in_phase(0, earlier)).await;
+            for change in [
+                SourceChange::replace(in_phase(1, "Failed")),
+                SourceChange::update(pod(1, json!({"phase": "Failed"}))),
+            ] {
+                let result = subject.process(change.clone(), &index).await.unwrap();
+                assert_eq!(deleted(&result), gone, "{earlier}: {change:?}");
+                assert_eq!(result.len(), gone.len() + 1, "{result:?}");
+                assert_eq!(result.last(), Some(&change));
+            }
+        }
+    }
+
     #[tokio::test]
     async fn removing_the_array_property_deletes_children_and_keeps_the_removal() {
         let old = pod(

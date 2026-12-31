@@ -12,6 +12,7 @@ pub mod durability;
 mod element_index;
 mod future_queue;
 mod future_reference;
+mod graph_log;
 mod index_set;
 mod live_results_writer;
 mod middleware_error;
@@ -28,6 +29,7 @@ pub use element_index::{
 };
 pub use future_queue::{FutureQueue, FutureQueueConsumer, PushType};
 pub use future_reference::FutureElementRef;
+pub use graph_log::{GraphLog, GraphLogError, GraphLogStore, GraphWrite, LogChange, LogPart};
 pub use index_set::IndexSet;
 pub use live_results_writer::{LiveResultsWriter, RowMutation};
 pub use middleware_error::{MiddlewareError, MiddlewareSetupError};

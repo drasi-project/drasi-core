@@ -1,103 +1,186 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Instances seeded from a graph definition whose queries are
-//! `drasi.continuous-model/query` continuous models, with application sources and
-//! reactions the test feeds and reads.
+//! Instances seeded from a graph definition, and the host's resolver of the
+//! resources that a definition declares. A query of the definition is the real
+//! query component.
 
+use super::HostAccess as _;
 use std::{
     collections::BTreeMap,
-    num::NonZeroUsize,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
 };
 
-use drasi_lib::application::{
-    ApplicationContext, ApplicationReaction, ApplicationSource, ApplicationSourceHandle,
+use async_trait::async_trait;
+use drasi_contracts::{contract::Loss, resources::ProviderReference};
+use drasi_core::graph::InMemoryStateStore;
+use drasi_lib::graph::{
+    ComponentId, ComponentName, ConfigurationResolver, ConfigurationResolverResource,
+    DesiredTopology, QueryStateStoreResource, ResourceEntry, ResourceHandle, ResourceId,
+    ResourceSpecification,
 };
-use drasi_lib::graph::{ComponentId, ComponentName, ConstructedComponent, InputEnvelope};
+use drasi_lib::management::{ManagementResourceResolver, UnsupportedResourceEntry};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
-use tokio::sync::mpsc;
 
-/// The host's resolver, which resolves the definition's resource entries.
-pub fn host_resources() -> drasi_host_sdk::management::HostManagementResources {
-    drasi_host_sdk::management::HostManagementResources::new(
-        &drasi_host_sdk::PluginRegistry::new(),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    )
-    .expect("host resources")
-}
-
-/// A builder seeded from the definition `yaml`, with the standard kinds, the
-/// query plugin's kinds and the host's resolver.
-pub fn builder(yaml: &str) -> DrasiLibBuilder {
-    DrasiLib::builder()
-        .with_component_factories(super::query::registry())
-        .with_management_resources(Arc::new(host_resources()))
-        .with_definition_yaml(yaml)
-}
-
-/// The application components of a definition: sources the test feeds and
-/// reactions whose inputs it reads, available once DrasiLib has built them.
+/// A host's resolver of the resources a definition declares: volatile
+/// stores, and the secret stores the test gives it by name. A test gives a
+/// state store of its own to the builder (`with_state_store`).
+/// A store or a provider built from a factory is an object nothing reads.
 #[derive(Clone, Default)]
-pub struct Application {
-    sources: Arc<Mutex<BTreeMap<String, ApplicationSourceHandle>>>,
-    reactions: Arc<Mutex<BTreeMap<String, mpsc::Receiver<InputEnvelope>>>>,
+pub struct HostResources {
+    secrets: BTreeMap<String, Arc<Secrets>>,
+    secret_reads: Arc<AtomicUsize>,
 }
 
-impl Application {
-    /// Supplies the constructor of the application source `name`. A source
-    /// with `admission` is built over its journal, and has no handle.
-    pub fn source(&self, builder: DrasiLibBuilder, name: &str) -> DrasiLibBuilder {
-        let sources = self.sources.clone();
-        let key = name.to_owned();
-        builder.with_application_component(name, move |context: ApplicationContext| {
-            if context.admission.is_some() {
-                let source = ApplicationSource::durable_for(&context)?;
-                return Ok(ConstructedComponent::source(Box::new(source)));
+/// The host's resolver, with no secret.
+pub fn host_resources() -> HostResources {
+    HostResources::default()
+}
+
+impl HostResources {
+    /// How often a secret was asked for.
+    pub fn secret_reads(&self) -> usize {
+        self.secret_reads.load(Ordering::SeqCst)
+    }
+
+    /// The object of the secret store `name`, declared
+    /// `drasi.secret-store/application`, which holds `secret` with `value`.
+    pub fn with_secret(mut self, name: &str, secret: &str, value: &str) -> Self {
+        self.secrets.insert(
+            name.to_owned(),
+            Arc::new(Secrets {
+                values: BTreeMap::from([(secret.to_owned(), value.to_owned())]),
+                reads: self.secret_reads.clone(),
+            }),
+        );
+        self
+    }
+}
+
+/// The secrets of one store, by name.
+struct Secrets {
+    values: BTreeMap<String, String>,
+    reads: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl ConfigurationResolver for Secrets {
+    fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(key.starts_with("secret:"), "not a secret: {key}");
+        Ok(())
+    }
+    async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        key.strip_prefix("secret:")
+            .and_then(|name| self.values.get(name))
+            .map(|value| value.as_str().into())
+            .ok_or_else(|| anyhow::anyhow!("no secret for {key}"))
+    }
+}
+
+/// The values of the process's environment.
+struct Environment;
+
+#[async_trait]
+impl ConfigurationResolver for Environment {
+    fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(key.starts_with("env"), "not an environment value: {key}");
+        Ok(())
+    }
+    async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
+        self.resolve_optional(key)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("{key} is not set"))
+    }
+    async fn resolve_optional(&self, key: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        let (kind, name) = key.split_once(':').unwrap_or(("env", key));
+        let Ok(value) = std::env::var(name) else {
+            return Ok(None);
+        };
+        Ok(Some(match kind {
+            "env-json" => serde_json::from_str(&value)?,
+            _ => value.into(),
+        }))
+    }
+}
+
+#[async_trait]
+impl ManagementResourceResolver for HostResources {
+    /// A changed store or provider is built again; a changed state store
+    /// has other data.
+    fn plan_update(
+        &self,
+        resource: &ResourceId,
+        previous: &DesiredTopology,
+        desired: &DesiredTopology,
+    ) -> anyhow::Result<Loss> {
+        let (before, after) = (
+            previous.resource_configurations.get(resource),
+            desired.resource_configurations.get(resource),
+        );
+        let keeps_data = matches!(after, Some(ResourceEntry::StateStore { .. }));
+        Ok(if keeps_data && before != after {
+            Loss::Data
+        } else {
+            Loss::Object
+        })
+    }
+
+    async fn resolve(
+        &self,
+        _instance: &str,
+        _graph: &str,
+        specification: &ResourceSpecification,
+        entry: &ResourceEntry,
+    ) -> anyhow::Result<ResourceHandle> {
+        let purpose = specification.purpose;
+        Ok(match entry {
+            ResourceEntry::MemoryStateStore { .. } => {
+                QueryStateStoreResource::handle(purpose, Arc::new(InMemoryStateStore))
             }
-            let (source, handle) = ApplicationSource::channel_for(&context, capacity())?;
-            sources.lock().expect("sources").insert(key.clone(), handle);
-            Ok(ConstructedComponent::source(Box::new(source)))
+            ResourceEntry::SecretStore {
+                provider: ProviderReference::Instance(name),
+            } => {
+                let secrets = self
+                    .secrets
+                    .get(name)
+                    .ok_or_else(|| anyhow::anyhow!("no secret store {name}"))?;
+                ResourceHandle::new(
+                    purpose,
+                    Arc::new(ConfigurationResolverResource(secrets.clone())),
+                )
+            }
+            ResourceEntry::SecretStore { .. } | ResourceEntry::IdentityProvider { .. } => {
+                ResourceHandle::new(purpose, Arc::new(()))
+            }
+            ResourceEntry::OutputSnapshots(_) => ResourceHandle::new(purpose, Arc::new(())),
+            ResourceEntry::Configuration {} => ResourceHandle::new(
+                purpose,
+                Arc::new(ConfigurationResolverResource(Arc::new(Environment))),
+            ),
+            _ => return Err(UnsupportedResourceEntry::new(entry).into()),
         })
     }
 
-    /// Supplies the constructor of the application reaction `name`, which
-    /// accepts each input on a channel.
-    pub fn reaction(&self, builder: DrasiLibBuilder, name: &str) -> DrasiLibBuilder {
-        let reactions = self.reactions.clone();
-        let key = name.to_owned();
-        builder.with_application_component(name, move |context: ApplicationContext| {
-            let (reaction, receiver) = ApplicationReaction::channel_for(&context, capacity())?;
-            reactions
-                .lock()
-                .expect("reactions")
-                .insert(key.clone(), receiver);
-            Ok(ConstructedComponent::reaction(Box::new(reaction)))
-        })
-    }
-
-    /// The handle of the source `name`.
-    pub fn input(&self, name: &str) -> ApplicationSourceHandle {
-        self.sources
-            .lock()
-            .expect("sources")
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| panic!("the application source {name} was not built"))
-    }
-
-    /// The inputs of the reaction `name`, taken once.
-    pub fn output(&self, name: &str) -> mpsc::Receiver<InputEnvelope> {
-        self.reactions
-            .lock()
-            .expect("reactions")
-            .remove(name)
-            .unwrap_or_else(|| panic!("the application reaction {name} was not built"))
+    async fn resolve_with_dependencies(
+        &self,
+        instance: &str,
+        graph: &str,
+        specification: &ResourceSpecification,
+        entry: &ResourceEntry,
+        _dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> anyhow::Result<ResourceHandle> {
+        self.resolve(instance, graph, specification, entry).await
     }
 }
 
-fn capacity() -> NonZeroUsize {
-    NonZeroUsize::new(64).expect("capacity")
+/// A builder seeded from the definition `yaml`, with the scripted kinds, the
+/// query and the host's resolver.
+pub fn builder(yaml: &str) -> DrasiLibBuilder {
+    super::query::builder().with_definition_yaml(yaml)
 }
 
 /// The ID DrasiLib assigned the component `name`.

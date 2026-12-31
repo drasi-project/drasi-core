@@ -3,7 +3,7 @@
 
 //! The configuration change: what one accepted request changed in an
 //! instance's desired configuration (specification 7.4), and the one-time
-//! directives it carried (7.5).
+//! directives it carried.
 //!
 //! A change is a list of operations on records. Each record is one keyed
 //! part of the desired state: the `instance` settings, the `graph` (its
@@ -21,8 +21,8 @@
 //!
 //! These are plain serializable types; DrasiLib computes and applies them.
 //! With the `schema` feature they also describe themselves as JSON Schema
-//! ([`configuration_change_schema`]). [`ConfigurationChange::to_change_set`]
-//! publishes a change as graph data ([`publication`]).
+//! ([`configuration_change_schema`]). `ConfigurationChange::to_changes`
+//! publishes a change as graph data, with the feature `component-contract`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,15 +31,15 @@ use serde_json::Value;
 
 use crate::data::{ComponentId, PortId, ResourceId, StreamId};
 use crate::definition::{
-    Admission, BootstrapProvider, Defaults, Delivery, InputEntry, InputMerge, InstanceSettings,
-    IsolationGroup, ParameterDefinition, Publication, ResourceRole, Setting,
+    BootstrapProvider, Defaults, GraphEntry, InputEntry, InstanceSettings, IsolationGroup,
+    ParameterDefinition, PortEntry, ResourceRole,
 };
 use crate::resources::ResourceEntry;
 use crate::{
-    ComponentDescriptor, ComponentRole, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, ConfigurationValue, PipeCapability, PluginIdentity, ReactionCompletion,
+    ComponentDescriptor, ComponentRole, ConfigurationValue, PluginIdentity, ReactionCompletion,
 };
 
+#[cfg(feature = "component-contract")]
 pub mod publication;
 #[cfg(test)]
 mod tests;
@@ -60,10 +60,19 @@ pub struct ConfigurationChange {
     /// a change of the author's configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// What the request asked for if a part of the change fails.
+    pub mode: ChangeMode,
+    /// The revision of the entry that this one reverses: the configuration
+    /// before an all-or-nothing change is put back. None for every other
+    /// change. An entry that reverses is best effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverses: Option<u64>,
+    /// Why the reversed change was put back. Set exactly when `reverses` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<PutBackReason>,
     /// The operations, in the order of their keys ([`RecordKey`]).
     pub operations: Vec<ConfigurationOperation>,
-    /// The request's one-time directives, naming components and stores by
-    /// ID.
+    /// What the request asks for once, naming components by ID.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub directives: Vec<ChangeDirective>,
     /// The deleted connections whose subscriber stays and is not running, by
@@ -72,6 +81,68 @@ pub struct ConfigurationChange {
     /// lists none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub erased_unread: Vec<ConnectionKey>,
+}
+
+impl ConfigurationChange {
+    /// The operations that undo this change, in the order of their keys:
+    /// applied to the configuration after the change, they give the one
+    /// before it. An update with equal images, which only carries a plan,
+    /// changes no record and has nothing to undo.
+    pub fn reversed_operations(&self) -> Vec<ConfigurationOperation> {
+        self.operations
+            .iter()
+            .filter(|operation| {
+                !matches!(operation, ConfigurationOperation::Updated { before, after, .. }
+                    if before == after)
+            })
+            .map(ConfigurationOperation::inverse)
+            .collect()
+    }
+}
+
+/// What happens to a change of which a part fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ChangeMode {
+    /// Each component is changed on its own, and nothing is put back.
+    BestEffort,
+    /// The change is applied whole, or the configuration before it is put
+    /// back.
+    AllOrNothing,
+}
+
+/// Why the configuration before an all-or-nothing change was put back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum PutBackReason {
+    /// A component failed because of the change.
+    Failed {
+        /// The component's name.
+        component: String,
+        /// Its failure.
+        cause: String,
+    },
+    /// The time limit of the change passed.
+    TimeLimit,
+    /// The host withdrew the change.
+    Withdrawn,
+    /// A new instance found the change unfinished in its store.
+    NewInstance,
+}
+
+impl std::fmt::Display for PutBackReason {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed { component, cause } => {
+                write!(formatter, "component `{component}` failed: {cause}")
+            }
+            Self::TimeLimit => formatter.write_str("the time limit of the change passed"),
+            Self::Withdrawn => formatter.write_str("the change was withdrawn"),
+            Self::NewInstance => formatter.write_str("a new instance found the change unfinished"),
+        }
+    }
 }
 
 /// One operation of a change: the same three cases as Drasi's change
@@ -91,9 +162,8 @@ pub enum ConfigurationOperation {
         before: ChangeRecord,
         /// The record after the change.
         after: ChangeRecord,
-        /// For a component, the accepted update: how it is applied and what
-        /// happens to its data, as its factory planned it, under the
-        /// operation ID its execution is tracked by. None for a change that
+        /// For a component, the accepted update: what it loses, as its type
+        /// answered, under the operation ID its execution is tracked by. None for a change that
         /// restarts nothing, such as a new name or description.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<AcceptedPlan>,
@@ -152,38 +222,68 @@ impl ConfigurationOperation {
     }
 }
 
-/// A component update the configuration owner accepted: the factory's plan
-/// and the operation ID that identifies its execution across retries and
-/// process recovery. With the update's before and after images it is the
-/// whole accepted update.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What a planned change of a component throws away (Rule G6). A later value
+/// loses more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum Loss {
+    /// Nothing: the running object goes on.
+    #[serde(rename = "nothing")]
+    None,
+    /// The object: a new one goes on with the data.
+    Object,
+    /// The data: the component begins again.
+    Data,
+}
+
+/// A component update that the configuration owner accepted: what it loses, and
+/// the operation ID that identifies its execution across retries and process
+/// recovery. With the update's before and after images, and a `restart`
+/// directive of the same change that names the component, it is the whole
+/// accepted update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AcceptedPlan {
     /// The stable identity of the update's execution.
     pub operation_id: String,
-    /// Whether the component is updated in place, restarted or recreated.
-    pub mode: ComponentUpdateMode,
-    /// What happens to the component's data.
-    pub data: ComponentUpdateData,
+    /// What the update loses.
+    pub loses: Loss,
 }
 
 impl AcceptedPlan {
     /// The accepted plan of operation `operation_id`.
-    pub fn new(operation_id: impl Into<String>, plan: ComponentUpdatePlan) -> Self {
+    pub fn new(operation_id: impl Into<String>, loses: Loss) -> Self {
         Self {
             operation_id: operation_id.into(),
-            mode: plan.mode,
-            data: plan.data,
+            loses,
         }
     }
+}
 
-    /// The factory's plan.
-    pub fn plan(&self) -> ComponentUpdatePlan {
-        ComponentUpdatePlan {
-            mode: self.mode,
-            data: self.data,
+/// A plan of the older form (`mode` and `data`) is an error and never a plan: a reader
+/// must not take the absent `loses` for "nothing is lost".
+impl<'de> Deserialize<'de> for AcceptedPlan {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Fields {
+            operation_id: String,
+            loses: Option<Loss>,
+            mode: Option<serde::de::IgnoredAny>,
+            data: Option<serde::de::IgnoredAny>,
         }
+        let fields = Fields::deserialize(deserializer)?;
+        if fields.mode.is_some() || fields.data.is_some() {
+            return Err(serde::de::Error::custom(format!(
+                "the plan of update {} has the older form (`mode` and `data`), which this version does not read",
+                fields.operation_id
+            )));
+        }
+        let loses = fields.loses;
+        let loses = loses.ok_or_else(|| serde::de::Error::missing_field("loses"))?;
+        Ok(Self::new(fields.operation_id, loses))
     }
 }
 
@@ -289,15 +389,15 @@ pub struct InstanceRecord {
 pub struct GraphRecord {
     /// The graph's ID.
     pub graph_id: String,
+    /// The authored `graph`: whether the graph logs its data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<GraphEntry>,
     /// The authored `defaults`, in normal form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<Defaults>,
     /// The declared parameters. The values of a run are never stored.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parameters: BTreeMap<String, ParameterDefinition>,
-    /// The capabilities every pipe of the graph must have.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub pipe_requirements: BTreeSet<PipeCapability>,
     /// The declared isolation groups, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub isolation: BTreeMap<String, IsolationGroup>,
@@ -355,20 +455,6 @@ pub struct ComponentRecord {
     pub streams: BTreeMap<PortId, StreamId>,
     /// Whether it starts with the instance.
     pub auto_start: bool,
-    /// How it merges its inputs.
-    pub input_merge: InputMerge,
-    /// The recovery it asserts, in the stored form of the graph's recovery
-    /// requirements.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recovery: Vec<Value>,
-    /// Whether its producers wait for it before they report ready
-    /// (`waitForSubscribers`).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub wait_for_subscribers: bool,
-    /// The producers it subscribes to by name before they exist.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
-    pub subscriptions: Vec<ComponentId>,
     /// The resources the instance provides to it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeSet<String>"))]
@@ -398,25 +484,15 @@ pub struct ComponentRecord {
     /// configuration.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ReferenceSite>,
-    /// The IDs its author wrote: its own and its steps' (6.3).
+    /// The ID its author wrote (6.3).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeSet<String>"))]
     pub authored_ids: BTreeSet<ComponentId>,
-    /// The input connections its author wrote with `initialState: true`
-    /// (3.6): each requires `startingState` of its producer (M1.d), with
-    /// or without a state lane.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub authored_initial_state: BTreeSet<ConnectionKey>,
     /// The structural fields its author wrote whose stored value does not
     /// say so: an export writes each even when it equals its effective
     /// default (3.13).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_fields: BTreeSet<AuthoredField>,
-    /// The fingerprints its declaration returned when it was configured,
-    /// with their version: a change is planned from them (7.3).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "schema", schemars(with = "Option<StoredFingerprints>"))]
-    pub fingerprints: Option<crate::Fingerprints>,
     /// What its entry names that the graph does not have yet, kept as
     /// written until a request resolves it.
     #[serde(default, skip_serializing_if = "Awaiting::is_empty")]
@@ -431,26 +507,19 @@ pub struct ComponentRecord {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Awaiting {
-    /// Each input whose producer, or whose pipe's store, is absent, with
+    /// Each input whose producer, or whose port of its producer, is absent, with
     /// its position in `inputs`, in the order of their positions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<AwaitedInput>,
     /// The bootstrap provider it names, when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<BootstrapProvider>,
-    /// The resources its kind requires of its scope that no entry provides
-    /// and that its entry does not name (`lib/spec/graph_topology.qnt`,
-    /// `ScopeNotProvided`): a secret store when it requires `secrets`, an
-    /// identity provider when it requires `identity`. It cannot be built
-    /// until a request declares one.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub scope: BTreeSet<ResourceRole>,
 }
 
 impl Awaiting {
     /// Whether the component waits for nothing its entry names.
     pub fn is_empty(&self) -> bool {
-        self.inputs.is_empty() && self.bootstrap.is_none() && self.scope.is_empty()
+        self.inputs.is_empty() && self.bootstrap.is_none()
     }
 }
 
@@ -464,27 +533,12 @@ pub struct AwaitedInput {
     /// The input as written. When `producer` is set, its `from` holds that
     /// ID: an export writes the producer's current name there.
     pub entry: InputEntry,
-    /// The producer, when it is present and the input waits only for the
-    /// store of its pipe: the input names it by its ID, so a rename of the
-    /// producer with `id` keeps it.
+    /// The producer, when it is present and the input waits only for a port
+    /// of it: the input names it by its ID, so a rename of the producer with
+    /// `id` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
     pub producer: Option<ComponentId>,
-}
-
-/// The schema of stored [`crate::Fingerprints`]: the kind's fingerprint
-/// version and the state and runtime fingerprints, each 64 lowercase hex
-/// digits.
-#[cfg(feature = "schema")]
-#[derive(schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(dead_code)]
-struct StoredFingerprints {
-    version: u32,
-    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    state: String,
-    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
-    runtime: String,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -501,18 +555,8 @@ fn is_false(value: &bool) -> bool {
 pub enum AuthoredField {
     /// `autoStart`.
     AutoStart,
-    /// `inputMerge`.
-    InputMerge,
-    /// `waitForSubscribers`.
-    WaitForSubscribers,
     /// `bootstrap: inputs`.
     Bootstrap,
-    /// The stream of one output port under `streams`.
-    Stream {
-        /// The port.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        port: PortId,
-    },
 }
 
 /// A field of an input whose stored home, the connection, keeps only its
@@ -521,58 +565,8 @@ pub enum AuthoredField {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum InputField {
-    /// `as`.
-    Label,
-    /// `pipe.kind`.
-    PipeKind,
-    /// `policy.stateTransfer`.
-    StateTransfer,
-    /// A `qos` pipe's `maxEntryBytes`, a setting of its channel.
-    MaxEntryBytes,
-    /// A setting of its `pipe` or `policy`.
-    Setting(ConnectionSetting),
-}
-
-/// A setting of a connection's pipe or policy, which a reference may fill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum ConnectionSetting {
-    /// The pipe's capacity.
-    Capacity,
-    /// A bounded pipe's size limit.
-    MaxBytes,
-    /// A broadcast pipe's lag policy.
-    LagPolicy,
-    /// A retained or `qos` pipe's retention.
-    Retention,
-    /// A retained or `qos` pipe's gap policy.
-    GapPolicy,
-    /// A `qos` pipe's subscriber name.
-    Subscriber,
-    /// A `qos` pipe's subscription start.
-    Start,
-    /// `policy.stateTransfer.temporaryFile.maxFileBytes`.
-    MaxFileBytes,
-    /// `policy.bootstrapWindow.maxEnvelopes`.
-    BootstrapWindowEnvelopes,
-    /// `policy.bootstrapWindow.maxBytes`.
-    BootstrapWindowBytes,
-    /// `policy.requiredForCreation`.
-    RequiredForCreation,
-    /// `policy.requiredForBinding`.
-    RequiredForBinding,
-    /// `policy.dynamicallyReplaceable`.
-    DynamicallyReplaceable,
-    /// `policy.rebindOnSubscriberReplace`.
-    RebindOnSubscriberReplace,
-    /// `policy.activation`.
-    Activation,
-    /// `policy.propagateFailure`.
-    PropagateFailure,
-    /// `policy.fenceProducerOnFailure`.
-    FenceProducerOnFailure,
-    /// `policy.orphanPermitted`.
-    OrphanPermitted,
+    /// `toPort`, of a component that names its input ports after its producers.
+    ToPort,
 }
 
 /// The stores, identity and settings an author named for a component, in
@@ -587,18 +581,12 @@ pub struct ComponentBindings {
     /// The named identity provider, or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentityBinding>,
-    /// The `delivery` settings.
+    /// The `ports` settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ports: BTreeMap<String, PortEntry>,
+    /// The `reorderWindowMs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<Delivery>,
-    /// The `snapshots` settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshots: Option<SnapshotsBinding>,
-    /// The `admission` settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub admission: Option<Admission>,
-    /// The `publication` mode.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publication: Option<Publication>,
+    pub reorder_window_ms: Option<u64>,
 }
 
 impl ComponentBindings {
@@ -606,20 +594,6 @@ impl ComponentBindings {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
-}
-
-/// A component's `snapshots` as written. The outputs it may read are always
-/// its own inputs, derived from them, and are not stored here.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SnapshotsBinding {
-    /// The most concurrent readers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_readers: Option<Setting<u64>>,
-    /// How long a read may take.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<Setting<u64>>,
 }
 
 /// A component's `identity` as written.
@@ -658,8 +632,9 @@ pub struct ReferenceSite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
     pub component: Option<ComponentId>,
-    /// The field of the definition, for example `defaults.pipeCapacity`, or
-    /// of the component's entry, for example `inputs[0].pipe.capacity`.
+    /// The field of the definition, for example
+    /// `instance.activationTimeoutMs`, or of the component's entry, for example
+    /// `config.port`.
     pub field: String,
     /// The value as written, for example `${param:CAPACITY}`.
     pub expression: String,
@@ -684,16 +659,13 @@ pub struct ConnectionRecord {
     /// The producer's output port.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub output_port: PortId,
-    /// The pipe, in DrasiLib's stored form.
-    pub pipe: Value,
     /// The relationship policy, in DrasiLib's stored form.
     pub policy: Value,
     /// Whether the connection waits for an endpoint the configuration does
     /// not declare.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unbound: bool,
-    /// The environment and parameter references that land in its pipe or
-    /// policy.
+    /// The environment and parameter references that land in it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<ReferenceSite>,
     /// The fields of the subscriber's input the author wrote whose stored
@@ -779,26 +751,6 @@ pub enum ResourceOrigin {
         /// The slot's name.
         slot: String,
     },
-    /// The channel that keeps one producer port's output in a store.
-    Channel {
-        /// The producer.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        component: ComponentId,
-        /// The producer's port.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        port: PortId,
-        /// The state store's name.
-        #[serde(rename = "stateStore")]
-        state_store: String,
-    },
-    /// The history of the `retained` pipe of one connection.
-    Pipe {
-        /// The connection.
-        connection: ConnectionKey,
-        /// The state store that keeps the history.
-        #[serde(rename = "stateStore")]
-        state_store: String,
-    },
     /// The graph as a whole.
     Graph,
 }
@@ -835,33 +787,31 @@ pub struct ProviderDeclaration {
     pub owner: Option<String>,
 }
 
-/// A one-time instruction an apply request carries, naming components by
-/// name (7.5). It is never written in a definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum Directive {
-    /// Recreate these components, even if unchanged.
-    Replace(Vec<String>),
-    /// Restart these components: a running one without reconstructing it;
-    /// a stopped one starts; a failed one is retried, and rebuilt with its
-    /// state kept when its failure left it unusable.
-    Restart(Vec<String>),
-    /// Authorise retiring the recovery domain the request removes.
-    Retire,
-}
-
-/// A directive as a change records it, naming components by ID.
+/// What a request asks for once and no definition can say, as a change records it: a word
+/// of the request, or the restart that DrasiLib adds. It names components by ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ChangeDirective {
-    /// Recreate these components, even if unchanged.
+    /// Each of these components gets a new object, which goes on with the data.
     Replace(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
-    /// Restart these components (see [`Directive::Restart`]).
+    /// Each of these components throws its data away and begins again, and so does each
+    /// reader after it.
+    BeginAgain(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
+    /// The request makes these running components wait: each is stopped, and starts again
+    /// when what it waits for is there. DrasiLib adds it, and no request can ask for it.
     Restart(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
-    /// Authorise retiring the recovery domain the change removes.
-    Retire,
+}
+
+impl ChangeDirective {
+    /// The components that it names.
+    pub fn components(&self) -> &[ComponentId] {
+        match self {
+            Self::Replace(components)
+            | Self::BeginAgain(components)
+            | Self::Restart(components) => components,
+        }
+    }
 }
 
 /// The JSON Schema of [`ConfigurationChange`].

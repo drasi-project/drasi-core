@@ -14,7 +14,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use drasi_query_ast::api::QueryParser;
+use drasi_query_ast::{api::QueryParser, ast::Query};
 
 use crate::{
     evaluation::{
@@ -27,7 +27,6 @@ use crate::{
         in_memory_element_index::InMemoryElementIndex, in_memory_future_queue::InMemoryFutureQueue,
         in_memory_result_index::InMemoryResultIndex,
     },
-    index_cache::shadowed_future_queue::ShadowedFutureQueue,
     interface::{
         ElementArchiveIndex, ElementIndex, FutureQueue, MiddlewareSetupError, NoOpSessionControl,
         QueryBuilderError, ResultIndex, SessionControl,
@@ -183,14 +182,13 @@ impl QueryBuilder {
         ))
     }
 
-    /// Bind the existing algorithms to caller-owned indexes without creating a
-    /// transaction-owning runtime or a background future consumer.
-    pub async fn try_build_evaluator(mut self) -> Result<QueryEvaluator, QueryBuilderError> {
-        let function_registry = match self.function_registry.take() {
-            Some(registry) => registry,
-            None => Arc::new(FunctionRegistry::new()),
-        };
-
+    /// Parses the query text, and refuses a text that this engine cannot run. It
+    /// needs no index, and a build of the query refuses the same texts.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the parser, or the feature that is not supported.
+    pub fn parse(&self) -> Result<Query, QueryBuilderError> {
         let query = self.query_parser.parse(self.query_source.as_str())?;
 
         if query
@@ -218,6 +216,19 @@ impl QueryBuilder {
             });
         }
 
+        Ok(query)
+    }
+
+    /// Bind the existing algorithms to caller-owned indexes without creating a
+    /// transaction-owning runtime or a background future consumer.
+    pub async fn try_build_evaluator(mut self) -> Result<QueryEvaluator, QueryBuilderError> {
+        let function_registry = match self.function_registry.take() {
+            Some(registry) => registry,
+            None => Arc::new(FunctionRegistry::new()),
+        };
+
+        let query = self.parse()?;
+
         let match_path = Arc::new(MatchPath::from_query(&query.parts[0]));
 
         let element_index = match self.element_index.take() {
@@ -238,8 +249,6 @@ impl QueryBuilder {
             Some(queue) => queue,
             None => Arc::new(InMemoryFutureQueue::new()),
         };
-
-        let future_queue = Arc::new(ShadowedFutureQueue::new(future_queue));
 
         let expr_evaluator = match self.expr_evaluator.take() {
             Some(evaluator) => evaluator,

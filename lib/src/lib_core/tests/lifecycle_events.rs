@@ -12,646 +12,171 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! End-to-end lifecycle event tests.
-//!
-//! These tests exercise the full component lifecycle through the `DrasiLib` public API
-//! while subscribing to the instance's component event channel to validate that all expected
-//! `ComponentEvent`s are correctly generated, propagated, and received.
+//! The states that a component goes through in its life, from its addition to its removal,
+//! as the graph publishes them.
 
-use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
-use std::time::Duration;
-
-use tokio::sync::broadcast;
-
-use crate::builder::QueryConfigBuilder;
-use crate::component_events::{ComponentEvent, ComponentStatus};
+use crate::graph::LifecycleState::{self, Running, Starting, Stopped, Stopping};
 use crate::lib_core::DrasiLib;
-use crate::ComponentRole;
+use crate::test_fixtures::creation::CoreFixtures;
+use crate::test_fixtures::scripted::{self, MODEL, REACTION, SOURCE};
+use crate::test_fixtures::{publication, states_since};
+use crate::{ComponentId, ComponentRole};
+use drasi_scripted_components::Scripts;
 
-/// Default timeout for waiting on events.
-const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Build a minimal DrasiLib instance for testing.
+/// A minimal DrasiLib instance that knows the scripted types, for testing.
 async fn create_test_core() -> DrasiLib {
-    DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("lifecycle-event-test")
-        .with_allow_external_component_ids(true)
+    scripted::builder(&Scripts::new())
         .build()
         .await
         .expect("Failed to build test DrasiLib")
 }
 
-/// Collect all events for a specific component until a predicate is satisfied.
-///
-/// Returns the collected events in order. Panics on timeout.
-async fn collect_events_until(
-    event_rx: &mut broadcast::Receiver<ComponentEvent>,
-    component_id: drasi_core_types::ComponentId,
-    stop_predicate: impl Fn(&[ComponentEvent]) -> bool,
-    timeout: Duration,
-) -> Vec<ComponentEvent> {
-    let collected = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let collected_clone = collected.clone();
-    match tokio::time::timeout(timeout, async {
-        loop {
-            match event_rx.recv().await {
-                Ok(event) if event.component_id == component_id => {
-                    let mut c = collected_clone.lock().unwrap();
-                    c.push(event);
-                    if stop_predicate(&c) {
-                        return c.clone();
-                    }
-                }
-                Ok(_) => continue, // skip events for other components
-                Err(broadcast::error::RecvError::Lagged(n)) => {
-                    panic!("Event receiver lagged by {n} events — increase channel capacity");
-                }
-                Err(broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while collecting events for '{component_id}'");
-                }
-            }
-        }
-    })
-    .await
-    {
-        Ok(events) => events,
-        Err(_) => {
-            let c = collected.lock().unwrap();
-            panic!(
-                "Timed out ({timeout:?}) collecting events for '{component_id}'. \
-                     Collected so far: {c:?}",
-            )
-        }
-    }
-}
-
-/// Assert that a collected event sequence matches the expected statuses and messages.
-fn assert_event_sequence(
-    events: &[ComponentEvent],
-    component_id: drasi_core_types::ComponentId,
+/// The component `name` is new since the publication `before`: it was not in the graph, and
+/// it is now built and Stopped, with this role and kind. Gives its ID.
+async fn is_added(
+    core: &DrasiLib,
+    name: &str,
     role: ComponentRole,
-    kind: Option<&str>,
-    expected: &[(ComponentStatus, &str)],
-) {
-    assert_eq!(
-        events.len(),
-        expected.len(),
-        "Expected {} events for '{component_id}', got {}.\nActual events: {:#?}",
-        expected.len(),
-        events.len(),
-        events
-            .iter()
-            .map(|e| format!("{:?} {:?}", e.status, e.message))
-            .collect::<Vec<_>>()
-    );
-
-    for (i, (event, (expected_status, expected_msg))) in
-        events.iter().zip(expected.iter()).enumerate()
-    {
-        assert_eq!(
-            event.component_id, component_id,
-            "Event {i}: wrong component_id"
-        );
-        assert_eq!(
-            event.role, role,
-            "Event {i}: wrong role for '{component_id}'"
-        );
-        assert_eq!(
-            event.kind.as_deref(),
-            kind,
-            "Event {i}: wrong kind for '{component_id}'"
-        );
-        assert_eq!(
-                event.status, *expected_status,
-                "Event {i}: wrong status for '{component_id}'. Expected {expected_status:?}, got {:?}. Message: {:?}",
-                event.status, event.message
-            );
-        assert!(
-            event
-                .message
-                .as_deref()
-                .is_some_and(|m| m.contains(expected_msg)),
-            "Event {i}: message mismatch for '{component_id}'. \
-                 Expected message containing '{expected_msg}', got {:?}",
-            event.message
-        );
-    }
+    kind: &str,
+    before: u64,
+) -> ComponentId {
+    let component = core.component(name).await.unwrap();
+    assert_eq!(component.role, role);
+    assert_eq!(component.kind.as_deref(), Some(kind));
+    let states = states_since(core, &component.id, before);
+    let first = states.iter().flatten().next();
+    assert_eq!(first, Some(&LifecycleState::Pending), "{name}: {states:?}");
+    assert_eq!(states.last(), Some(&Some(Stopped)), "{name}: {states:?}");
+    component.id
 }
 
-// ========================================================================
-// Source lifecycle tests
-// ========================================================================
+async fn starts(core: &DrasiLib, name: &str, id: &ComponentId) {
+    let before = publication(core);
+    core.start_component(name).await.unwrap();
+    let states = states_since(core, id, before);
+    let after: Vec<_> = states
+        .into_iter()
+        .skip_while(|it| *it == Some(Stopped))
+        .collect();
+    assert_eq!(after, [Some(Starting), Some(Running)], "{name}");
+}
+
+async fn stops(core: &DrasiLib, name: &str, id: &ComponentId) {
+    let before = publication(core);
+    core.stop_component(name).await.unwrap();
+    let states = states_since(core, id, before);
+    let after: Vec<_> = states
+        .into_iter()
+        .skip_while(|it| *it == Some(Running))
+        .collect();
+    assert_eq!(after, [Some(Stopping), Some(Stopped)], "{name}");
+}
+
+async fn is_removed(core: &DrasiLib, name: &str, id: &ComponentId) {
+    let before = publication(core);
+    core.remove_settled(name).await.unwrap();
+    let states = states_since(core, id, before);
+    assert_eq!(states.last(), Some(&None), "{name}: {states:?}");
+    assert!(core.component(name).await.is_err());
+}
 
 #[tokio::test]
 async fn test_source_full_lifecycle_events() {
     let core = create_test_core().await;
-    let mut event_rx = core.component_graph().subscribe().unwrap();
-
-    let source_id = core
-        .add_graph_source("test-src")
+    let before = publication(&core);
+    let source = scripted::add_source(&core, "test-src", false)
         .await
-        .unwrap()
-        .id()
-        .clone();
-
-    // Collect the "added" event
-    let events = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        source_id.clone(),
-        ComponentRole::Source,
-        None,
-        &[(ComponentStatus::Added, "added")],
-    );
-
-    // Start
-    core.start_component("test-src").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Starting),
-        "Expected a Starting event during start"
-    );
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Running,
-        "Expected last start event to be Running"
-    );
-
-    // Stop
-    core.stop_component("test-src").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped && e.message.as_deref() != Some("Source added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Stopping),
-        "Expected a Stopping event during stop"
-    );
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Stopped,
-        "Expected last stop event to be Stopped"
-    );
-
-    // Remove
-    core.remove_settled("test-src").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        source_id,
-        ComponentRole::Source,
-        None,
-        &[(ComponentStatus::Removed, "removed")],
-    );
+        .unwrap();
+    source.wait_created().await.unwrap();
+    core.start().await.unwrap();
+    let id = is_added(&core, "test-src", ComponentRole::Source, SOURCE, before).await;
+    starts(&core, "test-src", &id).await;
+    stops(&core, "test-src", &id).await;
+    is_removed(&core, "test-src", &id).await;
     core.shutdown().await.result.unwrap();
 }
-
-// ========================================================================
-// Query lifecycle tests
-// ========================================================================
 
 #[tokio::test]
 async fn test_query_full_lifecycle_events() {
     // Queries depend on sources, so add a source first.
-    let (builder, _source) = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("query-lifecycle-test")
-        .with_application_source("q-src");
-    let core = builder.build().await.unwrap();
-
-    let mut event_rx = core.component_graph().subscribe().unwrap();
-
-    let query_config = QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .enable_bootstrap(false)
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-
-    let query_id = core.declare_query(query_config).await.unwrap().id().clone();
-
-    // Collect the "added" event
-    let events = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        query_id.clone(),
-        ComponentRole::ContinuousModel,
-        Some(crate::graph::TEST_QUERY_KIND),
-        &[(ComponentStatus::Added, "added")],
-    );
-
-    // The query start activates its graph source.
-
-    // Start query
-    core.start_component("test-query").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Starting),
-        "Expected a Starting event during query start"
-    );
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Running,
-        "Expected last query start event to be Running"
-    );
-
-    // Stop query
-    core.stop_component("test-query").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped && e.message.as_deref() != Some("Query added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Stopped,
-        "Expected last query stop event to be Stopped"
-    );
-
-    // Remove query
-    core.remove_settled("test-query").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        query_id,
-        ComponentRole::ContinuousModel,
-        Some(crate::graph::TEST_QUERY_KIND),
-        &[(ComponentStatus::Removed, "removed")],
-    );
+    let core = scripted::builder(&Scripts::new())
+        .with_source("q-src", scripted::source(true))
+        .build()
+        .await
+        .unwrap();
+    let before = publication(&core);
+    let query = scripted::add_model(&core, "test-query", &["q-src"], false)
+        .await
+        .unwrap();
+    query.wait_created().await.unwrap();
+    let role = ComponentRole::ContinuousModel;
+    core.start().await.unwrap();
+    let id = is_added(&core, "test-query", role, MODEL, before).await;
+    starts(&core, "test-query", &id).await;
+    stops(&core, "test-query", &id).await;
+    is_removed(&core, "test-query", &id).await;
     core.shutdown().await.result.unwrap();
 }
-
-// ========================================================================
-// Reaction lifecycle tests
-// ========================================================================
 
 #[tokio::test]
 async fn test_reaction_full_lifecycle_events() {
     // Reactions depend on queries, which depend on sources.
-    let (builder, _source) = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("reaction-lifecycle-test")
-        .with_application_source("r-src");
-    let core = builder
-        .build_with_queries([QueryConfigBuilder::cypher(
-            drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
-        )
-        .query("MATCH (n) RETURN n")
-        .enable_bootstrap(false)
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("r-src").expect("fixture component name"),
-        )
-        .auto_start(false)
-        .build()])
+    let core = scripted::builder(&Scripts::new())
+        .with_source("r-src", scripted::source(true))
+        .with_continuous_model("r-query", scripted::model(&["r-src"], false))
+        .build()
         .await
         .unwrap();
-
-    let mut event_rx = core.component_graph().subscribe().unwrap();
-
-    let (reaction, _reaction_output) = core
-        .add_application_reaction("test-rxn", &["r-query"], false)
+    let before = publication(&core);
+    let reaction = scripted::add_reaction(&core, "test-rxn", &["r-query"], false)
         .await
         .unwrap();
-    let reaction_id = reaction.id().clone();
-
-    // Collect the "added" event
-    let events = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        reaction_id.clone(),
-        ComponentRole::Reaction,
-        None,
-        &[(ComponentStatus::Added, "added")],
-    );
+    reaction.wait_created().await.unwrap();
+    let id = is_added(&core, "test-rxn", ComponentRole::Reaction, REACTION, before).await;
+    core.start().await.unwrap();
     core.start_component("r-query").await.unwrap();
-
-    // Start reaction
-    core.start_component("test-rxn").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Starting),
-        "Expected a Starting event during reaction start"
-    );
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Running,
-        "Expected last reaction start event to be Running"
-    );
-
-    // Stop reaction
-    core.stop_component("test-rxn").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped
-                    && e.message.as_deref() != Some("Reaction added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Stopping),
-        "Expected a Stopping event during reaction stop"
-    );
-    assert!(
-        events.last().unwrap().status == ComponentStatus::Stopped,
-        "Expected last reaction stop event to be Stopped"
-    );
-
-    // Remove reaction
-    core.remove_settled("test-rxn").await.unwrap();
-    let events = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_event_sequence(
-        &events,
-        reaction_id,
-        ComponentRole::Reaction,
-        None,
-        &[(ComponentStatus::Removed, "removed")],
-    );
+    starts(&core, "test-rxn", &id).await;
+    stops(&core, "test-rxn", &id).await;
+    is_removed(&core, "test-rxn", &id).await;
     core.shutdown().await.result.unwrap();
 }
-
-// ========================================================================
-// Multi-component lifecycle test
-// ========================================================================
 
 #[tokio::test]
 async fn test_multi_component_full_lifecycle_events() {
     let core = create_test_core().await;
-    let mut event_rx = core.component_graph().subscribe().unwrap();
 
-    // --- Add all components ---
+    let before = publication(&core);
+    let source = scripted::add_source(&core, "mc-src", false).await.unwrap();
+    source.wait_created().await.unwrap();
+    let source = is_added(&core, "mc-src", ComponentRole::Source, SOURCE, before).await;
 
-    // Add source
-    let source_id = core.add_graph_source("mc-src").await.unwrap().id().clone();
-    let src_added = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_eq!(src_added[0].role, ComponentRole::Source);
-    assert_eq!(src_added[0].status, ComponentStatus::Added);
-
-    // Add query (depends on source)
-    // The application source supplies no initial state.
-    let query_config = QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .enable_bootstrap(false)
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-    let query_id = core.declare_query(query_config).await.unwrap().id().clone();
-    let qry_added = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_eq!(qry_added[0].role, ComponentRole::ContinuousModel);
-    assert_eq!(
-        qry_added[0].kind.as_deref(),
-        Some(crate::graph::TEST_QUERY_KIND)
-    );
-    assert_eq!(qry_added[0].status, ComponentStatus::Added);
-
-    // Add reaction (depends on query)
-    let (reaction, _reaction_output) = core
-        .add_application_reaction("mc-rxn", &["mc-query"], false)
+    let before = publication(&core);
+    let query = scripted::add_model(&core, "mc-query", &["mc-src"], false)
         .await
         .unwrap();
-    let reaction_id = reaction.id().clone();
-    let rxn_added = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert_eq!(rxn_added[0].role, ComponentRole::Reaction);
-    assert_eq!(rxn_added[0].status, ComponentStatus::Added);
+    query.wait_created().await.unwrap();
+    let role = ComponentRole::ContinuousModel;
+    let query = is_added(&core, "mc-query", role, MODEL, before).await;
 
-    // --- Start in dependency order: source → query → reaction ---
+    let before = publication(&core);
+    let reaction = scripted::add_reaction(&core, "mc-rxn", &["mc-query"], false)
+        .await
+        .unwrap();
+    reaction.wait_created().await.unwrap();
+    let reaction = is_added(&core, "mc-rxn", ComponentRole::Reaction, REACTION, before).await;
 
-    core.start_component("mc-src").await.unwrap();
-    let _ = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-
-    core.start_component("mc-query").await.unwrap();
-    let _ = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-
-    core.start_component("mc-rxn").await.unwrap();
-    let _ = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
-
-    // --- Stop in reverse order: reaction → query → source ---
-
-    core.stop_component("mc-rxn").await.unwrap();
-    let rxn_stop = collect_events_until(
-        &mut event_rx,
-        reaction_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped
-                    && e.message.as_deref() != Some("Reaction added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(rxn_stop
-        .iter()
-        .any(|e| e.status == ComponentStatus::Stopping));
-
-    core.stop_component("mc-query").await.unwrap();
-    let qry_stop = collect_events_until(
-        &mut event_rx,
-        query_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped && e.message.as_deref() != Some("Query added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(qry_stop.last().unwrap().status == ComponentStatus::Stopped);
-
-    core.stop_component("mc-src").await.unwrap();
-    let src_stop = collect_events_until(
-        &mut event_rx,
-        source_id.clone(),
-        |evts| {
-            evts.iter().any(|e| {
-                e.status == ComponentStatus::Stopped && e.message.as_deref() != Some("Source added")
-            })
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(src_stop
-        .iter()
-        .any(|e| e.status == ComponentStatus::Stopping));
-
-    // --- Remove in reverse dependency order: reaction → query → source ---
-
-    core.remove_settled("mc-rxn").await.unwrap();
-    let rxn_removed = collect_events_until(
-        &mut event_rx,
-        reaction_id,
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(rxn_removed
-        .last()
-        .unwrap()
-        .message
-        .as_deref()
-        .unwrap()
-        .contains("removed"));
-
-    core.remove_settled("mc-query").await.unwrap();
-    let qry_removed = collect_events_until(
-        &mut event_rx,
-        query_id,
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(qry_removed
-        .last()
-        .unwrap()
-        .message
-        .as_deref()
-        .unwrap()
-        .contains("removed"));
-
-    core.remove_settled("mc-src").await.unwrap();
-    let src_removed = collect_events_until(
-        &mut event_rx,
-        source_id,
-        |evts| {
-            evts.iter()
-                .any(|e| e.message.as_deref().is_some_and(|m| m.contains("removed")))
-        },
-        EVENT_TIMEOUT,
-    )
-    .await;
-    assert!(src_removed
-        .last()
-        .unwrap()
-        .message
-        .as_deref()
-        .unwrap()
-        .contains("removed"));
+    core.start().await.unwrap();
+    // Start in dependency order, stop and remove in the reverse order.
+    let all = [("mc-src", source), ("mc-query", query), ("mc-rxn", reaction)];
+    for (name, id) in &all {
+        starts(&core, name, id).await;
+    }
+    for (name, id) in all.iter().rev() {
+        stops(&core, name, id).await;
+    }
+    for (name, id) in all.iter().rev() {
+        is_removed(&core, name, id).await;
+    }
     core.shutdown().await.result.unwrap();
 }
 
@@ -662,71 +187,46 @@ async fn test_multi_component_full_lifecycle_events() {
 #[tokio::test]
 async fn test_add_duplicate_source_fails() {
     let core = create_test_core().await;
-    core.add_graph_source("dup-src").await.unwrap();
+    scripted::add_source(&core, "dup-src", false).await.unwrap();
 
-    let result = core.add_graph_source("dup-src").await;
+    let result = scripted::add_source(&core, "dup-src", false).await;
     assert!(result.is_err(), "Adding duplicate source should fail");
 }
 
 #[tokio::test]
 async fn test_add_duplicate_query_fails() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("dup-query-test")
-        .with_graph_source("dup-q-src")
+    let core = scripted::builder(&Scripts::new())
+        .with_source("dup-q-src", scripted::source(true))
         .build()
         .await
         .unwrap();
 
-    let config = QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-    core.declare_query(config.clone()).await.unwrap();
+    scripted::add_model(&core, "dup-q", &["dup-q-src"], false)
+        .await
+        .unwrap();
 
-    let config2 = QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-    let result = core.declare_query(config2).await;
+    let result = scripted::add_model(&core, "dup-q", &["dup-q-src"], false).await;
     assert!(result.is_err(), "Adding duplicate query should fail");
 }
 
 #[tokio::test]
 async fn test_add_duplicate_reaction_fails() {
     let core = create_test_core().await;
-    core.add_application_reaction("dup-rxn", &[], false)
+    scripted::add_reaction(&core, "dup-rxn", &[], false)
         .await
         .unwrap();
 
-    let result = core.add_application_reaction("dup-rxn", &[], false).await;
+    let result = scripted::add_reaction(&core, "dup-rxn", &[], false).await;
     assert!(result.is_err(), "Adding duplicate reaction should fail");
 }
 
 #[tokio::test]
 async fn test_start_already_running_source_fails() {
     let core = create_test_core().await;
-    let source_id = core.add_graph_source("run-src").await.unwrap().id().clone();
-
-    let mut event_rx = core.component_graph().subscribe().unwrap();
+    let source = scripted::add_source(&core, "run-src", false).await.unwrap();
+    core.start().await.unwrap();
     core.start_component("run-src").await.unwrap();
-    let _ = collect_events_until(
-        &mut event_rx,
-        source_id,
-        |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-        EVENT_TIMEOUT,
-    )
-    .await;
+    source.wait_started().await.unwrap();
 
     let result = core.start_component("run-src").await;
     assert!(
@@ -739,73 +239,15 @@ async fn test_start_already_running_source_fails() {
 #[tokio::test]
 async fn test_stop_already_stopped_source_fails() {
     let core = create_test_core().await;
-    core.add_graph_source("stop-src").await.unwrap();
+    scripted::add_source(&core, "stop-src", false)
+        .await
+        .unwrap();
 
     // Source is in Stopped state; stopping again should fail
     let result = core.stop_component("stop-src").await;
     assert!(
         result.is_err(),
         "Stopping an already-stopped source should fail"
-    );
-}
-
-#[tokio::test]
-async fn test_remove_source_with_dependent_query_fails() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("dep-test")
-        .with_graph_source("dep-src")
-        .build()
-        .await
-        .unwrap();
-
-    let config = QueryConfigBuilder::cypher(
-        drasi_core_types::ComponentName::try_new("dep-query").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("dep-src").expect("fixture component name"),
-    )
-    .auto_start(false)
-    .build();
-    core.declare_query(config).await.unwrap();
-
-    // Source has a dependent query — removal should fail
-    let result = core.remove_component("dep-src").await;
-    assert!(
-        result.is_err(),
-        "Removing a source with dependent queries should fail"
-    );
-}
-
-#[tokio::test]
-async fn test_remove_query_with_dependent_reaction_fails() {
-    let core = DrasiLib::builder()
-        .with_test_query_factory()
-        .with_id("dep2-test")
-        .with_graph_source("dep2-src")
-        .build_with_queries([QueryConfigBuilder::cypher(
-            drasi_core_types::ComponentName::try_new("dep2-query").expect("fixture component name"),
-        )
-        .query("MATCH (n) RETURN n")
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("dep2-src").expect("fixture component name"),
-        )
-        .auto_start(false)
-        .build()])
-        .await
-        .unwrap();
-
-    let (_reaction, _reaction_output) = core
-        .add_application_reaction("dep2-rxn", &["dep2-query"], false)
-        .await
-        .unwrap();
-
-    // Query has a dependent reaction — removal should fail
-    let result = core.remove_component("dep2-query").await;
-    assert!(
-        result.is_err(),
-        "Removing a query with dependent reactions should fail"
     );
 }
 
@@ -821,36 +263,4 @@ async fn test_stop_nonexistent_source_fails() {
     let core = create_test_core().await;
     let result = core.stop_component("no-such-source").await;
     assert!(result.is_err(), "Stopping a nonexistent source should fail");
-}
-
-#[tokio::test]
-async fn test_duplicate_event_subscription_receives_same_events() {
-    let core = create_test_core().await;
-
-    // Two independent subscriptions
-    let mut rx1 = core.component_graph().subscribe().unwrap();
-    let mut rx2 = core.component_graph().subscribe().unwrap();
-
-    let source_id = core.add_graph_source("sub-src").await.unwrap().id().clone();
-
-    // Both receivers should get the "added" event
-    let events1 = collect_events_until(
-        &mut rx1,
-        source_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-    let events2 = collect_events_until(
-        &mut rx2,
-        source_id.clone(),
-        |evts| evts.len() == 1,
-        EVENT_TIMEOUT,
-    )
-    .await;
-
-    assert_eq!(events1[0].component_id, source_id);
-    assert_eq!(events2[0].component_id, source_id);
-    assert_eq!(events1[0].status, events2[0].status);
-    core.shutdown().await.result.unwrap();
 }

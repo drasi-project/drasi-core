@@ -22,8 +22,7 @@ use sha2::{Digest, Sha256};
 /// resume across a process restart. A subscriber declares its guarantee as a
 /// requirement of its inputs (`exactlyOnceDelivery`, or a volatile
 /// `outputIdentity` for at least once; [`crate::InstanceClaims::input_guarantee`]),
-/// and the graph checks it against the producer's output claims when the edge
-/// is bound ([`crate::check_edge`]).
+/// which are asked of the producer's output claims.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeliveryGuarantee {
@@ -401,7 +400,7 @@ pub trait DeliveryHandler: Send + Sync {
     async fn handle(&mut self, item: DeliveryItem<'_>) -> anyhow::Result<()>;
 }
 
-pub fn bounded_identifier(value: &str) -> anyhow::Result<()> {
+fn bounded_identifier(value: &str) -> anyhow::Result<()> {
     super::data::validate_identifier("delivery identity", value)?;
     anyhow::ensure!(value.len() <= 256, "delivery identity exceeds 256 bytes");
     Ok(())
@@ -455,10 +454,8 @@ impl DeliveryBatch {
     /// an output with a volatile producer identity falls back to the
     /// at-least-once identity, and only for an `AtLeastOnce` subscriber.
     ///
-    /// The graph refuses incompatible producers when the edge is bound
-    /// ([`crate::check_edge`]); the permanent
-    /// [`crate::Incompatibility::ProducerOutput`] error here is only an
-    /// internal invariant guard, never the compatibility check.
+    /// A strict subscriber of a producer with a volatile identity is refused with the
+    /// permanent error [`crate::Incompatibility::ProducerOutput`].
     pub fn new_with_guarantee(
         scope: DeliveryScope,
         input: InputEnvelope,
@@ -554,3 +551,6 @@ pub fn delivery_item<'a>(
         content_digest: candidate.digest,
     }
 }
+
+#[cfg(test)]
+mod tests;

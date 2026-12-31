@@ -240,6 +240,10 @@ impl StateStore for GarnetGraphStateStore {
         crate::owners::erase(&connection, &partition, &owner.owner).await
     }
 
+    fn has_archive(&self) -> bool {
+        self.enable_archive
+    }
+
     fn durability(&self) -> StorageDurability {
         self.durability
     }

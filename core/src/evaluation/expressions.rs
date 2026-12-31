@@ -32,6 +32,27 @@ use super::{
     EvaluationError, FunctionEvaluationError,
 };
 
+/// The name of the result column of a projected expression: its alias, or else a
+/// name from its form, such as the key of a property.
+pub fn column_name(expression: &ast::Expression) -> &str {
+    match expression {
+        ast::Expression::UnaryExpression(expression) => match expression {
+            ast::UnaryExpression::Property { name: _, key } => key,
+            ast::UnaryExpression::ExpressionProperty { key, exp: _ } => key,
+            ast::UnaryExpression::Parameter(p) => p,
+            ast::UnaryExpression::Alias { source: _, alias } => alias,
+            ast::UnaryExpression::Identifier(id) => id,
+            _ => "expression",
+        },
+        ast::Expression::BinaryExpression(_) => "expression",
+        ast::Expression::FunctionExpression(f) => &f.name,
+        ast::Expression::CaseExpression(_) => "case",
+        ast::Expression::ListExpression(_) => "list",
+        ast::Expression::ObjectExpression(_) => "object",
+        ast::Expression::IteratorExpression(_) => "iterator",
+    }
+}
+
 pub struct ExpressionEvaluator {
     functions: Arc<FunctionRegistry>,
     result_index: Arc<dyn ResultIndex>,
@@ -98,24 +119,7 @@ impl ExpressionEvaluator {
         expression: &ast::Expression,
     ) -> Result<(String, VariableValue), EvaluationError> {
         let value = self.evaluate_expression(context, expression).await?;
-        let alias = match expression {
-            ast::Expression::UnaryExpression(expression) => match expression {
-                ast::UnaryExpression::Property { name: _, key } => key,
-                ast::UnaryExpression::ExpressionProperty { key, exp: _ } => key,
-                ast::UnaryExpression::Parameter(p) => p,
-                ast::UnaryExpression::Alias { source: _, alias } => alias,
-                ast::UnaryExpression::Identifier(id) => id,
-                _ => "expression",
-            },
-            ast::Expression::BinaryExpression(_) => "expression",
-            ast::Expression::FunctionExpression(f) => &f.name,
-            ast::Expression::CaseExpression(_) => "case",
-            ast::Expression::ListExpression(_) => "list",
-            ast::Expression::ObjectExpression(_) => "object",
-            ast::Expression::IteratorExpression(_) => "iterator",
-        };
-
-        Ok((alias.to_string(), value))
+        Ok((column_name(expression).to_string(), value))
     }
 
     async fn evaluate_function_expression(

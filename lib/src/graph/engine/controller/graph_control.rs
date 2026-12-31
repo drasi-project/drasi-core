@@ -17,9 +17,6 @@
 use super::*;
 
 pub(super) fn configuration_access(graph: &Graph, management_access: bool) -> GraphResult<()> {
-    if graph.retirement_active() {
-        return Err(GraphError::OperationInProgress);
-    }
     if !management_access
         && graph
             .management_protected
@@ -30,29 +27,6 @@ pub(super) fn configuration_access(graph: &Graph, management_access: bool) -> Gr
         ));
     }
     Ok(())
-}
-
-pub(super) fn component_configuration_access(
-    graph: &Graph,
-    management_access: bool,
-    id: &ComponentId,
-) -> GraphResult<()> {
-    configuration_access(graph, management_access)?;
-    if !management_access && graph.protected_components.contains(id) {
-        return Err(topology(format!("component {id} is managed by DrasiLib")));
-    }
-    Ok(())
-}
-
-// INVARIANT: pending component addition
-#[allow(clippy::expect_used)]
-pub(super) fn addition_id(pending: &Option<super::super::ComponentAddition>) -> &ComponentId {
-    pending
-        .as_ref()
-        .expect("pending component addition")
-        .definition
-        .descriptor
-        .id()
 }
 
 impl GraphControl {
@@ -94,92 +68,11 @@ impl GraphControl {
             .await
     }
 
-    /// Explicitly interrupt selected work without a drain/rollback promise.
-    /// The selection must include every registered user of the same actual
-    /// resources. Interrupted generations remain quarantined after cleanup.
-    /// This cannot preempt nonyielding synchronous code or a native fault.
-    pub async fn force_cancel_components(
-        &self,
-        revision: GraphRevision,
-        selection: GraphSelection,
-    ) -> GraphResult<crate::graph::ForceCancellationReport> {
-        self.lifecycle_request("force cancellation", self.shutdown_timeout, |reply| {
-            Command::ForceCancel {
-                revision,
-                selection,
-                reply,
-            }
-        })
-        .await
-    }
-
-    pub(crate) async fn retired_resources(
-        &self,
-    ) -> GraphResult<BTreeSet<super::super::ResourceId>> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::RetiredResources(reply))
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn gate_source_schema_initial_creation_for_test(
-        &self,
-        component: ComponentId,
-        entered: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::SourceSchemaCaptureTestGate {
-                component,
-                entered,
-                release,
-                reply,
-            })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
-    }
-
-    pub(crate) async fn freeze_recovery(
-        &self,
-        resources: BTreeSet<super::super::ResourceId>,
-        components: BTreeSet<ComponentId>,
-        allow_processing_failure: bool,
-    ) -> GraphResult<super::super::RecoveryFreeze> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::FreezeRecovery {
-                resources,
-                components,
-                allow_processing_failure,
-                reply,
-            })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
-    }
-
-    pub async fn recovery_report(
-        &self,
-        requirement: crate::graph::RecoveryRequirement,
-    ) -> GraphResult<crate::graph::RecoveryPathReport> {
-        let (reply, response) = oneshot::channel();
-        self.commands
-            .send(Command::RecoveryReport { requirement, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        response.await.map_err(|_| GraphError::ControllerClosed)?
-    }
-
-    /// Start exactly the supplied component generations, independently of auto-start.
+    /// Start exactly the supplied components, independently of auto-start.
     ///
     /// Joins pending construction and binding and queues behind overlapping
-    /// lifecycle/reconciliation work. A retired or replaced generation is
-    /// rejected rather than starting its replacement. The report retains
+    /// lifecycle/reconciliation work. A generation names its component, also when that has
+    /// another object since; the one of a removed component is rejected. The report retains
     /// individual startup outcomes, including partial failures.
     pub async fn start_members(
         &self,
@@ -191,16 +84,31 @@ impl GraphControl {
         .await
     }
 
-    pub(crate) async fn prepare_state_rebuild(
-        &self,
-        component: ComponentId,
-    ) -> GraphResult<StartReport> {
-        self.lifecycle_request("rebuild state", self.startup_timeout, |reply| {
-            Command::PrepareStateRebuild { component, reply }
-        })
-        .await
+    /// The instance starts: from here on the graph starts by itself what is to run, and that
+    /// is what the definitions say.
+    pub(crate) async fn instance_starts(&self) -> GraphResult<()> {
+        let (reply, result) = oneshot::channel();
+        let sent = self.commands.send(Command::InstanceStarts { reply }).await;
+        sent.map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)
     }
 
+    /// Records that the component is to run, for a start request that first builds another
+    /// object (`requestStartDamaged` in `spec/component_state.qnt`). The start comes with
+    /// that object, also when only a later build of it succeeds.
+    pub(crate) async fn is_to_run(&self, component: &ComponentId) -> GraphResult<()> {
+        let (reply, result) = oneshot::channel();
+        let component = component.clone();
+        let sent = self
+            .commands
+            .send(Command::IsToRun { component, reply })
+            .await;
+        sent.map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)
+    }
+
+    /// The instance stops with these components. Which of them are to run stays, for its
+    /// next start.
     pub(crate) async fn stop_members(
         &self,
         members: BTreeMap<ComponentId, ComponentGeneration>,
@@ -216,7 +124,7 @@ impl GraphControl {
         previous: super::super::DesiredTopology,
         desired: super::super::DesiredTopology,
         bindings: super::super::TopologyBindings,
-        activation: BTreeMap<ComponentId, crate::graph::instance::StartupCancellation>,
+        activation: Option<crate::graph::instance::StartupCancellation>,
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
     ) -> GraphResult<reconcile::ReconciliationReport> {
@@ -240,6 +148,81 @@ impl GraphControl {
             .await
     }
 
+    /// Opens an all-or-nothing change (rules 53 to 58): the graph has the nodes that it adds,
+    /// which wait, and the new objects are built beside while it goes on with `previous`.
+    ///
+    /// Returns when the change is open. How far it is comes with
+    /// [`GraphControl::subscribe_registry`]: the first failure for which the change has to
+    /// be put back too.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the graph does not take the change, which is not open then.
+    pub(crate) async fn open_change(
+        &self,
+        revision: u64,
+        previous: super::super::DesiredTopology,
+        desired: super::super::DesiredTopology,
+        bindings: super::super::TopologyBindings,
+        updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+    ) -> GraphResult<()> {
+        let change = Box::new(open_change::ToOpen {
+            revision,
+            previous,
+            desired,
+            bindings,
+            updates,
+        });
+        self.of_the_change(|reply| Command::OpenChange { change, reply })
+            .await
+    }
+
+    /// Asks for the apply of the open change, which begins when all of it is prepared. The
+    /// components that are to run start with it, until `activation` is cancelled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no change waits for its apply.
+    pub(crate) async fn apply_change(
+        &self,
+        activation: Option<crate::graph::instance::StartupCancellation>,
+    ) -> GraphResult<()> {
+        self.of_the_change(|reply| Command::ApplyChange { activation, reply })
+            .await
+    }
+
+    /// Asks for the put-back of the open change, in each of its phases. It has ended when a
+    /// publication of the registry has no open change.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no change is open.
+    pub(crate) async fn put_back_change(&self) -> GraphResult<()> {
+        self.of_the_change(|reply| Command::PutBackChange { reply })
+            .await
+    }
+
+    /// Ends the open change, which is applied: the objects that it kept go. What the change
+    /// removes comes with the next change of the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the change is not applied.
+    pub(crate) async fn end_change(&self) -> GraphResult<()> {
+        self.of_the_change(|reply| Command::EndChange { reply })
+            .await
+    }
+
+    async fn of_the_change(
+        &self,
+        command: impl FnOnce(oneshot::Sender<GraphResult<()>>) -> Command,
+    ) -> GraphResult<()> {
+        let (reply, result) = oneshot::channel();
+        let sent = self.commands.send(command(reply)).await;
+        sent.map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)?
+    }
+
     pub(crate) async fn completed_updates(
         &self,
         expected: Vec<crate::management::ComponentUpdateCompletion>,
@@ -252,34 +235,59 @@ impl GraphControl {
         result.await.map_err(|_| GraphError::ControllerClosed)?
     }
 
-    /// The specification each of `components` was built from, for a stopped
-    /// component that holds an update it applies when it next starts.
-    pub(crate) async fn held_updates(
-        &self,
-        components: BTreeSet<ComponentId>,
-    ) -> GraphResult<BTreeMap<ComponentId, Arc<crate::graph::ComponentSpecification>>> {
+    /// Builds the new object of the component again, or disposes the old one again, and waits
+    /// until the graph does nothing more for the two.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure when it fails again.
+    pub(crate) async fn retry_new_object(&self, component: &ComponentId) -> GraphResult<()> {
         let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::HeldUpdates { components, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let retry = Command::RetryNewObject {
+            component: component.clone(),
+            reply,
+        };
+        let sent = self.commands.send(retry).await;
+        sent.map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)?;
+        self.new_object_settles(component).await
     }
 
-    /// For each of `components` whose object is idle, the producers that
-    /// this constructed object has begun reading a starting state from: a
-    /// reader that holds what it read of a producer's output, which a reset
-    /// of that output waits to see rebuilt (7.3).
-    pub(crate) async fn read_starting_states(
-        &self,
-        components: BTreeSet<ComponentId>,
-    ) -> GraphResult<BTreeMap<ComponentId, BTreeSet<ComponentId>>> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::ReadStartingStates { components, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+    /// Waits until the graph does nothing more for the new and the old object of the
+    /// component.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the new one could not be built, or the old one not disposed.
+    pub(crate) async fn new_object_settles(&self, component: &ComponentId) -> GraphResult<()> {
+        let mut publications = self.subscribe_registry();
+        let settled = publications.wait_for(|publication| {
+            let object = publication.new_objects.get(component);
+            object.is_none_or(|object| !object.under_way)
+        });
+        let settled = settled.await.map_err(|_| GraphError::ControllerClosed)?;
+        let object = settled.new_objects.get(component);
+        let failure = object.and_then(|it| it.not_built.as_ref().or(it.not_disposed.as_ref()));
+        failure.map_or(Ok(()), |failure| {
+            Err(GraphError::Reported {
+                cause: failure.cause.clone(),
+            })
+        })
+    }
+
+    /// Waits until no component that failed is still to get its new object.
+    pub(crate) async fn failed_are_switched(&self) -> GraphResult<()> {
+        let mut publications = self.subscribe_registry();
+        let switched = publications.wait_for(|publication| {
+            !publication.new_objects.iter().any(|(id, object)| {
+                let node = publication.observed.components.get(id);
+                object.under_way
+                    && object.switches_to.is_some()
+                    && node.is_some_and(|node| node.failure.is_some())
+            })
+        });
+        let switched = switched.await.map(drop);
+        switched.map_err(|_| GraphError::ControllerClosed)
     }
 
     pub(crate) async fn confirm_updates(
@@ -294,21 +302,15 @@ impl GraphControl {
         result.await.map_err(|_| GraphError::ControllerClosed)?
     }
 
-    pub(crate) async fn protect_components(
-        &self,
-        components: BTreeSet<ComponentId>,
-        resources: BTreeSet<super::super::ResourceId>,
-    ) -> GraphResult<()> {
+    /// Waits until the controller has handled every request before this one,
+    /// so that what it publishes shows them.
+    pub(crate) async fn caught_up(&self) -> GraphResult<()> {
         let (reply, result) = oneshot::channel();
         self.commands
-            .send(Command::ProtectComponents {
-                components,
-                resources,
-                reply,
-            })
+            .send(Command::CaughtUp(reply))
             .await
             .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        result.await.map_err(|_| GraphError::ControllerClosed)
     }
 
     /// Park selected processing at safe boundaries without stopping instances.
@@ -338,8 +340,8 @@ impl GraphControl {
     pub(crate) fn assess_component_update(
         &self,
         component: &ComponentId,
-        assess: impl FnOnce() -> anyhow::Result<crate::graph::ComponentUpdatePlan>,
-    ) -> GraphResult<crate::graph::ComponentUpdatePlan> {
+        assess: impl FnOnce() -> anyhow::Result<drasi_contracts::contract::Loss>,
+    ) -> GraphResult<drasi_contracts::contract::Loss> {
         super::super::execution::GraphIdentity {
             graph: self.desired.borrow().id.clone(),
             run_epoch: self.observed.borrow().run_epoch,
@@ -351,24 +353,6 @@ impl GraphControl {
                 source,
             })
         })
-    }
-
-    /// Make a construction implementation available to waiting declarations.
-    /// An existing identity may only be registered again with the same factory.
-    pub async fn register_factory(
-        &self,
-        factory: Arc<dyn crate::graph::ComponentFactory>,
-    ) -> GraphResult<()> {
-        self.observe_control("register_factory")?
-            .run_control(async {
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(Command::RegisterFactory { factory, reply })
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                result.await.map_err(|_| GraphError::ControllerClosed)?
-            })
-            .await
     }
 
     pub fn subscribe_observed(&self) -> watch::Receiver<Arc<ObservedGraph>> {
@@ -424,7 +408,7 @@ impl GraphControl {
     /// Start selected components explicitly, independently of auto-start defaults.
     ///
     /// This revision-scoped request rejects overlapping lifecycle/reconciliation
-    /// work. Use [`Self::start_members`] to queue a generation-fenced group start.
+    /// work. Use [`Self::start_members`] to queue a group start.
     pub async fn start_requested(
         &self,
         revision: GraphRevision,
@@ -448,17 +432,10 @@ impl GraphControl {
         .await
     }
 
-    pub async fn stop_components(
-        &self,
-        revision: GraphRevision,
-        selection: GraphSelection,
-    ) -> GraphResult<StopReport> {
-        self.lifecycle_request("stop", self.shutdown_timeout, |reply| Command::Stop {
-            revision,
-            selection,
-            reply,
-        })
-        .await
+    /// The limit of a shutdown of this graph that begins now.
+    pub(crate) fn shutdown_deadline(&self) -> GraphResult<crate::graph::OperationDeadline> {
+        let graph = self.desired.borrow().id.clone();
+        crate::graph::OperationDeadline::new(graph, "shutdown", self.shutdown_timeout)
     }
 
     /// The driver, unlike a public waiter, must keep owning an accepted drain
@@ -491,27 +468,6 @@ impl GraphControl {
                         component,
                         policy,
                         management_access: self.management_access,
-                        reply,
-                    })
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                result.await.map_err(|_| GraphError::ControllerClosed)?
-            })
-            .await
-    }
-
-    pub async fn report_health(
-        &self,
-        revision: GraphRevision,
-        observation: HealthObservation,
-    ) -> GraphResult<()> {
-        self.observe_control("report_health")?
-            .run_control(async {
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(Command::Health {
-                        revision,
-                        observation,
                         reply,
                     })
                     .await

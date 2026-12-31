@@ -61,7 +61,9 @@ help:
 # Features to enable for clippy linting.
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
-CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-model-query/middleware-jq
+# The Host SDK is out of the build until stage 9 of lib/spec/overhaul/plan.md (root Cargo.toml, `exclude`).
+# Its features (drasi-host-sdk/registry, drasi-host-sdk/fetcher, drasi-host-sdk/watcher) come back here with it.
+CLIPPY_FEATURES := drasi-middleware/all,drasi-continuous-model-query/middleware-jq
 
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)"

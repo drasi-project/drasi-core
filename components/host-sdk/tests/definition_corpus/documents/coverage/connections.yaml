@@ -30,8 +30,6 @@ continuousModels:
         dynamicallyReplaceable: true
         rebindOnSubscriberReplace: false
         activation: independent
-        propagateFailure: false
-        fenceProducerOnFailure: false
         orphanPermitted: false
     config:
       reorderWindowMs: 5000

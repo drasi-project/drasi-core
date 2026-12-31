@@ -10,13 +10,9 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 
 use super::error::Location;
-use super::{
-    Admission, BootstrapEntry, ComponentEntry, Defaults, DefinitionIssue, Delivery,
-    GraphDefinition, InputEntry, InstanceSettings, PipeEntry, PolicyEntry, RoleSection, Setting,
-    SnapshotsEntry, TelemetryEntry,
-};
+use super::{DefinitionIssue, GraphDefinition, InstanceSettings, Setting, TelemetryEntry};
 use crate::management::references::{self, Piece, Run};
-use crate::management::{ComponentBindings, DesiredInstance};
+use crate::management::DesiredInstance;
 
 /// Resolves the settings of a definition, or of the authored parts of a
 /// stored desired state, for one run.
@@ -41,13 +37,7 @@ impl<'r> Settings<'r> {
 
     /// A setting that is not text: a reference is its whole value.
     fn value<T: DeserializeOwned>(&mut self, setting: &mut Option<Setting<T>>, at: &Location) {
-        if let Some(setting) = setting {
-            self.one(setting, at);
-        }
-    }
-
-    fn one<T: DeserializeOwned>(&mut self, setting: &mut Setting<T>, at: &Location) {
-        let Setting::Reference(expression) = setting else {
+        let Some(Setting::Reference(expression)) = setting else {
             return;
         };
         let expression = expression.clone();
@@ -57,7 +47,7 @@ impl<'r> Settings<'r> {
             .and_then(|()| references::evaluate(&expression, &self.run))
             .and_then(|value| references::convert::<T>(&value));
         match resolved {
-            Ok(value) if self.replace => *setting = Setting::Value(value),
+            Ok(value) if self.replace => *setting = Some(Setting::Value(value)),
             Ok(_) => {}
             Err(message) => self.problem(at, &expression, message),
         }
@@ -103,14 +93,6 @@ impl<'r> Settings<'r> {
         if let Some(instance) = &mut definition.instance {
             self.instance(instance, &root.key("instance"));
         }
-        if let Some(defaults) = &mut definition.defaults {
-            self.defaults(defaults, &root.key("defaults"));
-        }
-        for section in RoleSection::ALL {
-            for (name, entry) in definition.section_mut(section) {
-                self.component(entry, &root.key(section.key()).key(name));
-            }
-        }
     }
 
     fn instance(&mut self, instance: &mut InstanceSettings, at: &Location) {
@@ -127,10 +109,11 @@ impl<'r> Settings<'r> {
                 &mut instance.resource_construction_timeout_ms,
             ),
             ("cleanupTimeoutMs", &mut instance.cleanup_timeout_ms),
+            ("changeTimeLimitMs", &mut instance.change_time_limit_ms),
         ] {
             self.value(setting, &at.key(key));
         }
-        self.value(&mut instance.feedback_shutdown, &at.key("feedbackShutdown"));
+        self.value(&mut instance.retry_limit, &at.key("retryLimit"));
         if let Some(telemetry) = &mut instance.telemetry {
             self.telemetry(telemetry, &at.key("telemetry"));
         }
@@ -149,10 +132,6 @@ impl<'r> Settings<'r> {
                 "requirePluginMetrics",
                 &mut telemetry.require_plugin_metrics,
             ),
-            (
-                "requirePluginQueryObservations",
-                &mut telemetry.require_plugin_query_observations,
-            ),
         ] {
             self.value(setting, &at.key(key));
         }
@@ -164,150 +143,11 @@ impl<'r> Settings<'r> {
             }
         }
         self.value(&mut telemetry.sampling, &at.key("sampling"));
-        if let Some(latency) = &mut telemetry.handled_branch_latency {
-            let at = at.key("handledBranchLatency");
-            self.value(&mut latency.max_records, &at.key("maxRecords"));
-            self.value(&mut latency.max_bytes, &at.key("maxBytes"));
-        }
         self.text(&mut telemetry.trace_directives, &at.key("traceDirectives"));
         if let Some(limits) = &mut telemetry.link_limits {
             let at = at.key("linkLimits");
             self.value(&mut limits.max_links, &at.key("maxLinks"));
             self.value(&mut limits.max_bytes, &at.key("maxBytes"));
-        }
-    }
-
-    fn defaults(&mut self, defaults: &mut Defaults, at: &Location) {
-        self.value(&mut defaults.pipe_capacity, &at.key("pipeCapacity"));
-        self.value(
-            &mut defaults.bootstrap_pipe_capacity,
-            &at.key("bootstrapPipeCapacity"),
-        );
-        if let Some(snapshots) = &mut defaults.snapshots {
-            let at = at.key("snapshots");
-            self.value(&mut snapshots.max_readers, &at.key("maxReaders"));
-            self.value(&mut snapshots.timeout_ms, &at.key("timeoutMs"));
-        }
-    }
-
-    fn component(&mut self, entry: &mut ComponentEntry, at: &Location) {
-        if let Some(admission) = &mut entry.admission {
-            self.admission(admission, &at.key("admission"));
-        }
-        if let Some(delivery) = &mut entry.delivery {
-            self.delivery(delivery, &at.key("delivery"));
-        }
-        if let Some(snapshots) = &mut entry.snapshots {
-            self.snapshots(snapshots, &at.key("snapshots"));
-        }
-        for (index, input) in entry.inputs.iter_mut().enumerate() {
-            let InputEntry::Map(input) = input else {
-                continue;
-            };
-            let at = at.key("inputs").index(index);
-            if let Some(pipe) = &mut input.pipe {
-                self.pipe(pipe, &at.key("pipe"));
-            }
-            if let Some(policy) = &mut input.policy {
-                self.policy(policy, &at.key("policy"));
-            }
-        }
-        if let Some(BootstrapEntry::Provider(provider)) = &mut entry.bootstrap {
-            if let Some(pipe) = &mut provider.pipe {
-                self.value(
-                    &mut pipe.capacity,
-                    &at.key("bootstrap").key("pipe").key("capacity"),
-                );
-            }
-        }
-    }
-
-    fn admission(&mut self, admission: &mut Admission, at: &Location) {
-        self.value(&mut admission.capacity, &at.key("capacity"));
-        self.value(&mut admission.max_producers, &at.key("maxProducers"));
-        self.value(
-            &mut admission.receipts_per_producer,
-            &at.key("receiptsPerProducer"),
-        );
-        self.value(&mut admission.max_entry_bytes, &at.key("maxEntryBytes"));
-    }
-
-    fn delivery(&mut self, delivery: &mut Delivery, at: &Location) {
-        self.one(&mut delivery.max_streams, &at.key("maxStreams"));
-        self.one(
-            &mut delivery.receipts_per_stream,
-            &at.key("receiptsPerStream"),
-        );
-    }
-
-    fn snapshots(&mut self, snapshots: &mut SnapshotsEntry, at: &Location) {
-        self.value(&mut snapshots.max_readers, &at.key("maxReaders"));
-        self.value(&mut snapshots.timeout_ms, &at.key("timeoutMs"));
-    }
-
-    fn pipe(&mut self, pipe: &mut PipeEntry, at: &Location) {
-        self.value(&mut pipe.capacity, &at.key("capacity"));
-        self.value(&mut pipe.max_bytes, &at.key("maxBytes"));
-        self.value(&mut pipe.lag_policy, &at.key("lagPolicy"));
-        self.value(&mut pipe.retention, &at.key("retention"));
-        self.value(&mut pipe.gap_policy, &at.key("gapPolicy"));
-        self.value(&mut pipe.max_entry_bytes, &at.key("maxEntryBytes"));
-        self.text(&mut pipe.subscriber, &at.key("subscriber"));
-        self.value(&mut pipe.start, &at.key("start"));
-        if let Some(recovery) = &mut pipe.recovery {
-            let at = at.key("recovery");
-            self.value(&mut recovery.receipt_capacity, &at.key("receiptCapacity"));
-        }
-    }
-
-    fn policy(&mut self, policy: &mut PolicyEntry, at: &Location) {
-        if let Some(super::StateTransfer::TemporaryFile(file)) = &mut policy.state_transfer {
-            self.one(
-                &mut file.temporary_file.max_file_bytes,
-                &at.key("stateTransfer")
-                    .key("temporaryFile")
-                    .key("maxFileBytes"),
-            );
-        }
-        if let Some(window) = &mut policy.bootstrap_window {
-            let at = at.key("bootstrapWindow");
-            self.value(&mut window.max_envelopes, &at.key("maxEnvelopes"));
-            self.value(&mut window.max_bytes, &at.key("maxBytes"));
-        }
-        for (key, setting) in [
-            ("requiredForCreation", &mut policy.required_for_creation),
-            ("requiredForBinding", &mut policy.required_for_binding),
-            (
-                "dynamicallyReplaceable",
-                &mut policy.dynamically_replaceable,
-            ),
-            (
-                "rebindOnSubscriberReplace",
-                &mut policy.rebind_on_subscriber_replace,
-            ),
-            ("propagateFailure", &mut policy.propagate_failure),
-            (
-                "fenceProducerOnFailure",
-                &mut policy.fence_producer_on_failure,
-            ),
-            ("orphanPermitted", &mut policy.orphan_permitted),
-        ] {
-            self.value(setting, &at.key(key));
-        }
-        self.value(&mut policy.activation, &at.key("activation"));
-    }
-
-    fn bindings(&mut self, bindings: &mut ComponentBindings, at: &Location) {
-        if let Some(admission) = &mut bindings.admission {
-            self.admission(admission, &at.key("admission"));
-        }
-        if let Some(delivery) = &mut bindings.delivery {
-            self.delivery(delivery, &at.key("delivery"));
-        }
-        if let Some(snapshots) = &mut bindings.snapshots {
-            let at = at.key("snapshots");
-            self.value(&mut snapshots.max_readers, &at.key("maxReaders"));
-            self.value(&mut snapshots.timeout_ms, &at.key("timeoutMs"));
         }
     }
 }
@@ -341,35 +181,16 @@ pub(crate) fn unescaped(text: &str) -> Result<Option<String>, String> {
     Ok(Some(output))
 }
 
-/// Checks that the references the authored `instance`, `defaults` and
-/// component settings of a stored desired state keep as written still
-/// resolve in this run.
+/// Checks that the references the authored `instance` of a stored desired
+/// state keeps as written still resolve in this run.
 pub(crate) fn check_stored_settings(
     stored: &DesiredInstance,
     run: &Run<'_>,
     issues: &mut Vec<DefinitionIssue>,
 ) {
     let mut settings = Settings::new(*run, false);
-    let root = Location::root();
     if let Some(instance) = &stored.instance {
-        settings.instance(&mut instance.clone(), &root.key("instance"));
-    }
-    if let Some(defaults) = &stored.defaults {
-        settings.defaults(&mut defaults.clone(), &root.key("defaults"));
-    }
-    for (id, record) in &stored.configuration.components {
-        let at = match stored
-            .topology
-            .components
-            .iter()
-            .find(|component| component.descriptor.id() == id)
-        {
-            Some(component) => root
-                .key(RoleSection::of(component.role).key())
-                .key(component.name.as_str()),
-            None => root.key(id.as_str()),
-        };
-        settings.bindings(&mut record.bindings.clone(), &at);
+        settings.instance(&mut instance.clone(), &Location::root().key("instance"));
     }
     issues.extend(settings.issues);
 }

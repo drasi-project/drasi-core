@@ -16,19 +16,7 @@
 
 use super::*;
 
-pub type GraphResult<T> = std::result::Result<T, GraphError>;
-
-/// A pipe failed while its definition was checked, before it was bound to an
-/// installed edge.
-#[derive(Debug, thiserror::Error)]
-#[error("{pipe} failed during {operation}: {source}")]
-pub struct PipeDefinitionError {
-    /// The pipe: the edge it is planned for, or its external binding.
-    pub pipe: String,
-    pub operation: &'static str,
-    #[source]
-    pub source: PipeError,
-}
+pub(crate) type GraphResult<T> = std::result::Result<T, GraphError>;
 
 /// `": cause"` (with the cause's chain) when there is a cause.
 fn cause_suffix(source: Option<&anyhow::Error>) -> String {
@@ -80,22 +68,10 @@ impl GraphError {
             source: Some(source.into()),
         }
     }
-
-    pub(crate) fn pipe_definition(
-        pipe: String,
-        operation: &'static str,
-        source: PipeError,
-    ) -> Self {
-        Self::PipeDefinition(Box::new(PipeDefinitionError {
-            pipe,
-            operation,
-            source,
-        }))
-    }
 }
 
-/// Errors retain the original component/provider cause. A send failure may follow
-/// successful delivery to other branches; no rollback or retry is implied.
+/// Errors retain the original component/provider cause; no rollback or retry is
+/// implied.
 #[derive(Debug, thiserror::Error)]
 pub enum GraphError {
     #[error(transparent)]
@@ -104,32 +80,18 @@ pub enum GraphError {
     Poisoned(#[from] drasi_contracts::sync::Poisoned),
     #[error(transparent)]
     Contract(#[from] ContractError),
-    #[error(transparent)]
-    Control(#[from] super::super::ControlError),
-    #[error(transparent)]
-    Recovery(#[from] super::super::RecoveryValidationError),
-    /// Two declarations cannot be connected (an edge or a resource binding),
-    /// or a constructed instance differs from its factory's declaration. The
-    /// node stays in the graph with this failure until either side changes.
-    #[error("component {component} is incompatible: {context}: {source}")]
-    Incompatible {
+    /// The data flow of the graph does not take a connection into `component`. The
+    /// component stays in the graph with this failure until the connection changes.
+    #[error("component {component} cannot read this input: {reason}")]
+    ConnectionRefused {
         component: ComponentId,
-        phase: super::super::FailurePhase,
-        context: String,
-        #[source]
-        source: drasi_contracts::Incompatibility,
+        reason: String,
     },
     #[error("component {component} validation failed: {source}")]
     Validation {
         component: ComponentId,
         #[source]
         source: anyhow::Error,
-    },
-    #[error("component addition rejected: {cause}")]
-    AdditionRejected {
-        #[source]
-        cause: Box<GraphError>,
-        addition: Arc<addition::RejectedAddition>,
     },
     #[error("component UUID already belongs to {existing}")]
     DuplicateComponentId { existing: Box<ComponentConflict> },
@@ -183,11 +145,8 @@ pub enum GraphError {
     ReconciliationTimeout,
     #[error("no selected component could be activated; inspect the per-component startup report")]
     StartupIncomplete,
-    #[error("component {component} lost its explicit lifecycle dependency {dependency}")]
-    DependencyUnavailable {
-        component: ComponentId,
-        dependency: ComponentId,
-    },
+    #[error("the component is to run, and the instance does not run")]
+    InstanceNotRunning,
     #[error("component {component} construction failed: {source}")]
     Creation {
         component: ComponentId,
@@ -195,8 +154,6 @@ pub enum GraphError {
         #[source]
         source: anyhow::Error,
     },
-    #[error("component {component} was stopped before its construction completed; start it to retry construction")]
-    CreationStopped { component: ComponentId },
     #[error("start of component {component} was superseded by a later stop before it began")]
     StartSuperseded { component: ComponentId },
     /// The request is not valid in the component's state
@@ -225,15 +182,6 @@ pub enum GraphError {
         #[source]
         cause: Arc<GraphError>,
     },
-    /// A pipe of an installed edge failed; `edge` is its index in the graph.
-    #[error("pipe for edge {edge} failed: {source}")]
-    Pipe {
-        edge: usize,
-        #[source]
-        source: PipeError,
-    },
-    #[error(transparent)]
-    PipeDefinition(Box<PipeDefinitionError>),
     #[error("component {component} failed during {operation}: {source}")]
     Component {
         component: ComponentId,
@@ -245,13 +193,6 @@ pub enum GraphError {
     Emission {
         component: ComponentId,
         reason: String,
-    },
-    #[error("edge {edge} could not confirm acceptance after {accepted_branches} accepted branches: {source}")]
-    Forward {
-        edge: usize,
-        accepted_branches: usize,
-        #[source]
-        source: Box<SendFailure>,
     },
     #[error("graph cancelled; accepted/delivered events and effects are not rolled back")]
     Cancelled,

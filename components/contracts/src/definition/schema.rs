@@ -53,7 +53,7 @@ impl JsonSchema for InputEntry {
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let scalar = json!({"type": "string", "minLength": 1});
         either(
-            "A producer, `producer.port`, or an input map.",
+            "The name of a producer, or an input map.",
             "string",
             scalar,
             generator.subschema_for::<InputSettings>().to_value(),
@@ -105,42 +105,6 @@ impl JsonSchema for Sampling {
             "string",
             scalar,
             json!({"type": "number", "minimum": 0, "maximum": 1}),
-        )
-    }
-}
-
-impl JsonSchema for SubscriptionStart {
-    fn schema_name() -> Cow<'static, str> {
-        Cow::Borrowed("SubscriptionStart")
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let scalar = generator
-            .subschema_for::<SubscriptionStartName>()
-            .to_value();
-        either(
-            "`earliest`, `latest`, or `{after: <position>}`.",
-            "string",
-            scalar,
-            generator.subschema_for::<StartAfter>().to_value(),
-        )
-    }
-}
-
-impl JsonSchema for StateTransfer {
-    fn schema_name() -> Cow<'static, str> {
-        Cow::Borrowed("StateTransfer")
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let scalar = generator.subschema_for::<StateTransferName>().to_value();
-        either(
-            "`stream`, or `{temporaryFile: {maxFileBytes}}`.",
-            "string",
-            scalar,
-            generator
-                .subschema_for::<TemporaryFileTransfer>()
-                .to_value(),
         )
     }
 }

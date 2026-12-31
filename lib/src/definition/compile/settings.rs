@@ -1,28 +1,52 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Each component's settings: its `config` as stored values, its derived
-//! settings, and the factory's description of it (4.1 to 4.3).
+//! Each component's settings: its `config` as stored values, and what its component type
+//! says of them (4.1 to 4.3).
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
-use drasi_contracts::definition::{NestedKind, KEYS_KEYWORD, NESTED_KEYWORD};
-use serde_json::{json, Value};
+use drasi_contracts::contract::{
+    graph_side::{ReadOutPort, ReadPorts},
+    Schema,
+};
+use drasi_contracts::definition::TransformEntry;
+use drasi_contracts::{FlowSettings, StartsFrom};
+use drasi_graph_runner::{refusal_of_rows, refusal_of_transform, PortSide};
+use serde_json::{Map, Value};
 
-use super::super::{error::Location, DefinitionIssue, DerivedSetting, InputEntry, Publication};
-use super::{derived_setting, values, Compiler};
+use super::super::{
+    error::Location, BootstrapEntry, BootstrapMode, DefinitionError, DefinitionIssue, InputEntry,
+};
+use super::{values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references::escape;
 use crate::management::ReferenceAddress;
 
-/// One input as a derived setting sees it.
-struct View {
-    component: String,
-    port: Option<String>,
-    stream: String,
-    label: String,
-    config: Option<ConfigurationValue>,
-    config_sites: Vec<values::ConfigSite>,
+pub(super) const BUFFER_TOO_SMALL: &str = "a buffer holds at least 1 record";
+
+/// The size of a buffer; None for one that holds nothing.
+pub(super) fn buffer_size(records: u64) -> Option<NonZeroUsize> {
+    NonZeroUsize::new(usize::try_from(records).ok()?)
+}
+
+/// The `config` of a transform as it is meant: `$${` is `${`. A reference in it is refused,
+/// because the data flow has no part in what a reference gives.
+fn without_references(config: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    fn plain(value: &Value) -> Result<Value, String> {
+        Ok(match value {
+            Value::String(text) => Value::String(values::literal_text(text).map_err(|_| {
+                format!("the `config` of a transform takes no reference, and `{text}` is one")
+            })?),
+            Value::Array(items) => Value::Array(items.iter().map(plain).collect::<Result<_, _>>()?),
+            Value::Object(members) => Value::Object(without_references(members)?),
+            other => other.clone(),
+        })
+    }
+    let members = config.iter();
+    members
+        .map(|(name, value)| Ok((name.clone(), plain(value)?)))
+        .collect()
 }
 
 impl Compiler<'_, '_> {
@@ -33,11 +57,7 @@ impl Compiler<'_, '_> {
             if !self.members[index].valid || self.members[index].kept {
                 continue;
             }
-            if self.members[index].application {
-                self.describe_application(index);
-            } else {
-                self.describe_plugin(index);
-            }
+            self.describe_plugin(index);
             if self.members[index].descriptor.is_some() {
                 self.streams(index);
             }
@@ -46,50 +66,23 @@ impl Compiler<'_, '_> {
 
     fn describe_plugin(&mut self, index: usize) {
         let member = &self.members[index];
-        let Some(factory) = member.factory.clone() else {
+        if member.component_type.is_none() {
             return;
-        };
-        let location = member.location.clone();
-        let entry = member.entry;
-        let descriptor = factory.descriptor();
-        let mut failed = false;
-        let derived: BTreeMap<Arc<str>, DerivedSetting> = descriptor
-            .configuration
-            .fields
-            .iter()
-            .filter_map(|(name, field)| Some((name.clone(), derived_setting(field)?)))
-            .collect();
-        if entry.publication.is_some()
-            && !derived
-                .values()
-                .any(|setting| *setting == DerivedSetting::Publication)
-            && !factory.dependency_slots().contains_key("processing")
-        {
-            self.issue(
-                &location.key("publication"),
-                format!(
-                    "kind `{}` takes no `publication`: it has no indexed processing",
-                    entry.kind
-                ),
-            );
         }
-        self.members[index].derived = derived;
         let (config, issues, _) = self.convert_config(index);
-        failed |= !issues.is_empty();
+        let failed = !issues.is_empty();
         self.issues.extend(issues);
-        self.members[index].config = config;
         if failed {
             self.members[index].valid = false;
             self.members[index].config_refused = true;
             return;
         }
-        let mut configuration = self.members[index].config.clone();
-        configuration.extend(self.derived_values(index, false));
-        match self.specify(index, configuration) {
+        match self.specify(index, config) {
             Some(specification) => {
                 let member = &mut self.members[index];
                 member.descriptor = Some(specification.descriptor.clone());
                 member.specification = Some(specification);
+                self.check_flow(index);
             }
             None => {
                 self.members[index].valid = false;
@@ -98,137 +91,209 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// The ports of an application component, which has no factory to
-    /// declare them: a source's `out`, a continuous model's `in` and `out`, a
-    /// reaction's `in` (an input's schema is its producers') and, when its
-    /// constructor declares a snapshot input, a bootstrap input for `in`, a
-    /// bootstrap provider's `snapshot`; a service has none.
-    fn describe_application(&mut self, index: usize) {
+    /// Refuses, each at its place, the settings of the data flow that the component
+    /// cannot have.
+    fn check_flow(&mut self, index: usize) {
         let member = &self.members[index];
-        let Some(id) = member.id.clone() else {
-            return;
+        let (entry, kind) = (member.entry, &member.entry.kind);
+        let mut issues = Vec::new();
+        let mut issue = |at: Location, message: String| {
+            issues.push(DefinitionIssue::new(at.as_str(), message));
         };
-        let snapshot_input = self
-            .context
-            .host
-            .application_snapshot_inputs
-            .contains(member.name);
-        let schema = g::GraphChangeCodec::schema().descriptor().clone();
-        let port = |name: &str| g::PortId::try_new(name);
-        let ports = match member.section {
-            super::RoleSection::Sources => port("out").map(|id| {
-                vec![g::PortDescriptor::new(
-                    id,
-                    g::PortDirection::Output,
-                    schema,
-                    g::PipeRequirements::default(),
-                )]
-            }),
-            super::RoleSection::Reactions => port("in").and_then(|id| {
-                let mut ports = vec![g::PortDescriptor::new(
-                    id.clone(),
-                    g::PortDirection::Input,
-                    schema.clone(),
-                    g::PipeRequirements::default(),
-                )];
-                if snapshot_input {
-                    ports.push(
-                        g::PortDescriptor::bootstrap(
-                            port(drasi_contracts::BOOTSTRAP_INPUT_PORT)?,
-                            g::PortDirection::Input,
-                            schema,
-                            g::PipeRequirements::default(),
-                        )
-                        .for_data_port(id),
-                    );
+        let window = member.location.key("reorderWindowMs");
+        if entry.reorder_window_ms.is_some()
+            && !member.has_port(g::PortDirection::Input, g::PortKind::Data)
+        {
+            let message = format!("kind `{kind}` has no input, so it waits for none");
+            issue(window, message);
+        }
+        if entry.inputs.is_empty() && member.names_ports_after_inputs() {
+            let message = format!("kind `{kind}` needs an input: name the component that it reads");
+            issue(member.location.key("inputs"), message);
+        }
+        for (name, settings) in &entry.ports {
+            let at = member.location.key("ports").key(name);
+            let port = member.ports().iter();
+            let mut port = port.filter(|port| port.id().as_str() == name && port.kind().is_data());
+            let Some(port) = port.next() else {
+                issue(at, format!("kind `{kind}` has no port `{name}`"));
+                continue;
+            };
+            let is_input = port.direction() == g::PortDirection::Input;
+            let side = if is_input {
+                PortSide::In
+            } else {
+                PortSide::Out
+            };
+            let rows = settings.schema.as_ref().map(|schema| schema.rows.len());
+            // What goes into the transforms has the form in the code.
+            let carries_rows = !is_input
+                && (rows.is_some_and(|rows| rows > 0)
+                    || self.carries_rows(index, name, &FlowSettings::default()));
+            for (number, transform) in settings.transforms.iter().enumerate() {
+                let at = at.key("transforms").index(number);
+                let refusal = without_references(&transform.config)
+                    .and_then(|config| {
+                        let transform = TransformEntry {
+                            config,
+                            ..transform.clone()
+                        };
+                        refusal_of_transform(&transform, side).map_or(Ok(()), Err)
+                    })
+                    .err();
+                let of_rows = || refusal_of_rows(&transform.kind).filter(|_| carries_rows);
+                if let Some(refusal) = refusal.or_else(of_rows) {
+                    issue(at, refusal);
                 }
-                Ok(ports)
-            }),
-            super::RoleSection::BootstrapProviders => port(drasi_contracts::BOOTSTRAP_OUTPUT_PORT)
-                .map(|id| {
-                    vec![g::PortDescriptor::bootstrap(
-                        id,
-                        g::PortDirection::Output,
-                        schema,
-                        g::PipeRequirements::default(),
-                    )]
-                }),
-            super::RoleSection::ContinuousModels => port("in").and_then(|input| {
-                Ok(vec![
-                    g::PortDescriptor::new(
-                        input,
-                        g::PortDirection::Input,
-                        schema.clone(),
-                        g::PipeRequirements::default(),
-                    ),
-                    g::PortDescriptor::new(
-                        port("out")?,
-                        g::PortDirection::Output,
-                        schema,
-                        g::PipeRequirements::default(),
-                    ),
-                ])
-            }),
-            super::RoleSection::Services => Ok(Vec::new()),
+            }
+            if settings.schema.is_some() && is_input {
+                let message = format!(
+                    "`{name}` is an input port: a schema belongs to an output port, and every \
+                     reader of that port gets it"
+                );
+                issue(at.key("schema"), message);
+            } else if rows.is_some_and(|rows| rows > 1) {
+                let message = "all rows of a port have one label, so there is one entry here";
+                issue(at.key("schema").key("rows"), message.into());
+            }
+            let Some(size) = settings.buffer else {
+                continue;
+            };
+            if is_input {
+                let message = format!(
+                    "`{name}` is an input port: a buffer belongs to an output port, and serves all \
+                     its readers. Set the buffer of the port that `{name}` reads"
+                );
+                issue(at.key("buffer"), message);
+            } else if buffer_size(size).is_none() {
+                issue(at.key("buffer"), BUFFER_TOO_SMALL.into());
+            }
+        }
+        self.issues.extend(issues);
+    }
+
+    /// Whether an output port says that it carries rows, with these settings of the flow.
+    fn carries_rows(&self, index: usize, port: &str, flow: &FlowSettings) -> bool {
+        let member = &self.members[index];
+        let says = || {
+            let mut specification = member.specification.clone()?;
+            specification.descriptor = specification.descriptor.with_flow(flow.clone());
+            let ports = member.component_type.as_ref()?.ports(&specification).ok()?;
+            let mut ports = ports.out_ports().iter();
+            let port = ports.find(|declared| declared.name() == port)?;
+            let mut schemas = port.schemas().iter();
+            Some(schemas.any(|schema| matches!(schema, Schema::Row(_))))
         };
-        match ports.and_then(|ports| g::ComponentDescriptor::try_new(id, ports)) {
-            Ok(descriptor) => {
-                self.members[index].descriptor = Some(descriptor);
+        says().unwrap_or_default()
+    }
+
+    /// Refuses, at an input port whose sender sends rows, the transforms that work on a
+    /// graph. An output port has its refusals in [`Self::check_flow`].
+    pub(super) fn transforms_of_rows(&mut self) {
+        let mut issues = Vec::new();
+        for member in self.members.iter().filter(|member| !member.kept) {
+            for input in &member.inputs {
+                let to = input.relationship.definition.to.port.as_str();
+                let Some(port) = member.entry.ports.get(to) else {
+                    continue;
+                };
+                let sender = self.members[input.producer].descriptor.as_ref();
+                let Some(flow) = sender.map(g::ComponentDescriptor::flow) else {
+                    continue;
+                };
+                if port.transforms.is_empty()
+                    || !self.carries_rows(input.producer, input.from_port.as_str(), flow)
+                {
+                    continue;
+                }
+                let at = member.location.key("ports").key(to).key("transforms");
+                for (number, transform) in port.transforms.iter().enumerate() {
+                    if let Some(refusal) = refusal_of_rows(&transform.kind) {
+                        issues.push(DefinitionIssue::new(at.index(number).as_str(), refusal));
+                    }
+                }
             }
-            Err(error) => {
-                let location = member.location.clone();
-                self.issue(&location, error.to_string());
-                self.members[index].valid = false;
+        }
+        self.issues.extend(issues);
+    }
+
+    /// What the entry and the defaults say of the data flow at the component
+    /// (`spec/mcg.qnt`: B1 to B3, C2, C5). [`Self::check_flow`] has refused what is wrong.
+    fn flow(&self, index: usize, descriptor: &g::ComponentDescriptor) -> FlowSettings {
+        let entry = self.members[index].entry;
+        let defaults = self.definition.defaults.as_ref();
+        let starts_from = match &entry.bootstrap {
+            None | Some(BootstrapEntry::Mode(BootstrapMode::Inputs)) => StartsFrom::Inputs,
+            Some(BootstrapEntry::Mode(BootstrapMode::None)) => StartsFrom::Nothing,
+            Some(BootstrapEntry::Provider(provider)) => {
+                let provider = self.by_name.get(&provider.provider);
+                StartsFrom::Provider(provider.and_then(|index| self.members[*index].id.clone()))
             }
+        };
+        let data = |direction| {
+            let ports = descriptor.ports().iter();
+            ports.filter(move |port| port.direction() == direction && port.kind().is_data())
+        };
+        let buffers = data(g::PortDirection::Output).filter_map(|port| {
+            let own = entry.ports.get(port.id().as_str());
+            let size = own.and_then(|own| own.buffer);
+            let size = size.or_else(|| defaults.and_then(|defaults| defaults.buffer));
+            Some((port.id().clone(), buffer_size(size?)?))
+        });
+        let ports = || {
+            let ports = descriptor.ports().iter();
+            let ports = ports.filter(|port| port.kind().is_data());
+            ports.filter_map(|port| Some((port.id(), entry.ports.get(port.id().as_str())?)))
+        };
+        let transforms = ports().filter(|(_, port)| !port.transforms.is_empty());
+        let transforms = transforms.map(|(id, port)| {
+            let transforms = port.transforms.iter().map(|transform| TransformEntry {
+                config: without_references(&transform.config).unwrap_or_default(),
+                ..transform.clone()
+            });
+            (id.clone(), transforms.collect())
+        });
+        let schemas = ports().filter_map(|(id, port)| Some((id.clone(), port.schema.clone()?)));
+        let window = entry
+            .reorder_window_ms
+            .or_else(|| defaults.and_then(|defaults| defaults.reorder_window_ms))
+            .filter(|_| data(g::PortDirection::Input).next().is_some());
+        FlowSettings {
+            starts_from,
+            buffers: buffers.collect(),
+            transforms: transforms.collect(),
+            schemas: schemas.collect(),
+            reorder_window_ms: window.unwrap_or_default(),
         }
     }
 
-    /// The stream of each data output port: the one `streams` names, else
-    /// `<component id>/<port>`.
+    /// The stream of each data output port: `<component id>/<port>`.
     fn streams(&mut self, index: usize) {
         let member = &self.members[index];
         let (Some(id), Some(descriptor)) = (&member.id, &member.descriptor) else {
             return;
         };
-        let location = member.location.key("streams");
+        let ports = descriptor.ports().iter();
+        let ports = ports
+            .filter(|port| port.direction() == g::PortDirection::Output && port.kind().is_data());
         let mut streams = BTreeMap::new();
         let mut issues = Vec::new();
-        for port in descriptor
-            .ports()
-            .iter()
-            .filter(|port| port.direction() == g::PortDirection::Output && port.kind().is_data())
-        {
-            let stream = match member.entry.streams.get(port.id().as_str()) {
-                Some(stream) => g::StreamId::try_new(stream.as_str()),
-                None => g::StreamId::try_new(format!("{id}/{}", port.id())),
-            };
-            match stream {
+        for port in ports {
+            match g::StreamId::try_new(format!("{id}/{}", port.id())) {
                 Ok(stream) => {
                     streams.insert(port.id().clone(), stream);
                 }
                 Err(error) => issues.push(DefinitionIssue::new(
-                    location.key(port.id().as_str()).as_str(),
+                    member.location.as_str(),
                     error.to_string(),
                 )),
-            }
-        }
-        for port in member.entry.streams.keys() {
-            if !streams.keys().any(|known| known.as_str() == port) {
-                issues.push(DefinitionIssue::new(
-                    location.key(port).as_str(),
-                    format!(
-                        "`{port}` is not a data output port of kind `{}`",
-                        member.entry.kind
-                    ),
-                ));
             }
         }
         self.issues.extend(issues);
         self.members[index].streams = streams;
     }
 
-    /// The authored `config` as stored values. A derived setting the author
-    /// wrote is refused.
+    /// The authored `config` as stored values.
     fn convert_config(
         &self,
         index: usize,
@@ -240,10 +305,10 @@ impl Compiler<'_, '_> {
         let member = &self.members[index];
         let mut issues = Vec::new();
         let mut converted = BTreeMap::new();
-        let Some(factory) = &member.factory else {
+        let Some(component_type) = &member.component_type else {
             return (converted, issues, Vec::new());
         };
-        let schema = &factory.descriptor().configuration;
+        let schema = &component_type.descriptor().configuration;
         let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
             secret_stores: &self.secret_stores,
@@ -256,15 +321,6 @@ impl Compiler<'_, '_> {
         let location = member.location.key("config");
         for (key, value) in member.entry.config.iter().flatten() {
             let at = location.key(key);
-            if let Some(setting) = member.derived.get(key.as_str()) {
-                issues.push(DefinitionIssue::new(
-                    at.as_str(),
-                    format!(
-                        "`{key}` is a derived setting (`{setting}`): DrasiLib fills it in from the graph, and an author never writes it"
-                    ),
-                ));
-                continue;
-            }
             let field = schema.fields.get(key.as_str());
             let position = field
                 .and_then(|field| field.constraint.as_ref())
@@ -272,15 +328,6 @@ impl Compiler<'_, '_> {
                 .unwrap_or_default();
             let secret = field.is_some_and(|field| field.secret) || position.is_secret();
             let pointer = format!("/{}", escape(key));
-            if position.keyword(NESTED_KEYWORD).and_then(Value::as_str)
-                == Some(NestedKind::Steps.as_str())
-            {
-                converted.insert(
-                    Arc::from(key.as_str()),
-                    self.steps(index, key, value, &at, &pointer, &scope, &mut issues),
-                );
-                continue;
-            }
             let place = values::At::new(&position, &at, &pointer)
                 .with_type(field.and_then(|field| json_type(field.value_type)));
             converted.insert(
@@ -291,7 +338,116 @@ impl Compiler<'_, '_> {
         (converted, issues, sites.into_inner())
     }
 
-    /// The factory's description of a component from its stored settings;
+    /// The IN ports that the inputs of the entry name: `toPort`, or the name of the
+    /// producer, which can be absent.
+    fn in_port_names(&self, index: usize) -> Vec<String> {
+        let mut names = Vec::new();
+        for name in self.in_ports_after_inputs(index) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// The IN port of each input of a component that names its ports after its inputs:
+    /// `toPort`, or the port through which it reads this producer now, or the name of the
+    /// producer. So a producer with another name and the same ID keeps the port of its
+    /// reader, which is no change of the reader (unit rule 10).
+    pub(super) fn in_ports_after_inputs(&self, index: usize) -> Vec<String> {
+        let entries = self.members[index].entry.inputs.iter();
+        let inputs: Vec<(&str, Option<&str>, Option<&str>)> = entries
+            .map(|input| match input {
+                InputEntry::Map(settings) => (
+                    settings.from.as_str(),
+                    settings.port.as_deref(),
+                    settings.to_port.as_deref(),
+                ),
+                InputEntry::Name(name) => (name.as_str(), None, None),
+            })
+            .collect();
+        let named = |from: &str, port: &str| {
+            let mut inputs = inputs.iter();
+            inputs.any(|(other, its, _)| *other == from && *its == Some(port))
+        };
+        let mut kept: Vec<Option<&str>> = inputs
+            .iter()
+            .map(|(from, port, to_port)| match to_port {
+                Some(_) => None,
+                None => self.port_read_now(index, from, |edge| match port {
+                    Some(port) => edge.from.port.as_str() == *port,
+                    None => !named(from, edge.from.port.as_str()),
+                }),
+            })
+            .collect();
+        let port_of = |kept: &[Option<&str>], at: usize| {
+            let (from, _, to_port) = inputs[at];
+            to_port.or(kept[at]).unwrap_or(from).to_owned()
+        };
+        // An input port has one sender. An input that names the port has it, and the
+        // producer that had it before goes to the port with its own name.
+        loop {
+            let taken = (0..inputs.len()).find(|at| {
+                kept[*at].is_some_and(|port| {
+                    (0..inputs.len()).any(|other| {
+                        other != *at && kept[other].is_none() && port_of(&kept, other) == port
+                    })
+                })
+            });
+            match taken {
+                Some(at) => kept[at] = None,
+                None => break,
+            }
+        }
+        (0..inputs.len()).map(|at| port_of(&kept, at)).collect()
+    }
+
+    /// The IN port through which the member reads the producer `from` in the current
+    /// state, by the one connection that `is_it` finds. None when the author chose that
+    /// port with a `toPort`: an entry without it chooses no port any more.
+    fn port_read_now(
+        &self,
+        index: usize,
+        from: &str,
+        is_it: impl Fn(&g::EdgeDefinition) -> bool,
+    ) -> Option<&str> {
+        let current = self.context.current?;
+        let reader = self.members[index].id.as_ref()?;
+        let producer = self.members[*self.by_name.get(from)?].id.as_ref()?;
+        let edges = current.topology.relationships.iter();
+        let mut edges = edges.map(|edge| &edge.definition).filter(|edge| {
+            &edge.to.component == reader && &edge.from.component == producer && is_it(edge)
+        });
+        let edge = edges.next().filter(|_| edges.next().is_none())?;
+        (!self.chose_port(current, edge)).then(|| edge.to.port.as_str())
+    }
+
+    /// Whether the author of the current state wrote the `toPort` of this connection.
+    fn chose_port(
+        &self,
+        current: &crate::management::DesiredInstance,
+        edge: &g::EdgeDefinition,
+    ) -> bool {
+        let record = current.configuration.components.get(&edge.to.component);
+        record.is_some_and(|record| {
+            let field = crate::management::InputField::ToPort;
+            let written = crate::management::authored_input(edge, field);
+            record.authored_inputs.contains(&written)
+        })
+    }
+
+    /// Whether the `toPort` of an input is a choice of the author: another port than the
+    /// name of the producer, and not only the port that the connection has kept since the
+    /// producer had another name, which an export writes too.
+    pub(super) fn chooses_port(&self, edge: &g::EdgeDefinition, from: &str) -> bool {
+        let kept = self.context.current.is_some_and(|current| {
+            let mut edges = current.topology.relationships.iter();
+            edges.any(|other| &other.definition == edge) && !self.chose_port(current, edge)
+        });
+        edge.to.port.as_str() != from && !kept
+    }
+
+    /// The component type's description of a component from its stored settings;
     /// a refusal carries the plugin's own message at the setting it names.
     fn specify(
         &mut self,
@@ -299,43 +455,96 @@ impl Compiler<'_, '_> {
         configuration: BTreeMap<Arc<str>, ConfigurationValue>,
     ) -> Option<g::ComponentSpecification> {
         let member = &self.members[index];
-        let (Some(factory), Some(id)) = (member.factory.clone(), member.id.clone()) else {
+        let (Some(component_type), Some(id)) = (member.component_type.clone(), member.id.clone())
+        else {
             return None;
         };
         let location = member.location.clone();
         let authored = member.entry.config.clone().unwrap_or_default();
-        match factory.specification_from_config(id.clone(), values::collapse_object(configuration))
-        {
+        let names = self.in_port_names(index);
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        // The type is asked for its ports with the values of now.
+        let checked = values::for_check(&configuration, &component_type.descriptor().configuration);
+        let configuration = values::collapse_object(configuration);
+        match component_type.specification(id.clone(), configuration, &names) {
             Err(error) => {
-                let message = format!(
-                    "{chain_error}",
-                    chain_error = drasi_contracts::ErrorChain(&error)
-                );
-                let at = setting_location(&location.key("config"), &authored, &message);
-                self.issue(&at, message);
+                let refused = refusals(&location, &authored, &error);
+                for (at, message) in self.with_references(index, checked, refused) {
+                    self.issue(&at, message);
+                }
                 None
             }
             Ok(specification) => {
-                let registered = factory.descriptor();
-                if specification.descriptor.id() != &id
-                    || specification.implementation != registered.implementation
-                    || specification.role != registered.role
-                {
-                    self.issue(
-                        &location.key("kind"),
-                        format!(
-                            "the factory of kind `{}` described a component that disagrees with its registered identity",
-                            registered.implementation.name
-                        ),
-                    );
-                    return None;
-                }
+                let mut specification = specification;
+                let flow = self.flow(index, &specification.descriptor);
+                specification.descriptor = specification.descriptor.with_flow(flow);
                 Some(specification)
             }
         }
     }
 
-    /// Whether the factory accepts `configuration` with its environment
+    /// The refusals of a component type's description, each with the references that gave the
+    /// refused setting its value. `checked` has the values of the environment.
+    fn with_references(
+        &self,
+        index: usize,
+        checked: values::CheckedValues,
+        refused: Vec<(Location, String)>,
+    ) -> Vec<(Location, String)> {
+        let config = self.members[index].location.key("config");
+        let below = |at: &str| {
+            let rest = at.strip_prefix(config.as_str())?;
+            match rest.strip_prefix('.') {
+                Some(place) => Some(Some(place.to_owned())),
+                None => rest.is_empty().then_some(None),
+            }
+        };
+        let (_, _, sites) = self.convert_config(index);
+        let parameters = sites.into_iter().filter_map(|site| {
+            Some(values::ResolvedReference {
+                place: below(&site.field)??,
+                expression: site.expression,
+            })
+        });
+        let references: Vec<_> = parameters.chain(checked.resolved).collect();
+        let missing: Vec<_> = checked
+            .missing
+            .iter()
+            .filter(|value| !value.secret)
+            .collect();
+        let explain = |(at, message): (Location, String)| {
+            let Some(place) = below(at.as_str()) else {
+                return (at, message);
+            };
+            let of_place = |value: &&&values::MissingValue| {
+                let place = place.as_deref();
+                place.is_some_and(|place| values::touches(&value.place, place))
+            };
+            if let Some(value) = missing.iter().find(of_place) {
+                let message = format!(
+                    "`{}` has no value, because {}, and the ports of the component depend on this \
+                     setting",
+                    value.expression, value.why
+                );
+                return (at, message);
+            }
+            let mut message = values::naming_references(message, place.as_deref(), &references);
+            if !missing.is_empty() {
+                let names = missing
+                    .iter()
+                    .map(|value| format!("`{}`", value.expression));
+                let names: Vec<_> = names.collect();
+                message.push_str(&format!(
+                    " (a value that fits stands for {}, which has none now)",
+                    names.join(" and ")
+                ));
+            }
+            (at, message)
+        };
+        refused.into_iter().map(explain).collect()
+    }
+
+    /// Whether the component type accepts `configuration` with its environment
     /// references resolved now: a check of 5.4 that needs a referenced value
     /// runs on the value of this compile (3.10). A refusal names the
     /// setting and the references in it.
@@ -345,15 +554,17 @@ impl Compiler<'_, '_> {
         configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
     ) -> bool {
         let member = &self.members[index];
-        let (Some(factory), Some(id)) = (member.factory.clone(), member.id.clone()) else {
+        let (Some(component_type), Some(id)) = (member.component_type.clone(), member.id.clone())
+        else {
             return true;
         };
-        let location = member.location.key("config");
+        let entry = member.location.clone();
+        let location = entry.key("config");
         let mut resolved = Vec::new();
         let mut problems = Vec::new();
         let values = values::with_environment(
             configuration,
-            &factory.descriptor().configuration,
+            &component_type.descriptor().configuration,
             &mut resolved,
             &mut problems,
         );
@@ -364,313 +575,40 @@ impl Compiler<'_, '_> {
         if resolved.is_empty() || !accepted {
             return accepted;
         }
-        let Err(error) = factory.specification_from_config(id, values::collapse_object(values))
-        else {
+        let names = self.in_port_names(index);
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let values = values::collapse_object(values);
+        let Err(error) = component_type.specification(id, values, &names) else {
             return true;
         };
-        let message = format!(
-            "{chain_error}",
-            chain_error = drasi_contracts::ErrorChain(&error)
-        );
         let authored = self.members[index].entry.config.clone().unwrap_or_default();
-        let at = setting_location(&location, &authored, &message);
-        let named: Vec<&str> = resolved
-            .iter()
-            .filter(|reference| {
-                let field = location.key(&reference.field);
-                at == field
-                    || at
-                        .as_str()
-                        .strip_prefix(field.as_str())
-                        .is_some_and(|rest| rest.starts_with(['.', '[']))
-            })
-            .map(|reference| reference.expression.as_str())
-            .collect();
-        self.issue(
-            &at,
-            format!(
-                "with {} as resolved now: {message}",
-                if named.is_empty() {
-                    resolved
-                        .iter()
-                        .map(|reference| reference.expression.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                } else {
-                    named.join(", ")
-                }
-            ),
-        );
+        for (at, message) in refusals(&entry, &authored, &error) {
+            // The settings as they are written were accepted, so a reference is the cause,
+            // also when the refusal is at another setting.
+            let place = at.as_str().strip_prefix(location.as_str());
+            let place = place
+                .and_then(|rest| rest.strip_prefix('.'))
+                .filter(|place| {
+                    let mut places = resolved.iter().map(|reference| &reference.place);
+                    places.any(|reference| values::touches(reference, place))
+                });
+            let message = values::naming_references(message, place, &resolved);
+            self.issue(&at, message);
+        }
         false
     }
 
-    /// The derived settings the factory takes. With `resolved`, from the
-    /// resolved inputs and ports; otherwise the best values known before the
-    /// factory has described any component, for that first description.
-    fn derived_values(
-        &self,
-        index: usize,
-        resolved: bool,
-    ) -> BTreeMap<Arc<str>, ConfigurationValue> {
-        let member = &self.members[index];
-        let id = member
-            .id
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        let views = if resolved {
-            self.resolved_views(index)
-        } else {
-            self.first_views(index)
-        };
-        let mut values = BTreeMap::new();
-        for (field, setting) in &member.derived {
-            let value = match setting {
-                DerivedSetting::Stream => {
-                    let port = if resolved {
-                        member
-                            .primaries()
-                            .resolve(member.ports(), g::PortDirection::Output, None)
-                            .ok()
-                    } else {
-                        member
-                            .primaries()
-                            .primary(g::PortDirection::Output)
-                            .cloned()
-                            .or_else(|| g::PortId::try_new("out").ok())
-                    };
-                    let Some(port) = port else {
-                        continue;
-                    };
-                    let stream = member
-                        .streams
-                        .get(&port)
-                        .map(ToString::to_string)
-                        .or_else(|| member.entry.streams.get(port.as_str()).cloned())
-                        .unwrap_or_else(|| format!("{id}/{port}"));
-                    ConfigurationValue::Literal(Value::String(stream))
-                }
-                DerivedSetting::Inputs => {
-                    let items = views
-                        .iter()
-                        .map(|view| {
-                            let mut item: BTreeMap<Arc<str>, ConfigurationValue> =
-                                match &view.config {
-                                    Some(ConfigurationValue::Object(members)) => members.clone(),
-                                    Some(ConfigurationValue::Literal(Value::Object(members))) => {
-                                        members
-                                            .iter()
-                                            .map(|(key, value)| {
-                                                (
-                                                    Arc::from(key.as_str()),
-                                                    ConfigurationValue::Literal(value.clone()),
-                                                )
-                                            })
-                                            .collect()
-                                    }
-                                    _ => BTreeMap::new(),
-                                };
-                            for (key, value) in endpoint(view) {
-                                item.insert(Arc::from(key), ConfigurationValue::Literal(value));
-                            }
-                            values::collapse_object(item)
-                        })
-                        .collect::<Vec<_>>();
-                    match items
-                        .iter()
-                        .map(ConfigurationValue::literal)
-                        .collect::<Option<Vec<_>>>()
-                    {
-                        Some(items) => ConfigurationValue::Literal(Value::Array(items)),
-                        None => ConfigurationValue::Array(items),
-                    }
-                }
-                DerivedSetting::InputLabels => ConfigurationValue::Literal(Value::Object(
-                    views
-                        .iter()
-                        .map(|view| {
-                            (
-                                view.label.clone(),
-                                Value::Object(
-                                    endpoint(view)
-                                        .into_iter()
-                                        .map(|(k, v)| (k.to_owned(), v))
-                                        .collect(),
-                                ),
-                            )
-                        })
-                        .collect(),
-                )),
-                DerivedSetting::InputStreams => ConfigurationValue::Literal(Value::Array(
-                    views
-                        .iter()
-                        .map(|view| Value::String(view.stream.clone()))
-                        .collect(),
-                )),
-                DerivedSetting::Bootstrap => {
-                    ConfigurationValue::Literal(Value::Bool(if resolved {
-                        member.bootstrap
-                    } else {
-                        matches!(
-                            member.entry.bootstrap,
-                            Some(super::super::BootstrapEntry::Provider(_))
-                        ) || !matches!(
-                            member.entry.bootstrap,
-                            Some(super::super::BootstrapEntry::Mode(
-                                super::super::BootstrapMode::None
-                            ))
-                        ) && !member.entry.inputs.is_empty()
-                    }))
-                }
-                DerivedSetting::Volatile => ConfigurationValue::Literal(Value::Bool(
-                    self.stores
-                        .get(&member.store)
-                        .is_some_and(|store| store.volatile),
-                )),
-                DerivedSetting::Publication => ConfigurationValue::Literal(json!(match member
-                    .entry
-                    .publication
-                    .unwrap_or(Publication::Atomic)
-                {
-                    Publication::Atomic => "atomic",
-                    Publication::NonAtomic => "nonAtomic",
-                })),
-                DerivedSetting::ComponentId => {
-                    ConfigurationValue::Literal(Value::String(id.clone()))
-                }
-                DerivedSetting::InstanceId => {
-                    ConfigurationValue::Literal(Value::String(self.context.instance_id.to_owned()))
-                }
-                DerivedSetting::GraphId => {
-                    ConfigurationValue::Literal(Value::String(self.context.graph_id.to_owned()))
-                }
-            };
-            values.insert(field.clone(), value);
-        }
-        values
-    }
-
-    /// The inputs as written, before any component is described.
-    fn first_views(&self, index: usize) -> Vec<View> {
-        let member = &self.members[index];
-        member
-            .entry
-            .inputs
-            .iter()
-            .filter_map(|input| {
-                let (name, port, label) = match input {
-                    InputEntry::Name(text) => {
-                        let (name, port) = self.producer_name(text)?;
-                        (name, port.map(str::to_owned), None)
-                    }
-                    InputEntry::Map(settings) => (
-                        settings.from.as_str(),
-                        settings.port.clone(),
-                        settings.label.clone(),
-                    ),
-                };
-                let producer = &self.members[*self.by_name.get(name)?];
-                let id = producer.id.as_ref()?.to_string();
-                let primary = producer
-                    .primaries()
-                    .primary(g::PortDirection::Output)
-                    .map(ToString::to_string);
-                let label = label.unwrap_or_else(|| match &port {
-                    Some(port) if Some(port) != primary.as_ref() => format!("{name}.{port}"),
-                    _ => name.to_owned(),
-                });
-                let port = port.or(primary);
-                let stream = port
-                    .as_deref()
-                    .and_then(|port| producer.entry.streams.get(port).cloned())
-                    .unwrap_or_else(|| format!("{id}/{}", port.as_deref().unwrap_or("out")));
-                Some(View {
-                    component: id,
-                    port,
-                    stream,
-                    label,
-                    config: None,
-                    config_sites: Vec::new(),
-                })
-            })
-            .collect()
-    }
-
-    /// The resolved inputs.
-    fn resolved_views(&self, index: usize) -> Vec<View> {
-        self.members[index]
-            .inputs
-            .iter()
-            .filter_map(|input| {
-                // A bridged input reads the bridge source beside it (4.6).
-                if let Some(bridge) = &input.bridge {
-                    return Some(View {
-                        component: bridge.source.to_string(),
-                        port: Some(super::isolation::bridge_port().to_string()),
-                        stream: bridge.stream.to_string(),
-                        label: input.label.clone(),
-                        config: input.config.clone(),
-                        config_sites: input.config_sites.clone(),
-                    });
-                }
-                let producer = &self.members[input.producer];
-                Some(View {
-                    component: producer.id.as_ref()?.to_string(),
-                    port: Some(input.from_port.to_string()),
-                    stream: producer.streams.get(&input.from_port)?.to_string(),
-                    label: input.label.clone(),
-                    config: input.config.clone(),
-                    config_sites: input.config_sites.clone(),
-                })
-            })
-            .collect()
-    }
-
-    /// Final settings: derived settings from the resolved graph; then each
-    /// application reaction's input schema.
+    /// Checks the settings with the values of the environment, and records where each
+    /// reference in them lands.
     pub(super) fn settle(&mut self) {
         let declarations = self.declarations();
         for index in 0..self.members.len() {
             let member = &self.members[index];
-            if !member.valid || member.application || member.kept {
+            if !member.valid || member.kept || member.specification.is_none() {
                 continue;
             }
-            let Some(first) = member.specification.clone() else {
-                continue;
-            };
-            let (config, issues, mut sites) = self.convert_config(index);
-            let mut failed = false;
-            for issue in issues {
-                if !self.issues.contains(&issue) {
-                    self.issues.push(issue);
-                    failed = true;
-                }
-            }
-            if failed {
-                continue;
-            }
-            let mut configuration = config;
-            configuration.extend(self.derived_values(index, true));
-            let unresolved = configuration.clone();
-            if let Some((field, _)) = self.members[index]
-                .derived
-                .iter()
-                .find(|(_, setting)| **setting == DerivedSetting::Inputs)
-            {
-                for (item, view) in self.resolved_views(index).into_iter().enumerate() {
-                    for site in view.config_sites {
-                        sites.push(values::ConfigSite {
-                            pointer: format!("/{}/{item}{}", escape(field), site.pointer),
-                            ..site
-                        });
-                    }
-                }
-            }
-            let Some(specification) = self.specify(index, configuration) else {
-                self.members[index].valid = false;
-                continue;
-            };
-            if !self.environment_accepted(index, &unresolved) {
+            let (configuration, _, sites) = self.convert_config(index);
+            if !self.environment_accepted(index, &configuration) {
                 self.members[index].valid = false;
                 continue;
             }
@@ -687,160 +625,51 @@ impl Compiler<'_, '_> {
                     );
                 }
             }
-            let location = self.members[index].location.key("config");
-            if specification.descriptor.ports() != first.descriptor.ports() {
-                self.issue(
-                    &location,
-                    "the component's ports changed when DrasiLib added its derived settings; a plugin's ports cannot depend on a derived setting",
-                );
-                continue;
-            }
-            if let Some(factory) = &self.members[index].factory {
-                if let Err(error) = factory.descriptor().configuration.validate_values(
+            let member = &self.members[index];
+            let location = member.location.key("config");
+            if let (Some(component_type), Some(specification)) =
+                (&member.component_type, &member.specification)
+            {
+                if let Err(error) = component_type.descriptor().configuration.validate_values(
                     &specification.configuration,
                     &declarations,
                     &BTreeMap::new(),
                 ) {
                     let message = error.to_string();
-                    let authored = self.members[index].entry.config.clone().unwrap_or_default();
+                    let authored = member.entry.config.clone().unwrap_or_default();
                     let at = setting_location(&location, &authored, &message);
                     self.issue(&at, message);
-                    continue;
-                }
-                let labels: Vec<String> = self
-                    .resolved_views(index)
-                    .into_iter()
-                    .map(|view| view.label)
-                    .collect();
-                let mut unselected = Vec::new();
-                let authored = self.members[index].entry.config.clone().unwrap_or_default();
-                for (field, schema) in &factory.descriptor().configuration.fields {
-                    if let (Some(constraint), Some(value)) =
-                        (&schema.constraint, authored.get(field.as_ref()))
-                    {
-                        label_keys(
-                            constraint.schema(),
-                            value,
-                            &location.key(field),
-                            &labels,
-                            &mut unselected,
-                        );
-                    }
-                }
-                if !unselected.is_empty() {
-                    for (at, key) in unselected {
-                        self.issue(
-                            &at,
-                            format!(
-                                "`{key}` selects no input of `{}`: a key is an input's label or the last dotted segment of one (labels: {})",
-                                self.members[index].name,
-                                labels.join(", ")
-                            ),
-                        );
-                    }
-                    continue;
                 }
             }
-            self.members[index].specification = Some(specification);
         }
-        for index in 0..self.members.len() {
-            let member = &self.members[index];
-            if !member.valid
-                || member.kept
-                || !member.application
-                || !matches!(
-                    member.section,
-                    super::RoleSection::Reactions | super::RoleSection::ContinuousModels
-                )
-            {
-                continue;
-            }
-            let schemas: Vec<_> = member
-                .inputs
-                .iter()
-                .filter_map(|input| {
-                    self.members[input.producer]
-                        .ports()
-                        .iter()
-                        .find(|port| {
-                            port.id() == &input.from_port
-                                && port.direction() == g::PortDirection::Output
-                        })
-                        .map(|port| port.schema().clone())
-                })
-                .collect();
-            let Some(schema) = schemas.first().cloned() else {
-                continue;
-            };
-            if schemas.iter().any(|other| *other != schema) {
-                let location = member.location.key("inputs");
-                self.issue(
-                    &location,
-                    "an application component has one input port, so its inputs must carry one record schema",
-                );
-                continue;
-            }
-            let Some(id) = member.id.clone() else {
-                continue;
-            };
-            let ports = member
-                .ports()
-                .iter()
-                .map(|port| match (port.direction(), port.kind()) {
-                    // An application component's one bootstrap input is the
-                    // snapshot input of its one data input.
-                    (g::PortDirection::Input, g::PortKind::Bootstrap) => {
-                        Ok(g::PortDescriptor::bootstrap(
-                            port.id().clone(),
-                            g::PortDirection::Input,
-                            schema.clone(),
-                            g::PipeRequirements::default(),
-                        )
-                        .for_data_port(g::PortId::try_new("in")?))
-                    }
-                    (g::PortDirection::Input, _) => Ok(g::PortDescriptor::new(
-                        port.id().clone(),
-                        g::PortDirection::Input,
-                        schema.clone(),
-                        g::PipeRequirements::default(),
-                    )),
-                    _ => Ok(port.clone()),
-                })
-                .collect::<anyhow::Result<Vec<_>>>();
-            if let Ok(descriptor) =
-                ports.and_then(|ports| Ok(g::ComponentDescriptor::try_new(id, ports)?))
-            {
-                self.members[index].descriptor = Some(descriptor);
-            }
-        }
-    }
-
-    /// A producer named `name` or `name.port`: a declared component `a.b`
-    /// wins over port `b` of `a`.
-    pub(super) fn producer_name<'t>(&self, text: &'t str) -> Option<(&'t str, Option<&'t str>)> {
-        if self.by_name.contains_key(text) {
-            return Some((text, None));
-        }
-        let (name, port) = text.rsplit_once('.')?;
-        self.by_name
-            .contains_key(name)
-            .then_some((name, Some(port)))
     }
 }
 
-fn endpoint(view: &View) -> [(&'static str, Value); 2] {
-    [
-        ("component", Value::String(view.component.clone())),
-        (
-            "port",
-            view.port.clone().map(Value::String).unwrap_or(Value::Null),
-        ),
-    ]
+/// What a component type refuses in the settings of the entry at `entry`: each problem of a
+/// refusal that names several, whose places are in the entry, else its one message at
+/// the setting that the message names.
+pub(super) fn refusals(
+    entry: &Location,
+    authored: &super::super::PluginConfig,
+    error: &anyhow::Error,
+) -> Vec<(Location, String)> {
+    if let Some(refusal) = error.downcast_ref::<DefinitionError>() {
+        let issues = refusal.issues.iter();
+        return issues
+            .map(|issue| (entry.key(&issue.location), issue.message.clone()))
+            .collect();
+    }
+    let message = format!(
+        "{chain_error}",
+        chain_error = drasi_contracts::ErrorChain(error)
+    );
+    let at = setting_location(&entry.key("config"), authored, &message);
+    vec![(at, message)]
 }
 
 /// The place of the setting a plugin's message names ("configuration field
 /// X"), when the author wrote it; otherwise the `config` block.
-pub(super) fn setting_location(
+fn setting_location(
     config: &Location,
     authored: &super::super::PluginConfig,
     message: &str,
@@ -872,57 +701,9 @@ pub(super) fn json_type(value_type: g::ConfigurationType) -> Option<&'static str
     match value_type {
         g::ConfigurationType::Boolean => Some("boolean"),
         g::ConfigurationType::Integer => Some("integer"),
-        g::ConfigurationType::String
-        | g::ConfigurationType::ComponentId
-        | g::ConfigurationType::ComponentName => Some("string"),
+        g::ConfigurationType::String => Some("string"),
         g::ConfigurationType::Object => Some("object"),
         g::ConfigurationType::Array => Some("array"),
         g::ConfigurationType::Json => None,
-    }
-}
-
-/// The keys of each object `schema` marks [`KEYS_KEYWORD`] in `value` that
-/// select no input: a key selects an input whose label is the key or ends in
-/// `.` and the key (4.3).
-fn label_keys(
-    schema: &serde_json::Map<String, Value>,
-    value: &Value,
-    at: &Location,
-    labels: &[String],
-    unselected: &mut Vec<(Location, String)>,
-) {
-    let Some(object) = value.as_object() else {
-        return;
-    };
-    if schema.get(KEYS_KEYWORD).and_then(Value::as_str)
-        == Some(DerivedSetting::InputLabels.as_str())
-    {
-        for key in object.keys() {
-            let selects = labels.iter().any(|label| {
-                label == key
-                    || label
-                        .rsplit_once('.')
-                        .is_some_and(|(_, segment)| segment == key)
-            });
-            if !selects {
-                unselected.push((at.key(key), key.clone()));
-            }
-        }
-    }
-    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
-        for (name, property) in properties {
-            if let (Some(property), Some(member)) = (property.as_object(), object.get(name)) {
-                label_keys(property, member, &at.key(name), labels, unselected);
-            }
-        }
-    }
-    for schema in schema
-        .get("allOf")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-    {
-        label_keys(schema, value, at, labels, unselected);
     }
 }

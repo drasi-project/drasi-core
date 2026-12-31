@@ -12,4 +12,3 @@ mod deferred_dependencies;
 mod deployment;
 mod reconciliation;
 mod resource_dependencies;
-mod resource_observation;

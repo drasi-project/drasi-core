@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Graph wiring: ports, port formats and connections, pipe admission, source and
+//! Graph wiring: ports, port formats and connections, admission, source and
 //! query exchange data, producer identity, input positions and scheduling.
 
 pub(crate) mod admission;

@@ -194,8 +194,8 @@ ARROWS = [
     ([("Creating", "Blocked")], "built, dependency missing", "M300,227 L300,147", (292, 190, "end")),
     ([("Creating", "CreationFailed")], "creation fails", "M314,273 L314,360", (322, 322, "start")),
     ([("CreationFailed", "Creating")], "create again", "M286,360 L286,273", (278, 322, "end")),
-    ([("Creating", "Stopped")], "built, can start", "M368,250 L550,250", (459, 242, "middle")),
-    ([("Blocked", "Stopped")], "dependency met", "M368,134 L560,226", (478, 213, "end")),
+    ([("Creating", "Stopped")], "built, can start", "M368,250 L550,250", (486, 243, "middle")),
+    ([("Blocked", "Stopped")], "dependency met", "M368,134 L560,226", (419, 222, "start")),
     ([("Stopped", "Blocked")], "dependency lost", "M575,227 C575,140 470,110 372,110", (505, 112, "start")),
     ([("Stopped", "Starting")], "start", "M688,250 L1020,250", (905, 242, "middle")),
     ([("Starting", "Running")], "ready", "M1142,227 L1350,128", (1235, 168, "end")),
@@ -215,13 +215,15 @@ ARROWS = [
      "M790,377 L790,125 C790,62 600,68 480,68 C400,68 352,74 345,97", (610, 60, "middle")),
     ([("Stopping", "Failed")], "stopped after a failure", "M760,423 L728,520", (752, 476, "start")),
     ([("Failed", "Starting")], "start again", "M768,553 C930,602 1045,520 1045,279", (880, 598, "middle")),
-    ([("Failed", "Stopped")], "stop request", "M665,522 L628,274", (649, 470, "end")),
+    ([("Failed", "Stopped")], "stop request", "M665,522 L628,274", (641, 422, "end")),
     ([("Failed", "Blocked")], "stop request, dependency missing",
      "M768,535 C900,535 972,520 972,450 L972,110 C972,30 700,36 480,36 C380,36 322,50 318,97",
      (610, 28, "middle")),
     ([(state, "Disposing") for state in ("Pending", "CreationFailed", "Blocked")], "dispose", "M380,430 L425,520",
      (394, 482, "end")),
     ([("Stopped", "Disposing")], "dispose", "M592,273 L492,520", (577, 330, "start")),
+    ([("Stopped", "Failed")], "fails at rest", "M642,273 L684,522", (665, 366, "start")),
+    ([("Blocked", "Failed")], "fails at rest", "M352,145 L640,522", (459, 273, "start")),
     ([("Failed", "Disposing")], "dispose", "M632,538 L530,538", (581, 530, "middle")),
     ([("Disposing", NOT_IN_GRAPH)], "removed", "M460,568 L460,647", (468, 612, "start")),
     ([("Disposing", "Pending")], "replaced or shut down", "M392,548 C230,548 104,470 102,275", (176, 514, "end")),
@@ -245,6 +247,8 @@ STATE_NOTES_LEFT = [
     "It did not fail (P5).",
     "A failure of a started component stops it at once, without a drain. It is then Failed (P3). The graph "
     "fails a reader that has lost its place at a full buffer in the same way (G9).",
+    "fails at rest: the object of a Stopped or Blocked component refuses a new setting, or its damaged object "
+    "comes back when a change is put back. No hook runs (P3).",
     "Failed, then stop request: no hook runs. The failure leaves the record, and the graph no longer starts "
     "the component by itself. The component is Blocked if a dependency is missing.",
 ]
@@ -269,7 +273,7 @@ LEGEND = [
     ("rest", "Built and able to start, not started"),
     ("started", "Started: Starting, Running, Quiescing or Quiesced"),
     ("hook", "The stop hook or the dispose hook is running"),
-    ("failed", "Failed: stopped after a failure"),
+    ("failed", "Failed: stopped after a failure, or failed at rest"),
 ]
 
 

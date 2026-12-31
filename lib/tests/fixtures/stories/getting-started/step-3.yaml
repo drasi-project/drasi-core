@@ -1,0 +1,26 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Getting Started, step 3: a table of messages, a query over it, and a log.
+version: 1
+
+sources:
+  my-postgres:
+    kind: test.source/scripted
+
+continuousModels:
+  all-messages:
+    kind: drasi.continuous-model/query
+    inputs: [my-postgres]
+    config:
+      language: gql
+      query: |
+        MATCH (m:Message)
+        RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+      result: { label: Message }
+
+reactions:
+  log-reaction:
+    kind: test.reaction/scripted
+    inputs: [all-messages]
+    bootstrap: none

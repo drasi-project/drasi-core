@@ -69,7 +69,7 @@ impl Drop for Open {
 
 /// Every key of the database that matches `pattern`. A key that is not
 /// UTF-8 was not written by this crate and is skipped.
-async fn scan(
+pub(crate) async fn scan(
     connection: &MultiplexedConnection,
     pattern: &str,
 ) -> Result<Vec<String>, IndexError> {

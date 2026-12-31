@@ -69,13 +69,6 @@ pub enum ContractError {
     },
     #[error("a {output:?} output port cannot connect to a {input:?} input port")]
     PortKindMismatch { output: PortKind, input: PortKind },
-    #[error("pipe does not support required capability {capability:?}")]
-    UnsupportedCapability { capability: PipeCapability },
-    #[error("capability {capability:?} requires {requires:?}")]
-    InvalidCapabilities {
-        capability: PipeCapability,
-        requires: PipeCapability,
-    },
     #[error("reaction completion {actual:?} cannot satisfy {required:?}")]
     InsufficientReactionCompletion {
         actual: ReactionCompletion,

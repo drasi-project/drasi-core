@@ -113,5 +113,53 @@
   "property": "noWorkIsDoneAfterAnError",
   "lost": true,
   "note": "a start request of the user does not end the error"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canBegin(",
+  "replace": "      F::canBegin(",
+  "instance": "graph_flow_empty_readers",
+  "property": "oneChangeDisturbsOnlyWhatReadsIt",
+  "note": "a component takes its place on a sender that has no object, and the first object of the sender restarts both of its readers"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canBegin(",
+  "replace": "      F::canBegin(",
+  "instance": "graph_flow_empty_readers",
+  "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+  "note": "a component takes its place on a sender that has no object"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canBegin(",
+  "replace": "      F::canBegin(",
+  "instance": "graph_flow_empty_readers",
+  "property": "theFirstObjectOfASenderRestartsNoReader",
+  "note": "a reader has a place to lose at the first object of its sender"
+ },
+ {
+  "rule": "G10",
+  "find": "      not(waitsForAnObject(c)), F::canFinishLoad(",
+  "replace": "      F::canFinishLoad(",
+  "instance": "graph_flow_chain",
+  "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+  "note": "a component with the data of its provider takes its place on a sender that has no object"
+ },
+ {
+  "rule": "G10",
+  "find": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()",
+  "replace": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) == F::sendersOf(c)",
+  "instance": "graph_flow_empty_join",
+  "property": "aPlaceIsTakenOnlyWhenEachSenderHasAnObject",
+  "note": "`joined` takes its place when one of its two senders has an object"
+ },
+ {
+  "rule": "G10",
+  "find": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()",
+  "replace": "def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and F::sendersOf(c) != Set()",
+  "instance": "graph_flow_empty_readers",
+  "property": "theFlowNeverStopsByItself",
+  "note": "the wait for the object of a sender never ends"
  }
 ]

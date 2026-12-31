@@ -19,3 +19,12 @@ pub fn min_query() -> &'static str {
     min(t.Value) as min_value
     "
 }
+
+pub fn min_and_max_query() -> &'static str {
+    "
+  MATCH (t:Thing)
+  RETURN
+    min(t.Value) as min_value,
+    max(t.Value) as max_value
+    "
+}

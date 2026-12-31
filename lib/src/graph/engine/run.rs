@@ -62,7 +62,7 @@ impl Future for GraphRun<'_> {
                 controller::mark_cleanup_required(&self.observed);
                 self.control
                     .telemetry
-                    .publish_components(&self.observed.borrow(), None);
+                    .publish_components(&self.observed.borrow());
                 self.inspector.publish(
                     self.control.desired_snapshot(),
                     self.observed.borrow().clone(),
@@ -143,7 +143,7 @@ impl Drop for GraphRun<'_> {
             controller::mark_cleanup_required(&self.observed);
             self.control
                 .telemetry
-                .publish_components(&self.observed.borrow(), None);
+                .publish_components(&self.observed.borrow());
             self.inspector.publish(
                 self.control.desired_snapshot(),
                 self.observed.borrow().clone(),

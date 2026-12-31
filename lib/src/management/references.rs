@@ -11,22 +11,13 @@
 //! desired state holds the value it last resolved to, and [`resolve`] fills
 //! each site again with the values of this run.
 
-use std::{
-    collections::BTreeMap,
-    num::{NonZeroU64, NonZeroUsize},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
-use drasi_contracts::definition::{self as d, ParameterDefinition, REFERENCE_WORDS};
-use drasi_contracts::resources::{QosRecovery, QosRetention};
-use drasi_core_types::interface::FailureMode;
+use drasi_contracts::definition::{ParameterDefinition, REFERENCE_WORDS};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{
-    ConnectionSetting, DesiredInstance, ReferenceAddress, ReferenceSite, ResourceOrigin,
-    ResourceSetting,
-};
+use super::{DesiredInstance, ReferenceAddress, ReferenceSite, ResourceOrigin};
 use crate::definition::{DefinitionError, DefinitionIssue};
 use crate::graph::{self as g, ConfigurationValue};
 
@@ -180,31 +171,6 @@ pub(crate) fn evaluate(expression: &str, run: &Run<'_>) -> Result<Value, String>
         }
     }
     Ok(Value::String(text))
-}
-
-/// `text` with its parameter references filled and everything else as
-/// written, for a nested value whose other references the component that
-/// reads it resolves.
-pub(crate) fn fill_parameters(text: &str, run: &Run<'_>) -> Result<Value, String> {
-    let pieces = scan(text)?;
-    if let [Piece::Reference {
-        word: "param:",
-        body,
-    }] = pieces.as_slice()
-    {
-        return run.parameter(body);
-    }
-    let mut filled = String::new();
-    for piece in &pieces {
-        match piece {
-            Piece::Reference {
-                word: "param:",
-                body,
-            } => filled.push_str(&as_text(run.parameter(body)?, body)?),
-            other => filled.push_str(&other.written()),
-        }
-    }
-    Ok(Value::String(filled))
 }
 
 /// `expression` with the references `selected` picks replaced by their
@@ -366,84 +332,6 @@ pub(crate) fn coerce(value: Value, json_type: Option<&str>) -> Value {
     parsed.unwrap_or(value)
 }
 
-/// A count or capacity: at least 1.
-pub(crate) fn positive(value: &Value) -> Result<NonZeroUsize, String> {
-    let count: u64 = convert(value)?;
-    usize::try_from(count)
-        .ok()
-        .and_then(NonZeroUsize::new)
-        .ok_or_else(|| format!("resolves to {count}; it is at least 1"))
-}
-
-pub(crate) fn failure_mode(scope: d::FailureScope) -> FailureMode {
-    match scope {
-        d::FailureScope::ProcessRestart => FailureMode::ProcessRestart,
-    }
-}
-
-pub(crate) fn qos_retention(retention: d::Retention) -> QosRetention {
-    match retention {
-        d::Retention::Backpressure => QosRetention::Backpressure,
-        d::Retention::PruneOldest => QosRetention::PruneOldest,
-    }
-}
-
-pub(crate) fn retention_policy(retention: d::Retention) -> g::RetentionPolicy {
-    match retention {
-        d::Retention::Backpressure => g::RetentionPolicy::Backpressure,
-        d::Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
-    }
-}
-
-pub(crate) fn gap_policy(policy: d::GapPolicy) -> g::ReplayGapPolicy {
-    match policy {
-        d::GapPolicy::Strict => g::ReplayGapPolicy::Strict,
-        d::GapPolicy::SkipWithNotification => g::ReplayGapPolicy::SkipWithNotification,
-    }
-}
-
-pub(crate) fn lag_policy(policy: d::LagPolicy) -> g::BroadcastLagPolicy {
-    match policy {
-        d::LagPolicy::Report => g::BroadcastLagPolicy::Report,
-        d::LagPolicy::SkipWithNotification => g::BroadcastLagPolicy::SkipWithNotification,
-    }
-}
-
-pub(crate) fn subscription_start(start: &d::SubscriptionStart) -> g::SubscriptionStart {
-    match start {
-        d::SubscriptionStart::Named(d::SubscriptionStartName::Earliest) => {
-            g::SubscriptionStart::Earliest
-        }
-        d::SubscriptionStart::Named(d::SubscriptionStartName::Latest) => {
-            g::SubscriptionStart::Latest
-        }
-        d::SubscriptionStart::After(after) => g::SubscriptionStart::After(after.after),
-    }
-}
-
-pub(crate) fn activation(activation: d::Activation) -> g::ActivationCoupling {
-    match activation {
-        d::Activation::Independent => g::ActivationCoupling::Independent,
-        d::Activation::RequiresRunning => g::ActivationCoupling::RequiresRunning,
-    }
-}
-
-/// The stored state transfer, once a temporary file's limit is resolved; the
-/// limit is at least 1.
-pub(crate) fn state_transfer(transfer: &d::StateTransfer) -> Result<g::StateTransfer, String> {
-    match transfer {
-        d::StateTransfer::Named(d::StateTransferName::Stream) => Ok(g::StateTransfer::Stream),
-        d::StateTransfer::TemporaryFile(file) => file
-            .temporary_file
-            .max_file_bytes
-            .value()
-            .copied()
-            .and_then(NonZeroU64::new)
-            .map(|max_file_bytes| g::StateTransfer::TemporaryFile { max_file_bytes })
-            .ok_or_else(|| "maxFileBytes is at least 1".to_owned()),
-    }
-}
-
 /// A stored desired state with every reference site filled with the values
 /// of one run.
 pub(crate) struct Resolution {
@@ -460,8 +348,7 @@ pub(crate) struct Resolution {
 /// an unset environment variable without a default, an undeclared parameter
 /// or one without a value, a value the setting does not take, and two
 /// references that fill one setting with different values. The authored
-/// `instance`, `defaults` and component settings the record keeps as written
-/// are checked the same way.
+/// `instance`, which the state keeps as written, is checked the same way.
 pub(crate) fn resolve(
     stored: &DesiredInstance,
     parameters: &BTreeMap<String, Value>,
@@ -514,27 +401,6 @@ pub(crate) fn resolve(
     }
 }
 
-/// `stored` with each reference site filled with the values of this run,
-/// where it resolves; a site that does not resolve keeps the value it last
-/// resolved to. Unlike [`resolve`] it checks nothing: it puts two desired
-/// states on the values of one run before they are compared.
-pub(crate) fn refresh(
-    stored: &DesiredInstance,
-    parameters: &BTreeMap<String, Value>,
-) -> DesiredInstance {
-    let run = Run {
-        declarations: &stored.parameters,
-        parameters,
-    };
-    let mut desired = stored.clone();
-    for site in &stored.configuration.references {
-        if let Ok(value) = evaluate(&site.expression, &run) {
-            apply(&mut desired, &site.address, &value).ok();
-        }
-    }
-    desired
-}
-
 /// Refuses a site that names an undeclared parameter or a provider the
 /// desired state does not declare.
 pub(crate) fn validate(desired: &DesiredInstance) -> anyhow::Result<()> {
@@ -579,23 +445,6 @@ fn apply(
     value: &Value,
 ) -> Result<bool, String> {
     match address {
-        ReferenceAddress::Connection { edge, setting } => {
-            let relationship = desired
-                .topology
-                .relationships
-                .iter_mut()
-                .find(|relationship| &relationship.definition == edge)
-                .ok_or("the connection is not in the desired state")?;
-            connection(*setting, relationship, value)
-        }
-        ReferenceAddress::Resource { resource, setting } => {
-            let entry = desired
-                .topology
-                .resource_configurations
-                .get_mut(resource)
-                .ok_or_else(|| format!("resource {resource} has no entry"))?;
-            resource_entry(*setting, entry, value)
-        }
         ReferenceAddress::Configuration {
             component,
             pointer,
@@ -611,7 +460,9 @@ fn apply(
                     g::ComponentConstruction::Factory(specification) => Some(specification),
                     g::ComponentConstruction::External { .. } => None,
                 })
-                .ok_or_else(|| format!("component {component} has no factory configuration"))?;
+                .ok_or_else(|| {
+                    format!("component {component} has no settings of a component type")
+                })?;
             place(&mut specification.configuration, pointer, value)
         }
         ReferenceAddress::Provider {
@@ -682,152 +533,6 @@ fn set<T: PartialEq>(slot: &mut T, value: T) -> Result<bool, String> {
     let changed = *slot != value;
     *slot = value;
     Ok(changed)
-}
-
-fn connection(
-    setting: ConnectionSetting,
-    relationship: &mut g::DesiredRelationship,
-    value: &Value,
-) -> Result<bool, String> {
-    use g::DesiredPipe as P;
-    use ConnectionSetting as S;
-    let none = |what: &str| Err(format!("the connection's pipe has no {what}"));
-    let policy = &mut relationship.policy;
-    match setting {
-        S::Capacity => {
-            let capacity = positive(value)?;
-            match &mut relationship.pipe {
-                P::Bounded { capacity: slot } | P::Broadcast { capacity: slot, .. } => {
-                    set(slot, capacity.get())
-                }
-                P::ByteBounded(config) => set(&mut config.capacity, capacity.get()),
-                P::Retained(config) => set(&mut config.capacity, capacity),
-                P::Qos(config) => set(&mut config.definition.capacity, capacity),
-                _ => none("capacity"),
-            }
-        }
-        S::MaxBytes => match &mut relationship.pipe {
-            P::ByteBounded(config) => set(&mut config.max_bytes, positive(value)?.get()),
-            _ => none("size limit"),
-        },
-        S::LagPolicy => match &mut relationship.pipe {
-            P::Broadcast { lag_policy, .. } => set(lag_policy, self::lag_policy(convert(value)?)),
-            _ => none("lag policy"),
-        },
-        S::Retention => {
-            let retention = retention_policy(convert(value)?);
-            match &mut relationship.pipe {
-                P::Retained(config) => set(&mut config.retention, retention),
-                P::Qos(config) => set(&mut config.definition.retention, retention),
-                _ => none("retention"),
-            }
-        }
-        S::GapPolicy => {
-            let policy = gap_policy(convert(value)?);
-            match &mut relationship.pipe {
-                P::Retained(config) => set(&mut config.gap_policy, policy),
-                P::Qos(config) => set(&mut config.gap_policy, policy),
-                _ => none("gap policy"),
-            }
-        }
-        S::Subscriber => match &mut relationship.pipe {
-            P::Qos(config) => set(&mut config.subscriber, text(value.clone())?),
-            _ => none("subscriber"),
-        },
-        S::Start => match &mut relationship.pipe {
-            P::Qos(config) => set(&mut config.start, subscription_start(&convert(value)?)),
-            _ => none("subscription start"),
-        },
-        S::MaxFileBytes => match &mut policy.state_transfer {
-            g::StateTransfer::TemporaryFile { max_file_bytes } => {
-                let bytes: u64 = convert(value)?;
-                let bytes = NonZeroU64::new(bytes)
-                    .ok_or_else(|| format!("resolves to {bytes}; it is at least 1"))?;
-                set(max_file_bytes, bytes)
-            }
-            g::StateTransfer::Stream => Err("the connection has no temporary file".into()),
-        },
-        S::BootstrapWindowEnvelopes => {
-            set(&mut policy.bootstrap_window.max_envelopes, positive(value)?)
-        }
-        S::BootstrapWindowBytes => set(&mut policy.bootstrap_window.max_bytes, positive(value)?),
-        S::RequiredForCreation => set(&mut policy.required_for_creation, convert(value)?),
-        S::RequiredForBinding => set(&mut policy.required_for_binding, convert(value)?),
-        S::DynamicallyReplaceable => set(&mut policy.dynamically_replaceable, convert(value)?),
-        S::RebindOnSubscriberReplace => {
-            set(&mut policy.rebind_on_subscriber_replace, convert(value)?)
-        }
-        S::Activation => set(&mut policy.activation, activation(convert(value)?)),
-        S::PropagateFailure => set(&mut policy.propagate_failure, convert(value)?),
-        S::FenceProducerOnFailure => set(&mut policy.fence_producer_on_failure, convert(value)?),
-        S::OrphanPermitted => set(&mut policy.orphan_permitted, convert(value)?),
-    }
-}
-
-fn resource_entry(
-    setting: ResourceSetting,
-    entry: &mut g::ResourceEntry,
-    value: &Value,
-) -> Result<bool, String> {
-    use g::ResourceEntry as E;
-    use ResourceSetting as S;
-    match (setting, entry) {
-        (S::Capacity, E::Qos { channel, .. }) => set(&mut channel.capacity, positive(value)?),
-        (S::Capacity, E::RetainedHistory { capacity, .. }) => set(capacity, positive(value)?),
-        (S::Retention, E::Qos { channel, .. }) => {
-            set(&mut channel.retention, qos_retention(convert(value)?))
-        }
-        (S::Retention, E::RetainedHistory { retention, .. }) => {
-            set(retention, qos_retention(convert(value)?))
-        }
-        (S::MaxEntryBytes, E::Qos { channel, .. }) => {
-            set(&mut channel.max_entry_bytes, Some(positive(value)?))
-        }
-        (
-            S::ReceiptCapacity,
-            E::Qos {
-                recovery:
-                    Some(QosRecovery::Replay {
-                        receipt_capacity, ..
-                    }),
-                ..
-            },
-        ) => set(receipt_capacity, positive(value)?),
-        (
-            S::MaxProducers,
-            E::Qos {
-                recovery: Some(QosRecovery::Admission { max_producers, .. }),
-                ..
-            },
-        ) => set(max_producers, positive(value)?),
-        (
-            S::ReceiptsPerProducer,
-            E::Qos {
-                recovery:
-                    Some(QosRecovery::Admission {
-                        receipts_per_producer,
-                        ..
-                    }),
-                ..
-            },
-        ) => set(receipts_per_producer, positive(value)?),
-        (S::MaxStreams, E::DeliveryReaction(delivery)) => {
-            set(&mut delivery.max_streams, positive(value)?)
-        }
-        (S::ReceiptsPerStream, E::DeliveryReaction(delivery)) => {
-            set(&mut delivery.receipts_per_stream, positive(value)?)
-        }
-        (S::MaxReaders, E::OutputSnapshots(snapshots)) => {
-            set(&mut snapshots.max_readers, positive(value)?.get())
-        }
-        (S::TimeoutMs, E::OutputSnapshots(snapshots)) => {
-            set(&mut snapshots.timeout_ms, convert(value)?)
-        }
-        (setting, entry) => Err(format!(
-            "a `{}` resource entry has no {setting:?} setting",
-            entry.kind_name()
-        )),
-    }
 }
 
 /// Stores `value` at `pointer` in a configuration object.

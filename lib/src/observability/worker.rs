@@ -5,13 +5,7 @@ use super::{
     ComponentObservations, ExecutionContext, ExecutionScope, ObservedOperation, OperationFields,
     OperationObservation, TelemetryError,
 };
-use std::{
-    future::Future,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
-};
+use std::{future::Future, sync::Arc};
 use tokio::time::Instant;
 
 /// A host-local component binding, not a message's parent or a lifecycle span.
@@ -37,48 +31,12 @@ impl WorkerTelemetry {
 
     /// Begin actual effect work, separately from trace/checkpoint scope.
     pub fn reaction_work(&self) -> ReactionWork {
-        if self.owner.telemetry().handled_branch_tracker().is_none() {
-            return ReactionWork::new(self.owner.clone(), ObservedOperation::Reaction);
-        }
-        self.reaction_work_context(&ExecutionContext::current())
-    }
-
-    pub fn reaction_work_context(&self, context: &ExecutionContext) -> ReactionWork {
-        let mut work = ReactionWork::new(self.owner.clone(), ObservedOperation::Reaction);
-        work.timing = self.owner.handled_branch(context);
-        work.query = context
-            .handled_output()
-            .map(|output| output.query_id.clone());
-        work
+        ReactionWork::new(self.owner.clone(), ObservedOperation::Reaction)
     }
 
     /// Call after collecting a batch, immediately before its actual handling.
     pub fn reaction_batch_work(&self) -> ReactionWork {
         ReactionWork::new(self.owner.clone(), ObservedOperation::ReactionBatch)
-    }
-
-    /// Keep with the existing buffered items when one input spans several batches.
-    pub fn reaction_input(&self, query: &str, rows: usize) -> ReactionInput {
-        self.reaction_input_inner(query, rows, None)
-    }
-
-    fn reaction_input_inner(
-        &self,
-        query: &str,
-        rows: usize,
-        timing: Option<super::handled_branch::HandledBranchObservation>,
-    ) -> ReactionInput {
-        let subscription = self.owner.reaction_subscription(query);
-        if rows > 0 && subscription.is_none() && self.owner.configured() {
-            log::warn!("No configured reaction metric subscription for query '{query}'");
-        }
-        ReactionInput(subscription.filter(|_| rows > 0).map(|subscription| {
-            Arc::new(InputProgress {
-                subscription,
-                remaining: AtomicUsize::new(rows),
-                timing,
-            })
-        }))
     }
 
     pub async fn scope<T>(&self, future: impl Future<Output = T>) -> T {
@@ -99,7 +57,6 @@ impl WorkerTelemetry {
                         input_count: Some(1),
                         change_count: Some(change_count),
                         completion: Some("handled"),
-                        ..Default::default()
                     },
                 )
                 .map(WorkerObservation)
@@ -121,7 +78,6 @@ impl WorkerTelemetry {
                         input_count: Some(input_count),
                         change_count: Some(change_count),
                         completion: Some("handled"),
-                        ..Default::default()
                     },
                 )
                 .map(WorkerObservation)
@@ -156,8 +112,6 @@ pub struct ReactionWork {
     operation: ObservedOperation,
     started: Option<Instant>,
     finished: bool,
-    timing: Option<super::handled_branch::HandledBranchObservation>,
-    query: Option<Arc<str>>,
 }
 
 impl ReactionWork {
@@ -168,22 +122,6 @@ impl ReactionWork {
             operation,
             started,
             finished: false,
-            timing: None,
-            query: None,
-        }
-    }
-
-    /// Report positively completed rows and whole input envelopes, before checkpointing.
-    pub fn handled(&self, query: &str, rows: usize, inputs: usize) {
-        if let Some(subscription) = self.owner.reaction_subscription(query) {
-            subscription.handled(rows, inputs);
-        } else if self.owner.configured() {
-            log::warn!("No configured reaction metric subscription for query '{query}'");
-        }
-        if inputs == 1 && self.query.as_deref() == Some(query) {
-            if let Some(timing) = &self.timing {
-                timing.finish(None);
-            }
         }
     }
 
@@ -200,62 +138,6 @@ impl Drop for ReactionWork {
     fn drop(&mut self) {
         if !self.finished {
             self.owner.finish_work(self.operation, self.started, 2);
-        }
-    }
-}
-
-#[derive(Debug)]
-struct InputProgress {
-    subscription: Arc<super::ReactionSubscriptionMetrics>,
-    remaining: AtomicUsize,
-    timing: Option<super::handled_branch::HandledBranchObservation>,
-}
-
-/// Transient completion accounting, bounded by the worker's existing queue/batch.
-#[derive(Clone, Debug, Default)]
-pub struct ReactionInput(Option<Arc<InputProgress>>);
-
-impl ReactionInput {
-    /// Complete the original envelope after positively handling every required
-    /// row. Does not change existing counters; report those through ReactionWork.
-    pub fn completed(&self) {
-        if let Some(timing) = self.0.as_ref().and_then(|input| input.timing.as_ref()) {
-            timing.finish(None);
-        }
-    }
-
-    /// Report stable ordinals in the original non-Noop row set. Existing work
-    /// counters retain their attempt semantics; latency completion is idempotent.
-    pub fn handled_rows(&self, ordinals: &[usize]) {
-        self.handled(ordinals.len());
-        self.handled_timing_rows(ordinals);
-    }
-
-    /// For adapters whose existing work-counter unit differs from original rows.
-    pub fn handled_timing_rows(&self, ordinals: &[usize]) {
-        if let Some(timing) = self.0.as_ref().and_then(|input| input.timing.as_ref()) {
-            timing.finish(Some(ordinals));
-        }
-    }
-
-    pub fn handled(&self, rows: usize) {
-        let Some(input) = &self.0 else {
-            return;
-        };
-        if rows == 0 {
-            return;
-        }
-        match input
-            .remaining
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
-                remaining.checked_sub(rows)
-            }) {
-            Ok(remaining) => input
-                .subscription
-                .handled(rows, usize::from(remaining == rows)),
-            Err(_) => {
-                log::error!("Reaction metric completion exceeded the input's row count")
-            }
         }
     }
 }
