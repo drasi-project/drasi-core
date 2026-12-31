@@ -1827,7 +1827,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         desired(&[("a", 1, false), ("b", 2, false)]),
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let handle = core.graph_control()?;
     let before = handle.observed();
     assert_eq!(count.load(Ordering::SeqCst), 2);
@@ -1839,7 +1839,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
     )
     .await?;
     assert_eq!(first, repeated);
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(count.load(Ordering::SeqCst), 2);
     let second = lib_integration_tests::apply_desired(
         &core,
@@ -1848,7 +1848,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         desired(&[("a", 1, false), ("c", 3, false)]),
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(count.load(Ordering::SeqCst), 3);
     assert_eq!(
         handle.observed().components[&component_id(1)].generation,
@@ -1888,7 +1888,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         DesiredInstance::default(),
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let remaining = core.graph_control()?.desired_snapshot();
     assert!(remaining.nodes.is_empty());
     core.shutdown().await.result?;
@@ -1947,7 +1947,7 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
         desired(&[("good", 5, false), ("bad", 6, false)]),
     )
     .await?;
-    assert!(restored.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&restored).await?);
     restored
         .apply_snapshot("before")
         .expected_revision(2)
@@ -2169,7 +2169,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             .build()
             .await?;
         assert!(
-            recovered.reconcile_desired_state().await?.converged(),
+            lib_integration_tests::reconciled(&recovered).await?,
             "{unavailable}"
         );
         assert_eq!(created.load(Ordering::Acquire), 1);
@@ -2249,7 +2249,7 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
     release.notify_one();
     let released = tokio::time::timeout(Duration::from_secs(5), async {
         held.wait_created().await?;
-        assert!(restored.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&restored).await?);
         assert_eq!(created.load(Ordering::Acquire), 1);
         assert!(matches!(
             store
@@ -2278,7 +2278,7 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
     assert_eq!(released.receipt("original").await?.unwrap().revision, 1);
     released.close().await?;
     let reopened = open(store, "restore", created.clone()).await?;
-    assert!(reopened.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&reopened).await?);
     assert_eq!(created.load(Ordering::Acquire), 2);
     reopened.shutdown().await.result?;
     Ok(())
@@ -2395,7 +2395,7 @@ async fn instance_start_joins_managed_activation() -> Result<()> {
         .await?;
     lib_integration_tests::apply_desired(&core, 0, "create", desired(&[("held", 11, false)]))
         .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let control = core.graph_control()?;
     let revision = control.desired_snapshot().revision;
     let activation = tokio::spawn(async move {
@@ -2698,7 +2698,7 @@ mod close_cancellation {
                 desired(&[("unrelated", 15, false)]),
             )
             .await?;
-            assert!(sibling.reconcile_desired_state().await?.converged());
+            assert!(lib_integration_tests::reconciled(&sibling).await?);
             assert_eq!(created.load(Ordering::SeqCst), 1);
             sibling.shutdown().await.result?;
 
@@ -3127,7 +3127,7 @@ async fn inconsistent_store_receipts_do_not_report_acceptance_or_start_construct
         assert_eq!(receipt.request_id, "requested");
         assert_eq!(receipt.revision, 1);
         assert!(receipt.durable);
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&core).await?);
         assert_eq!(core.configuration()?.revision, 1);
         assert_eq!(count.load(Ordering::SeqCst), 1);
         core.shutdown().await.result?;
@@ -3158,7 +3158,7 @@ async fn regressed_changed_and_invalid_store_reads_cannot_replace_confirmed_stat
             .await?;
         lib_integration_tests::apply_desired(&core, 0, "initial", desired(&[("saved", 16, false)]))
             .await?;
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&core).await?);
         let confirmed = core.configuration()?;
         fault.store(fault_value, Ordering::SeqCst);
         let error = core.reconcile_desired_state().await.unwrap_err();
@@ -3168,7 +3168,7 @@ async fn regressed_changed_and_invalid_store_reads_cannot_replace_confirmed_stat
         core.save_snapshot("authoritative").await?;
         assert_eq!(core.snapshot("authoritative").await?, confirmed);
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&core).await?);
         assert_eq!(core.configuration()?, confirmed);
         assert_eq!(count.load(Ordering::SeqCst), 1);
         core.shutdown().await.result?;
@@ -3233,7 +3233,7 @@ async fn commit_failure_prevents_construction_and_lost_response_is_resolved_by_r
     .await?;
     assert_eq!(receipt.revision, 1);
     assert!(receipt.durable);
-    assert!(restored.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&restored).await?);
     assert_eq!(count.load(Ordering::SeqCst), 2);
     restored.shutdown().await.result?;
     Ok(())
@@ -3504,7 +3504,7 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     ));
     release.notify_one();
     tokio::time::timeout(Duration::from_secs(2), pending.wait_created()).await??;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(
         core.graph_control()?
             .component_handle_by_name(&component_name("pending"))?
@@ -3637,10 +3637,10 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
     spec.dependencies
         .insert(Arc::from("provider"), vec![resource.clone()]);
     lib_integration_tests::apply_desired(&core, 0, "one", first.clone()).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(created.load(Ordering::SeqCst), 1);
     lib_integration_tests::apply_desired(&core, 1, "same", first.clone()).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(created.load(Ordering::SeqCst), 1);
     fail.store(true, Ordering::SeqCst);
     first.topology.resource_configurations.insert(
@@ -3648,7 +3648,7 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
         ResourceEntry::custom("test.integration/provider", json!({"value":2}))?,
     );
     lib_integration_tests::apply_desired(&core, 1, "two", first).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(core.configuration()?.revision, 2);
     assert_eq!(created.load(Ordering::SeqCst), 2);
     assert_eq!(cleaned.load(Ordering::SeqCst), 1);
@@ -3717,7 +3717,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
     let accepted =
         lib_integration_tests::apply_desired(&core, before.revision, "managed", managed).await?;
     assert_eq!(accepted.revision, before.revision + 1);
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let removed = lib_integration_tests::apply_desired(
         &core,
         accepted.revision,
@@ -3726,7 +3726,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
     )
     .await?;
     assert_eq!(removed.revision, accepted.revision + 1);
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     assert_eq!(
         core.graph_control()?
             .component_handle_by_name(&component_name("fixture-service-1"))?

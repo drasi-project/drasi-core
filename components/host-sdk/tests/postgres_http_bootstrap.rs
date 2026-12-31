@@ -779,14 +779,17 @@ async fn composition(dynamic: bool) -> Result<()> {
             let pid = walsender()?;
             anyhow::ensure!(!pid.is_empty() && !pid.contains(','), "one streaming main slot: {pid}");
 
-            // Restart only the memory query: it takes both snapshots again.
+            // Restart only the memory query. It misses a change while it is
+            // stopped, so it takes both snapshots again; without one it would
+            // go on from its own rows. The running sibling shows the change
+            // was published.
             let handle = core.graph_control()?.component_handle_by_name(&ComponentName::try_new("joined")?)?;
             handle.stop().await?;
             database.sql("UPDATE stocks SET name='offline' WHERE id=1")?;
+            wait_rows(&core, "positions", json!([{"id": 1, "name": "offline"}])).await?;
             gate.add_permits(1);
             handle.start().await?;
             wait_rows(&core, "joined", json!([{"name": "offline", "price": 175.5}])).await?;
-            wait_rows(&core, "positions", json!([{"id": 1, "name": "offline"}])).await?;
             anyhow::ensure!(
                 snapshots.load(Ordering::SeqCst) == 2,
                 "price initialization was skipped or duplicated"

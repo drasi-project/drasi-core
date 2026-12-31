@@ -898,7 +898,7 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
         desired(directory.path(), "left", true)?,
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     resources.append("left", 1).await?;
     wait_delivery(&resources, &core, "left", 1).await?;
@@ -943,7 +943,7 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
         desired(directory.path(), "left", true)?,
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let queries = core
         .components(drasi_lib::status::ComponentFilter::role(
             drasi_lib::ComponentRole::ContinuousModel,
@@ -1004,7 +1004,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
         desired(directory.path(), "left", true)?,
     )
     .await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     resources.append("left", 1).await?;
     wait_delivery(&resources, &core, "left", 1).await?;
@@ -1070,7 +1070,7 @@ async fn factory_lifecycle_crash_worker() -> Result<()> {
     for (instance, core) in [("left", &core), ("right", &right)] {
         lib_integration_tests::apply_desired(core, 0, "initial", desired(&root, instance, true)?)
             .await?;
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(core).await?);
         core.start().await?;
     }
     for (instance, core) in [("left", &core), ("right", &right)] {
@@ -1145,7 +1145,7 @@ async fn process_restart_restores_bulk_factories_and_pending_input_without_resub
         );
         core.register_component_factory(Arc::new(ReactionFactory::new()?))
             .await?;
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(core).await?);
         core.start().await?;
     }
     wait_delivery(&resources, &core, "left", 2).await?;

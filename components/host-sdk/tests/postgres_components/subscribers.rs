@@ -2034,10 +2034,11 @@ async fn partial_feedback_and_a_reconnect_filter_queued_duplicates() -> Result<(
         let slot = main_slot(&database).await?;
         let before = graph.rows("b").await?;
         let delivered = graph.subscriber("b").delivered().len();
-        // Larger than maxTransactionChanges (16): its rows stream.
+        // Larger than maxTransactionChanges (16): its rows stream, each saved
+        // by itself, for long enough that `a` stops among them.
         write(
             &database,
-            "INSERT INTO person SELECT n, 'bulk-' || n FROM generate_series(1000, 5999) n",
+            "INSERT INTO person SELECT n, 'bulk-' || n FROM generate_series(1000, 2499) n",
         )
         .await?;
         wait("a partial position", || {

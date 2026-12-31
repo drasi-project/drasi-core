@@ -76,6 +76,15 @@ pub fn component_id(core: &DrasiLib, name: &str) -> anyhow::Result<drasi_lib::gr
         .clone())
 }
 
+/// Reconciles `core`, waits until its graph has settled, and says whether it
+/// converged. A reconciliation answers with the status at that moment, and a
+/// component can still be under construction then.
+pub async fn reconciled(core: &DrasiLib) -> drasi_lib::Result<bool> {
+    core.reconcile_desired_state().await?;
+    core.settled(core.configuration()?.revision).await?;
+    Ok(core.reconcile_desired_state().await?.converged())
+}
+
 /// Applies the desired configuration `desired` as the request `request`
 /// at the revision `expected`: the operations from the accepted
 /// configuration to `desired`, through [`DrasiLib::apply_operations`].

@@ -182,7 +182,7 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     let directory = tempfile::tempdir()?;
     let (core, resolver) = open(directory.path()).await?;
     lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let snapshot = core.graph_control()?.configuration_snapshot()?;
     let topology = &snapshot.topology;
     assert!(topology.components.is_empty());
@@ -234,7 +234,7 @@ async fn failed_resource_replacement_leaves_an_explicit_retryable_target_and_kee
     let directory = tempfile::tempdir()?;
     let (core, resolver) = open(directory.path()).await?;
     lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     resolver.channel()?.publish(&event(1)?).await?;
     resolver.fail.store(true, Ordering::Release);
     lib_integration_tests::apply_desired(&core, 1, "resize", desired(4)?).await?;
@@ -259,7 +259,7 @@ async fn managed_resource_crash_worker() -> Result<()> {
     let crash: usize = std::env::var("DRASI_MANAGED_RESOURCE_WORKER_PHASE")?.parse()?;
     let (core, resolver) = open(&root).await?;
     lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     let channel = resolver.channel()?;
     channel.publish(&event(1)?).await?;
     channel.publish(&event(2)?).await?;
@@ -297,7 +297,7 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
         let (core, resolver) = open(directory.path()).await?;
         assert_eq!(core.configuration()?.revision, 2);
         assert_eq!(core.receipt("resize").await?.unwrap().revision, 2);
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&core).await?);
         let channel = resolver.channel()?;
         assert_eq!(channel.progress().await?.accepted, 2);
         assert_eq!(channel.progress().await?.processed["subscriber"], 0);
@@ -634,7 +634,7 @@ async fn listeners() -> Result<(DrasiLib, Arc<Listeners>, DesiredInstance)> {
     let (core, resolver) = open_listeners(None).await?;
     let desired = listener_desired()?;
     lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     Ok((core, resolver, desired))
 }
@@ -1016,7 +1016,7 @@ async fn listener_replacement_crash_worker() -> Result<()> {
         open_listeners(Some(Arc::new(RedbConfigurationStore::new(path, [29; 32])?))).await?;
     let mut desired = listener_desired()?;
     lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
@@ -1059,7 +1059,7 @@ async fn process_death_before_and_after_listener_bind_restores_committed_replace
         let committed = core.configuration()?;
         assert_eq!(committed.revision, 2);
         assert_eq!(core.receipt("replace").await?.unwrap().revision, 2);
-        assert!(core.reconcile_desired_state().await?.converged());
+        assert!(lib_integration_tests::reconciled(&core).await?);
         core.start().await?;
         let changed = resolver.listener("changed")?;
         assert_eq!(
@@ -1087,7 +1087,7 @@ async fn failed_shutdown_retains_configuration_lease_and_stale_owner_cannot_clos
     )?);
     let (old, resolver) = open_listeners(Some(store.clone())).await?;
     lib_integration_tests::apply_desired(&old, 0, "initial", listener_desired()?).await?;
-    assert!(old.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&old).await?);
     old.start().await?;
     let listener = resolver.listener("changed")?;
     listener.hold_cleanup.store(true, Ordering::Release);
@@ -1622,7 +1622,7 @@ async fn live_traffic_transition(
         probes,
     } = open_traffic(directory.path()).await?;
     lib_integration_tests::apply_desired(&core, 0, "initial", traffic_desired(2, 0)?).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     let graph = core.graph_control()?;
     let before = graph.observed();
@@ -1898,7 +1898,7 @@ async fn active_handover_crash_worker() -> Result<()> {
         probes,
     } = open_traffic(&directory).await?;
     lib_integration_tests::apply_desired(&core, 0, "initial", traffic_desired(2, 0)?).await?;
-    assert!(core.reconcile_desired_state().await?.converged());
+    assert!(lib_integration_tests::reconciled(&core).await?);
     core.start().await?;
     let gate = Arc::new(Gate::default());
     *probes["subscriber"].gate.lock().expect("handler gate") = Some(gate.clone());

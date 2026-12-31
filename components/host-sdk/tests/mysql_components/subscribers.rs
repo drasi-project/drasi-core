@@ -876,10 +876,13 @@ async fn independent(dynamic: bool) -> Result<()> {
             .converge(&["control", "left", "memory"], &work)
             .await?;
 
-        // A restarted memory subscriber takes a new snapshot.
+        // A memory subscriber that missed a change while it was stopped takes
+        // a new snapshot; without one it would go on from its own rows. The
+        // running siblings show the change was published.
         graph.core.stop_component("memory").await?;
         let memory_stopped = work.count();
         work.commit(&container, "f0").await?;
+        graph.converge(&["control", "left"], &work).await?;
         graph.core.start_component("memory").await?;
         graph.started("memory").await?;
         graph.converge(&["memory"], &work).await?;

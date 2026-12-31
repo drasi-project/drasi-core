@@ -244,8 +244,12 @@ jobs:
           cargo llvm-cov --locked \
             "${package_args[@]}" \
             --no-report
+          # The exhaustive walks of the definition corpus take about twice as
+          # long instrumented and exceed their time limits. The Cross-Platform
+          # FFI Tests run them on all three systems.
           cargo llvm-cov nextest --locked --no-report -p drasi-host-sdk \
-            --features test-support,registry,fetcher,watcher
+            --features test-support,registry,fetcher,watcher \
+            -E 'not (binary(definition_corpus) & test(/^(reconcile::every_variant_|diff::every_)/))'
           cargo llvm-cov report --lcov --output-path plugins-lcov.info
           test -s plugins-lcov.info
           grep -Eq '^SF:.*components/(sources|bootstrap|reactions|continuous-models)/' plugins-lcov.info

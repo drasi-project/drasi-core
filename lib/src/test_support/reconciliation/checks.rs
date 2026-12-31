@@ -556,6 +556,24 @@ fn retirements(steps: &[Step], id: &ComponentId, reason: DisposeReason) -> Vec<u
     })
 }
 
+/// Whether `resource` was constructed when step `index` ran. The recording
+/// starts at the apply, so a resource it first shows released was constructed
+/// before: the graph's own retry of a failed component can use it before the
+/// change commits. A resource it never shows did not change.
+fn available(steps: &[Step], resource: &ResourceId, index: usize) -> bool {
+    let events = positions(
+        steps,
+        |step| matches!(step, Step::Constructed(r) | Step::Released(r) if r == resource),
+    );
+    match events.iter().rev().find(|at| **at < index) {
+        Some(at) => matches!(steps[*at], Step::Constructed(_)),
+        None => !matches!(
+            events.first().map(|at| &steps[*at]),
+            Some(Step::Constructed(_))
+        ),
+    }
+}
+
 /// Checks the order of the recorded steps against the rules of 7.7.
 pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
     let steps = transition.steps;
@@ -583,18 +601,7 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
             continue;
         }
         for resource in needs(after, component) {
-            let events = positions(
-                steps,
-                |step| matches!(step, Step::Constructed(r) | Step::Released(r) if r == &resource),
-            );
-            if events.is_empty() {
-                continue;
-            }
-            let pending = match events.iter().rev().find(|at| **at < index) {
-                None => true,
-                Some(at) => matches!(steps[*at], Step::Released(_)),
-            };
-            if pending {
+            if !available(steps, &resource, index) {
                 violate(
                     Rule::ResourcesBeforeUsers,
                     format!(
@@ -1036,4 +1043,29 @@ pub fn ordering(transition: &Transition<'_>) -> Vec<Violation> {
         }
     }
     violations
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_resource_is_available_from_its_construction_until_its_release() {
+        let id = ResourceId::try_new("state-store/durable").unwrap();
+        let other = Step::Released(ResourceId::try_new("state-store/other").unwrap());
+        let replaced = [
+            other.clone(),
+            Step::Released(id.clone()),
+            other.clone(),
+            Step::Constructed(id.clone()),
+            other.clone(),
+        ];
+        assert!(available(&replaced, &id, 0), "constructed before the apply");
+        assert!(!available(&replaced, &id, 2), "released");
+        assert!(available(&replaced, &id, 4), "constructed again");
+        let added = [other.clone(), Step::Constructed(id.clone()), other.clone()];
+        assert!(!available(&added, &id, 0), "not constructed yet");
+        assert!(available(&added, &id, 2));
+        assert!(available(&[other], &id, 0), "unchanged");
+    }
 }
