@@ -42,6 +42,9 @@ compares every change of state that the tests make with the table of the model.
 - **No plugin is moved before Gate A**: the owner's thorough review that DrasiLib works correctly and that
   the API and the form of the configuration are right (`decisions.md`, line 102). No adapter for the old
   plugin model, no backward compatibility, no migration.
+- **The owner decided the main points of the public API** (`decisions.md`, line 108): every change goes
+  through a definition, start, stop and retry are operations, no public component handle, named shortcuts,
+  a direct `watch()`, snapshots, the results view. To change one of them needs his yes.
 - **Commit or push only on the owner's word.** Never force a push.
 - **Do not edit the documents for people** (developer guide, technical reference, maintainers guide,
   READMEs outside `lib/spec`). Keep every `AGENTS.md` and `lib/spec/README.md` true.
@@ -89,10 +92,12 @@ Not verified, or known to be wrong:
    not read. See part 5, step 2.
 3. **The model checks were not all run** on this model text. Done, each as expected: `component_state.qnt` 391 of 391,
    `drasilib_unit.qnt` 326 of 326, `dependency_wait.qnt` 46 of 46, `graph_topology.qnt` 104 of 104,
-   `graph_flow_logged.qnt` 61 of 61; and `unit_change.qnt` 159 of 160. On the text from before the last model change: `mcg.qnt`
+   `graph_flow_logged.qnt` 61 of 61, `tutorial_graphs.qnt` 14 of 14; `unit_change.qnt` 159 of 160 (point 2); and
+   `unit_flow.qnt` 69 of 70, where the one left (`unit_flow_chain`, `allTheRulesHold`) ran out of time after
+   15 minutes with no verdict, in a run that had three processors. On the text from before the last model change: `mcg.qnt`
    86 of 86, `lcg.qnt` 39 of 39, `graph_flow.qnt` 102 of 103, where the one left
    (`graph_flow_diamond_remove_stops`, `everyStopReturns`) ran out of time after one hour with no verdict.
-   Not run to their end on this text: `unit_flow`, `tutorial_graphs`, `graph_flow`, `mcg`, `lcg`. `mutants.py` was not run for `component_state`,
+   Not run to their end on this text: `graph_flow`, `mcg`, `lcg`. `mutants.py` was not run for `component_state`,
    `unit_change`, `mcg` and `lcg` after their last change.
 4. **The models do not hold decision 107 yet** (four answers on requests for one component and on a
    put-back). The rules pages say it; the models and, for one answer, the code do not. `rules.py --check`
@@ -138,7 +143,8 @@ git worktree.
    tests assert that refusal.
 4. **Run the model checks that are open** (part 3, point 3): `python3 lib/spec/check.py` for each model,
    one run of the model checker at a time, then the one long check alone with a longer time limit
-   (`--filter graph_flow_diamond_remove_stops --timeout 14400`), then `mutants.py` for the four models.
+   (`--filter graph_flow_diamond_remove_stops --timeout 14400`), the same for `--filter unit_flow_chain`, then
+   `mutants.py` for the four models. A check that runs out of time is no pass and no failure.
 5. **Then, in the order of `plan.md`, section 6:**
    - take the rows D1, D2, D5 and D6 and the `#[ignore]` of their tests off the replay of the unit model
      (`lib/tests/management/unit_replay/left_out.rs`): the fourth engine repair, part a, repaired them,

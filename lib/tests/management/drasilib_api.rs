@@ -2,11 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! DrasiLib's change API, as a host uses it: the examples of the API
-//! design (`research_notes/DrasiLib API/api-design-after-unit-rules.md`,
-//! section 1) and one test for each shortcut (its section 3.2), through the
-//! public API only. The Continuous Query examples run the real query
-//! component over a scripted source; the others run the scripted
-//! components of `drasi-scripted-components`.
+//! design and one test for each shortcut, through the public API only.
+//! The owner's decisions on this API are line 108 of
+//! `lib/spec/rules/decisions.md`, and the API as it reads today is section 3
+//! of `lib/spec/overhaul/call-sites.md`. The Continuous Query examples run
+//! the real query component over a scripted source; the others run the
+//! scripted components of `drasi-scripted-components`.
 //!
 //! The running example is the source `orders`, the Continuous Query
 //! `big-orders` reading it and the reaction `email` reading the query.
