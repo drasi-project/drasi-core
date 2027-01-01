@@ -3,8 +3,10 @@
 STEP 8.2-wider: the scripts of the random runs save and apply snapshots, put another kind under a name, send
 all-or-nothing changes, and stop and start the instance, and the rules are checked for each of these words.
 
-Written by reading only. It has three parts, 8.2-wider-1, -2 and -3, one after the other, each for one worker and 90
-minutes. Do only the part that you are given.
+Written by reading only. It has four parts, 8.2-wider-1, -1b, -2 and -3, one after the other, each for one worker and 90
+minutes. Do only the part that you are given. Part 1 is done (166dae1e5). Part 1b came later, from the review of
+8.2-engine-3b: it has its own tests and its own words as the other parts, and a wait for a port or for a provider is a
+wait as the one for a sender (P5, P7): the component is Blocked, names the part, and goes on by itself when it is there.
 
 **It runs beside the repairs of plan 8.2**, in the second working copy (line B in `status.md`): the sooner a fault is
 found, the sooner it can go into a step that changes the same code. So part 1 meets faults that are known and not
@@ -63,6 +65,7 @@ If it does, stop and name the line.
 | Part | Words | Why in this order |
 |---|---|---|
 | 1 | Save and apply a snapshot; a component that comes back with its ID; another kind; a full definition; a `dispose` that fails. And the check of the settings of each object, in all runs | No test has these words in a larger graph with data, the replay has none of them, and reading alone found three faults there: in the group of lines below, in `plan-8-2-name-waits.md`, task 6, and the one under "What a finding becomes". The bookkeeping is that of `change`, so it costs least |
+| 1b | A component loses an OUT port and gets it back; a bootstrap provider leaves and comes back, also as another component under its name | No word of today touches them, and both hid faults: the review of 8.2-engine-3b found four by trying every way of four changes (Running without a place in the flow, Blocked for good, a change that never ends). It needs nothing of part 2 |
 | 2 | An all-or-nothing change: applied, put back by a failure, by its time limit or by a withdrawal; a second change while it is open | The most code that only tests of single cases have met with data, and 8.2-late and 8.2-engine-4b have just changed it |
 | 3 | A stop and a start of the instance; `autoStart: false`; a first definition that lacks components; the words `replace` and `begin_again`; a shutdown where the graph stands | The replay covers the states, and four differences are known there (below): it finds known faults first |
 
@@ -89,6 +92,8 @@ If it does, stop and name the line.
 | 1 | it comes back with its ID: a group of lines, no rest between | save; in half of the groups the next `stop` or `dispose` of `orders` fails (2 of 4 for good, 1 of 4 so that it can pass, 1 of 4 panics); `Remove orders`; in a third `Add orders`; in a third a push; apply that snapshot. This is the case that a reviewer found by reading: `big-orders` stayed Blocked. `every_state_has_its_cause` sees it | [3, 6], about 2; in half of them a component that has a reader |
 | 1 | another kind | a new edit, `Another`: the component leaves, and one of another kind comes under its name. Its change goes as a full definition | 2 of 10 edits of a scripted component that is there |
 | 1 | a full definition | the edits of a `Change`, as `Request::replace` with everything that is to be there | 1 of 4 changes |
+| 1b | another port | a new edit, `Ports`: a source or a model gets its OUT ports without the one that its reader reads, or with it again. The scripted source and model have the setting `outputs` for that, and a reader that names its port (`inputs: [{ from: orders, port: out }]`) | 2 of 10 edits of a component that has a reader |
+| 1b | a provider | `bootstrapProviders` has an entry for one component of the graph, which leaves and comes back as a component does, and as another one under its name | 1 of 10 edits, in the three graphs of the kit that get one |
 | 2 | all or nothing | a change, a full definition or a snapshot with `.all_or_nothing(limit)`: 60 s in 6 of 10, else 1, 3 or 20 ms. In 4 of 10 the next `build`, `initialize`, `start`, `stop` or step of one of its components fails. 1 of 20 has another kind in it | [8, 16], about 4 |
 | 2 | a withdrawal, or a second change | `withdraw(<its revision>)`, or any change of part 1, directly after it | 3 of 10 of them each |
 | 2 | while a step is held | rest; hold the next step of `big-orders`; push; its change with 20 ms; 0 to 4 pushes; in half of them wait until `open_change()` is none (only the limit can end it now); release | 2 of 10 of them |

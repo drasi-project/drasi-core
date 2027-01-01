@@ -161,3 +161,9 @@ Found and not fixed: <…>
    data is lost: the runner cannot take the connection away from a reader that has data. By reading, the preview does not
    list `email`, because after the change no connection leads to it, and a memory graph has the same gap. A: the preview lists
    it (unit rules 12 and 14), as a small repair for both kinds. B: only the docs say it. I recommend A, as a step of its own.
+- **A call that the runner takes while another one waits for the store** (`steps_behind: 0`): repaired in the runner on
+  2027-01-01 (7-plans-repair, part 2). `renamed` and `names_provider` change the plan that waits too, and the last call
+  counts; a provider on its way out is `UnknownComponent` at once. One trap is left for this step: **`graph_side`** of a
+  component whose `replan` waits answers `Ok`, and that side is refused when it is used after the plan has come ("the work
+  that this was made for has ended"); during a waiting `gets_its_plan` that begins again it says `HasNoPlan`. So DrasiLib
+  asks for the side only when the call of the plan is done, or the runner holds it back.

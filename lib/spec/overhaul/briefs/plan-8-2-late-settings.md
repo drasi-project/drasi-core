@@ -85,6 +85,11 @@ The example: `orders` -> `big-orders` -> `email`.
    that gives these values comes new into the graph with this change. T1 does not have such a refusal, and the same change
    is accepted when another component has such a reference already. The object takes the setting as every live one. Look at
    the last reference that goes, and at a secret store in place of the environment.
+8. **A live setting in a change that takes the sender away** (found in the review of 3b, ran; UF4). One all-or-nothing change
+   takes `orders` out and gives `big-orders` a live setting. `big-orders` is stopped and started again for the setting,
+   while `orders` is still there. No data is lost, but a live setting needs no stop (UF4), and when that `stop` fails, the
+   whole change is put back for a hook that it did not need. The object takes the setting while it runs, as in a best-effort
+   change.
 
 You may change: files under `lib/src/graph/engine/controller/` and `lib/src/management/runtime/`,
 `lib/src/management/store.rs` (point 5), `lib/src/graph/engine/registry.rs`, `lib/src/lib_core/`, tests under

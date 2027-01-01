@@ -60,6 +60,10 @@ keeps it for ever, and it grows.
    graph; an update of `email` that loses its data is open, and `email` waits for its name when the program starts. Later it
    runs with the rows of before: it counts `[1, 2, 3]` and not `[1, 1, 2]`. When nobody waits at the opening any more
    (point 3), this should be gone: show it with a test.
+6. **An update of a component without an object is complete too early** (by reading). While the graph still retries the
+   clean-up of an earlier component by itself, no pass has committed and `waiting` is empty, so the update counts as carried
+   out (`driver.rs`, about 1437). In a memory graph that does no harm. In a logged graph the component goes on with its old
+   data. When `beginning` of step 6-C1 is there (`stage-6-what-begins-again.md`), look whether anything is left of it.
 
 ## The rule
 
