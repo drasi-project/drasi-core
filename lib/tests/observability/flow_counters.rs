@@ -455,6 +455,41 @@ fn big_then_bigger_then_small() -> [Change; 3] {
     ]
 }
 
+/// The query has them beside those of every component.
+#[tokio::test]
+async fn the_query_tells_its_evaluation_and_its_rows() -> anyhow::Result<()> {
+    let shop = Shop::of(QUERY).await?;
+    let big_orders = shop.id("big-orders");
+    let labels = [("component_id", big_orders.as_str())];
+    let of_the_query = |name: &str| format!("drasi.plugin.drasi-continuous-model-query.{name}");
+    let order = |id: &str, total: i64| Node::new("Order", id).set("id", id).set("total", total);
+    for (change, rows) in [
+        (Change::insert(order("1", 150)), 1.0),
+        (Change::insert(order("2", 200)), 2.0),
+        (Change::insert(order("3", 300)), 3.0),
+        (Change::delete("1"), 2.0),
+        (Change::update(order("2", 250)), 2.0),
+    ] {
+        shop.sends(change).await?;
+        let live_results = shop
+            .metrics
+            .matching(&of_the_query("live_results"), &labels);
+        let live_results: Vec<_> = live_results.iter().map(|it| it.gauge).collect();
+        assert_eq!(live_results, [rows]);
+    }
+    // The engine works inside the step.
+    let evaluations = of_the_query("evaluation.duration");
+    let evaluations = shop.metrics.histogram(&evaluations, &labels);
+    let steps = shop.times("big-orders", STEP, "success");
+    assert_eq!((evaluations.len(), steps.len()), (5, 5));
+    let mut pairs = evaluations.iter().zip(&steps);
+    assert!(
+        pairs.all(|(evaluation, step)| *evaluation > 0.0 && evaluation <= step),
+        "{evaluations:?} {steps:?}"
+    );
+    shop.ends().await
+}
+
 /// The query loads one order, and then gets three records.
 #[tokio::test]
 async fn the_commit_of_a_query_has_its_time() -> anyhow::Result<()> {

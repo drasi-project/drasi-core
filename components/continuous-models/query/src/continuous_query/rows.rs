@@ -3,7 +3,7 @@
 
 //! The rows of the result, which the state of the component holds.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{borrow::Cow, collections::BTreeMap, future::ready};
 
 use drasi_contracts::contract::prelude::*;
 use drasi_core::{
@@ -13,10 +13,43 @@ use drasi_core::{
     },
     models::ElementValue,
 };
+use serde::de::IgnoredAny;
 
 /// The map of the state: each row by its key, as the insert that makes it, with the
 /// Source Time of its last change.
 const ROWS: &str = "rows";
+
+/// The entry of the state that says how many rows there are. Nothing but the metric `live_results`
+/// needs it. An object that counts in memory would be wrong after a step that the store refused.
+const LIVE_ROWS: &str = "live_rows";
+
+/// How many rows there are after a step that has stored these changes. It is None when the step
+/// leaves that number as it was and `is_known` says that somebody has it already.
+pub(super) async fn count(
+    changes: &Changes,
+    is_known: bool,
+    state: &mut State,
+) -> Result<Option<u64>> {
+    let inserts = changes.iter().filter(|change| change.is_insert()).count();
+    let deletes = changes.iter().filter(|change| change.is_delete()).count();
+    let more = inserts as i64 - deletes as i64;
+    if more == 0 && is_known {
+        return Ok(None);
+    }
+    let before = state.get::<u64>(LIVE_ROWS).await?;
+    let now = match before {
+        Some(before) => before.saturating_add_signed(more),
+        // The first rows of the query, or the rows that an earlier build of it has stored.
+        None => {
+            let rows = state.map(ROWS).entries::<IgnoredAny>();
+            rows.try_fold(0, |rows, _| ready(Ok(rows + 1))).await?
+        }
+    };
+    if before.unwrap_or(0) != now {
+        state.put(LIVE_ROWS, now).await?;
+    }
+    Ok(Some(now))
+}
 
 /// Every row, for a reader that starts.
 pub(super) fn present(state: &StateView) -> impl Stream<Item = Result<Change>> + Send + 'static {

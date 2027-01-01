@@ -13,7 +13,12 @@ mod rows;
 mod settings;
 mod text;
 
-use drasi_contracts::contract::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use drasi_contracts::{
+    contract::prelude::*,
+    telemetry::{Gauge, Histogram},
+};
 use drasi_core::{
     evaluation::{
         context::QueryPartEvaluationContext, EvaluationError, FunctionError,
@@ -23,6 +28,7 @@ use drasi_core::{
     models::{ChangeOrdering, SourceChange},
     query::QueryEvaluator,
 };
+use tokio::time::Instant;
 
 use rows::ChangedRows;
 pub use settings::{QueryJoin, QueryJoinKey, QueryLanguage, QuerySettings, ResultSettings};
@@ -42,11 +48,23 @@ const ASKED: &str = "asked";
 const MOST_ENTRIES: usize = 1000;
 
 /// Runs one Continuous Query.
+///
+/// It has two metrics of its own:
+///
+/// - `evaluation.duration`: how long the engine worked in a step, in seconds. A step that gives the
+///   engine nothing has no value, and neither has one in which the engine fails.
+/// - `live_results`: how many rows the result has. A new object says it from its first step on, and
+///   0 before that. When the store refuses what a step did, or the graph empties the state because
+///   the query begins again, it is wrong until the next step that adds or takes away a row.
 pub struct ContinuousQuery {
     settings: QuerySettings,
     index: IndexHandle,
     /// From `start` to `stop`.
     engine: Option<QueryEvaluator>,
+    evaluation: Histogram,
+    live_results: Gauge,
+    /// A step after the last start has set `live_results`.
+    knows_the_rows: AtomicBool,
 }
 
 #[component("drasi/query")]
@@ -76,10 +94,18 @@ impl ContinuousModel for ContinuousQuery {
     }
 
     fn build(settings: QuerySettings, build: &Build) -> Result<Self> {
+        let metrics = build.metrics();
         Ok(Self {
             index: build.index()?,
             settings,
             engine: None,
+            evaluation: metrics.histogram(
+                "evaluation.duration",
+                MetricUnit::Seconds,
+                "How long the query engine worked in a step",
+            )?,
+            live_results: metrics.gauge("live_results", MetricUnit::Rows, "Rows of the result")?,
+            knows_the_rows: AtomicBool::new(false),
         })
     }
 
@@ -96,11 +122,13 @@ impl ContinuousModel for ContinuousQuery {
             QueryBuilderError::IndexSetup(error) => failed(error.into()),
             error => text::refused(error),
         })?);
+        self.knows_the_rows.store(false, Ordering::Relaxed);
         Ok(())
     }
 
     async fn step(&self, record: Record, step: &mut Step<'_>) -> Result<()> {
         let mut rows = ChangedRows::default();
+        let mut took = None;
         if record.is_notice() {
             // The notice is used up. When its entry is not due yet, because the clock
             // was set back over a restart, the query must ask for it again.
@@ -111,20 +139,30 @@ impl ContinuousModel for ContinuousQuery {
                 };
                 let time = SourceTime::from_millis(entry.due_time);
                 let change = SourceChange::Future { future_ref: entry };
-                let results = self.evaluate(change).await?;
+                let results = self.evaluate(change, &mut took).await?;
                 rows.add(results, time, step.state()).await?;
             }
         } else {
             for change in record.changes() {
                 let time = change.time().unwrap_or(record.source_time());
                 let change = changes::source_change(&record, change, time)?;
-                let results = self.evaluate(change).await?;
+                let results = self.evaluate(change, &mut took).await?;
                 rows.add(results, time, step.state()).await?;
             }
         }
+        if let Some(took) = took {
+            self.evaluation.record(took.as_secs_f64());
+        }
         let changes = rows.store(step.state()).await?;
+        let knows_the_rows = self.knows_the_rows.load(Ordering::Relaxed);
+        let live_rows = rows::count(&changes, knows_the_rows, step.state()).await?;
         step.push(OUT, changes)?;
-        self.ask_for_the_next(step).await
+        self.ask_for_the_next(step).await?;
+        if let Some(live_rows) = live_rows {
+            self.live_results.set(live_rows as f64);
+            self.knows_the_rows.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     }
 
     async fn stop(&mut self, _: StopMode) -> Result<()> {
@@ -138,14 +176,22 @@ impl ContinuousModel for ContinuousQuery {
 }
 
 impl ContinuousQuery {
-    async fn evaluate(&self, change: SourceChange) -> Result<Vec<QueryPartEvaluationContext>> {
+    /// Adds the time that it takes to `took`.
+    async fn evaluate(
+        &self,
+        change: SourceChange,
+        took: &mut Option<Duration>,
+    ) -> Result<Vec<QueryPartEvaluationContext>> {
         let engine = self.engine.as_ref();
         let engine = engine.ok_or_else(|| Error::permanent("the query is not started"))?;
+        let begin = Instant::now();
         // The graph gives the records of one sender in their order, and that order
         // counts, whatever their Source Times are.
         let results =
             engine.evaluate_changes_with_ordering(vec![change], ChangeOrdering::ProducerSequence);
-        results.await.map_err(failed)
+        let results = results.await.map_err(failed)?;
+        *took.get_or_insert_default() += begin.elapsed();
+        Ok(results)
     }
 
     /// Takes one entry of delayed work that is due out of the store (Rule C10).

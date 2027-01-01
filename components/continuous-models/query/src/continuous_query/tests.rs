@@ -5,6 +5,7 @@
 
 mod delayed_work;
 mod groups;
+mod live_rows;
 mod one_input;
 mod present_state;
 mod query_of_a_query;
