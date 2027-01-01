@@ -53,7 +53,7 @@ async fn sends(orders: &Script, audit: &Script, ids: &[&str]) -> anyhow::Result<
 }
 
 /// Waits for a line of `name` with this text.
-async fn line(core: &DrasiLib, name: &str, text: &str) -> anyhow::Result<LogMessage> {
+pub(super) async fn line(core: &DrasiLib, name: &str, text: &str) -> anyhow::Result<LogMessage> {
     let mut log = Box::pin(core.logs(LogSelector::Component(name.to_owned())).await?);
     let found = async {
         while let Some(line) = log.next().await {
@@ -69,6 +69,8 @@ async fn line(core: &DrasiLib, name: &str, text: &str) -> anyhow::Result<LogMess
 
 /// The lines that `name` has now and that the graph wrote about a component.
 async fn lines(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<(LogLevel, String)>> {
+    // A thread keeps the lines. After this it has each one that was written before.
+    drasi_lib::init_default_subscriber()?.flush().await?;
     let mut log = Box::pin(core.logs(LogSelector::Component(name.to_owned())).await?);
     let mut lines = Vec::new();
     while let Some(Some(line)) = log.next().now_or_never() {
@@ -80,7 +82,12 @@ async fn lines(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<(LogLevel, Str
 }
 
 /// The log of `name` has `count` lines with this text, and no other component has one.
-async fn only_at(core: &DrasiLib, name: &str, text: &str, count: usize) -> anyhow::Result<()> {
+pub(super) async fn only_at(
+    core: &DrasiLib,
+    name: &str,
+    text: &str,
+    count: usize,
+) -> anyhow::Result<()> {
     for component in core
         .components(drasi_lib::status::ComponentFilter::all())
         .await?
@@ -276,6 +283,7 @@ async fn g10_a_wait_for_the_object_of_a_sender_is_in_the_log() -> anyhow::Result
     assert_eq!(lines(&core, "audit").await?.len(), 1);
     core.start_component("audit").await?;
     settled(&core).await?;
+    line(&core, "audit", "waits for the object of `returns`,").await?;
     only_at(&core, "audit", "waits for the object of `returns`,", 1).await?;
 
     core.retry_component("returns").await?;

@@ -105,6 +105,32 @@ async fn removal_is_ordered_after_accepted_log_messages() {
     registry.remove_component_by_key(&key).await.unwrap();
 }
 
+/// The thread waits for the lock, and the test has nothing to do but to wait for the thread.
+#[tokio::test(start_paused = true)]
+async fn a_paused_clock_stands_still_during_a_removal() {
+    use crate::observability::{ComponentLogRuntime, LogPolicy};
+    use std::{sync::mpsc, time::Duration};
+    let runtime = ComponentLogRuntime::new(LogPolicy::new("info").unwrap()).unwrap();
+    let registry = runtime.registry();
+    let component = crate::test_fixtures::named_component_id("component");
+    let key = ComponentLogKey::new("instance", ComponentRole::Source, component);
+    let (locks, locked) = mpsc::channel();
+    let busy = registry.clone();
+    let busy = std::thread::spawn(move || {
+        let _lock = busy.channels.blocking_write();
+        locks.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    });
+    locked.recv().unwrap();
+    let began = tokio::time::Instant::now();
+    let removed = registry.remove_component_by_key(&key);
+    let removed = tokio::time::timeout(Duration::from_secs(1), removed).await;
+    removed.expect("the clock went on").unwrap();
+    assert_eq!(began.elapsed(), Duration::ZERO);
+    busy.join().unwrap();
+    runtime.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
 use std::sync::Arc;
 fn make_key(
     instance: &str,

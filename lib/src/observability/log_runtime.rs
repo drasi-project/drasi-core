@@ -385,6 +385,8 @@ impl ComponentLogRuntime {
 
     pub(super) async fn remove_history(&self, key: &ComponentLogKey) -> LoggingResult<()> {
         if !self.is_closed() {
+            #[cfg(any(test, feature = "test-support"))]
+            let _held = hold_a_paused_clock();
             let (reply, completed) = oneshot::channel();
             if self
                 .inner
@@ -460,6 +462,17 @@ impl ComponentLogRuntime {
         }
         Ok(())
     }
+}
+
+/// Tokio's paused clock does not know the thread: it would go on to the next timer while that
+/// works. It stands still for a blocking task, which ends when the answer is dropped.
+#[cfg(any(test, feature = "test-support"))]
+fn hold_a_paused_clock() -> std::sync::mpsc::Sender<()> {
+    let (held, until) = std::sync::mpsc::channel();
+    // In the world, so that a thread that hangs still fails its test.
+    let limit = Duration::from_secs(10);
+    tokio::task::spawn_blocking(move || until.recv_timeout(limit));
+    held
 }
 
 async fn record(registry: &ComponentLogRegistry, command: Command) {

@@ -623,8 +623,6 @@ async fn t3_a_removal_after_a_stop_that_panicked_in_a_switch() -> anyhow::Result
     let other =
         merge("sources:\n  orders: { kind: test.source/scripted, config: { setting: 2 } }")?;
     changes(&core, other).await?;
-    // Only here: what comes after it waits for the thread of the component logs, and a paused
-    // clock does not wait for a thread.
     tokio::time::pause();
     let began = tokio::time::Instant::now();
     let removal = Request::merge(GraphDefinition::default()).remove("orders");

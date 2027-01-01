@@ -23,12 +23,12 @@ use std::{future::IntoFuture as _, time::Duration};
 use drasi_contracts::contract::{prelude::*, Data, StopMode};
 use drasi_lib::{
     graph::LifecycleState,
-    status::{ChangeEnd, ChangeStatus, LogSelector, PutBackReason},
+    status::{ChangeEnd, ChangeStatus, PutBackReason},
     DrasiError,
 };
 use drasi_scripted_components::{Hook, Scripts};
-use futures::FutureExt as _;
 
+use super::component_log::{line, only_at};
 use super::unit_change::{put_back, settled, withdraw, HOUR};
 use crate::support::{
     flowing::{
@@ -190,17 +190,6 @@ impl Flowing {
             }
         })
         .await
-    }
-
-    /// How many lines of the log of `big-orders` say that the error of its lost place ended.
-    async fn ends_of_the_error(&self) -> anyhow::Result<usize> {
-        let of = LogSelector::Component("big-orders".to_owned());
-        let mut log = Box::pin(self.core.logs(of).await?);
-        let mut count = 0;
-        while let Some(Some(line)) = log.next().now_or_never() {
-            count += usize::from(line.message.contains("ends the error"));
-        }
-        Ok(count)
     }
 
     /// The hooks of this object of the component, without its work.
@@ -748,10 +737,11 @@ async fn g9_a_start_by_the_graph_after_a_put_back_ends_no_error() -> anyhow::Res
     wait_status(&shop.core, "big-orders", LifecycleState::Failed).await;
     shop.at_rest().await?;
     shop.big_orders_lost_its_place().await?;
-    assert_eq!(shop.ends_of_the_error().await?, 0);
+    only_at(&shop.core, "big-orders", "ends the error", 0).await?;
     in_time("the start", shop.core.start_component("big-orders")).await?;
+    line(&shop.core, "big-orders", "ends the error").await?;
     shop.at_rest().await?;
-    assert_eq!(shop.ends_of_the_error().await?, 1);
+    only_at(&shop.core, "big-orders", "ends the error", 1).await?;
     in_time("the shutdown", shop.core.shutdown()).await.result?;
     Ok(())
 }
