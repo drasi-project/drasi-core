@@ -3,12 +3,18 @@
 STEP 8.2-wider: the scripts of the random runs save and apply snapshots, put another kind under a name, send
 all-or-nothing changes, and stop and start the instance, and the rules are checked for each of these words.
 
-It comes after the step 8.2-engine-3b (`plan-8-2-repairs-engine-3b.md`). It has three parts, 8.2-wider-1, -2 and -3,
-one after the other, each for one worker and 90 minutes. Do only the part that you are given.
+Written by reading only. It has three parts, 8.2-wider-1, -2 and -3, one after the other, each for one worker and 90
+minutes. Do only the part that you are given.
 
-You work in the one checkout, `<checkout>`, branch
-`main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`, `checkout`,
-`reset`, `clean` or `worktree`, and leave every change that is not yours, also files that change under `lib/spec/`.
+**It runs beside the repairs of plan 8.2**, in the second working copy (line B in `status.md`): the sooner a fault is
+found, the sooner it can go into a step that changes the same code. So part 1 meets faults that are known and not
+repaired yet: the tasks of `plan-8-2-name-waits.md`, `plan-8-2-late-settings.md`, `plan-8-2-repairs-engine-4b.md` and
+`plan-8-2-repairs-engine-3b.md`. Read their tasks first. A script that ends at one of them is no new finding: name the
+task, and let `ends_with` end such a script, as for the findings that are there. Part 2 waits for 8.2-late and
+8.2-engine-4b, and part 3 comes after it.
+
+You work in `<checkout>`, which the primary names: the second working copy, with no branch of its own. You are the only
+writer in it. Nothing is committed: never run `git commit`, `stash`, `checkout`, `reset`, `clean` or `worktree`.
 
 Begin every shell command with
 
@@ -187,13 +193,13 @@ finding. So nothing in `lib/` is broken for it. A check that no such test can fa
 |---|---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing | 3 s |
 | `clippy-two` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning | 12 s |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass | 27 s, at most 60 s |
+| `test-graph` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph -E 'package(drasi-test-graph)' --no-fail-fast` | all pass | 27 s, at most 60 s |
 | `new-tests` | each new test that is no random run, 20 times (`--stress-count 20`) | all pass | 15 s |
 | `random-wide` | `stress.py` with 4 runs, 4 at once, 60 lines, 50 scripts, from the seeds 1000, 1050, 1200 and 1250, for the seven old tests | 0 failed | 7 to 15 s each, 23 s with the window; 6 minutes in all |
 | `random-wide` | the same for the seven new tests of the part | 0 failed, with the known findings left out | not known |
-| `states` | the new tests once with `DRASI_LIFECYCLE_TRANSITIONS=<file>` and `--features drasi-lib/test-support`, then `python3 lib/spec/conformance.py --record <file> --partial` | 0 not allowed | not known |
+| `conformance` | `python3 lib/spec/conformance.py`: it judges the random runs too | passed, 0 known differences, 0 not allowed | 33 s |
 
-Build before `stress.py` (`cargo nextest run --locked -p drasi-test-graph --test random_runs --no-run`): it takes the
+Build before `stress.py` (`cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-run`): it takes the
 program that was built last. An old seed that fails at check 1, 3 or 5 or at a stricter one is a finding too.
 Stop and report when you meet a choice that the rules do not settle, a check that you would have to weaken more than
 this page says, or a warning of `timed.py`. Stop after 90 minutes of wall time and report where you are. If part 1 is
@@ -208,20 +214,20 @@ too long, "another kind" goes to part 3; in part 2 "while a step is held" is the
 - Two requests at once; a `stop` that is held (today only a step is, and then only data comes); an object that refuses
   its new setting (unit 17); another buffer or window; an absent store (plan 8.2, d); a program's object; a new process.
 
-## Open points for the primary
+## Decided by the primary (2026-12-31)
 
-1. **The switch after a return.** The switch of `email` is off, `email` is removed, and a snapshot brings it back with
-   its ID. On or off? It waits for the owner (`status.md`). Pick: On, as the code has it and as the run books an `Add`.
-2. **A change back.** `big-orders` is Failed, and the object for `setting: 2` could not be built. A snapshot brings back
-   `setting: 1`, which its object has. The model leaves it Failed; DrasiLib builds a new object and starts it. Snapshots
-   meet this often. Pick: repair it before part 1; if not, leave the case out by its name.
-3. **All-or-nothing, and another ID under a name.** Save; `orders` is removed and added again, with a new ID. An
-   all-or-nothing `apply_snapshot` is accepted and put back at once, because the name is taken (by reading; `choices.md`
-   has it for a kept removal). Another kind is refused before. Pick: refuse both before. Until then check 7 allows it.
-4. **`apply_snapshot` can answer `RevisionConflict` to a host that named no revision.** `DrasiLib::carry_out` reads the
-   revision first (by reading), and a change of `big-orders` can be put back in between. Pick: a fault (unit 11).
-5. **A partial definition with another kind.** A host sends only `email`, with another kind. DrasiLib refuses it, and T1
-   does not list this fault. Pick: keep the refusal, which protects the data of `email`, and ask for a line in T1.
+1. *The switch after a return.* The switch of `email` is off, `email` is removed, and a snapshot brings it back with its
+   ID. It is on, as the code has it and as the run books an `Add`. The question is the owner's (`status.md`): when he
+   answers otherwise, this line changes.
+2. *A change back.* `big-orders` is Failed, and the object for `setting: 2` could not be built. A snapshot brings back
+   `setting: 1`, which its object has. The model leaves it Failed; DrasiLib builds a new object and starts it. The runs
+   leave the case out by the name of its ignored test, unless that one passes by then. When more than 15 in 100 scripts
+   end there, the repair comes before part 2.
+3. *All-or-nothing, and another ID under a name.* Refused before the acceptance, as another kind is: the step 8.2-name
+   does it (`plan-8-2-name-waits.md`, task 8).
+4. *`apply_snapshot` never answers `RevisionConflict` to a host that named no revision* (`plan-8-2-name-waits.md`, task 9).
+5. *A partial definition with another kind* stays refused, which protects the data of `email`. T1 does not list this fault:
+   a line for the owner (`choices.md`).
 
 ## Not confirmed
 

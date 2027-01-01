@@ -133,9 +133,8 @@ start with a plan has the switch.
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-flow` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph -p drasi-graph-runner --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `runner-tests` | `cargo nextest run --locked -p drasi-graph-runner --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
 | `new-tests` | each new or changed test 20 times (`--stress-count 20`) | all pass |
 | `repeat` | `LIMIT=60 repeat.py`: `lg5_two_commands_at_once_end_in_one_order`, 1,000 runs with 24 at once | 0 failed, none hung |
 | `random-wide` | `stress.py` with 4 runs, 4 at once, 50 scripts, from the seeds 1000, 1050, 1100, 1150, 1200 and 1250, for each of the seven graphs (the runs set switches) | 0 failed, or only what failed before your change |

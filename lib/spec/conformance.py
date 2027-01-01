@@ -4,7 +4,8 @@
 
 """Check DrasiLib's code against the accepted lifecycle model.
 
-Runs DrasiLib's tests with the record of published state changes switched on
+Runs the tests of `drasi-lib` and of the test graph, with its random runs, with
+the record of published state changes switched on
 (`DRASI_LIFECYCLE_TRANSITIONS`, see `record_published` in
 `src/graph/component/lifecycle/model.rs`), then judges every change of a
 component's state that any test made:
@@ -37,9 +38,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 MODEL = HERE / "component_state.qnt"
 DIFFERENCES = HERE / "lifecycle_differences.tsv"
 VARIABLE = "DRASI_LIFECYCLE_TRANSITIONS"
+# One selection of crates for every test run: another one would be built separately.
 TESTS = [
-    "cargo", "nextest", "run", "-p", "drasi-lib", "--locked", "--no-fail-fast",
-    "--features", "test-support",
+    "cargo", "nextest", "run", "--locked", "--no-fail-fast",
+    "-p", "drasi-lib", "-p", "drasi-test-graph",
 ]
 
 

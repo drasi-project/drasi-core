@@ -150,10 +150,9 @@ memory graph.
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-flow` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph -p drasi-graph-runner --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `runner-tests` | `cargo nextest run --locked -p drasi-graph-runner --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
-| `new-tests` | `cargo nextest run --locked -p drasi-lib -E 'test(/logged/)' --stress-count 20` | all pass |
+| `new-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph -E 'test(/logged/)' --stress-count 20` | all pass |
 | `repeat` | `LIMIT=60 repeat.py`: each new test, 400 runs with 24 at once | 0 failed, none hung |
 | `random-wide` | `stress.py` with 4 runs, 4 at once, 50 scripts, from the seeds 1000, 1050, 1100, 1150, 1200 and 1250, for each of the seven graphs | 0 failed, or only what failed before your change |
 | `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |

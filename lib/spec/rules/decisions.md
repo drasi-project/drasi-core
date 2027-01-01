@@ -572,7 +572,7 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
     > Claude's question: "`email` could not be built, and an all-or-nothing change that had built it is undone. How does it become "creation failed" again, as you decided?" The choices: "A (recommended): allow one more state change, from Disposing to CreationFailed. B: build it again with its old settings, as the code does today."
     > The choice he took: "B: build it again with its old settings, as today"
 
-    This replaces the third answer of line 107 for a component that the change had built. That build can fail again, and then a retry is the way out. A component that the change had not built yet stays as it was, because nothing was done to it (Claude's reading; the question was only about one that the change had built). The table of the changes of state does not change. It is rule 21 of DrasiLib as a unit. The code does it already; the two models that hold a put-back are changed to it.
+    This replaces the third answer of line 107 for a component that the change had built. That build can fail again, and then a retry is the way out. A component that the change had not built yet stays as it was, because nothing was done to it (Claude's reading; the question was only about one that the change had built). The table of the changes of state does not change. It is rule 21 of DrasiLib as a unit. The two models that hold a put-back are changed to it. The code does it already, apart from one case (read on 2026-12-31): the component runs with the settings of the change, and the build with the settings from before fails once more. Then it runs on with the settings of a change that was put back.
 
 111. Three answers where two of the models said different things. (2026-12-31)
     - The clean-up of a component failed while it was being removed, and then the host shuts the instance down: the component is still told to erase its data.
@@ -582,7 +582,7 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
     > Claude's question: "Two models disagree in three cases. I recommend: The clean-up of `email` failed during its removal, then the host shuts down: `email` is still told to erase its data. The same failed clean-up, then a part that `email` was built with leaves: `email` stays until someone retries. Someone starts a failed `big-orders` while `orders` is missing: accepted, and it waits for `orders`."
     > He accepted all three.
 
-    This line replaces no line. The model of DrasiLib as a unit is changed for the first two, and the model of the states for the third. The code does all three already.
+    This line replaces no line. The model of DrasiLib as a unit is changed for the first two, and the model of the states for the first and the third. The code does all three, apart from one case of the first: when it was the `stop` of the component that failed, a shutdown tells it to keep its data (read on 2026-12-31, `lib/src/graph/engine/controller/launch.rs`). That is a fault of the code.
 
 ## Part 2. Replaced. Do not bring back
 

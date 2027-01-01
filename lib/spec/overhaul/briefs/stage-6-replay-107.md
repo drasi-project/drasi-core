@@ -79,7 +79,7 @@ You may change: `lib/tests/management/unit_replay.rs`, `lib/tests/management/uni
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-lib` | `cargo clippy --locked -p drasi-lib --all-targets -- -D warnings` | no warning |
-| `unit-replay` | `cargo nextest run --locked -p drasi-lib -E 'test(/unit_replay/)' --no-fail-fast` | all pass |
+| `unit-replay` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph -E 'test(/unit_replay/)' --no-fail-fast` | all pass |
 | `unit-replay` | the same with `--run-ignored all` | only the tests that still have their `#[ignore]` fail, each for the reason that it names |
 | `unit-campaign` | the tests `runs_of` on each of the two campaigns | pass, apart from rows of the tables |
 | `new-tests` | the tests `unit_replay` 20 times (`--stress-count 20`), and once with 36 threads beside all tests of `drasi-lib` | all pass |

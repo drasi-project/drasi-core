@@ -93,7 +93,7 @@ Not verified, or known to be wrong:
      ran out of time with no verdict (`graph_flow_diamond_remove_stops`, `everyStopReturns`).
 6. **The code does not hold two decisions yet**: 107 in its second answer (a request for what is already so succeeds), and
    109 (a request says how its change stops components). See part 5, steps 3 and 4. The third answer of 107 was replaced
-   by 110. The code does 110 already, apart from one case (`briefs/plan-8-2-repairs-engine-4b.md`, task 2), and 111.
+   by 110. The code does 110 and 111 already, apart from one case each (`briefs/plan-8-2-repairs-engine-4b.md`, tasks 2 and 8).
 7. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
    Host SDK is back in the build at stage 9: root `AGENTS.md`). Run the gates for each crate, as
    `plan.md` says.
@@ -105,9 +105,23 @@ Not verified, or known to be wrong:
 `status.md` has a row for each step that was started, and says which one is running now. A worker that ended with
 its session has left its changes in the one checkout: read `git status` and the diff first.
 
+**Two lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
+eye on the disk space because my experience shows you allow hundreds of GB of crap to fill the disk and then it runs out."
+So there is one more working copy, a worktree with no branch of its own, and each copy has one writer at a time:
+- *Line A*, in the checkout: the steps that change the engine and the management of `drasi-lib`. They come one after the
+  other, because they change the same files.
+- *Line B*, in the second copy: the steps that change other files (the random runs, the tests of the flow core, the replay
+  of the unit model, the metrics of step 8.6).
+The primary checks a step of line B in its copy, brings it into the checkout, commits it, and sets the copy to that commit.
+Not a third copy: with 10 processors the builds would only wait for each other.
+
+**The disk.** `disk.py` beside this page watches the build folders of both lines (`--watch`): at most 50 GB together, and
+at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
+folder: each other selection of packages makes one more variant of every crate. So use one selection for all test runs,
+`-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When line B is done, its copy goes with its build folder.
+
 A brief of the first machine names its folders (`<work>/.overhaul/trees/…`, a build folder, a number of jobs). When
-you use one as a pattern, take the head of a brief of the second machine (`briefs/plan-8-2-*.md`): one checkout, one
-writer at a time, no worktrees and no clones (the owner's rule), and one shared build folder.
+you use one as a pattern, take the head of a brief of the second machine (`briefs/plan-8-2-*.md`).
 
 A brief of the second machine has two placeholders, and the primary gives a worker both when he starts him:
 `<checkout>` is the folder `drasi-core`, and `<files>` is the session folder of the primary, with `overhaul-env.sh`.
@@ -122,8 +136,7 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
    all-or-nothing change that comes while a removal waits), 8.2-name in two parts, 8.2-late, 8.2-engine-4b (the
    put-back, and the guard for Failed at rest), 8.2-engine-3b (the third engine repair, part 2: findings 16 and 21), and
    then 8.2-wider: the random runs get the words of a host that they lack today (applying a snapshot, another kind under
-   the same name, a stop of the instance, an all-or-nothing change). The briefs are ready (`briefs/plan-8-2-*.md`), the
-   last one as a draft.
+   the same name, a stop of the instance, an all-or-nothing change). The briefs are ready (`briefs/plan-8-2-*.md`).
 2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). The text is written and is not in
    `lib/spec` yet. Read it against his words, apply it, change the rules pages with it, and run the model checker: `component_state`, `dependency_wait`,
    `drasilib_unit`, `graph_topology` if it changed, and each instance with a removal or with the new way to stop, one run
@@ -153,8 +166,8 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 ## 6. How the two machines worked, and what they learned
 
 - On the first machine (18 processors) each worker had its own copy of the tree, at most four built at once, and
-  the primary merged one step at a time. On the second one (10 processors) the owner wants no copies: one worker
-  writes in the one checkout, and the primary checks its result there before the next one starts.
+  the primary merged one step at a time. On the second one (10 processors) one worker wrote in the one checkout until
+  2026-12-31, 22:35; since then there are two lines (section 4).
 - Check a worker's result yourself: the tests, clippy, `conformance.py`, each new test some hundred times with 24 at
   once, and the whole suites a few times with many more threads than processors. Four unsteady tests and one fault of
   the graph came to light only under load.

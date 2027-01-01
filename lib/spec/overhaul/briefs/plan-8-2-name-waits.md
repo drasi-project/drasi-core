@@ -5,11 +5,11 @@ nothing else of the change. A component that comes back before it could leave ha
 
 It has two parts, one after the other. Do only the part that you are given:
 - **part 1**: the tasks 1 to 5, best effort: only the component whose name is taken waits, and the kit;
-- **part 2**: the tasks 6 to 8: a component that comes back with its own ID, a fix that the graph refuses, and the same
-  name in an all-or-nothing change.
+- **part 2**: the tasks 6 to 9: a component that comes back with its own ID, a fix that the graph refuses, the same name
+  in an all-or-nothing change, and a snapshot that nobody tied to a revision.
 
-It comes after the step 8.2-answers (`plan-8-2-answers.md`) is accepted, because both change `run.rs` of the random
-runs and the engine.
+It comes after the steps 8.2-answers and 8.2-open (`plan-8-2-answers.md`, `plan-8-2-open-change-and-removal.md`) and
+after part 1 of `decision-109-code.md`, whose tests hold what a removal does today.
 
 You work in the one checkout, `<checkout>`, branch
 `main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`,
@@ -79,8 +79,12 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    the old one. Add tests for: a later change of another component, and a later removal of another component,
    while the name is taken; a reader of the component that waits (the removal of `big-orders` is kept, and a
    change adds another `big-orders`: `email` reads the new one, so its sender is not in the graph, and it is
-   Blocked with a cause; after the retry both run); two names taken at once, freed one after the other. Each
-   must fail before your change, or say in the report why it passes.
+   Blocked with a cause; after the retry both run); the same in one full definition that gives the name
+   `big-orders` to another kind with one more OUT port, while `email` runs: `email` finishes what it had got, is
+   told `Drain`, is Blocked and gets nothing more until the name is free (today it runs on with its old object,
+   because its new definition names a component that the graph takes for present: `loses` in
+   `controller/reconcile/preview.rs`; its old object gets no second `start`); two names taken at once, freed one
+   after the other. Each must fail before your change, or say in the report why it passes.
 2. **The change goes on.** The graph takes the change without the new components whose names are taken. A reader
    of such a component waits as for any sender that is not in the graph (T2, P5). When the old one has left, the
    graph adds the new one, without another request of a host.
@@ -138,6 +142,14 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    first, so two would have the name. It is accepted today and put back at once. It is refused before the acceptance, as
    another kind under one name is (`choices.md`, "Another kind under one name is refused in an all-or-nothing change").
 
+9. **A snapshot is not refused for a revision that nobody named** (by reading). A host calls `apply_snapshot("before-sale")`
+   and names no revision. `DrasiLib::carry_out` (`lib/src/lib_core/api.rs`) reads the revision of now and sends it along as
+   the expected one. When another change comes in between, for example the put-back of an open change, the host gets
+   `RevisionConflict`. By unit rule 11 only a request that names a revision is refused for one. A snapshot gives the whole
+   configuration, so it needs none: without `.expected_revision(..)` nothing is compared. An update of one entry
+   (`update_component`) is another case, because the program edits what it has read: leave it, and say in the report what its
+   documentation says.
+
 You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/src/graph/runtime.rs`,
 `lib/src/management/runtime/`, `lib/src/lib_core/api.rs` and `api/`, `lib/src/management.rs`, tests under `lib/tests/management/`, the three files `run.rs`,
 `checks.rs` and `findings.rs` of the random runs, a line of `lib/AGENTS.md` that your change makes untrue, and
@@ -149,8 +161,7 @@ You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/sr
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-two` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `new-tests` | each new or changed test 20 times (`--stress-count 20`) | all pass |
 | `random-stress` | `stress.py`: the seed 414 on `g7_s3_c2_random_runs_of_building_comfort`, 20 runs; the seed 252 on `g7_s3_c2_random_runs_of_high_risk_containers` and on `c5_random_runs_with_a_window`, 60 runs each | 0 failed |
 | `random-wide` | `stress.py` with 4 runs, 4 at once, 50 scripts, from the seeds 1000, 1050, 1100, 1150, 1200 and 1250, for each of the seven graphs | 0 failed |

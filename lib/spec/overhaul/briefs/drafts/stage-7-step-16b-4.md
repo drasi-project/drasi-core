@@ -131,10 +131,9 @@ written, and with two components in one error.
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-flow` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph -p drasi-graph-runner --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `runner-tests` | `cargo nextest run --locked -p drasi-graph-runner --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
-| `new-tests` | `cargo nextest run --locked -p drasi-lib -E 'test(/logged/) + test(/pruning/)' --stress-count 20` | all pass |
+| `new-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph -E 'test(/logged/) + test(/pruning/)' --stress-count 20` | all pass |
 | `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |
 
 Stop and report when you meet a choice that the rules do not settle, a test that you would have to weaken, a need to

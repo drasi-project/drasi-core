@@ -94,8 +94,7 @@ change, or the report says why it passes.
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-two` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `new-tests` | each new or changed test 20 times (`--stress-count 20`) | all pass |
 | `random-wide` | `stress.py` with 4 runs, 4 at once, 50 scripts, from the seeds 1000 to 1950 in steps of 50, for each of the seven graphs (the checks are stricter now, so more seeds than in the steps before) | 0 failed |
 | `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |

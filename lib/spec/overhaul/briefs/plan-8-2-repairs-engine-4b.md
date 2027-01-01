@@ -1,4 +1,4 @@
-# Plan 8.2, repairs in the engine, step 4, part b: the put-back, and the guard for Failed at rest
+# Plan 8.2, repairs in the engine, step 4, part b: the put-back, the guard for Failed at rest, and a shutdown that erases
 
 STEP 8.2-engine-4b: a put-back never starts an object that had refused its settings, it ends also when a new object
 cannot be stopped, and a component at rest becomes Failed only for the two causes that rule P3 has. Tests show what a
@@ -87,6 +87,14 @@ The example: `orders` -> `big-orders` -> `email`. Short: `ctl/` is `lib/src/grap
    waits until `come_back` is empty. Look at what reads `come_back` after the change has ended, and at a new change that
    comes before the retry. The same when the `stop` is cut at its time limit.
 
+8. **A shutdown erases what was removed** (decision 111, its first answer: "the component is still told to erase its data").
+   `big-orders` is removed, its `stop` fails for good, and the host shuts the instance down. Read on 2026-12-31:
+   `cleanup` in `ctl/shutdown.rs` takes the reason of the `dispose` from `lease.retirement`, and `ctl/launch.rs` notes that
+   only when a `dispose` begins. So after a failed `stop` the component is disposed with `Keep`, and its data stays in a
+   store that outlives the process. When it was the `dispose` that failed, the code is right. The rule: each component whose
+   removal was accepted is told `Erase` at a shutdown, whichever part of its clean-up had failed, also when no pass has begun
+   the removal yet. A removal that an open all-or-nothing change holds back is none: that component keeps its data.
+
 One difference stays as it is and is listed (`choices.md`, "The put-back and the guard for Failed at rest", pick 3): an
 update that was not built before the change, when the change is switched and put back.
 
@@ -112,6 +120,9 @@ Each fails before your change, or the report says why it passes. The kits: `Shop
   `u5_a_put_back_leaves_a_failed_creation_alone_that_the_change_had_not_reached`, and its retry;
   `u5_p12_a_put_back_ends_when_the_new_object_cannot_be_stopped`, for a `stop` that fails for good and for one that is
   cut at its time limit, with the retry after it, and with another change before the retry.
+- Through the public API, where the tests of the shutdown are: `p14_a_shutdown_erases_what_was_removed`, for a `stop` that
+  had failed for good, for a `dispose` that had, and for a removal that no pass has begun; and the component that an open
+  change was to remove is told `Keep`.
 - These pass unchanged: `u6_an_object_that_had_failed_comes_back_without_its_failure`,
   `u6_a_damaged_object_comes_back_failed`.
 - The ignored tests `u5_a_put_back_builds_a_component_anew_after_its_failed_update` and
@@ -124,8 +135,7 @@ Each fails before your change, or the report says why it passes. The kits: `Shop
 |---|---|---|
 | `fmt` | `cargo fmt -- --check` | nothing |
 | `clippy-two` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning |
-| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
-| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
+| `lib-and-kit-tests` | `cargo nextest run --locked -p drasi-lib -p drasi-test-graph --no-fail-fast` | all pass |
 | `new-tests` | each new or changed test 20 times (`--stress-count 20`) | all pass |
 | `random-wide` | `stress.py` (in `lib/spec/overhaul/`) with 4 runs, 4 at once, 50 scripts, from the seeds 1000, 1050, 1100, 1150, 1200 and 1250, for each of the seven graphs | 0 failed |
 | `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |
