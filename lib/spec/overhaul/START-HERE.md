@@ -1,8 +1,9 @@
 # Start here: taking over the overhaul of drasi-lib
 
-Written on 2026-12-31 by the primary agent of the first machine, for the primary agent that goes on with
-the work on another machine. It says where the work stands, what to read, and what to do next. It holds no
-open decision: a decision is asked of the owner in the conversation, and open work is in `plan.md`.
+Written on 2026-12-31 by the primary agent of the first machine, and kept true since then by the primary
+agent of the second one. It is for the primary agent that goes on with the work. It says where the work
+stands, what to read, and what to do next. It holds no open decision: a decision is asked of the owner in the
+conversation, and open work is in `plan.md`.
 
 You are the **primary agent**. You pick the next step, write its brief, give it to a worker (an Opus
 subagent), check what comes back, and keep `plan.md` and `status.md` true. You write no Rust yourself
@@ -45,7 +46,10 @@ compares every change of state that the tests make with the table of the model.
 - **The owner decided the main points of the public API** (`decisions.md`, line 108): every change goes
   through a definition, start, stop and retry are operations, no public component handle, named shortcuts,
   a direct `watch()`, snapshots, the results view. To change one of them needs his yes.
-- **Commit or push only on the owner's word.** Never force a push.
+- **The owner's word on commits** (2026-12-31): each accepted step is one commit, signed off (`git commit -s`), and is
+  pushed to `main-cg`. Nothing else is committed or pushed without his word. Never force a push. A push to `main-cg`
+  starts `.github/workflows/publish-cg-plugins.yml`, which builds the plugins for about 17 minutes and publishes them
+  with the tag `drasi-cg`: push the commits that are ready together.
 - **Do not edit the documents for people** (developer guide, technical reference, maintainers guide,
   READMEs outside `lib/spec`). Keep every `AGENTS.md` and `lib/spec/README.md` true.
 - **One writer for a file.** Two workers never change the same file at the same time. A brief names its
@@ -58,120 +62,107 @@ compares every change of state that the tests make with the table of the model.
 
 ## 3. Where the code stands
 
-The tree holds every step that `status.md` calls "merged into this tree", up to merge 90.
+The tree holds every step that `status.md` calls "merged into this tree", up to merge 90, and the steps of the
+second machine that `status.md` calls done. Those are committed. A step that runs is only in the checkout.
 
-Checked on 2026-12-31 at 10:31, on a copy with exactly this code:
-`3813 tests run: 3813 passed, 29 skipped` (the crates `drasi-lib`, `drasi-graph-flow`, `drasi-graph-runner`,
-`drasi-contracts`, the scripted components, the test graph and the query component), clippy with no
-warning, the doc tests, and `56660 state changes from 1082 tests: 29 kinds in the model, 0 known differences, 0 not allowed; passed` from `conformance.py`. `112 rules: 112 with a test, 0 without`.
+Checked at the end of the steps 8.2-seeds and 8.2-unsteady, on 2026-12-31: `2061 tests run: 2061 passed, 28 skipped`
+(`drasi-lib`, the scripted components, the test graph and the flow core), clippy of the workspace with no warning,
+`57380 state changes from 1101 tests: 29 kinds in the model, 0 known differences, 0 not allowed; passed` from
+`conformance.py`. The other crates of the build were not changed since merge 90, where their tests passed.
 
 Not verified, or known to be wrong:
 
-1. **One random run fails 1 to 4 times in 20**: the random runs of the test graph from seed 217 fail at
-   seed 231 (`g7_s3_c2_random_runs_of_curbside_pickup`, in `components/test-graph/tests/random_runs/`).
-   Nobody knows yet whether the graph or the check is wrong. See part 5, step 1.
-   **A second one failed in the one longer run that was made after merge 90**: seed 252, in two graphs
-   (`g7_s3_c2_random_runs_of_high_risk_containers` and `c5_random_runs_with_a_window`), with "P8 does not
-   hold: a retry of the kept `high-risk-containers` calls nothing": the kit sends a retry for a component
-   whose removal it takes as kept, and DrasiLib refuses it with `NotNeeded`, because the component is
-   Stopped. The check came with management step A. Nobody knows yet whether the kit or the graph is
-   wrong. The random runs with the usual seeds, which are part of the tests, pass.
-   More random runs fail for causes that nobody looked for: with the seeds 1000 to 1399, nine seeds fail
-   (Building Comfort 1220; High Risk 1010; Queries 1079 and 1256; with a window 1010, 1044, 1142, 1145
-   and 1157), on the code before the last merges too. And
-   `findings::p5_a_start_while_the_sender_leaves_ends_in_blocked` failed once.
-   Also: 18 tests of the replay of the unit model are ignored, and each fails for a known difference
-   between the model and DrasiLib (`reports/replay-2-report.md`); some of them pass since merge 90
-   (part 5, step 5).
-2. **One model check fails** on the model text that is in this tree:
-   `unit_change.qnt`, instance `unit_change_damaged_blocked`, invariant `theBoundHoldsNothingBack`
-   (the checker found a state that breaks it after 6.4 million states). The property says that the
-   bound `MAX_REQUESTS` of an instance never holds a request back. The instance is new: it came with
-   the model change for decision 106 and has `MAX_REQUESTS = 7`. So the likely cause is a bound that is
-   too small, and not a fault of the design. This is a reading of the text, not proven: the trace was
-   not read. See part 5, step 2.
-3. **The model checks were not all run** on this model text. Done, each as expected: `component_state.qnt` 391 of 391,
-   `drasilib_unit.qnt` 326 of 326, `dependency_wait.qnt` 46 of 46, `graph_topology.qnt` 104 of 104,
-   `graph_flow_logged.qnt` 61 of 61, `tutorial_graphs.qnt` 14 of 14; `unit_change.qnt` 159 of 160 (point 2); and
-   `unit_flow.qnt` 69 of 70, where the one left (`unit_flow_chain`, `allTheRulesHold`) ran out of time after
-   15 minutes with no verdict, in a run that had three processors. On the text from before the last model change: `mcg.qnt`
-   86 of 86, `lcg.qnt` 39 of 39, `graph_flow.qnt` 102 of 103, where the one left
-   (`graph_flow_diamond_remove_stops`, `everyStopReturns`) ran out of time after one hour with no verdict.
-   Not run to their end on this text: `graph_flow`, `mcg`, `lcg`. `mutants.py` was not run for `component_state`,
-   `unit_change`, `mcg` and `lcg` after their last change.
-4. **The models do not hold decision 107 yet** (four answers on requests for one component and on a
-   put-back). The rules pages say it; the models and, for one answer, the code do not. `rules.py --check`
-   does not see this. See part 5, step 3.
-5. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
+1. **One test fails under load**, for a fault of the graph: `findings::p5_a_start_while_the_sender_leaves_ends_in_blocked`
+   (`briefs/plan-8-2-answers.md`). The other tests that failed now and then are repaired (step 8.2-unsteady), and a
+   failure of any other test is new.
+2. **Random runs that fail each time**, of the seeds 1000 to 1299 on all seven graphs: 1010 and also 414 (the kit is
+   wrong: `briefs/plan-8-2-name-waits.md`), 1079 (the graph is wrong) and 1256 (the kit is wrong; both in
+   `briefs/plan-8-2-answers.md`). The seeds 231 and 252, which the first machine left open, are explained and
+   repaired.
+3. **An all-or-nothing change can end as applied while a component has its old settings still**, and four smaller
+   points (`briefs/plan-8-2-late-settings.md`).
+4. **Eleven tests of the replay of the unit model fail for a difference between the model and DrasiLib**
+   (`reports/replay-2-report.md`). Seven of the 18 that are ignored pass since merge 90, and their rows can go.
+5. **The model checks.** The text of decision 107 is in `lib/spec`. The text of the decisions 109 to 111 is being made
+   (part 5, step 2), and it changes `component_state.qnt`, `drasilib_unit.qnt` and the joins once more.
+   - On the text of decision 107, each as expected: `drasilib_unit.qnt` 371 of 371 with its broken-rule tests (76 of 76),
+     and every instance in which nothing is removed of `graph_flow`, `graph_flow_logged` and `unit_change`, with
+     `unit_flow_chain`, `unit_flow_best_effort` and `unit_flow_all_or_nothing`. The last seven of that list are in the
+     checker. `mcg.qnt` 86 of 86, `lcg.qnt` 39 of 39 and `graph_topology.qnt` 104 of 104 do not import a changed model, so
+     their results stand, and so do the broken-rule tests of `mcg` (55 of 55) and `lcg` (16 of 16).
+   - Not run since decision 107: `component_state`, `dependency_wait` and each instance with a removal. They run on the
+     text of the decisions 109 to 111. On the text before decision 107 they were as expected, apart from one check that
+     ran out of time with no verdict (`graph_flow_diamond_remove_stops`, `everyStopReturns`).
+6. **The code does not hold two decisions yet**: 107 in its second answer (a request for what is already so succeeds), and
+   109 (a request says how its change stops components). See part 5, steps 3 and 4. The third answer of 107 was replaced
+   by 110, and the code does 110 and 111 already.
+7. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
    Host SDK is back in the build at stage 9: root `AGENTS.md`). Run the gates for each crate, as
    `plan.md` says.
-6. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
+8. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
    their stage. Drasi Server is ported by another agent: do not touch it.
 
-## 4. Work that was running
+## 4. Work that is running
 
-None. Every step that the first machine started is in this tree, and `status.md` says for each one what
-it found. A brief names folders of the first machine (`<work>/.overhaul/trees/…`, a build folder, a
-number of jobs): when you use a brief as a pattern, replace those with your own, and give each worker a
-git worktree.
+`status.md` has a row for each step that was started, and says which one is running now. A worker that ended with
+its session has left its changes in the one checkout: read `git status` and the diff first.
+
+A brief of the first machine names its folders (`<work>/.overhaul/trees/…`, a build folder, a number of jobs). When
+you use one as a pattern, take the head of a brief of the second machine (`briefs/plan-8-2-*.md`): one checkout, one
+writer at a time, no worktrees and no clones (the owner's rule), and one shared build folder.
+
+A brief of the second machine has two placeholders, and the primary gives a worker both when he starts him:
+`<checkout>` is the folder `drasi-core`, and `<files>` is the session folder of the primary, with `overhaul-env.sh`.
+Every shell command reads that file first. It sets `JAVA_HOME`, `QUINT` (the program Quint 0.35.0), the folder of the
+timings (`DRASI_OVERHAUL_LOG_DIR`), one build folder for all (`CARGO_TARGET_DIR=<checkout>/target/overhaul`) and builds
+without debug information (`CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`). `repeat.py` (one test some hundred
+times, several at once) and `stress.py` (one seed of the random runs) are beside this page.
 
 ## 5. What to do next, in this order
 
-1. **Find the cause of the random run that fails** (part 3, point 1). The finding is "S3, S5, G9:
-   `dashboard` was too slow, nobody started it: Some(Stopped)", and once "P4, G2: no line named it, and
-   it is Some(Failed)". The shortest script that the engineer found: stop `delay`; push three rows at
-   `retail-ops` at once; stop `dashboard`; rest; a live change of `dashboard`. First run it on the code
-   from before the third engine repair (the commit history has it only as one commit, so compare by
-   reading), then decide whether the graph or the check of the kit is wrong. Run it 20 times:
-   `DRASI_RANDOM_SEED=231 DRASI_RANDOM_SCRIPTS=1 cargo nextest run -p drasi-test-graph --test random_runs
-   -E 'test(g7_s3_c2_random_runs_of_curbside_pickup)'` (the head of `random_runs/main.rs` says how a
-   seed, a number of scripts and a number of lines are given).
-   Then the same for seed 252:
-   `DRASI_RANDOM_SEED=252 DRASI_RANDOM_SCRIPTS=1 DRASI_RANDOM_LINES=60 cargo test --locked -p
-   drasi-test-graph --test random_runs g7_s3_c2_random_runs_of_high_risk_containers -- --exact --nocapture`.
-2. **Find the cause of the failing model check** (part 3, point 2):
-   `python3 lib/spec/check.py --filter theBoundHoldsNothingBack --verbose` gives the trace. Decide whether
-   the model, the property or the instance is wrong, and report it with the trace. The instance came with
-   the model change for decision 106 (a component at rest can become Failed directly). If the trace shows
-   only that the seven requests are used up before the last stop or removal, give the instance a larger
-   bound (a larger instance is a stronger check, never a weaker one) and run its three checks again.
-   Any other fix of a property or of the model needs the owner's yes.
-3. **Decision 107 in the models, then in the code.** The brief is `briefs/model-decision-107.md`. After
-   the models: the code for the second answer (a request for what is already so is answered with success
-   and calls no hook). Today `DrasiLib::start_component` and `stop_component` (`lib/src/lib_core/api.rs`)
-   and `HandleRequest::validate` (`controller/handle_requests.rs`) refuse with `Fix::NotNeeded`, and some
-   tests assert that refusal.
-4. **Run the model checks that are open** (part 3, point 3): `python3 lib/spec/check.py` for each model,
-   one run of the model checker at a time, then the one long check alone with a longer time limit
-   (`--filter graph_flow_diamond_remove_stops --timeout 14400`), the same for `--filter unit_flow_chain`, then
-   `mutants.py` for the four models. A check that runs out of time is no pass and no failure.
+1. **The steps of plan 8.2 that are left**, one after the other because they change the same files: 8.2-answers,
+   8.2-name, 8.2-late, 8.2-engine-4b (the put-back, and the guard for Failed at rest), 8.2-engine-3b (the third engine
+   repair, part 2: findings 16 and 21), and then 8.2-wider: the random runs get the words of a host that they lack today
+   (applying a snapshot, another kind under the same name, a stop of the instance, an all-or-nothing change). The briefs of
+   the first five are ready (`briefs/plan-8-2-*.md`).
+2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). One patch comes back. Read it against his
+   words, apply it, change the rules pages with it, and run the model checker: `component_state`, `dependency_wait`,
+   `drasilib_unit`, `graph_topology` if it changed, and each instance with a removal or with the new way to stop, one run
+   at a time and with low priority (`nice -n 15`). Two checks need a longer limit, alone:
+   `--filter graph_flow_diamond_remove_stops --timeout 14400`, and the same for `--filter unit_flow_chain` if its text
+   changed. Then `mutants.py` for each model that changed. A check that runs out of time is no pass and no failure.
+3. **Decision 107 in the code**: a request for what is already so succeeds and calls no hook
+   (`briefs/decision-107-code.md`).
+4. **Decision 109 in the code**, after step 2: the order and the way of the stops of a change, and the word in the request.
+   Its brief is not written. Where: `controller/reconcile/execute.rs` ("Subscribers are stopped and disposed before their
+   producers"), `controller/switch.rs` (`begins_to_stop`), `controller/open_change.rs`, and the options of a request in
+   `lib/src/management/request.rs`. The page `call-sites.md` gets the word first. Then the replay of the unit model gets
+   new runs from the changed model, and the rows that hold now go off it (`briefs/stage-6-replay-107.md`).
 5. **Then, in the order of `plan.md`, section 6:**
-   - take the rows D1, D2, D5 and D6 and the `#[ignore]` of their tests off the replay of the unit model
-     (`lib/tests/management/unit_replay/left_out.rs`): the fourth engine repair, part a, repaired them,
-     and its engineer saw the five `u1_` tests pass (`reports/management-a-and-engine-4a.md`);
-   - the eight repairs that the replay of the unit model found (`reports/replay-2-report.md`), each with
-     its ignored test; the two points of that report in which the models differ go to the owner first;
-   - the fourth engine repair, part b (the put-back that builds anew, and the guard for Failed at rest):
-     the draft is `briefs/drafts/plan-8-2-repairs-engine-4.md`, and the four picks on it are in
-     `choices.md`;
-   - the third engine repair, part 2 (findings 16 and 21, in `Places::follow` of
-     `controller/data_flow.rs`);
+   - the repairs that the replay of the unit model found and that are still open (part 3, point 4), each with its
+     ignored test;
    - the replay of the unit model, part 3; management repairs, step C (what begins again);
-   - stage 7: steps 16b and 16c (the changes of a logged graph; the row of 16a part 3 in `status.md`
-     lists what is open for 16b), then 18 to 20;
+   - stage 7: steps 16b and 16c (the changes of a logged graph; 16b is drafted in six parts,
+     `briefs/drafts/stage-7-step-16b-1.md` and after it, and three of its questions are the owner's), then 18 to 20;
    - stage 8: the proof on larger graphs, the first sweep for dead and duplicate code, and **Gate A**.
 6. **Gate A is the owner's.** Before it, give him `choices.md`, section 9 of `call-sites.md` and the
    state of the checks, short and in plain words. Stages 9 to 12 (the plugin boundary, the plugins, the
    rest of the repository) start only after his go.
 
-## 6. How the first machine worked, and what it learned
+## 6. How the two machines worked, and what they learned
 
-- Each worker worked in its own copy of the tree, and only the primary changed the main tree. On a
-  machine with a clean checkout, use a git worktree for each worker and merge with git. Check a worker's
-  result in its worktree (tests, clippy, `conformance.py`, the worker's new tests 20 times) before you
-  merge it, and merge one step at a time.
-- At most four workers that build at once on 18 processors, plus one check of the primary. Above that,
-  every run slowed down.
+- On the first machine (18 processors) each worker had its own copy of the tree, at most four built at once, and
+  the primary merged one step at a time. On the second one (10 processors) the owner wants no copies: one worker
+  writes in the one checkout, and the primary checks its result there before the next one starts.
+- Check a worker's result yourself: the tests, clippy, `conformance.py`, each new test some hundred times with 24 at
+  once, and the whole suites a few times with many more threads than processors. Four unsteady tests and one fault of
+  the graph came to light only under load.
+- Tokio's paused clock (`start_paused`) goes on to the next timer when every task waits. It stands still for a
+  `spawn_blocking` task, and it knows no other thread. A test on that clock that waits for a thread of its own fails
+  under load, or passes without having waited.
+- Give each change of behaviour to an independent reviewer who reads the diff against the rules, and give the
+  corrections to the same reviewer again. In the step 8.2-seeds the reviewer found real faults in the first round and
+  two more in the corrections, and no test had shown one of them.
 - Run every build and test through `python3 lib/spec/overhaul/timed.py --label <label> -- <command>`
   and read its warnings (`plan.md`, section 4). Keep the labels fixed, so that the times compare.
 - On macOS, build with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`. With debug information
@@ -181,7 +172,8 @@ git worktree.
   the system's scan of new programs: the terminal or agent program must be in "Developer Tools" under
   Privacy and Security. Tell the owner at once; do not plan around a slow machine.
 - The model checker (TLC, through `check.py`) uses every processor. Beside builds, limit it
-  (`JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3`, `--jobs 2`) and run one `check.py` at a time. A full
+  (`JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3`, `--jobs 2`), give it low priority (`nice -n 15`; without that the
+  tests of `drasi-lib` took 72 seconds instead of 45) and run one `check.py` at a time. A full
   run of all models takes about an hour with all processors. Workers get the simulator (`quint run`)
   only.
 - A brief must be true when the worker reads it: before it says that a name exists or what a model

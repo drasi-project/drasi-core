@@ -162,7 +162,7 @@ Added on 2026-12-26, as a correction of Claude's A7:
 
 32. Components relate only through their connections. No setting names another component. (2026-12-21)
 33. A subscriber is not a dependency. (2026-12-19, answer 6)
-34. Any component can be removed. Its dependants finish what they can and are then Blocked. (2026-12-19, answer 9)
+34. CHANGED by 109 on 2026-12-31: what its dependants finish depends on the request, and with drain-then-stop the removed component finishes first. What stays: any component can be removed, and its dependants are then Blocked. As first written: Any component can be removed. Its dependants finish what they can and are then Blocked. (2026-12-19, answer 9)
 35. Pending means the component cannot be built. Blocked means it is built but cannot be connected or started. (2026-12-21)
 36. Order of work: the model first, then the call site agreed, then the code. Nothing is accepted without the owner's word.
 
@@ -497,7 +497,7 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
 107. Four answers on requests for one component and on a put-back. (2026-12-31)
     - After a failed creation, a start request is refused, and the answer tells the program to ask for a retry.
     - A request for what is already so is answered with success, and nothing happens: a start for a component that runs, a stop for a component that is stopped and is not to run. No function of the component is called.
-    - When an all-or-nothing change is put back, a component that could not be built before that change is as it was: still failed, and a retry is the way out.
+    - CHANGED by 110 on the same day, for a component that the change had built. As first written: When an all-or-nothing change is put back, a component that could not be built before that change is as it was: still failed, and a retry is the way out.
     - While the removal of a sender waits for a retry, because its `stop` failed for good, its reader is Blocked, and the cause names the clean-up of the sender.
 
     > Claude first asked with the numbers only ("Do you accept my picks (A, B, A, A) on questions 40 to 43?"). He answered: "i dont know what questions 40 to 43 are." Claude then wrote them out, numbered 1 to 4:
@@ -508,7 +508,7 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
     > Claude said with them: "If you accept, only number 2 changes code. In all four I correct the part of the design that says otherwise."
     > His answer: "Accept all four"
 
-    These were questions 40 to 43 of `../overhaul/call-sites.md`, section 9. In each, two of the accepted models said different things. This line replaces no line: line 34 (the dependants of a removed component finish what they can and are then Blocked) stands, and the fourth answer says from when, which is from the moment the removal begins. The first, second and fourth answers are in rules P9, P5 and P13 of the rules page, and the third is in rule 21 of DrasiLib as a unit, with the first two in its rule 6. The models are changed to them: the model of DrasiLib as a unit for the first and the third, the model of the states for the second and the fourth. The code follows for the second; for the other three the code already does it.
+    These were questions 40 to 43 of `../overhaul/call-sites.md`, section 9. In each, two of the accepted models said different things. This line replaces no line. Claude read the fourth answer as "from the moment the removal begins". Line 109 says it anew: with drain-then-stop the readers run on until the `stop` of the removed component has returned or has failed for good. The first, second and fourth answers are in rules P9, P5 and P13 of the rules page, and the third is in rule 21 of DrasiLib as a unit, with the first two in its rule 6. The models are changed to them: the model of DrasiLib as a unit for the first and the third, the model of the states for the second and the fourth. The code follows for the second; for the other three the code already does it.
 
 108. The public API of DrasiLib: one rule and twelve answers of 2026-12-19, and two rules and three answers of 2026-12-20. (Entered in this file on 2026-12-31. Until then they were recorded only in the API design pages of that time, which are not in this repository.)
     - Every change of the graph goes through a full or partial definition. Easier methods that add one component are wanted.
@@ -555,6 +555,34 @@ Claude asked nine questions in `../background/validation-findings.md`, each with
     > His answer: "I agree with A in each of the 3 choices. Also, I agree that you can commit and push after you finish the current work before that API work starts. Also, when you start the API work, I want you to hand it to an Opus-based subagent."
 
     This line replaces no line. Later lines say more on some of these subjects, and they stand: line 62 (a logged graph refuses a component that the host hands over as an object) and line 101 (one way to declare and control a query). On the pages: start, stop and retry as operations are rule 6 of `drasilib-as-a-unit.md`, snapshots are its section 6, and supplied objects are its rules 31 and 45 to 47. The API of a host, as it reads today, is section 3 of `../overhaul/call-sites.md`. A change to one of these answers is a change of a decision and needs the owner's yes.
+
+109. A request says how its change stops components: drain-then-stop, or stop. Drain-then-stop is used when the request does not say. (2026-12-31)
+    - It is an option of the request, like all-or-nothing, and it holds for every component that the change stops.
+    - Drain-then-stop: a component that is removed finishes the records that wait for it. Then its readers finish what they got from it, stop, and are Blocked. When the `stop` of the removed component fails for good, nothing more is taken from it.
+    - Stop: the removed component and its readers stop at once. What waits for the removed component is lost, and so is what its readers had not processed of its output.
+    - With either, a component that only gets a new object and keeps its data loses nothing. It goes on where the old object stopped.
+
+    > Claude's question, with `orders` that sends to `big-orders`, which sends to `email`: "You remove `big-orders` while it still has two orders to finish. Does `email` get those results?" The choices: "A (recommended): yes. `big-orders` finishes first, then `email` stops. If the `stop` of `big-orders` fails for good, nothing more is taken from it. This changes two graph rules, one unit rule, the models and the code. B: no, they are lost, as today."
+    > His answer: "I think there should be an option when you submit a graph of whether the update process uses drain-then-stop or stop."
+    > Claude then wrote the option as it is in the list above and asked: "Is the option described as you mean it?" His answer: "Yes, that is what I mean". And: "When a request does not say". His answer: "Drain-then-stop is the default (recommended)".
+
+    His two words are those of line 2, where they are commands for the data flow of one component. This line changes line 34. It changes rules P5 and G5 of the rules page and rules 15 and 18 of DrasiLib as a unit. The models come first, then the code. Until then the code stops the readers before the component that they read, each with a drain.
+
+110. When an all-or-nothing change is put back, a component that could not be built before that change, and that the change had built, is built again with its settings from before the change. (2026-12-31)
+    > Claude's question: "`email` could not be built, and an all-or-nothing change that had built it is undone. How does it become "creation failed" again, as you decided?" The choices: "A (recommended): allow one more state change, from Disposing to CreationFailed. B: build it again with its old settings, as the code does today."
+    > The choice he took: "B: build it again with its old settings, as today"
+
+    This replaces the third answer of line 107 for a component that the change had built. That build can fail again, and then a retry is the way out. A component that the change had not built yet stays as it was, because nothing was done to it (Claude's reading; the question was only about one that the change had built). The table of the changes of state does not change. It is rule 21 of DrasiLib as a unit. The code does it already; the two models that hold a put-back are changed to it.
+
+111. Three answers where two of the models said different things. (2026-12-31)
+    - The clean-up of a component failed while it was being removed, and then the host shuts the instance down: the component is still told to erase its data.
+    - The same failed clean-up, and then a part that the component was built with leaves the graph: the component stays until somebody asks for a retry.
+    - A person starts a component that has failed while its sender is not in the graph: the start is accepted, and the component waits for the sender.
+
+    > Claude's question: "Two models disagree in three cases. I recommend: The clean-up of `email` failed during its removal, then the host shuts down: `email` is still told to erase its data. The same failed clean-up, then a part that `email` was built with leaves: `email` stays until someone retries. Someone starts a failed `big-orders` while `orders` is missing: accepted, and it waits for `orders`."
+    > He accepted all three.
+
+    This line replaces no line. The model of DrasiLib as a unit is changed for the first two, and the model of the states for the third. The code does all three already.
 
 ## Part 2. Replaced. Do not bring back
 

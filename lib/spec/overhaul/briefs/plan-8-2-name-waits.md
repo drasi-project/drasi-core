@@ -1,0 +1,143 @@
+# Plan 8.2: only the component whose name is taken waits
+
+STEP 8.2-name: a removal whose clean-up failed for good holds back the new component that wants its name, and
+nothing else of the change.
+
+It comes after the step 8.2-answers (`plan-8-2-answers.md`) is accepted, because both change `run.rs` of the random
+runs and the engine.
+
+You work in the one checkout, `<checkout>`, branch
+`main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`,
+`checkout`, `reset`, `clean` or `worktree`, and leave every change that is not yours, also the ones of the
+step before. The primary may edit files under `lib/spec/` meanwhile: leave them.
+
+Begin every shell command with
+
+```sh
+source <files>/overhaul-env.sh
+cd <checkout>
+export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+```
+
+Run every cargo command and every loop of runs through
+`python3 lib/spec/overhaul/timed.py --label <label> -- <command>`. One cargo command at a time.
+
+## Read first
+
+- `lib/spec/AGENTS.md`, all of it, and `lib/spec/overhaul/plan.md`, sections 2, 3.4 and 3.7.
+- The rules P5, P8, P12, P13, T2, T3 and W3 in `lib/spec/rules/computation-graph.md`, and the rules 13, 16, 17
+  and 19 in `lib/spec/rules/drasilib-as-a-unit.md`.
+- `canAdmit`, `canRetire` and `updateDue` in `lib/spec/unit_change.qnt`: each looks at its own component only.
+- `lib/src/graph/engine/controller/reconcile/kept.rs`, the head and `keeps_removals`.
+
+## The case
+
+`orders` -> `big-orders` -> `email`. A change removes `email`, and its `stop` fails for good. The removal is
+kept until a person asks for a retry: `email` stays Stopping, and `needs_fixing` names it with `CleanUpFailed`
+and the fix `Retry`. Then a change adds another `email` and gives `big-orders` a new setting.
+
+**Today** the whole change waits: `big-orders` keeps its old setting until somebody retries `email`. Every
+later change waits too, whatever it is about, because each later change has the new `email` in it. One stuck
+clean-up stops all changes of the graph.
+
+**The rule.** Best effort is carried out one component at a time, and a component that cannot get there is left
+waiting with its cause (rule 19 of the unit). A removal is never refused and holds nothing back (T3; the head of
+`kept.rs`). So `big-orders` gets its setting at once. Only the new `email` waits, because its name is not free:
+the old `email` is still in the graph, and its cause names the fix. When the old one has left, the new one is
+added and starts.
+
+The models leave this case out: they never send a definition that adds a component whose old one is still in
+the graph (`sendable` in `drasilib_unit.qnt`, the guard of `apply` in `unit_change.qnt`). The rule in words
+decides it. An earlier choice of the primary said that the whole change waits, "because that is what the engine
+does". That reason does not count against rule 19, and the choice is withdrawn.
+
+## What is there (read, not run)
+
+- `Command::ReconcileComponents` in `lib/src/graph/engine/controller/event_loop.rs`: `keeps_removals` puts the
+  kept ones into the target; then `if kept.iter().any(|id| target.gives_its_name_again(id)) { return
+  Ok(Next::Waits); }`. `Next::Waits` answers with `ReconciliationReport::waits`, which did not commit.
+- `gives_its_name_again` in `lib/src/graph/engine/topology.rs`: another component of the target has the name.
+- `Driver::realize` in `lib/src/management/runtime/driver.rs`: a report that waits for a clean-up sets
+  `waits_for_a_clean_up` in the status and ends the pass, so nothing after it runs (`finish_ready_updates`,
+  `finish_directives`).
+- `status_of` and `DrasiLib::settled` in `lib/src/lib_core/api.rs` read `waits_for_a_clean_up`.
+- The tests that hold today's behaviour: `p12_a_change_that_waits_for_a_name_holds_an_update_back`,
+  `t3_an_added_component_waits_for_the_name_of_a_kept_removal` and
+  `t3_a_name_is_free_when_the_component_has_left` in `lib/tests/management/until_its_way_out.rs`, and
+  `t3_a_later_change_adds_a_component_again_whose_removal_is_kept` in the `findings.rs` of the random runs.
+
+## Tasks
+
+1. **Tests first.** Turn `p12_a_change_that_waits_for_a_name_holds_an_update_back` into a test of the rule, with
+   a name that says it (`u4_a_change_goes_on_while_a_new_component_waits_for_its_name`), and add its line to
+   `lib/spec/overhaul/deleted-tests.tsv`. After the change `big-orders` has its new setting and `email` is still
+   the old one. Add tests for: a later change of another component, and a later removal of another component,
+   while the name is taken; a reader of the component that waits (the removal of `big-orders` is kept, and a
+   change adds another `big-orders`: `email` reads the new one, so its sender is not in the graph, and it is
+   Blocked with a cause; after the retry both run); two names taken at once, freed one after the other. Each
+   must fail before your change, or say in the report why it passes.
+2. **The change goes on.** The graph takes the change without the new components whose names are taken. A reader
+   of such a component waits as for any sender that is not in the graph (T2, P5). When the old one has left, the
+   graph adds the new one, without another request of a host.
+3. **What a host reads.** `needs_fixing` names the clean-up of the old one, and that is the cause of the wait.
+   `applied_revision` stays none until every component of the change is in the graph, and `change` is Settled
+   while only a person can go on (P12): both as today. An update of another component is confirmed as in every
+   other change.
+4. **The random runs.** In `frees_the_names` each component that waits for its name has a cause of its own now:
+   the kept removal of the component before it. Make the check say that, so that a component that waits for
+   another one's name is a finding again.
+
+5. **A kept removal is still in the graph** (the kit is wrong). The seed 414 of
+   `g7_s3_c2_random_runs_of_building_comfort` fails each time: "P9: stop of `dashboard`, which is not in the graph:
+   None". The shortest script: the next `stop` of `dashboard` fails for good; a change removes `dashboard`; rest;
+   stop `dashboard`. Its removal is kept, so the component is in the graph, and the request reaches it: `stop` is
+   called again (`requestCleanupAgain` in `component_state.qnt`). `is_there` in `run.rs` says that it has left. It
+   says so only when `needs_fixing` does not name its clean-up. The seed 1010 of
+   `g7_s3_c2_random_runs_of_high_risk_containers` and of `c5_random_runs_with_a_window` fails each time with the
+   same words about `pod-containers`.
+
+6. **A component that comes back with its own ID.** `big-orders` is in a long step and still has to get
+   `liveSetting: 1`; a snapshot of this configuration is saved. A change removes `big-orders`, which ends that update.
+   Its `stop` fails for good, so its removal is kept. Then `apply_snapshot` brings `big-orders` back, with the same ID.
+   Found by reading: the accepted configuration did not have it, so the planner plans no update
+   (`lib/src/management/runtime/update_planning.rs`, near 966), and the node in the graph says `liveSetting: 1` already,
+   so the graph sees no difference. After the retry of the `stop`, `big-orders` runs with `liveSetting: 0`, and nothing
+   says so. The rule is the one of a name that is taken: the old one leaves first, and then the component is built with
+   the accepted settings. A removal that was accepted erases its data too. Show it with a test first.
+
+7. **A fix that the graph refuses** (found in 8.2-answers, ran). `orders` uses the identity provider `corp`. A change
+   removes `orders`; its object is disposed, and then `corp` cannot be closed. `orders` stays Disposing, and
+   `needs_fixing` names it with `CleanUpFailed` and the fix `Retry`. But `retry_component("orders")` is refused:
+   `retry_component` in `lib/src/graph/runtime.rs` asks only for a failed clean-up of the component itself, and then
+   asks for a start. P13: each problem names the request that fixes it, and that request is valid. So the retry calls
+   the clean-up of the resource again, as the next pass of the graph does. It ends in the failure when that one fails
+   again; when it succeeds, `orders` has left the graph. The kit for it is in `lib/tests/management/answers.rs`
+   (`Identity` and `Host`). Look at each other place where `needs_fixing` names `Retry` for a component whose own
+   clean-up has not failed (`held_by_clean_up` in `lib/src/lib_core/api/state.rs`).
+
+An all-or-nothing change that adds a component under a name that is taken is put back at once, with the name as
+the cause. Leave that as it is, and show with its test that it still is so.
+
+You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/src/graph/runtime.rs`,
+`lib/src/management/runtime/`, `lib/src/lib_core/api.rs` and `api/`, `lib/src/management.rs`, tests under `lib/tests/management/`, the three files `run.rs`,
+`checks.rs` and `findings.rs` of the random runs, a line of `lib/AGENTS.md` that your change makes untrue, and
+`deleted-tests.tsv`. Nothing else, and never a model or a rules page. No new setting and no new public name.
+
+## Done means
+
+| Label | Command | Must say |
+|---|---|---|
+| `fmt` | `cargo fmt -- --check` | nothing |
+| `clippy-two` | `cargo clippy --locked -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning |
+| `lib-tests` | `cargo nextest run --locked -p drasi-lib --no-fail-fast` | all pass |
+| `test-graph` | `cargo nextest run --locked -p drasi-test-graph --no-fail-fast` | all pass |
+| `new-tests` | each new or changed test 20 times (`--stress-count 20`) | all pass |
+| `random-stress` | `stress.py`: the seed 414 on `g7_s3_c2_random_runs_of_building_comfort`, 20 runs; the seed 252 on `g7_s3_c2_random_runs_of_high_risk_containers` and on `c5_random_runs_with_a_window`, 60 runs each | 0 failed |
+| `random-wide` | `stress.py` with 4 runs, 4 at once, 50 scripts, from the seeds 1000, 1050, 1100, 1150, 1200 and 1250, for each of the seven graphs | 0 failed |
+| `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |
+
+`stress.py` is in `lib/spec/overhaul/`; its first lines say how it is called.
+
+Stop and report when you meet a choice that the rules do not settle, a test that you would have to weaken, or a
+warning of `timed.py`. Stop after 90 minutes of wall time and report where you are. The form of the report is in
+`plan-8-2-seeds-231-252.md`.

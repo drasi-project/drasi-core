@@ -1,0 +1,657 @@
+diff --git a/spec/README.md b/spec/README.md
+index d19ede7..1802442 100644
+--- a/spec/README.md
++++ b/spec/README.md
+@@ -425,8 +425,9 @@ recorded from DrasiLib against the specification.
+     as it is, and can be Running before its producer is. It waits for its
+     data by the rules of the flow, and goes on by itself when the producer
+     is back.
+-  - Only a producer that leaves the graph changes its subscribers: from the
+-    moment its removal begins, each finishes its work and is Blocked.
++  - Only a producer that leaves the graph changes its subscribers: it
++    finishes its work first, and then each of them finishes its work and is
++    Blocked.
+   - A component that runs and gets no data has a cause that the graph can
+     name: a component before it that does not run, or whose switch is off.
+ - **The code:** no code follows `mcg`, `lcg` or `graph_flow` yet, and the
+@@ -478,14 +479,14 @@ Every model states a design, not the code's current behavior.
+ 
+ | Model | Area | What it covers | Defects it reproduces |
+ |---|---|---|---|
+-| `component_state.qnt` | Lifecycle | The twelve states of a component, its transitions, the hooks and requests valid in each state, dependencies on the presence of its producers and on a resource that one or more components are built with, a producer that is not built, has stopped or has failed, which changes nothing in the state of its subscribers, a producer that leaves the graph, whose started subscribers finish their work and are Blocked from the moment its removal begins, a resource that the component which did not clean up holds while its other users wait, a connection that does not fit and keeps its subscriber Blocked while its producer runs, a start or stop request that only records whether the component is to run while it is not built or cannot start, a node that waits for its change, which the graph does not build until the change is applied, no start or stop request after a failed creation, a request for what is already so, which is answered and changes nothing, a stop request that replaces a damaged object, the clean-up of a failed creation, the graph's own retries with a limit, saved state that only a removal erases, the graph's change status, which is Changing or Settled and says only whether the graph still has a step of its own to take, and what needs fixing, as a list and not as a status: for each component that does not run, the problems at it, a producer of it that is not in the graph or whose removal waits for its clean-up, and a component that holds the resource it waits for, each with a request that is valid in that state and with the components that it holds back, so that a component that is started is in no entry | None; its header lists where DrasiLib differs |
++| `component_state.qnt` | Lifecycle | The twelve states of a component, its transitions, the hooks and requests valid in each state, dependencies on the presence of its producers and on a resource that one or more components are built with, a producer that is not built, has stopped or has failed, which changes nothing in the state of its subscribers, a producer that is removed, which finishes its work first while its started subscribers run on, and whose subscribers then finish their work and are Blocked, a resource that the component which did not clean up holds while its other users wait, a connection that does not fit and keeps its subscriber Blocked while its producer runs, a start or stop request that only records whether the component is to run while it is not built or cannot start, a node that waits for its change, which the graph does not build until the change is applied, no start or stop request after a failed creation, a request for what is already so, which is answered and changes nothing, a stop request that replaces a damaged object, the clean-up of a failed creation, the graph's own retries with a limit, saved state that only a removal erases, the graph's change status, which is Changing or Settled and says only whether the graph still has a step of its own to take, and what needs fixing, as a list and not as a status: for each component that does not run, the problems at it, a producer of it that is not in the graph or whose removal waits for its clean-up, and a component that holds the resource it waits for, each with a request that is valid in that state and with the components that it holds back, so that a component that is started is in no entry | None; its header lists where DrasiLib differs |
+ | `graph_topology.qnt` | The graph and its schema, capabilities | The parts of a graph, what can connect to what, and the match of what a part requires against what another provides, by the code's rules for the parts that the design has; what a change of the graph may do and what the graph reports: a connection has no parts of its own, and an input is matched to an output by the name and the kind of the port only; a change is refused only for a fault that the applied entry alone decides, for a kind whose plugin is not installed when the entry is added or updated, or for a cycle that it closes, and never for what another component requires; a plugin that goes away later refuses nothing, and its components wait; a part that is absent or does not fit makes the component that has the requirement wait, with a finding that names the component, the problem, the other part and what it must provide; a removal is never refused; and `validate` gives, without a change, the answer that an apply gives, for one change or for a whole definition | None; its header lists where DrasiLib differs |
+ | `dependency_wait.qnt` | Lifecycle, the graph and its schema | `component_state`, imported whole, on a graph definition that `graph_topology` judges at every state, on graphs of two and three components with a store or a plugin that goes away, a store with two users and a connection that does not fit; the facts that the lifecycle model takes about a definition are the ones the topology model finds; a component with a finding that holds its build is Pending and never starts; a component with a finding that holds its start is Blocked, and a producer that is in the graph and does not run is no finding; and the list of what needs fixing names the problem that each finding names, with the component that still holds a store in place of the store while its clean-up waits for a person. It has every step of `component_state` apart from the two requests of a change that is applied as a whole, so it has no node that waits for its change | None; its header names the rules that are its own |
+ | `mcg.qnt` | Data flow | The memory-based computation graph, which logs none of the data that flows. Components with IN ports and OUT ports; one buffer for each OUT port, with a position for each reader; the join of each component, with its window; one step of a component as one transaction; one rule for a reader whose sender stops, fails or waits (the graph tells it the Graph Time, it processes what was logged before, gives back the rest and waits, and so do its own readers); a sender that never waits: at a full buffer the oldest record goes, and a reader that had not processed it has lost its place and is in error until a person starts it, and then it restarts completely; what a sender and the graph can find out about each reader, and the readers that the graph calls slow; a buffer that its component makes larger or smaller, also before a push that would take the place of a reader; a component that comes back after a failure and goes on from where it was; the three ways to start (empty, from its inputs, from a provider), and a complete restart that goes on down the graph; the switch of the flow, with start, stop and drain; and a restart of the process, after which every component starts again | None; its header lists where DrasiLib differs |
+ | `lcg.qnt` | Data flow, recovery | The logged computation graph, which logs all of the data that flows. The rules of a component, as the same text as in `mcg.qnt`, with one line of writes that takes every step of every component whole and in order; a store that may be a stated number of steps behind the graph; a source that answers "accepted" only for what the store has, and a reaction that is given only what the store has; a push or a reduce that waits for the store before it drops a record that the store does not have; and a crash at any moment, after which the graph is as the store has it | None; its header lists where DrasiLib differs |
+-| `graph_flow.qnt` | Lifecycle, data flow, changing the graph | `component_state` and `mcg`, both imported whole, on one graph of two to four components. The components are added, built and started in any order, stopped, paused, restarted, removed, added again and replaced, and they fail; a resource goes away and comes back; the graph shuts down; and the user switches the flow of a component, all while data flows. Data flows only through a component that is Running with its switch on; a sender that does not run changes nothing in the state of its readers, which wait and go on by themselves; a stop with a drain is the drain of the flow, and `stop` returns when it is over; a component that leaves the graph has no position, and its readers finish its output; a new object that the graph builds begins again, and its readers restart completely; a component that does not load from its inputs takes its place on them only when each of its senders has an object, so the first object of a sender restarts no reader; every wait has a cause that the graph names; a component that is in error in the flow is Failed with a failure that the graph does not retry, and a start request of the user ends the error; and only a graph with a cycle never gets its starting data. Every property of `component_state` and every shared rule of `mcg` holds on the joined steps | None; its header lists the ten rules of the join |
++| `graph_flow.qnt` | Lifecycle, data flow, changing the graph | `component_state` and `mcg`, both imported whole, on one graph of two to four components. The components are added, built and started in any order, stopped, paused, restarted, removed, added again and replaced, and they fail; a resource goes away and comes back; the graph shuts down; and the user switches the flow of a component, all while data flows. Data flows only through a component that is Running with its switch on; a sender that does not run changes nothing in the state of its readers, which wait and go on by themselves; a stop with a drain is the drain of the flow, and `stop` returns when it is over; a component that leaves the graph has no position, and its readers finish its output, also what it sends while it finishes; a new object that the graph builds begins again, and its readers restart completely; a component that does not load from its inputs takes its place on them only when each of its senders has an object, so the first object of a sender restarts no reader; every wait has a cause that the graph names; a component that is in error in the flow is Failed with a failure that the graph does not retry, and a start request of the user ends the error; and only a graph with a cycle never gets its starting data. Every property of `component_state` and every shared rule of `mcg` holds on the joined steps | None; its header lists the ten rules of the join |
+ | `drasilib_unit.qnt` | Changing the graph, lifecycle | DrasiLib as a unit, as a host sees it. One instance that is built, started, stopped and shut down, and built again by a new process; a change as a definition that is refused whole or stored in one step with a revision and a journal entry; a change carried out as best effort or as all-or-nothing, with a put-back of the previous configuration when a part fails, when its time limit passes or when the host withdraws it; the preparation of an all-or-nothing change, which changes nothing in the running graph: a component that is not built yet stays as it is, and the graph builds it from the settings from before the change; a component that could not be built, for which a start is refused and only a retry is the way out, also after a put-back; an update that fails; the active and the staged object of a node; objects that the host supplies, and the point from which the instance stops keeping its configuration; configuration snapshots and the export; the change status and the list of what needs fixing | None; its header lists where DrasiLib differs |
+-| `unit_change.qnt` | Changing the graph, lifecycle | `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. The preparation of an all-or-nothing change is isolated from the running graph: a component that the graph builds meanwhile gets the settings from before the change. An open change keeps the object that a switch replaced, a damaged one too, and a damaged object that comes back at a put-back leaves its component Failed. Each step is a step of `component_state`, the switch, or a step that changes no component, every change of a state is in the table of `component_state`, and every property of `component_state` holds with the switch, apart from the one that says that no step of that model alone makes a component at rest Failed | None; its header lists what it adds to `component_state` |
++| `unit_change.qnt` | Changing the graph, lifecycle | `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. Removals go down the graph: a component that goes together with a producer of it is told to finish when that producer has finished. The preparation of an all-or-nothing change is isolated from the running graph: a component that the graph builds meanwhile gets the settings from before the change. An open change keeps the object that a switch replaced, a damaged one too, and a damaged object that comes back at a put-back leaves its component Failed. Each step is a step of `component_state`, the switch, or a step that changes no component, every change of a state is in the table of `component_state`, and every property of `component_state` holds with the switch, apart from the one that says that no step of that model alone makes a component at rest Failed | None; its header lists what it adds to `component_state` |
+ | `graph_flow_logged.qnt` | Lifecycle, data flow, recovery, changing the graph | `component_state` and `lcg`, both imported whole, on one graph of two or three components that are added, stopped, removed, added again and replaced, and that fail, while data flows and is logged, with a crash at any moment. The flow follows the states as in `graph_flow`, and each change of the flow that follows a state goes onto the line of writes; a new object of a component that stayed in the graph goes on from what the graph kept for it; only a removal erases that; after a crash every component is built again and the data is as the store has it; and a component that is in error is Failed as in `graph_flow`, and is in error still after a crash | None; its header lists the six rules of the join |
+ | `unit_flow.qnt` | Changing the graph, lifecycle, data flow | `unit_change` and `mcg` on one graph of two or three components, while a host gives a definition as best effort or as all-or-nothing and data flows. The flow follows the states as in `graph_flow`; at a switch to a new object a component keeps its data or begins again, as it answered when it was asked what the change loses, and a switch back follows the same answer; a staged object takes no part in the flow; an update on the same object changes nothing in the flow; and a component that is in error in the flow is Failed, until it begins again with a new object | None; its header lists the five rules of the join |
+ | `tutorial_graphs.qnt` | Lifecycle, data flow | Not a model: eight graphs of `graph_flow` from the tutorials of Drasi Server, from two components to the largest tutorial graph. The graphs of up to four components are checked (the one of four components with one change of its source); the larger ones, and that graph with two changes, have long random runs | None |
+diff --git a/spec/component_state.qnt b/spec/component_state.qnt
+index fd29e0c..5d05db7 100644
+--- a/spec/component_state.qnt
++++ b/spec/component_state.qnt
+@@ -48,12 +48,16 @@
+ //   changes nothing in the state of a component that takes input from it.
+ //   That component stays as it is, and may be Running before its producer is:
+ //   `mcg.qnt` and `lcg.qnt` say that it waits for its data.
+-// - P5. A producer that leaves the graph. Each started component that takes
+-//   input from it finishes its work (`stop` with `StopMode::Drain`), is
+-//   stopped, and is Blocked. This holds from the moment the removal of the
+-//   producer begins, and also while the removal waits for a clean-up that
+-//   failed. The component starts again when the producer is in the graph
+-//   again.
++// - P5. A producer that leaves the graph. A component that is removed
++//   finishes its work first (`stop` with `StopMode::Drain`), and each started
++//   component that takes input from it runs on meanwhile, so that it gets
++//   what the producer still sends. When the `stop` of the producer has
++//   returned, each of them finishes its work, is stopped, and is Blocked. The
++//   same holds when that `stop` has failed for good, so also while the removal
++//   waits for a clean-up that failed. A producer that is at rest or not built
++//   when its removal begins has nothing to finish: they stop at once. From the
++//   moment the removal begins no component that takes input from the producer
++//   is started. It starts again when the producer is in the graph again.
+ // - P6. A resource. A component built with a resource is disposed before the
+ //   resource is released, and waits in Pending. The resource stands for any
+ //   part that a component is built with and that the graph can lose: a store,
+@@ -171,6 +175,10 @@
+ //   (`Runtime::stop_component`, lib/src/graph/runtime.rs;
+ //   `HandleRequest::validate`, controller/handle_requests.rs). Read in the
+ //   code on 2026-12-31.
++// - The subscribers of a component that is removed are stopped before the
++//   component (lib/src/graph/engine/controller/reconcile/execute.rs), so what
++//   it still sends while it finishes reaches none of them (P5). Read in the
++//   code on 2026-12-31.
+ //
+ // The environment is the component, an abstract implementation of its role's
+ // trait: a creation or a hook may succeed or fail, a started component may
+@@ -452,10 +460,16 @@ module component_state {
+   pure def canStart(m: Components, c: int): bool =
+     producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))
+ 
+-  // The component is active and a producer it takes input from has left the
+-  // graph, or its removal has begun.
++  // P5: the component is leaving and still finishes its work: its `stop` is
++  // running. A `stop` that failed and that the graph tries again is still
++  // running. It is over when it has returned, or when it has failed as often
++  // as the limit allows.
++  pure def finishesItsWork(x: Component): bool = isLeaving(x) and x.state == Stopping and not(x.stalled)
++
++  // The component is active and gets no more input from a producer: the
++  // producer has left the graph, or it is leaving it and has finished its work.
+   pure def lostInput(m: Components, c: int): bool =
+-    isActive(m.get(c).state) and producersOf(c).exists(p => not(isPresent(m.get(p))))
++    isActive(m.get(c).state) and producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))
+ 
+   // How a `stop` is told to stop: abort after a failure, otherwise drain.
+   pure def stopMode(x: Component): str = if (x.failure != NoFailure) Abort else Drain
+@@ -483,13 +497,22 @@ module component_state {
+   pure def settleCalls(m: Components): Set[Call] =
+     COMPONENTS.filter(c => lostInput(m, c)).map(c => call(c, StopHook, m.get(c).state, Drain))
+ 
++  // For the checks only (P5): the graph is about to stop a component for the
++  // sake of its producers, and none of them has left the graph or has finished
++  // its work before it leaves.
++  pure def stopsTooEarly(m: Components): bool = COMPONENTS.exists(c => lostInput(m, c) and producersOf(c).forall(p => {
++    val x = m.get(p)
++    x.state != NotInGraph and not(x.awaitsChange) and (x.retire != Removal or (x.state == Stopping and not(x.stalled)))
++  }))
++
+   // The state after a step that changed the components to `m` and called
+   // `calls`.
+   pure def after(st: State, m: Components, calls: Set[Call]): State =
+     { ...st,
+       components: settle(m),
+       calls: calls.union(settleCalls(m)),
+-      before: COMPONENTS.mapBy(c => st.components.get(c).state) }
++      before: COMPONENTS.mapBy(c => st.components.get(c).state),
++      broken: if (stopsTooEarly(m)) st.broken.union(Set("aProducerThatLeavesFinishesFirst")) else st.broken }
+ 
+   pure def spendRequest(st: State): State = { ...st, requests: st.requests + 1 }
+   pure def spendFault(st: State): State = { ...st, faults: st.faults + 1 }
+@@ -1055,8 +1078,8 @@ module component_state {
+   // already so. The answer may call no hook, and it may change nothing.
+   pure def judgedAsSo(before: State, result: State): State =
+     { ...result, broken:
+-        if (result.calls == Set() and result.components == before.components) before.broken
+-        else before.broken.union(Set("aRequestForWhatIsAlreadySoChangesNothing")) }
++        if (result.calls == Set() and result.components == before.components) result.broken
++        else result.broken.union(Set("aRequestForWhatIsAlreadySoChangesNothing")) }
+ 
+   // A start request for a component that starts or runs, or that is to run as
+   // soon as it can: it is so already. The answer is success, no hook runs and
+@@ -1450,22 +1473,39 @@ module component_state {
+     not(comp(c).damaged),
+   })
+ 
++  // The component is in the graph and its removal has begun, and its `stop` is
++  // running or is tried again.
++  def stillFinishes(p: int): bool = comp(p).retire == Removal and comp(p).state == Stopping and not(comp(p).stalled)
++
+   // [P4, P5, P7] A started component is to run, has no failure on record and has every
+-  // input: each producer is present, and every connection from a producer
+-  // fits.
++  // input: each producer is present, or is leaving the graph and its `stop`
++  // is still running, and every connection from a producer fits.
+   val activeHasItsInputs = COMPONENTS.forall(c => isActive(comp(c).state) implies and {
+     comp(c).toRun,
+     comp(c).failure == NoFailure,
+-    producersOf(c).forall(p => isPresent(comp(p)) and not(MISFITS.contains((p, c)))),
++    producersOf(c).forall(p => and {
++      isPresent(comp(p)) or stillFinishes(p),
++      not(MISFITS.contains((p, c))),
++    }),
+   })
+ 
+   // [P5] A producer that leaves the graph blocks each component that takes input
+-  // from it: from the moment its removal begins, and for as long as the
+-  // removal waits for a clean-up that failed. Such a component is not
+-  // started, and it is not Stopped, which means that it can start.
++  // from it. From the moment its removal begins no such component is started,
++  // and none is Stopped, which means that it can start. When the producer has
++  // finished its work, none is active: also while the removal waits for a
++  // clean-up that failed.
+   val aProducerThatLeavesBlocksItsSubscribers = INPUTS.forall(e =>
+-    (comp(e._1).state == NotInGraph or comp(e._1).retire == Removal) implies
+-      not(ACTIVE.union(Set(Stopped)).contains(comp(e._2).state)))
++    (comp(e._1).state == NotInGraph or comp(e._1).retire == Removal) implies and {
++      comp(e._2).state != Stopped,
++      not(s.calls.exists(k => k.component == e._2 and k.hook == StartHook)),
++      isActive(comp(e._2).state) implies stillFinishes(e._1),
++    })
++
++  // [P5] A component that is removed finishes its work first. The graph stops a
++  // started component for the sake of its producers only when one of them has
++  // left the graph, or is leaving it and has finished: its `stop` has
++  // returned or has failed for good, or it had nothing to finish.
++  val aProducerThatLeavesFinishesFirst = not(s.broken.contains("aProducerThatLeavesFinishesFirst"))
+ 
+   // A start request or a stop request is valid for the component. The three
+   // other stop requests are for a started, a Failed and a Blocked component.
+@@ -1660,16 +1700,17 @@ module component_state {
+   // [P3, P4] One step changes one component. A step changes the state of at
+   // most one component, apart from the record of whether a component that
+   // is not started can start (Stopped or Blocked). The exceptions are the
+-  // step in which the removal of a component begins, which also stops each
+-  // started component that takes input from it and changes no other (P5), the
+-  // removal of the resource (P6) and a shutdown (P14). So what one component
+-  // does, its failure included, changes the state of no other component.
++  // step in which a component that is removed has finished its work, which
++  // also stops each started component that takes input from it and changes no
++  // other (P5), the removal of the resource (P6) and a shutdown (P14). So what
++  // one component does, its failure included, changes the state of no other
++  // component.
+   val oneStepChangesOneComponent = {
+     val changed = COMPONENTS.filter(c =>
+       comp(c).state != s.before.get(c) and Set(comp(c).state, s.before.get(c)) != Set(Stopped, Blocked))
+     or {
+       changed.size() <= 1,
+-      COMPONENTS.exists(p => comp(p).retire == Removal and changed.exclude(Set(p)).forall(c =>
++      COMPONENTS.exists(p => comp(p).retire == Removal and not(stillFinishes(p)) and changed.exclude(Set(p)).forall(c =>
+         producersOf(c).contains(p) and isActive(s.before.get(c)) and comp(c).state == Stopping)),
+       s.resourceLeaving and changed.subseteq(USES),
+       s.shutdown,
+@@ -1869,12 +1910,28 @@ module component_state {
+   // Stopping with the wish cleared.
+   val witnessNoStopRecordedWhileStarted =
+     not(COMPONENTS.exists(c => comp(c).state == Stopping and not(comp(c).toRun)))
+-  // The graph stops a started component because the removal of a producer of
+-  // it began in this step. (Behind a producer that was leaving before, no
+-  // component is started.)
++  // The graph stops a started component because the `stop` of a producer of it
++  // that is removed has returned in this step.
+   val witnessNoStopOfDependent =
+     not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
+-      and producersOf(k.component).exists(p => comp(p).retire == Removal)))
++      and producersOf(k.component).exists(p =>
++        comp(p).retire == Removal and s.before.get(p) == Stopping and comp(p).state != Stopping)))
++  // The same for a producer that is removed and has nothing to finish: it was
++  // at rest or not built, and its state did not change in this step.
++  val witnessNoStopOfDependentAtOnce =
++    not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
++      and producersOf(k.component).exists(p =>
++        comp(p).retire == Removal and s.before.get(p) == comp(p).state and comp(p).state != Stopping)))
++  // The same because the `stop` of the producer has failed for good.
++  val witnessNoStopOfDependentAfterTheLastFailure =
++    not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
++      and producersOf(k.component).exists(p => comp(p).retire == Removal and comp(p).state == Stopping and comp(p).stalled)))
++  // A component runs on while a producer of it that is removed finishes its
++  // work, also while the graph tries a `stop` that failed again.
++  val witnessNoDependentRunsOn =
++    not(INPUTS.exists(e => stillFinishes(e._1) and comp(e._2).state == Running))
++  val witnessNoDependentRunsOnWhileTheStopIsTriedAgain =
++    not(INPUTS.exists(e => stillFinishes(e._1) and comp(e._1).cleanups > 0 and comp(e._2).state == Running))
+   // The `stop` of a producer that is removed failed as often as the limit
+   // allows, so the removal waits for a request, and the graph is Settled. The
+   // component after it is to run and is Blocked, and the list names the
+@@ -2086,7 +2143,11 @@ module component_state {
+ // check: component_state_pair invariant witnessNoDamagedObjectReplaced violated -- witness
+ // check: component_state_pair invariant witnessNoCleanupOfFailedInitialization violated -- witness
+ // check: component_state_pair invariant witnessNoAbort violated -- witness
+-// check: component_state_pair invariant witnessNoStopOfDependent violated -- witness
++// check: component_state_pair invariant witnessNoStopOfDependent violated -- witness: the `stop` of a producer that is removed has returned, and the component after it is told to finish
++// check: component_state_pair invariant witnessNoStopOfDependentAtOnce violated -- witness: a producer that is not started is removed, and the component after it is told to finish at once
++// check: component_state_pair invariant witnessNoStopOfDependentAfterTheLastFailure violated -- witness: the `stop` of a producer that is removed has failed for good, and the component after it is told to finish
++// check: component_state_pair invariant witnessNoDependentRunsOn violated -- witness: a producer that is removed finishes its work, and the component after it runs on
++// check: component_state_pair invariant witnessNoDependentRunsOnWhileTheStopIsTriedAgain violated -- witness: the `stop` of the producer failed and is tried again, and the component after it runs on
+ // check: component_state_pair invariant witnessNoRunningProducerOfFailedSubscriber violated -- witness
+ // check: component_state_pair invariant witnessNoBlockedBehindRemovedProducer violated -- witness
+ // check: component_state_pair invariant witnessNoStartRecordedWhileBlocked violated -- witness
+@@ -2126,6 +2187,7 @@ module component_state {
+ // check: component_state_pair invariant creationFailedAfterItsCleanup holds
+ // check: component_state_pair invariant removalErasesSavedState holds
+ // check: component_state_pair invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_pair invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_pair invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_pair invariant noStartOrStopWhileItStops holds
+ // check: component_state_pair invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2174,6 +2236,8 @@ module component_state_pair {
+ // check: component_state_chain invariant nothingToFixRunsWhatItCan holds
+ // check: component_state_chain invariant witnessNoStopOfDependent violated -- witness
+ // check: component_state_chain invariant witnessNoStartOfABlockedComponent violated -- witness: a start request for a component that is Blocked and is to run already is answered, and nothing happens
++// check: component_state_chain invariant witnessNoDependentRunsOn violated -- witness
++// check: component_state_chain invariant witnessNoStopOfDependentAfterTheLastFailure violated -- witness
+ // check: component_state_chain invariant witnessNoBlockedBehindARemovalThatWaits violated -- witness: `orders` is removed and its `stop` fails for good: `big-orders` is Blocked, and `email` is not held back
+ // check: component_state_chain invariant witnessNoStoppedThenBlocked violated -- witness
+ // check: component_state_chain invariant witnessNoBlockedBehindRemovedProducer violated -- witness
+@@ -2198,6 +2262,7 @@ module component_state_pair {
+ // check: component_state_chain invariant creationFailedAfterItsCleanup holds
+ // check: component_state_chain invariant removalErasesSavedState holds
+ // check: component_state_chain invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_chain invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_chain invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_chain invariant noStartOrStopWhileItStops holds
+ // check: component_state_chain invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2215,8 +2280,8 @@ module component_state_chain {
+ }
+ 
+ // One component that takes input from two producers: it can start only
+-// while both are in the graph, and it stops when the removal of either
+-// begins.
++// while both are in the graph, and it stops when either has left the graph, or
++// is leaving it and has finished its work.
+ // check: component_state_fan_in invariant documentedTransitions holds
+ // check: component_state_fan_in invariant onlyAChangeOfAHostFailsAtRest holds
+ // check: component_state_fan_in invariant hooksOnlyWhereValid holds
+@@ -2255,6 +2320,7 @@ module component_state_chain {
+ // check: component_state_fan_in invariant creationFailedAfterItsCleanup holds
+ // check: component_state_fan_in invariant removalErasesSavedState holds
+ // check: component_state_fan_in invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_fan_in invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_fan_in invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_fan_in invariant noStartOrStopWhileItStops holds
+ // check: component_state_fan_in invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2312,6 +2378,7 @@ module component_state_fan_in {
+ // check: component_state_retries invariant creationFailedAfterItsCleanup holds
+ // check: component_state_retries invariant removalErasesSavedState holds
+ // check: component_state_retries invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_retries invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_retries invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_retries invariant noStartOrStopWhileItStops holds
+ // check: component_state_retries invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2377,6 +2444,7 @@ module component_state_retries {
+ // check: component_state_resource invariant creationFailedAfterItsCleanup holds
+ // check: component_state_resource invariant removalErasesSavedState holds
+ // check: component_state_resource invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_resource invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_resource invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_resource invariant noStartOrStopWhileItStops holds
+ // check: component_state_resource invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2436,6 +2504,7 @@ module component_state_resource {
+ // check: component_state_shared invariant creationFailedAfterItsCleanup holds
+ // check: component_state_shared invariant removalErasesSavedState holds
+ // check: component_state_shared invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_shared invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_shared invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_shared invariant noStartOrStopWhileItStops holds
+ // check: component_state_shared invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2496,6 +2565,7 @@ module component_state_shared {
+ // check: component_state_misfit invariant creationFailedAfterItsCleanup holds
+ // check: component_state_misfit invariant removalErasesSavedState holds
+ // check: component_state_misfit invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_misfit invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_misfit invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_misfit invariant noStartOrStopWhileItStops holds
+ // check: component_state_misfit invariant aRequestForWhatIsAlreadySoChangesNothing holds
+@@ -2554,6 +2624,7 @@ module component_state_misfit {
+ // check: component_state_apart invariant creationFailedAfterItsCleanup holds
+ // check: component_state_apart invariant removalErasesSavedState holds
+ // check: component_state_apart invariant aProducerThatLeavesBlocksItsSubscribers holds
++// check: component_state_apart invariant aProducerThatLeavesFinishesFirst holds
+ // check: component_state_apart invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+ // check: component_state_apart invariant noStartOrStopWhileItStops holds
+ // check: component_state_apart invariant aRequestForWhatIsAlreadySoChangesNothing holds
+diff --git a/spec/graph_flow.qnt b/spec/graph_flow.qnt
+index a640976..6492d47 100644
+--- a/spec/graph_flow.qnt
++++ b/spec/graph_flow.qnt
+@@ -43,11 +43,13 @@
+ // - G5. An object that is gone. A component whose object is disposed has no
+ //   position, and no sender keeps a record for it. The buffers of its OUT
+ //   ports stay for its readers: a reader finishes the records that were
+-//   logged before the component ceased (S1). So a subscriber of a removed
+-//   producer finishes what it can, and is then Blocked (`component_state`,
+-//   rule P5). A reader that waits when its sender is removed cannot
+-//   finish: a record that it had not processed is lost with the sender.
+-//   That loss is accepted.
++//   logged before the component ceased (S1). A component that is removed
++//   finishes its work first, and its started readers run on meanwhile
++//   (`component_state`, rule P5). So a subscriber of a removed producer
++//   also gets what the producer sends while it finishes, finishes what it
++//   can, and is then Blocked. A reader that waits or is at rest when its
++//   sender is removed cannot finish: a record that it had not processed is
++//   lost with the sender. That loss is accepted.
+ // - G6. A new object, and the data of the component. A component that
+ //   keeps its data goes on, and a component that has lost its data begins
+ //   again. A component that is only stopped and started is the same object
+@@ -443,7 +445,8 @@ module graph_flow {
+     L::oneStepChangesOneComponent,
+     L::callNamesTheStateBefore, L::stoppingCallsStop, L::onlyAFailureAborts, L::graphCountsItsRetries,
+     L::creationFailedAfterItsCleanup, L::removalErasesSavedState,
+-    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
++    L::aProducerThatLeavesBlocksItsSubscribers, L::aProducerThatLeavesFinishesFirst,
++    L::aRemovalThatWaitsIsACauseForItsSubscribers,
+     L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
+   }
+ 
+@@ -466,6 +469,21 @@ module graph_flow {
+     not(g.errors.contains(c)),
+   })
+ 
++  // [G5, P5] A sender that is removed finishes its work first, and what it
++  // sends until then reaches its reader. A reader that is Blocked behind a
++  // sender that has left the graph, and that has kept its place, has
++  // processed every record of that sender. (This is stated where nothing
++  // else stops a reader and no reader waits for a second sender.)
++  val aReaderGetsAllThatARemovedSenderSent = inStep implies CONNECTIONS.forall(k =>
++    (comp(k._1).state == L::NotInGraph and comp(k._3).state == L::Blocked and F::w.placed.contains(k)) implies
++      F::w.done.get(k) == F::end(F::w, (k._1, k._2)))
++
++  // [G5, S3] A reader that was told to finish because its sender is removed is
++  // not too slow for that sender: the sender has ceased, so no push takes the
++  // place of the reader. (Stated where the one above is.)
++  val aReaderIsNotTooSlowForARemovedSender = inStep implies ALL.forall(c =>
++    comp(c).state == L::Blocked implies not(F::inError(F::w, c)))
++
+   // [G9, S3] A component that the graph has failed for its error is in
+   // error until a start request has made it Running again. While it is
+   // Failed, the list of what needs fixing names it.
+@@ -683,6 +701,13 @@ module graph_flow {
+     not(inStep and CONNECTIONS.exists(k => and {
+       comp(k._1).state == L::NotInGraph, comp(k._3).state == L::Blocked, F::w.steps.get(k._3) > 0,
+       F::w.placed.contains(k), F::w.done.get(k) == F::end(F::w, (k._1, k._2)) }))
++  // G5. A reader is Running and has taken a record that its sender logged
++  // after the sender was told to finish, because it is removed.
++  val noReaderTakesWhatIsSentDuringARemoval =
++    not(inStep and CONNECTIONS.exists(k => and {
++      comp(k._1).retire == L::Removal, comp(k._1).state == L::Stopping, flow(k._1) == "Draining", comp(k._3).state == L::Running,
++      F::w.placed.contains(k), F::w.done.get(k) < F::w.read.get(k),
++      F::recordOf(F::w, k, F::w.read.get(k)).at >= F::w.drainAt.get(k._1) }))
+   // G5. A sender pushes all its changes while a reader that had processed
+   // a record is not in the graph.
+   val noSenderGoesOnWithoutARemovedReader =
+@@ -887,6 +912,26 @@ module graph_flow_chain {
+   ).*
+ }
+ 
++// The chain once more. The buffer of `big-orders` holds one record. The user
++// removes one component, and can add it again. When `big-orders` is removed,
++// it finishes the orders that it has, and `email` gets each result.
++// check: graph_flow_remove_drain invariant allTheRulesHold holds
++// check: graph_flow_remove_drain invariant aReaderGetsAllThatARemovedSenderSent holds
++// check: graph_flow_remove_drain invariant aReaderIsNotTooSlowForARemovedSender holds
++// check: graph_flow_remove_drain temporal everyStopReturns holds
++// check: graph_flow_remove_drain temporal theGraphComesToRest holds
++// check: graph_flow_remove_drain temporal aWaitEndsWhenItsCauseIsFixed holds
++// check: graph_flow_remove_drain invariant noReaderTakesWhatIsSentDuringARemoval violated -- witness: `big-orders` is removed and finishes its work, and `email` reads what it still sends
++// check: graph_flow_remove_drain invariant noSubscriberFinishesTheOutputOfARemovedProducer violated -- witness: the producer left the graph, and its subscriber finished its output and is Blocked
++module graph_flow_remove_drain {
++  import graph_flow(
++    N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 2, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
++    CHANGES = Map(0 -> 2, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
++    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
++    REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
++  ).*
++}
++
+ // Two senders: `left` (0) and `right` (1) feed `joined` (2). The user stops
+ // a component by request, and starts it again.
+ // check: graph_flow_fan_in invariant allTheRulesHold holds
+diff --git a/spec/graph_flow_logged.qnt b/spec/graph_flow_logged.qnt
+index b4bf2af..3624a21 100644
+--- a/spec/graph_flow_logged.qnt
++++ b/spec/graph_flow_logged.qnt
+@@ -440,7 +440,8 @@ module graph_flow_logged {
+     L::oneStepChangesOneComponent,
+     L::callNamesTheStateBefore, L::stoppingCallsStop, L::onlyAFailureAborts, L::graphCountsItsRetries,
+     L::creationFailedAfterItsCleanup, L::removalErasesSavedState,
+-    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
++    L::aProducerThatLeavesBlocksItsSubscribers, L::aProducerThatLeavesFinishesFirst,
++    L::aRemovalThatWaitsIsACauseForItsSubscribers,
+     L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
+   }
+ 
+diff --git a/spec/mutants/component_state.json b/spec/mutants/component_state.json
+index a8b4faa..8d10311 100644
+--- a/spec/mutants/component_state.json
++++ b/spec/mutants/component_state.json
+@@ -134,8 +134,8 @@
+   "replace": "producersOf(c).forall(p => isPresent(m.get(p)) and m.get(p).state != Failed and not(MISFITS.contains((p, c))))\n",
+   "more": [
+    {
+-    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
+-    "replace": "producersOf(c).exists(p => not(isPresent(m.get(p))) or m.get(p).state == Failed)"
++    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
++    "replace": "producersOf(c).exists(p => (not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p)))) or m.get(p).state == Failed)"
+    }
+   ],
+   "instance": "component_state_pair",
+@@ -326,7 +326,7 @@
+   "replace": "producersOf(c).forall(p => m.get(p).state != NotInGraph and not(MISFITS.contains((p, c))))\n",
+   "more": [
+    {
+-    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
++    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
+     "replace": "producersOf(c).exists(p => m.get(p).state == NotInGraph)"
+    }
+   ],
+@@ -514,5 +514,55 @@
+   "instance": "component_state_pair",
+   "property": "aRequestForWhatIsAlreadySoChangesNothing",
+   "note": "a start request for a component that is being removed is answered as if it would run"
++ },
++ {
++  "rule": "P5",
++  "find": "not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
++  "replace": "not(isPresent(m.get(p))))",
++  "instance": "component_state_pair",
++  "property": "aProducerThatLeavesFinishesFirst",
++  "note": "the subscribers of a component that is removed are told to finish at the moment its removal begins, before the component has finished"
++ },
++ {
++  "rule": "P5",
++  "find": "bool = isLeaving(x) and x.state == Stopping and not(x.stalled)",
++  "replace": "bool = isLeaving(x) and x.state == Stopping",
++  "instance": "component_state_pair",
++  "property": "aProducerThatLeavesBlocksItsSubscribers",
++  "note": "a component runs on behind a removal whose `stop` has failed for good"
++ },
++ {
++  "rule": "P5",
++  "find": "not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
++  "replace": "not(isPresent(m.get(p))) and not(isLeaving(m.get(p))))",
++  "instance": "component_state_pair",
++  "property": "aProducerThatLeavesBlocksItsSubscribers",
++  "note": "a component runs on until the producer that is removed has left the graph, also while the removal waits"
++ },
++ {
++  "rule": "P5",
++  "find": "not(x.awaitsChange) and not(isLeaving(x))",
++  "replace": "not(x.awaitsChange) and (not(isLeaving(x)) or finishesItsWork(x))",
++  "instance": "component_state_pair",
++  "property": "aProducerThatLeavesBlocksItsSubscribers",
++  "note": "a component can start while a producer that is removed still finishes its work"
++ },
++ {
++  "rule": "P5",
++  "find": "not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
++  "replace": "not(isPresent(m.get(p))))",
++  "instance": "graph_flow_remove_drain",
++  "property": "aReaderGetsAllThatARemovedSenderSent",
++  "note": "the readers of a removed sender finish first, so what it sends while it finishes reaches none of them",
++  "file": "graph_flow.qnt"
++ },
++ {
++  "rule": "P5",
++  "find": "not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p))))",
++  "replace": "not(isPresent(m.get(p))))",
++  "instance": "graph_flow_remove_drain",
++  "property": "aReaderIsNotTooSlowForARemovedSender",
++  "note": "the readers of a removed sender finish first, and the sender pushes one of them off its buffer while that one is at rest",
++  "file": "graph_flow.qnt"
+  }
+ ]
+diff --git a/spec/mutants/unit_change.json b/spec/mutants/unit_change.json
+index 0dd67ac..6f7062c 100644
+--- a/spec/mutants/unit_change.json
++++ b/spec/mutants/unit_change.json
+@@ -291,5 +291,13 @@
+     "instance": "unit_change_best_effort",
+     "property": "lifecycleStillHolds",
+     "note": "a switch to a new object makes a component at rest Failed, and no damaged object comes back"
++  },
++  {
++    "rule": "H6",
++    "find": "    not(waitsForAProducerThatGoes(c)),\n",
++    "replace": "",
++    "instance": "unit_change_membership",
++    "property": "removalsGoDownTheGraph",
++    "note": "DrasiLib asks for the removals of a definition in any order, so a component is told to finish before a producer of it that goes too has finished"
+   }
+ ]
+diff --git a/spec/unit_change.qnt b/spec/unit_change.qnt
+index 1d31935..b94985e 100644
+--- a/spec/unit_change.qnt
++++ b/spec/unit_change.qnt
+@@ -84,6 +84,11 @@
+ //   the state Creating, and starts it. If the change is put back, the node
+ //   is removed. The removals of the change are last: DrasiLib asks for
+ //   them when the change has ended, so a put-back erases no data.
++//   Removals go down the graph, in every change: when a component goes and
++//   a producer of it goes too, DrasiLib asks for the removal of the
++//   component only when that producer has finished its work. So the
++//   component still gets what the producer sends (`component_state`, rule
++//   P5), and so on down a chain.
+ // - H7. The end of an open change. Every all-or-nothing change has a time
+ //   limit, and the host can withdraw an open change. Both put it back.
+ //   The status is Changing while a change is open. DrasiLib does not rely
+@@ -203,6 +208,9 @@ module unit_change {
+     // The components of the open change whose object the graph was building
+     // when DrasiLib began to apply the change.
+     beganDuringABuild: Set[int],
++    // The components that DrasiLib asked to remove while a producer that goes
++    // too had not finished its work.
++    removedTooEarly: Set[int],
+   }
+ 
+   type Unit = {
+@@ -291,7 +299,8 @@ module unit_change {
+       failedBefore: NOBODY, damagedKept: NOBODY, changes: 0, refusals: 0, asked: 0, putBacks: 0, bundles: 0,
+       swaps: NOBODY, backs: NOBODY, switchedFailed: false, switchedBack: false, closedByShutdown: false,
+       withdrawn: false, awaited: NOBODY,
+-      checks: { switchDue: NOBODY, disposedEarly: NOBODY, appliedEarly: NOBODY, failedUnbuilt: NOBODY, builtAnew: NOBODY, endedFailed: NOBODY, damagedIn: NOBODY, builtLate: NOBODY, beganDuringABuild: NOBODY },
++      checks: { switchDue: NOBODY, disposedEarly: NOBODY, appliedEarly: NOBODY, failedUnbuilt: NOBODY, builtAnew: NOBODY, endedFailed: NOBODY, damagedIn: NOBODY, builtLate: NOBODY, beganDuringABuild: NOBODY,
++        removedTooEarly: NOBODY },
+     },
+   }
+ 
+@@ -352,10 +361,17 @@ module unit_change {
+   // ------------------------------------------------------------------
+ 
+   def canAdmit(c: int): bool = not(L::s.shutdown) and cfg(c) != 0 and L::validAdd(c)
++  // A producer of the component goes now too, and it has not finished its
++  // work yet: its removal is still to be asked for, or its `stop` is running.
++  def waitsForAProducerThatGoes(c: int): bool = L::producersOf(c).exists(p => and {
++    cfg(p) == 0, not(removedByChange(p)), inGraph(p),
++    comp(p).retire != L::Removal or L::finishesItsWork(comp(p)),
++  })
+   // The removals of an open change are last: DrasiLib asks for them when
+-  // the change has ended.
++  // the change has ended. Removals go down the graph.
+   def canRetire(c: int): bool = and {
+     not(L::s.shutdown), cfg(c) == 0, not(removedByChange(c)), inGraph(c), comp(c).retire != L::Removal,
++    not(waitsForAProducerThatGoes(c)),
+   }
+ 
+   // The update needs a new object: its boundary says so, or the object is
+@@ -545,7 +561,11 @@ module unit_change {
+           L::withComponent(c, if (L::isActive(x.state)) L::stopping(x) else x),
+           if (L::isActive(x.state)) Set(L::call(c, L::StopHook, x.state, L::Drain)) else Set()))
+       },
+-      u' = u,
++      u' = { ...u, checks: { ...u.checks, removedTooEarly:
++        if (L::producersOf(c).exists(p => and {
++          inGraph(p), cfg(p) == 0, not(removedByChange(p)),
++          not(comp(p).retire == L::Removal and (comp(p).state != L::Stopping or comp(p).stalled)),
++        })) u.checks.removedTooEarly.union(Set(c)) else u.checks.removedTooEarly } },
+     }
+   }
+ 
+@@ -861,7 +881,8 @@ module unit_change {
+     L::needsFixingMatchesTheStates, L::startedHasNoCause, L::entryHoldsBackWhatWaits,
+     L::fixIsAValidRequest, L::noStartOrStopAfterFailedCreation,
+     L::onlyAPendingNodeWaitsForItsChange,
+-    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
++    L::aProducerThatLeavesBlocksItsSubscribers, L::aProducerThatLeavesFinishesFirst,
++    L::aRemovalThatWaitsIsACauseForItsSubscribers,
+     L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
+   }
+ 
+@@ -917,6 +938,11 @@ module unit_change {
+   // so a put-back erases no data.
+   val removalsAreLast = COMPS.forall(c => removedByChange(c) implies comp(c).retire != L::Removal)
+ 
++  // H6: removals go down the graph. DrasiLib never asks for the removal of a
++  // component while a producer of it that goes too still has to finish its
++  // work.
++  val removalsGoDownTheGraph = u.checks.removedTooEarly == NOBODY
++
+   // H3: the object that a switch replaced does not stay: when the status
+   // is Settled, a staged object is left only at a component whose object
+   // cannot be stopped.
+@@ -1047,7 +1073,7 @@ module unit_change {
+   val theRulesOfAChangeHold = and {
+     lifecycleStillHolds, nothingToFixMeansAsAccepted, everyGapHasACause, oldObjectStaysWhenNewCannotBeBuilt,
+     anOpenChangeNeverRests, everyOpenChangeHasATimeLimit, aNewNodeWaitsForItsChange,
+-    noNodeWaitsForAChangeThatEnded, removalsAreLast, noStagedObjectIsLeft, shutdownLeavesNothingStaged,
++    noNodeWaitsForAChangeThatEnded, removalsAreLast, removalsGoDownTheGraph, noStagedObjectIsLeft, shutdownLeavesNothingStaged,
+     theOldObjectIsNotStartedAgain, theOldObjectIsKeptWhileTheChangeIsOpen, theOldObjectIsNotDisposedEarly,
+     nothingIsAppliedWhileTheChangeIsPrepared, noObjectHasTheSettingsOfAChangeThatIsPrepared,
+     noChangeIsAppliedDuringABuild,
+@@ -1093,6 +1119,11 @@ module unit_change {
+     not(u.swaps.contains(0) and comp(0).state == L::Stopped and comp(1).state == L::Running)
+   // Then it runs behind the new object.
+   val witnessNoSubscriberBehindTheNewObject = not(atRest and u.swaps.contains(0) and allRun)
++  // A definition removes a component and a producer of it. The producer still
++  // finishes its work, and the component runs on.
++  val witnessNoRemovalWaitsForAProducer = not(INPUTS.exists(e => and {
++    cfg(e._1) == 0, cfg(e._2) == 0, L::finishesItsWork(comp(e._1)), comp(e._2).state == L::Running,
++    comp(e._2).retire == L::NoRetirement }))
+   // A definition removes a component, and the node leaves the graph.
+   val witnessNoRemoval = not(atRest and COMPS.exists(c => FIRST.get(c) != 0 and cfg(c) == 0 and not(inGraph(c))))
+   // A definition adds a component, which runs.
+@@ -1269,7 +1300,9 @@ module unit_change_pipeline {
+ // check: unit_change_membership invariant theRulesOfAChangeHold holds
+ // check: unit_change_membership invariant theBoundHoldsNothingBack holds
+ // check: unit_change_membership temporal onlyLifecycleSteps holds
++// check: unit_change_membership invariant removalsGoDownTheGraph holds
+ // check: unit_change_membership invariant witnessNoRemoval violated -- witness
++// check: unit_change_membership invariant witnessNoRemovalWaitsForAProducer violated -- witness: a definition removes `orders` and `big-orders`: `orders` finishes first, and `big-orders` runs on
+ // check: unit_change_membership invariant witnessNoAddition violated -- witness
+ // check: unit_change_membership temporal everyChangeEnds holds
+ // check: unit_change_membership temporal theGraphSettles holds
