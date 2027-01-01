@@ -59,18 +59,21 @@ fn direct_static_handles_match_replacement_accounting_and_isolate_instances() ->
         .counter("frames_received", MetricUnit::Events, "Frames")?;
     again.absolute(15);
     again.absolute(20);
-    counter.absolute(120);
+    counter.absolute(105);
     gauge.set(10.0);
+    old.retire()?;
+    counter.absolute(120);
+    gauge.set(11.0);
     assert_eq!(
         recorder.count(
             "drasi.plugin.test-telemetry.frames_received",
             &[("instance_id", "one")]
         ),
-        120
+        125
     );
     assert_eq!(
         recorder.gauge_samples("drasi.plugin.test-telemetry.queued_frames", &[]),
-        vec![0.0, 7.0, 0.0]
+        vec![0.0, 7.0, 10.0, 0.0]
     );
     let other = binding(&graph_b, "two", 1)?;
     other
@@ -91,7 +94,7 @@ fn direct_static_handles_match_replacement_accounting_and_isolate_instances() ->
             "drasi.plugin.test-telemetry.frames_received",
             &[("instance_id", "one")]
         ),
-        120
+        125
     );
     other
         .metrics()

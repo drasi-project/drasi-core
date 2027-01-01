@@ -154,8 +154,8 @@ pub enum Moment<'a> {
     /// `run` can push.
     PushRefused {
         /// The name of the OUT port that it is about. It is always one that the component
-        /// declares, so it can be a label. None when the refusal is about no single port, for
-        /// [`Refusal::NoSuchPort`], and for [`Refusal::NotRunning`].
+        /// declares, so it can be a label. None when the refusal is about no single port, and for
+        /// [`Refusal::NoSuchPort`].
         port: Option<&'a str>,
         /// Why.
         reason: Refusal,
@@ -287,9 +287,17 @@ pub enum Moment<'a> {
         /// How long it took, with every wait for a sender or a bootstrap provider.
         took: Duration,
     },
-    /// B6, B7: the component begins again: its state is empty, and the numbers of its output
-    /// begin at 0. When it loads starting data, [`Moment::LoadBegan`] follows. The first
-    /// beginning of an object is not here.
+    /// B6, B7, G6: the component begins again: its state is empty, and the numbers of its output
+    /// begin at 0. It lost its place and was started again, a sender of it began again, it gets
+    /// an object that does not go on from the data, or the inputs or the OUT ports of one in a
+    /// logged graph have changed while no process was there. When it loads starting data,
+    /// [`Moment::LoadBegan`] follows, for a new object when it runs.
+    ///
+    /// It comes once for each beginning of a component, also when that loads more than once or
+    /// gets more objects before it has begun, and a reader that begins again with its sender has
+    /// its own. The first beginning of a component is not here, whatever objects it had before
+    /// that. In a logged graph the component has begun before when the log has data of it, also
+    /// in an earlier process.
     BeganAgain,
 }
 
@@ -557,11 +565,13 @@ impl Refused {
         }
     }
 
-    /// `only` is the port of the push, when it has one record. It is one of the component: the
-    /// ports are compared before the switch is looked at.
+    /// `only` is the port of the push, when it has one record and the component has that port.
     pub(crate) fn of_a_push(error: PushError, only: Option<Arc<str>>) -> Self {
         let refused = Self::from(error);
-        let is_about_all = matches!(refused.reason, Refusal::SwitchedOff | Refusal::Store);
+        let is_about_all = matches!(
+            refused.reason,
+            Refusal::SwitchedOff | Refusal::NotRunning | Refusal::Store
+        );
         Self {
             port: only.filter(|_| is_about_all),
             ..refused

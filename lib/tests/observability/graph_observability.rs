@@ -29,7 +29,8 @@ reactions:
   one: { kind: test.reaction/scripted, bootstrap: none, inputs: [source] }
 ";
 
-fn settings(metrics: &RecordingMetrics) -> anyhow::Result<TelemetryOptions> {
+/// Every metric of the basic profile goes to `metrics`.
+pub(super) fn settings(metrics: &RecordingMetrics) -> anyhow::Result<TelemetryOptions> {
     let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
     let context = MetricRegistrationContext::new(Arc::new(metrics.clone()), Default::default())?;
     Ok(TelemetryOptions::new(settings).with_metric_context(context))
@@ -48,7 +49,7 @@ async fn named_pipeline(
     Ok((core, source, one))
 }
 
-fn up(metrics: &RecordingMetrics, component: &ComponentId) -> Vec<f64> {
+pub(super) fn up(metrics: &RecordingMetrics, component: &ComponentId) -> Vec<f64> {
     let labels = [("component_id", component.as_str())];
     let values = metrics.matching("drasi.component.up", &labels);
     values.into_iter().map(|values| values.gauge).collect()

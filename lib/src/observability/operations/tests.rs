@@ -32,9 +32,7 @@ fn processing_span_names_follow_component_identity() {
                         .with_instance_id("instance")
                         .resolve("graph", None)
                         .unwrap();
-                let owner = graph
-                    .observations(scoped("component", role, continuous_query), 1)
-                    .unwrap();
+                let owner = graph.observations(scoped("component", role, continuous_query), 1);
                 let observation = owner
                     .begin(
                         ObservedOperation::ServiceWork,
@@ -60,12 +58,10 @@ fn implementation_identity_is_owned_by_the_component_generation() {
             .resolve("graph", None)
             .unwrap();
     let owner = |generation| {
-        graph
-            .observations(
-                scoped("model", ComponentRole::ContinuousModel, false),
-                generation,
-            )
-            .unwrap()
+        graph.observations(
+            scoped("model", ComponentRole::ContinuousModel, false),
+            generation,
+        )
     };
     let first = owner(1);
     assert!(first.implementation.get().is_none());
@@ -125,9 +121,7 @@ fn an_operation_span_replaces_the_trace_of_its_parent() {
             .with_context_adapter(Arc::new(Adapter))
             .resolve("graph", None)
             .unwrap();
-            let owner = graph
-                .observations(scoped("source", ComponentRole::Source, false), 1)
-                .unwrap();
+            let owner = graph.observations(scoped("source", ComponentRole::Source, false), 1);
             let observation = owner
                 .begin(ObservedOperation::Start, &context(1), Default::default())
                 .unwrap();

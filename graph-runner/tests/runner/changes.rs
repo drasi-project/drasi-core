@@ -4,10 +4,13 @@
 //! A graph that changes while data flows: new objects, new settings, and readers
 //! and connections that come and go.
 
+use std::time::Duration;
+
 use drasi_contracts::contract::prelude::*;
-use drasi_graph_runner::{Command, Doing, Failure, Input, Observed, SettingsAnswer, Start};
+use drasi_graph_runner::{Command, Doing, Event, Failure, Input, Observed, SettingsAnswer, Start};
 use drasi_scripted_components::{Hook, Keep, ScriptedModel, ScriptedReaction, ScriptedSource};
 use serde_json::{json, Value};
+use tokio::time::sleep;
 
 use crate::host::{id, order, quiet, Host};
 
@@ -208,6 +211,29 @@ async fn uf4_new_settings_come_between_two_steps_and_change_nothing_in_the_flow(
     }
     assert_eq!(model.objects().len(), 1);
     host.no_event().await;
+}
+
+/// The wait for the step before the call is not in its time.
+#[tokio::test(start_paused = true)]
+async fn uf4_new_settings_say_how_long_their_call_took() {
+    let mut host = Host::new();
+    host.source("orders", 100).await;
+    with_live_setting(&mut host).await;
+    let model = host.script("big-orders");
+    let (step, settings) = (model.hold_step(), model.hold(Hook::SettingsChanged));
+    host.push("1").await.expect("a push");
+    step.entered().await.expect("the step has begun");
+    let asked = host.runner.settings_changed(&id("big-orders"), live("b"));
+    asked.expect("new settings");
+    sleep(Duration::from_millis(30)).await;
+    step.release();
+    settings.entered().await.expect("the settings");
+    sleep(Duration::from_millis(40)).await;
+    settings.release();
+    match host.event("big-orders").await {
+        Event::SettingsChanged { took, .. } => assert_eq!(took, Some(Duration::from_millis(40))),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test(start_paused = true)]

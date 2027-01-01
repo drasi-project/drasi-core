@@ -5,13 +5,18 @@ use std::{any::Any, fmt, future::Future, time::Duration};
 
 use tokio::time::Instant;
 
+use crate::telemetry::TelemetryError;
+
 /// The result of what an author writes.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// An error of a component: what went wrong, and if it can pass by itself.
 ///
 /// `?` makes one from any error of a library, as an error that can be tried
-/// again. That is right for a connection that broke, and wrong for data that stays
+/// again. Two errors say themselves if they can pass: the refusal of a push, and the one of
+/// a metric ([`super::Build::metrics`]), whose wrong name stays wrong.
+///
+/// To try again is right for a connection that broke, and wrong for data that stays
 /// as it is: a line that is not a number is no number at the next try either, so
 /// the record would come again and again. Say so with [`Error::permanent`]:
 ///
@@ -76,8 +81,8 @@ impl Error {
     }
 
     /// Makes one from the error of a library that uses `anyhow`, with its causes. It
-    /// can be tried again, as one that `?` makes, and the refusal of a push keeps its
-    /// kind:
+    /// can be tried again, as one that `?` makes. The refusal of a push and the one of a
+    /// metric keep their kind:
     ///
     /// ```
     /// # use drasi_contracts::contract::{Error, Result};
@@ -90,7 +95,10 @@ impl Error {
     pub fn from_anyhow(error: anyhow::Error) -> Self {
         match error.downcast::<PushError>() {
             Ok(push) => push.into_error(),
-            Err(other) => Self::retryable(format!("{other:#}")),
+            Err(other) => {
+                let metric = other.downcast_ref::<TelemetryError>();
+                Self::new(format!("{other:#}"), !metric.is_some_and(stays_wrong))
+            }
         }
     }
 
@@ -261,7 +269,26 @@ impl<E: std::error::Error + Send + Sync + 'static> From<E> for Error {
         {
             return push.into_error();
         }
-        Self::retryable(error.as_ref().map(with_causes).unwrap_or_default())
+        let metric = (&error as &dyn Any).downcast_ref::<Option<TelemetryError>>();
+        let metric = metric.and_then(Option::as_ref);
+        Self::new(
+            error.as_ref().map(with_causes).unwrap_or_default(),
+            !metric.is_some_and(stays_wrong),
+        )
+    }
+}
+
+/// Whether trying again cannot help: the name, the unit or a label of the metric is wrong, or
+/// telemetry cannot do it at all.
+fn stays_wrong(error: &TelemetryError) -> bool {
+    match error {
+        TelemetryError::Invalid(_)
+        | TelemetryError::Conflict(_)
+        | TelemetryError::Unsupported(_) => true,
+        TelemetryError::Capacity(_)
+        | TelemetryError::Poisoned(_)
+        | TelemetryError::Retired
+        | TelemetryError::RecorderPanicked => false,
     }
 }
 

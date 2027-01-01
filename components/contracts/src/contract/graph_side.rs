@@ -40,6 +40,7 @@ use super::{
     Need, OutPortSpec, Outputs, Position, Present, PushError, Reader, Record, RecordId, Result,
     Schema, SourceTime, StateView, Step,
 };
+use crate::telemetry::ScopedMetricEmitter;
 
 /// What stands behind every handle that an author gets.
 ///
@@ -125,7 +126,8 @@ pub struct StepWrites {
     pub log_position: Option<u64>,
 }
 
-/// What the graph builds a component with.
+/// What the graph builds a component with. Its metrics are those of the telemetry scope in
+/// which this is called. Outside of one they count nothing.
 pub fn build(
     component_id: ComponentId,
     instance_id: InstanceId,
@@ -133,7 +135,16 @@ pub fn build(
     identity: Option<Identity>,
     graph: Arc<dyn GraphSide>,
 ) -> Build {
-    Build::new(component_id, instance_id, name.into(), identity, graph)
+    let metrics = ScopedMetricEmitter::current();
+    let metrics = metrics.unwrap_or_else(|_| ScopedMetricEmitter::disabled());
+    Build::new(
+        component_id,
+        instance_id,
+        name.into(),
+        identity,
+        graph,
+        metrics,
+    )
 }
 
 /// The outputs of the source that `graph` stands behind.

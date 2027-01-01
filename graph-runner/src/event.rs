@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use drasi_contracts::contract::{ComponentId, Error, RecordId, StopMode};
 
@@ -29,6 +29,9 @@ pub enum Event {
         component: ComponentId,
         /// Why.
         failure: Failure,
+        /// B2, B3: whether it did not have all of its starting data. Then the next start loads
+        /// all of it again.
+        loads: bool,
     },
     /// G4: the work of the component has ended after
     /// [`Runner::stops`](crate::Runner::stops),
@@ -89,6 +92,9 @@ pub enum Event {
         component: ComponentId,
         /// What became of the settings.
         answer: SettingsAnswer,
+        /// How long `settings_changed` took, without the wait for the step before it. None:
+        /// [`SettingsAnswer::WorkEnded`].
+        took: Option<Duration>,
     },
 }
 

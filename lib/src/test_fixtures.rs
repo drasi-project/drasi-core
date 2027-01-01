@@ -18,6 +18,8 @@
 
 pub(crate) mod creation;
 pub(crate) mod instance;
+#[path = "../tests/support/metrics.rs"]
+pub(crate) mod metrics;
 mod runtime_behavior;
 pub(crate) mod scripted;
 

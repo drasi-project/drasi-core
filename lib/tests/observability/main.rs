@@ -7,7 +7,9 @@
 mod support;
 
 mod asynchronous_observability;
+mod data_flow;
 mod execution_context;
+mod flow_counters;
 mod graph_observability;
 mod metrics_e2e;
 mod observability_foundations;

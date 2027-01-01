@@ -196,8 +196,28 @@ impl BuildContext {
     }
 }
 
+/// The kind of a component as one word, for the names of its metrics, its spans and its log
+/// records: `drasi.continuous-model/query` is `drasi-continuous-model-query`. Without a kind
+/// that makes a valid word it is `component`, because telemetry refuses an invalid one, and
+/// then the component could not be built.
+fn as_one_word(kind: Option<&str>) -> String {
+    let words = kind.unwrap_or_default().chars();
+    let word: String = words
+        .map(|character| match character {
+            'a'..='z' | '0'..='9' | '-' | '_' => character,
+            _ => '-',
+        })
+        .collect();
+    let longest = crate::observability::MAX_PLUGIN_KIND_BYTES;
+    if word.starts_with(|first: char| first.is_ascii_lowercase()) && word.len() <= longest {
+        word
+    } else {
+        "component".to_owned()
+    }
+}
+
 impl Operations {
-    /// The scope of an operation on the object `generation` of the component at `index`.
+    /// The scope of `operation` on the object `generation` of the component at `index`.
     ///
     /// # Errors
     ///
@@ -207,20 +227,21 @@ impl Operations {
         graph: &Graph,
         index: usize,
         generation: ComponentGeneration,
+        operation: Operation,
     ) -> GraphResult<OperationScope> {
         let slot = &graph.components[index];
         let node = &graph.nodes[index];
         let generation = generation.0;
         let telemetry = &graph.observability.telemetry;
         let specification = graph.snapshot.specifications.get(&slot.id);
-        let scoped = crate::observability::ScopedComponent::described(
-            node.role,
-            &node.descriptor,
-            specification.map(|specification| specification.implementation.name.as_ref()),
-        );
-        let observations = telemetry
-            .observations(scoped.clone(), generation)
-            .map_err(|error| component_error(node, "bind operation telemetry", error.into()))?;
+        let kind = specification.map(|specification| specification.implementation.name.as_ref());
+        let scoped =
+            crate::observability::ScopedComponent::described(node.role, &node.descriptor, kind);
+        let observations = match operation {
+            Operation::Stage => telemetry.observations_beside(scoped.clone(), generation),
+            Operation::Discard => telemetry.observations_of(scoped.clone(), generation),
+            _ => telemetry.observations(scoped.clone(), generation),
+        };
         if let Some(specification) = specification {
             observations
                 .bind_implementation(&specification.implementation)
@@ -248,11 +269,10 @@ impl Operations {
         .with_adapter(telemetry.context_adapter().cloned())
         .with_required_transport(telemetry.policy().distributed_tracing_required())
         .with_plugin_telemetry(Some(
-            telemetry
+            observations
                 .plugin_binding(
                     of_the_graph("bind plugin scope")?.scoped(scoped),
-                    generation,
-                    "component",
+                    &as_one_word(kind),
                     graph.observability.logging.clone(),
                 )
                 .map_err(|error| component_error(node, "bind plugin telemetry", error.into()))?,
@@ -267,5 +287,35 @@ impl Operations {
             execution,
             span,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::as_one_word;
+    use crate::observability::MetricRegistration;
+
+    #[test]
+    fn a_kind_becomes_one_word() {
+        let longest = format!("a.source/{}", "b".repeat(119));
+        let too_long = format!("{longest}b");
+        let cases = [
+            (
+                Some("drasi.continuous-model/query"),
+                "drasi-continuous-model-query",
+            ),
+            (Some("acme.source/SQL_rows"), "acme-source----_rows"),
+            (Some("Acme.source/rows"), "component"),
+            (Some("3com.source/rows"), "component"),
+            (Some(&longest), &longest.replace(['.', '/'], "-")),
+            (Some(&too_long), "component"),
+            (Some(""), "component"),
+            (None, "component"),
+        ];
+        for (kind, word) in cases {
+            assert_eq!(as_one_word(kind), word, "{kind:?}");
+            let name = MetricRegistration::plugin_name(word, "live_results");
+            assert_eq!(name, Ok(format!("drasi.plugin.{word}.live_results")));
+        }
     }
 }

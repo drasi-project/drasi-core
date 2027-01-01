@@ -51,8 +51,7 @@ impl GraphControl {
         &self,
         operation: &str,
     ) -> GraphResult<crate::observability::OperationObservation> {
-        let owner = crate::observability::ComponentObservations::new(self.telemetry.clone(), 0)
-            .map_err(|error| GraphError::internal_cause("cannot bind control telemetry", error))?;
+        let owner = crate::observability::ComponentObservations::new(self.telemetry.clone(), 0);
         let observation = owner
             .begin(
                 crate::observability::ObservedOperation::Control,

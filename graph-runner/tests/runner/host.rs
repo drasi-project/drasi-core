@@ -674,10 +674,15 @@ impl Host {
     }
 
     pub async fn failure(&mut self, name: &str) -> Failure {
+        self.failure_and_loads(name).await.0
+    }
+
+    /// The failure, and whether the component was loading its starting data.
+    pub async fn failure_and_loads(&mut self, name: &str) -> (Failure, bool) {
         match self.event(name).await {
-            Event::Failed { failure, .. } => {
+            Event::Failed { failure, loads, .. } => {
                 self.failed.insert(name.to_owned());
-                failure
+                (failure, loads)
             }
             other => panic!("not a failure of `{name}`: {other:?}"),
         }

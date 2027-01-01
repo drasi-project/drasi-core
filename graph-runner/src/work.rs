@@ -360,11 +360,13 @@ impl Work<'_> {
 
     /// The object answers to the oldest settings that wait.
     async fn new_settings(&self, settings: Value) -> Result<(), RunnerError> {
+        let began = Instant::now();
         let answer = match self.object.any().settings_changed(settings).await {
             Ok(()) => SettingsAnswer::Taken,
             Err(error) => SettingsAnswer::Refused(error),
         };
-        self.ask_mut(|world| world.settings_answered(self.at, answer))
+        let took = Some(began.elapsed());
+        self.ask_mut(|world| world.settings_answered(self.at, answer, took))
     }
 
     /// C6: calls the step inside a session of the index store, when the component

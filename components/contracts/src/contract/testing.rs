@@ -17,12 +17,14 @@
 //! run, and a push or a present state that does not fit its OUT port. As in the graph, a
 //! step for starting data sends nothing.
 //!
-//! Two things are other than in the graph:
+//! Three things are other than in the graph:
 //!
 //! - In the graph a record always has the schema of the OUT port that it comes from. Here
 //!   it has one only when the test gives it with [`TestSide::set_input_schema`].
 //! - A source gives up its turn at every push. In the graph it does so only when a push
 //!   would make a reader lose its place.
+//! - The metrics of a component ([`Build::metrics`]) count nothing. A wrong name fails the
+//!   component here too.
 
 use std::{
     collections::{BTreeMap, BTreeSet},

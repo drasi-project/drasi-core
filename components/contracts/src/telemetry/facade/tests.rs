@@ -101,6 +101,22 @@ fn scoped(
 ) {
     use super::super::*;
     let lifetime = TelemetryLifetime::default();
+    let (binding, diagnostics) = bound(context, generation, metrics, handles, &lifetime);
+    (binding, lifetime, diagnostics)
+}
+
+/// The binding of the object that has `lifetime`.
+fn bound(
+    context: &MetricRegistrationContext,
+    generation: u64,
+    metrics: bool,
+    handles: usize,
+    lifetime: &super::super::TelemetryLifetime,
+) -> (
+    Arc<super::super::LocalMetricBinding>,
+    super::super::TelemetryDiagnostics,
+) {
+    use super::super::*;
     let diagnostics = TelemetryDiagnostics::default();
     let binding = LocalMetricBinding::new(
         Some(context.clone()),
@@ -125,7 +141,7 @@ fn scoped(
         diagnostics.clone(),
     )
     .unwrap();
-    (binding, lifetime, diagnostics)
+    (binding, diagnostics)
 }
 
 #[derive(Debug, Default)]
@@ -420,9 +436,15 @@ fn scoped_absolute_counts_accumulate_across_replacement_and_share_clones() {
             .labels()
             .map(|label| (label.key(), label.value()))
             .collect();
-        assert_eq!(labels["plugin_kind"], "probe");
         assert_eq!(labels["instance_id"], "one");
-        assert!(!labels.contains_key("generation"));
+        let names: std::collections::BTreeSet<_> = labels.into_keys().collect();
+        assert!(names.iter().eq(&[
+            "component_id",
+            "component_kind",
+            "component_role",
+            "graph_id",
+            "instance_id",
+        ]));
     }
 }
 
@@ -560,11 +582,141 @@ fn scoped_handle_limits_conflicts_disablements_and_foreign_updates_are_explicit(
     let (disabled, _, _) = scoped(&context, 3, false, 1);
     disabled
         .emitter()
-        .counter("INVALID", MetricUnit::One, "Unused")
+        .counter("unused", MetricUnit::One, "Unused")
         .unwrap()
         .increment(9);
     assert_eq!(disabled.handle_count().unwrap(), 0);
     assert_eq!(recorder.registrations.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_gauge_shows_what_the_active_object_says() {
+    use super::super::TelemetryLifetime;
+    let recorder = Arc::new(Recording::default());
+    let context = MetricRegistrationContext::new(recorder.clone(), Default::default()).unwrap();
+    let wrote = || std::mem::take(&mut *recorder.values.gauges.lock().unwrap());
+    let (active, staged) = (TelemetryLifetime::default(), TelemetryLifetime::beside());
+    let metrics = |lifetime: &TelemetryLifetime| {
+        // The binding of a component is a child of the lifetime of the object.
+        let (binding, _) = bound(&context, 1, true, 4, &lifetime.child().unwrap());
+        let counter = binding.emitter().counter("read", MetricUnit::Rows, "Read");
+        let gauge = binding.emitter().gauge("rows", MetricUnit::Rows, "Rows");
+        (counter.unwrap(), gauge.unwrap())
+    };
+    let ((read, rows), (next_read, next_rows)) = (metrics(&active), metrics(&staged));
+    assert_eq!(wrote(), [0.0]);
+    rows.set(7.0);
+    next_rows.set(3.0);
+    next_rows.increment(1.0);
+    read.increment(2);
+    next_read.increment(1);
+    assert_eq!(wrote(), [7.0]);
+
+    active.steps_back().unwrap();
+    staged.comes_forward().unwrap();
+    assert_eq!(wrote(), [0.0, 4.0]);
+    rows.increment(2.0);
+    next_rows.set(5.0);
+    read.increment(1);
+    assert_eq!(wrote(), [5.0]);
+
+    staged.steps_back().unwrap();
+    active.comes_forward().unwrap();
+    assert_eq!(wrote(), [0.0, 9.0]);
+    assert!(staged.revoke(|| panic!("it shows nothing")).unwrap());
+    staged.comes_forward().unwrap();
+    next_rows.set(6.0);
+    next_read.increment(1);
+    assert!(wrote().is_empty());
+    assert!(active.revoke(|| {}).unwrap());
+    assert_eq!(wrote(), [0.0]);
+    assert_eq!(recorder.values.counter.load(Ordering::SeqCst), 4);
+}
+
+/// Nobody collects the metric, and its author hears of his mistake all the same.
+#[test]
+fn the_form_of_a_metric_is_checked_when_nothing_is_collected() {
+    use super::super::ScopedMetricEmitter;
+    let context =
+        MetricRegistrationContext::new(Arc::new(Recording::default()), Default::default()).unwrap();
+    let (off, _, _) = scoped(&context, 1, false, 1);
+    for emitter in [ScopedMetricEmitter::disabled(), off.emitter()] {
+        let counter = |emitter: &ScopedMetricEmitter, name: &str| {
+            emitter
+                .counter(name, MetricUnit::Events, "Orders")
+                .map(drop)
+        };
+        assert_eq!(counter(&emitter, "orders.read_2-a"), Ok(()));
+        // With a kind of 128 letters, which is the longest, the host still takes the name.
+        let longest = "o".repeat(114);
+        assert_eq!(counter(&emitter, &longest), Ok(()));
+        let too_long = format!("{longest}o");
+        for name in [
+            "Orders Read",
+            "",
+            "2_orders",
+            "drasi.orders",
+            "orders.",
+            &too_long,
+        ] {
+            let refused = counter(&emitter, name);
+            let named = format!("metric '{name}': ");
+            assert!(
+                matches!(&refused, Err(TelemetryError::Invalid(why)) if why.starts_with(&named)),
+                "{refused:?}"
+            );
+        }
+        let labels = |labels: &[(&str, &str)]| {
+            let labels = labels
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()));
+            emitter.with_labels(labels.collect::<Vec<_>>())
+        };
+        assert_eq!(counter(&labels(&[("region", "west")]), "orders"), Ok(()));
+        for wrong in [
+            [("Region", "west"), ("shop", "1")],
+            [("region", ""), ("shop", "1")],
+            [("region", "west"), ("region", "east")],
+            [("component_id", "1"), ("shop", "1")],
+        ] {
+            let refused = counter(&labels(&wrong), "orders");
+            assert!(
+                matches!(refused, Err(TelemetryError::Invalid(_))),
+                "{wrong:?}"
+            );
+        }
+    }
+}
+
+/// A component has one metric of a name. Its author hears of a second one with another kind,
+/// unit or label in every host, and also when nobody collects it.
+#[test]
+fn a_component_has_a_name_for_one_metric_only() {
+    use super::super::ScopedMetricEmitter;
+    let context =
+        MetricRegistrationContext::new(Arc::new(Recording::default()), Default::default()).unwrap();
+    let (off, _, _) = scoped(&context, 1, false, 4);
+    let (on, _, _) = scoped(&context, 1, true, 4);
+    for emitter in [ScopedMetricEmitter::disabled(), off.emitter(), on.emitter()] {
+        let read = |emitter: &ScopedMetricEmitter, unit| {
+            emitter.counter("orders_read", unit, "Orders").map(drop)
+        };
+        let of = |region: &str| {
+            emitter
+                .clone()
+                .with_labels([("region".to_owned(), region.to_owned())])
+        };
+        assert_eq!(read(&of("west"), MetricUnit::Events), Ok(()));
+        assert_eq!(read(&of("west"), MetricUnit::Events), Ok(()));
+        assert_eq!(read(&of("east"), MetricUnit::Events), Ok(()));
+        let twice = Err(TelemetryError::Conflict("orders_read".into()));
+        assert_eq!(read(&of("west"), MetricUnit::Rows), twice);
+        assert_eq!(read(&emitter, MetricUnit::Events), twice);
+        let gauge = of("west").gauge("orders_read", MetricUnit::Events, "Orders");
+        assert_eq!(gauge.map(drop), twice);
+        let another = emitter.gauge("orders_waiting", MetricUnit::Rows, "Orders");
+        assert!(another.is_ok());
+    }
 }
 
 #[test]
@@ -738,4 +890,144 @@ fn previously_cached_noop_handles_are_not_rebound() {
         metrics::counter!("example").increment(2);
     });
     assert_eq!(recorder.values.counter.load(Ordering::SeqCst), 2);
+}
+
+/// Each call of a handle panics, and each destructor. With `at_once` it gives no handle either.
+struct Panicking {
+    at_once: bool,
+}
+
+struct PanickingHandle;
+
+impl Drop for PanickingHandle {
+    fn drop(&mut self) {
+        panic!("the destructor of the test");
+    }
+}
+
+impl CounterFn for PanickingHandle {
+    fn increment(&self, _: u64) {
+        panic!("the recorder of the test");
+    }
+    fn absolute(&self, _: u64) {
+        panic!("the recorder of the test");
+    }
+}
+
+impl GaugeFn for PanickingHandle {
+    fn increment(&self, _: f64) {
+        panic!("the recorder of the test");
+    }
+    fn decrement(&self, _: f64) {
+        panic!("the recorder of the test");
+    }
+    fn set(&self, _: f64) {
+        panic!("the recorder of the test");
+    }
+}
+
+impl HistogramFn for PanickingHandle {
+    fn record(&self, _: f64) {
+        panic!("the recorder of the test");
+    }
+}
+
+impl Panicking {
+    fn handle(&self) -> Arc<PanickingHandle> {
+        assert!(!self.at_once, "the recorder of the test");
+        Arc::new(PanickingHandle)
+    }
+}
+
+impl Recorder for Panicking {
+    fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn register_counter(&self, _: &Key, _: &Metadata<'_>) -> Counter {
+        Counter::from_arc(self.handle())
+    }
+    fn register_gauge(&self, _: &Key, _: &Metadata<'_>) -> Gauge {
+        Gauge::from_arc(self.handle())
+    }
+    fn register_histogram(&self, _: &Key, _: &Metadata<'_>) -> Histogram {
+        Histogram::from_arc(self.handle())
+    }
+}
+
+#[test]
+fn a_recorder_that_panics_ends_nothing() {
+    for at_once in [true, false] {
+        let recorder = Arc::new(Panicking { at_once });
+        let context = MetricRegistrationContext::new(recorder, RegistrationLimits::default());
+        let context = context.unwrap();
+        let metrics = [
+            ("count", MetricKind::Counter, MetricUnit::Rows),
+            ("level", MetricKind::Gauge, MetricUnit::Rows),
+            ("time", MetricKind::Histogram, MetricUnit::Seconds),
+        ];
+        let metrics = metrics.map(|(leaf, kind, unit)| {
+            let definition = PluginMetricDefinition {
+                leaf,
+                kind,
+                unit,
+                description: "Test",
+            };
+            let policy = TelemetryProfile::Basic.resolve();
+            context.plugin(&policy, &scope("one"), "test", definition, [])
+        });
+        if at_once {
+            for metric in metrics {
+                assert_eq!(metric.unwrap_err(), TelemetryError::RecorderPanicked);
+            }
+            continue;
+        }
+        let [counter, gauge, histogram] = metrics.map(Result::unwrap);
+        let all = (
+            counter.counter().unwrap(),
+            gauge.gauge().unwrap(),
+            histogram.histogram().unwrap(),
+        );
+        all.0.increment(1);
+        all.0.absolute(2);
+        all.1.set(1.0);
+        all.1.increment(1.0);
+        all.1.decrement(1.0);
+        all.2.record(1.0);
+        all.2.record_many(1.0, 2);
+        // The second destructor would panic while the first one unwinds, and end the process.
+        drop(all);
+    }
+}
+
+/// The metrics after the one that it panicked at are there.
+#[test]
+fn a_guard_that_panics_refuses_one_metric() {
+    #[derive(Debug)]
+    struct PanicsOnce(AtomicUsize);
+    impl MetricRegistrationGuard for PanicsOnce {
+        fn validate_and_commit(&self, _: &MetricRegistration) -> Result<()> {
+            let calls = self.0.fetch_add(1, Ordering::SeqCst);
+            assert_ne!(calls, 0, "the guard of the test");
+            Ok(())
+        }
+    }
+    let context = MetricRegistrationContext::new_with_guard(
+        Arc::new(Recording::default()),
+        RegistrationLimits::default(),
+        Arc::new(PanicsOnce(AtomicUsize::new(0))),
+    );
+    let context = context.unwrap();
+    let registers = || {
+        let policy = TelemetryProfile::Basic.resolve();
+        let name = crate::telemetry::metric_names::COMPONENT_UP;
+        let registered = context.framework(&policy, &scope("one"), name, []);
+        registered.map(drop)
+    };
+    assert_eq!(registers(), Err(TelemetryError::RecorderPanicked));
+    let registry = context.registrations();
+    let unit = || registry.unit(crate::telemetry::metric_names::COMPONENT_UP);
+    assert_eq!((registry.counts(), unit()), (Ok((0, 0)), Ok(None)));
+    assert_eq!(registers(), Ok(()));
+    assert_eq!(registry.counts(), Ok((1, 1)));
+    assert_eq!(unit(), Ok(Some(MetricUnit::One)));
 }

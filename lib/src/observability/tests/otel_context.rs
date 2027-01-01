@@ -25,16 +25,14 @@ async fn record(future: impl Future<Output = ()>) -> Vec<SpanData> {
             .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
             .resolve("async-tests", None)
             .unwrap();
-    let owner = config
-        .observations(
-            ScopedComponent::new(
-                crate::test_fixtures::named_component_id("query"),
-                ComponentRole::ContinuousModel,
-            )
-            .with_continuous_query(),
-            1,
+    let owner = config.observations(
+        ScopedComponent::new(
+            crate::test_fixtures::named_component_id("query"),
+            ComponentRole::ContinuousModel,
         )
-        .unwrap();
+        .with_continuous_query(),
+        1,
+    );
     async {
         let scope = ExecutionScope::new(Default::default())
             .with_component(

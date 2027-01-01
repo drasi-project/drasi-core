@@ -41,9 +41,13 @@ use crate::{
         ResourceSpecification, StoreInMemory,
     },
     management::{memory::MemoryConfigStore, Concern, ManagementResourceResolver, Request},
+    observability::{
+        MetricRegistrationContext, TelemetryOptions, TelemetryProfile, TelemetrySettings,
+    },
     status::{Cause, ChangeStatus, Problem},
     test_fixtures::{
         creation::BuilderFixtures as _,
+        metrics::RecordingMetrics,
         scripted::{self, handle, wait_state, NoSettings},
     },
     DrasiLib, DrasiLibBuilder,
@@ -418,6 +422,46 @@ async fn stored_of_a_step(fails: bool) -> (usize, isize, u64) {
         indexed(&*log, &id).await,
         log.stored_through() - before,
     )
+}
+
+/// Each series of the data is registered once: the runner that only tries the graph has nobody who
+/// counts. A step ends before its store has it, so it has no time of a commit.
+#[tokio::test]
+async fn l1_a_logged_graph_counts_its_records_and_its_steps() {
+    let metrics = RecordingMetrics::default();
+    let context = MetricRegistrationContext::new(Arc::new(metrics.clone()), Default::default());
+    let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
+    let telemetry = TelemetryOptions::new(settings).with_metric_context(context.unwrap());
+    let (_, store) = scripted_disk();
+    let scripts = Scripts::new();
+    let text = components("kind: test.continuous-model/counted") + DISK + &logged(1);
+    let builder = builder(&scripts, store, &text).with_telemetry(telemetry);
+    let core = in_time(builder.build()).await.unwrap();
+    in_time(core.start()).await.unwrap();
+    all_are(&core, LifecycleState::Running).await;
+    in_time(core.idle()).await.unwrap();
+    for name in ["first", "second"] {
+        order_reaches_email(&scripts, name).await;
+    }
+    in_time(core.idle()).await.unwrap();
+    // Two components send, and two others get that in a step for each.
+    let (step, commit) = ([("operation", "step")], [("operation", "commit")]);
+    for (series, labels) in [
+        ("drasi.component.outputs_emitted", &[][..]),
+        ("drasi.component.inputs_processed", &[][..]),
+        ("drasi.component.calls", &step[..]),
+    ] {
+        let of_data = metrics.matching(series, labels);
+        let counts: Vec<_> = of_data.iter().map(|it| it.counter).collect();
+        assert_eq!(counts, [2, 2], "{series}");
+        assert!(of_data.iter().all(|it| it.registrations == 1), "{series}");
+    }
+    let times = metrics.histogram("drasi.component.operation.duration", &step);
+    assert_eq!(times.len(), 4);
+    assert!(metrics
+        .matching("drasi.component.calls", &commit)
+        .is_empty());
+    shut_down(core).await;
 }
 
 #[tokio::test]

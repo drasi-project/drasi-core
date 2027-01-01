@@ -48,7 +48,7 @@ use drasi_contracts::{
 use drasi_graph_runner::{
     Command, ComponentFlow, ComponentPorts, Doing, EndedBy, Event, Failure, GraphClock, IndexStore,
     Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
-    SettingsAnswer, StartedBy, TaskScope,
+    SettingsAnswer, StartedBy, TaskScope, Watcher,
 };
 use serde_json::Value;
 use tokio::{
@@ -67,6 +67,7 @@ use crate::graph::{
     ComponentLifecycle, ComponentRole, DesiredRelationship, EdgeDefinition, GraphError,
     LifecycleError, LogOfGraph, ObservedGraph, ResourcePurpose,
 };
+use crate::observability::{FlowCounters, ScopedComponent};
 pub(super) use logged::{
     log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
 };
@@ -247,7 +248,11 @@ struct Running {
     /// places.
     exchanged: Mutex<Vec<Moved>>,
     changes: MetadataChanges,
+    counters: Counters,
 }
+
+/// Counts the data that flows. None while the metrics are off.
+type Counters = Option<Arc<FlowCounters>>;
 
 /// A component that got another place with its new object.
 struct Moved {
@@ -300,13 +305,17 @@ fn are_the_same<'a>(some: impl IntoIterator<Item = &'a Input>, others: &[Input])
 }
 
 impl Running {
-    fn new(changes: MetadataChanges, clock: Option<GraphClock>) -> anyhow::Result<Self> {
+    fn new(
+        changes: MetadataChanges,
+        clock: Option<GraphClock>,
+        counters: Counters,
+    ) -> anyhow::Result<Self> {
         let runtime = tokio::runtime::Handle::try_current()?;
-        let made = Runner::new(runtime, Self::options(clock))?;
-        Ok(Self::over(made, Mailboxes::default(), changes))
+        let made = Runner::new(runtime, Self::options(clock, counters.clone()))?;
+        Ok(Self::over(made, Mailboxes::default(), changes, counters))
     }
 
-    fn options(clock: Option<GraphClock>) -> Options {
+    fn options(clock: Option<GraphClock>, counters: Counters) -> Options {
         // The runner asks for the scope where the operation of the component calls it, so
         // the work has the log and the trace of that component.
         let task_scope: TaskScope = Arc::new(|_, work| {
@@ -316,6 +325,7 @@ impl Running {
         Options {
             task_scope: Some(task_scope),
             clock,
+            watcher: counters.map(|counters| counters as Arc<dyn Watcher>),
             ..Options::default()
         }
     }
@@ -325,6 +335,7 @@ impl Running {
         (runner, events): (Runner, UnboundedReceiver<Event>),
         mailboxes: Mailboxes,
         changes: MetadataChanges,
+        counters: Counters,
     ) -> Self {
         let told = Told::default();
         let (counts, delivered) = watch::channel(0);
@@ -333,6 +344,7 @@ impl Running {
             mailboxes.clone(),
             told.clone(),
             changes.clone(),
+            counters.clone(),
         ));
         Self {
             runner,
@@ -342,6 +354,7 @@ impl Running {
             told,
             exchanged: Mutex::default(),
             changes,
+            counters,
         }
     }
 
@@ -377,6 +390,9 @@ impl Running {
         match self.runner.remove(id) {
             Ok(()) | Err(RunnerError::UnknownComponent(_)) => {
                 self.mailboxes.lock_recover().remove(id);
+                if let Some(counters) = &self.counters {
+                    counters.forgets(id);
+                }
                 Ok(())
             }
             Err(error) => Err(error),
@@ -389,6 +405,9 @@ impl Drop for Running {
         if let Some(postman) = self.postman.get_mut() {
             postman.abort();
         }
+        if let Some(counters) = &self.counters {
+            counters.ends();
+        }
     }
 }
 
@@ -397,11 +416,19 @@ async fn deliver(
     mailboxes: Mailboxes,
     told: Told,
     changes: MetadataChanges,
+    counters: Counters,
 ) {
     let mailbox = |component: &ComponentId| mailboxes.lock_recover().get(component).cloned();
     while let Some(event) = events.recv().await {
         match event {
-            Event::Failed { component, failure } => {
+            Event::Failed {
+                component,
+                failure,
+                loads,
+            } => {
+                if let Some(counters) = &counters {
+                    counters.failed(&component, &failure, loads);
+                }
                 if let Some(mailbox) = mailbox(&component) {
                     mailbox.put(|mail| mail.failure = Some(failure));
                 }
@@ -425,7 +452,16 @@ async fn deliver(
                 told.lock_recover().push(event);
                 changes.notify();
             }
-            Event::SettingsChanged { component, answer } => {
+            Event::SettingsChanged {
+                component,
+                answer,
+                took,
+            } => {
+                // An object whose work has ended gets them at rest, and that is counted there.
+                if let Some((counters, took)) = counters.as_ref().zip(took) {
+                    let is_taken = matches!(answer, SettingsAnswer::Taken);
+                    counters.reconfigured(&component, is_taken, Some(took));
+                }
                 if let Some(mailbox) = mailbox(&component) {
                     mailbox.put(|mail| mail.settings = Some(answer));
                 }
@@ -577,6 +613,7 @@ pub(in crate::graph::engine) struct DataFlow {
     changes: MetadataChanges,
     /// The Graph Time, when the host gives it.
     clock: Option<GraphClock>,
+    counters: Counters,
     /// The log of a logged graph; none in a memory graph.
     log: Option<LogOfGraph>,
     /// How far the opening of that log is.
@@ -609,7 +646,24 @@ pub(super) fn follow_graph(graph: &mut Graph) {
     if graph.data_flow.running.is_none() {
         graph.data_flow.log.clone_from(&graph.snapshot.log);
     }
+    if graph.data_flow.counters.is_none() {
+        graph.data_flow.counters = FlowCounters::of(&graph.observability.telemetry);
+    }
+    if let Some(counters) = &graph.data_flow.counters {
+        // The labels of a component are made when the runner gets it.
+        counters.describes(described(graph));
+    }
     graph.data_flow.follow(desired, &with_objects);
+}
+
+/// The role and the kind of each component of the desired graph.
+fn described(graph: &Graph) -> impl Iterator<Item = ScopedComponent> + '_ {
+    graph.order.iter().map(|index| {
+        let node = &graph.nodes[*index];
+        let specification = graph.snapshot.specifications.get(node.descriptor.id());
+        let kind = specification.map(|it| it.implementation.name.as_ref());
+        ScopedComponent::described(node.role, &node.descriptor, kind)
+    })
 }
 
 /// The components for which the definition names no store.
@@ -749,7 +803,11 @@ impl DataFlow {
             Some(running) => running.clone(),
             // It begins with its log and the whole graph ([`log_goes_on`]).
             None if self.log.is_some() => return,
-            None => match Running::new(self.changes.clone(), self.clock.clone()) {
+            None => match Running::new(
+                self.changes.clone(),
+                self.clock.clone(),
+                self.counters.clone(),
+            ) {
                 Ok(running) => self.running.insert(Arc::new(running)).clone(),
                 Err(error) => {
                     // Nothing can be built without a runner, and the build says so.
@@ -1694,6 +1752,9 @@ impl DataFlow {
                 *postman = None;
             }
         }
+        if let Some(counters) = &self.counters {
+            counters.ends();
+        }
         self.closes_the_log().await;
     }
 }
@@ -1870,6 +1931,15 @@ pub(super) struct Link {
 }
 
 impl Link {
+    /// The component was to take new settings that have no value, so its object does not hear of
+    /// them. It counts as a change of the settings that failed, whether the component works or
+    /// rests.
+    pub(super) fn settings_have_no_value(&self) {
+        if let Some(counters) = &self.running.counters {
+            counters.reconfigured(&self.id, false, None);
+        }
+    }
+
     /// The store of the component, to open before its object is built.
     pub(super) fn store(&self) -> Option<Arc<ComponentStore>> {
         self.store.clone()
@@ -2280,13 +2350,16 @@ impl Wired<'_> {
                                 let _ = new.reply.send(None);
                             }
                         }
-                        Err(error) if new.goes_on => {
-                            let _ = new.reply.send(Some(error));
-                        }
                         Err(error) => {
-                            refused = refuses(new.update.operation_id, error);
-                            self.link.ask(Ask::Stop(StopMode::Abort)).await?;
-                            let _ = new.reply.send(None);
+                            self.link.settings_have_no_value();
+                            let mut told = None;
+                            if new.goes_on {
+                                told = Some(error);
+                            } else {
+                                refused = refuses(new.update.operation_id, error);
+                                self.link.ask(Ask::Stop(StopMode::Abort)).await?;
+                            }
+                            let _ = new.reply.send(told);
                         }
                     }
                 }
@@ -2441,7 +2514,8 @@ mod tests {
             left_out: Vec::new(),
             inputs: Vec::new(),
         };
-        let running = Arc::new(Running::new(MetadataChanges::default(), None).expect("a runner"));
+        let running =
+            Arc::new(Running::new(MetadataChanges::default(), None, None).expect("a runner"));
         // The place of the component is taken, so the runner refuses it.
         let (plan, _) = component_stores::plan(
             id.clone(),
@@ -2473,7 +2547,8 @@ mod tests {
     /// behind, and so has one that is called again after it was cancelled.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_close_returns_only_after_the_task_that_reads_the_events_has_ended() {
-        let running = Arc::new(Running::new(MetadataChanges::default(), None).expect("a runner"));
+        let running =
+            Arc::new(Running::new(MetadataChanges::default(), None, None).expect("a runner"));
         let mailboxes = running.mailboxes.clone();
         let mut flow = DataFlow {
             running: Some(running),

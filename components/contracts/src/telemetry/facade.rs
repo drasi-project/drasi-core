@@ -9,8 +9,14 @@ use super::{
     MetricKind, MetricRegistration, MetricRegistrationGuard, MetricRegistrationState, MetricUnit,
     RegistrationLimits, ResolvedTelemetry, Result, TelemetryError, TelemetryScope,
 };
-use metrics::{Counter, Gauge, Histogram, Key, Label, Level, Metadata, Recorder};
-use std::sync::Arc;
+use metrics::{
+    Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn, Key, Label, Level, Metadata,
+    Recorder,
+};
+use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::Arc,
+};
 
 const METADATA: Metadata<'static> = Metadata::new("drasi", Level::INFO, Some(module_path!()));
 
@@ -87,6 +93,60 @@ impl RegisteredMetric {
     }
 }
 
+/// A handle of the recorder. It is code of the host: a panic in a call of it or in its destructor
+/// ends nothing of who has the handle. Each has its own catch, because a second panic while the
+/// first one unwinds would end the process.
+struct OfTheHost<H>(Option<H>);
+
+impl<H> OfTheHost<H> {
+    fn new(handle: H) -> Arc<Self> {
+        Arc::new(Self(Some(handle)))
+    }
+
+    fn calls(&self, work: impl FnOnce(&H)) {
+        if let Some(handle) = &self.0 {
+            let _ = catch_unwind(AssertUnwindSafe(|| work(handle)));
+        }
+    }
+}
+
+impl<H> Drop for OfTheHost<H> {
+    fn drop(&mut self) {
+        let handle = self.0.take();
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(handle)));
+    }
+}
+
+impl CounterFn for OfTheHost<Counter> {
+    fn increment(&self, value: u64) {
+        self.calls(|handle| handle.increment(value));
+    }
+    fn absolute(&self, value: u64) {
+        self.calls(|handle| handle.absolute(value));
+    }
+}
+
+impl GaugeFn for OfTheHost<Gauge> {
+    fn increment(&self, value: f64) {
+        self.calls(|handle| handle.increment(value));
+    }
+    fn decrement(&self, value: f64) {
+        self.calls(|handle| handle.decrement(value));
+    }
+    fn set(&self, value: f64) {
+        self.calls(|handle| handle.set(value));
+    }
+}
+
+impl HistogramFn for OfTheHost<Histogram> {
+    fn record(&self, value: f64) {
+        self.calls(|handle| handle.record(value));
+    }
+    fn record_many(&self, value: f64, count: usize) {
+        self.calls(|handle| handle.record_many(value, count));
+    }
+}
+
 struct Context {
     recorder: Arc<dyn Recorder + Send + Sync>,
     registrations: MetricRegistrationState,
@@ -94,7 +154,9 @@ struct Context {
 
 /// Clone this context into every graph and static SDK integration using its
 /// recorder. Constructing another context is not a way to bypass conflicts.
-/// Raw registration retains recorder semantics. Component code uses
+/// Raw registration retains recorder semantics, but for one thing: a panic of the recorder, of
+/// one of its handles or of the guard stays here. The metric or the update is missing then.
+/// Component code uses
 /// `ScopedMetricEmitter` for generation-local accounting and revocation.
 /// An optional host guard applies at the same shared acceptance boundary for
 /// framework metrics and scoped plugin registrations, including handles.
@@ -147,8 +209,8 @@ impl MetricRegistrationContext {
     ///
     /// # Errors
     ///
-    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
-    /// at capacity.
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration, at
+    /// capacity, and when the recorder panics.
     pub fn framework(
         &self,
         policy: &ResolvedTelemetry,
@@ -167,8 +229,8 @@ impl MetricRegistrationContext {
     ///
     /// # Errors
     ///
-    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
-    /// at capacity.
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration, at
+    /// capacity, and when the recorder panics.
     pub fn plugin(
         &self,
         policy: &ResolvedTelemetry,
@@ -193,6 +255,11 @@ impl MetricRegistrationContext {
     }
 
     pub(super) fn register(&self, registration: MetricRegistration) -> Result<RegisteredMetric> {
+        let registered = catch_unwind(AssertUnwindSafe(|| self.registers(registration)));
+        registered.unwrap_or(Err(TelemetryError::RecorderPanicked))
+    }
+
+    fn registers(&self, registration: MetricRegistration) -> Result<RegisteredMetric> {
         self.0.registrations.register(&registration)?;
         let name = registration.name().to_owned();
         let key = Key::from_parts(
@@ -209,15 +276,18 @@ impl MetricRegistrationContext {
         Ok(match registration.kind() {
             MetricKind::Counter => {
                 recorder.describe_counter(name.into(), Some(unit), description);
-                RegisteredMetric::Counter(recorder.register_counter(&key, &METADATA))
+                let handle = OfTheHost::new(recorder.register_counter(&key, &METADATA));
+                RegisteredMetric::Counter(Counter::from_arc(handle))
             }
             MetricKind::Gauge => {
                 recorder.describe_gauge(name.into(), Some(unit), description);
-                RegisteredMetric::Gauge(recorder.register_gauge(&key, &METADATA))
+                let handle = OfTheHost::new(recorder.register_gauge(&key, &METADATA));
+                RegisteredMetric::Gauge(Gauge::from_arc(handle))
             }
             MetricKind::Histogram => {
                 recorder.describe_histogram(name.into(), Some(unit), description);
-                RegisteredMetric::Histogram(recorder.register_histogram(&key, &METADATA))
+                let handle = OfTheHost::new(recorder.register_histogram(&key, &METADATA));
+                RegisteredMetric::Histogram(Histogram::from_arc(handle))
             }
         })
     }

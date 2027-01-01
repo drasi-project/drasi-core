@@ -36,7 +36,7 @@ pub(super) fn bind(
         }
         let config = Arc::new(PluginTelemetryConfig {
             scope,
-            generation: owner.generation,
+            generation: owner.generation(),
             plugin_kind: kind.into(),
             tracing: graph.policy().tracing_enabled(),
             metrics: graph.policy().metrics_enabled(),
@@ -71,6 +71,7 @@ pub(super) fn bind(
             diagnostics,
             logging,
             spans: graph.plugin_spans(),
+            graph: graph.without_the_components(),
         }));
         bindings.insert(kind.into(), binding.clone());
         Ok(binding)
@@ -86,12 +87,50 @@ struct RuntimePluginTelemetry {
     diagnostics: TelemetryDiagnostics,
     logging: Option<ComponentLogRuntime>,
     spans: Option<PluginSpanCollector>,
+    graph: GraphTelemetry,
 }
 
 impl RuntimePluginTelemetry {
+    /// The configuration with the current number of the object in the graph. An object can
+    /// get another one than at its build when it becomes the active one.
+    ///
+    /// Never call it in [`TelemetryLifetime::with_active`]: the owner can end here, and its end
+    /// waits for that.
+    fn current_config(&self) -> Arc<PluginTelemetryConfig> {
+        let owner = self.owner.upgrade();
+        let generation = owner.map_or(self.config.generation, |owner| owner.generation());
+        if generation == self.config.generation {
+            return self.config.clone();
+        }
+        Arc::new(PluginTelemetryConfig {
+            generation,
+            ..(*self.config).clone()
+        })
+    }
+
     fn reject(&self) -> TelemetrySubmission {
         self.diagnostics.record(TelemetryLoss::Invalid);
         TelemetrySubmission::Invalid
+    }
+
+    /// A metric that telemetry refuses is missing: telemetry never stops a component. The
+    /// registry has no room for it, for example, or another component has it with other labels.
+    /// The mistakes of its author do not come here: [`ScopedMetricEmitter`] finds them.
+    fn or_missing<T>(
+        &self,
+        registration: &PluginMetricRegistration,
+        registered: Result<T>,
+        missing: T,
+    ) -> T {
+        registered.unwrap_or_else(|error| {
+            // Nobody misses a metric of an object that is gone.
+            if error != TelemetryError::Retired {
+                let kind = &self.config.plugin_kind;
+                let name = format!("drasi.plugin.{kind}.{}", registration.leaf);
+                self.graph.misses(&name, &error);
+            }
+            missing
+        })
     }
 }
 
@@ -112,13 +151,15 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         )
     }
     fn register_metric(&self, registration: &PluginMetricRegistration) -> Result<RegisteredMetric> {
-        self.metrics.register(registration)
+        let registered = self.metrics.register(registration);
+        Ok(self.or_missing(registration, registered, RegisteredMetric::Disabled))
     }
     fn register_metric_handle(
         &self,
         registration: &PluginMetricRegistration,
     ) -> Result<Option<PluginMetricHandle>> {
-        self.metrics.register_handle(registration)
+        let registered = self.metrics.register_handle(registration);
+        Ok(self.or_missing(registration, registered, None))
     }
     fn update_metric(&self, update: PluginMetricUpdate) -> Result<()> {
         self.metrics.update(update)
@@ -136,10 +177,11 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         if !self.config.tracing {
             return TelemetrySubmission::Accepted;
         }
+        let config = self.current_config();
         match self.lifetime.with_active(|| {
             self.spans
                 .as_ref()
-                .map(|spans| spans.submit(&self.config, bytes))
+                .map(|spans| spans.submit(&config, bytes))
                 .ok_or(TelemetryError::Unsupported("host span collector"))
         }) {
             Ok(outcome) => outcome,
@@ -153,6 +195,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         }
     }
     fn submit_log(&self, record: &TelemetryLogRecord) -> TelemetrySubmission {
+        let generation = self.current_config().generation;
         match self.lifetime.with_active(|| {
             record.validate()?;
             let Some(logging) = &self.logging else {
@@ -187,7 +230,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
             message.metadata = Some(LogMetadata {
                 graph_id: scope.graph_id().into(),
                 plugin_kind: self.config.plugin_kind.clone(),
-                generation: self.config.generation,
+                generation,
                 target: record.target.clone(),
                 attributes: record.attributes.clone(),
                 context: record.context.clone(),
@@ -229,6 +272,19 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
     }
 }
 
+impl ComponentObservations {
+    /// The telemetry of the plugin of this object. An object that is prepared can have the
+    /// number of the active one, so no number stands for it.
+    pub(crate) fn plugin_binding(
+        self: &Arc<Self>,
+        scope: TelemetryScope,
+        kind: &str,
+        logging: Option<ComponentLogRuntime>,
+    ) -> Result<PluginTelemetry> {
+        bind(self, scope, kind, logging)
+    }
+}
+
 impl Drop for ComponentObservations {
     fn drop(&mut self) {
         self.revoke();
@@ -266,5 +322,99 @@ mod tests {
             binding.for_plugin("test"),
             Err(TelemetryError::Retired)
         ));
+    }
+
+    /// A graph with metrics, and the scope of a source in it.
+    fn graph_and_source() -> (GraphTelemetry, TelemetryScope) {
+        let registry =
+            MetricRegistrationContext::new(Arc::new(metrics::NoopRecorder), Default::default());
+        let graph = TelemetryOptions::new(TelemetryProfile::Basic)
+            .with_metric_context(registry.unwrap())
+            .resolve("graph", Some("instance"))
+            .unwrap();
+        let scope = graph.scope().unwrap().component(
+            drasi_contracts::ComponentId::generate(),
+            drasi_contracts::ComponentRole::Source,
+        );
+        (graph, scope)
+    }
+
+    fn record() -> TelemetryLogRecord {
+        TelemetryLogRecord {
+            time_unix_ns: 1,
+            level: TelemetryLogLevel::Info,
+            target: "test".into(),
+            message: "it runs".into(),
+            attributes: vec![],
+            context: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_log_record_has_the_current_number_of_its_object() {
+        let (graph, scope) = graph_and_source();
+        let logging = ComponentLogRuntime::new(super::super::LogPolicy::new("info").unwrap());
+        let logging = logging.unwrap();
+        let component = scope.scoped_component().unwrap().clone();
+        graph.observations(component.clone(), 1);
+        // While an open change is prepared, both objects have the number of the active one.
+        let staged = graph.observations_beside(component, 1);
+        let binding = staged.plugin_binding(scope.clone(), "test", Some(logging.clone()));
+        let binding = binding.unwrap();
+        let id = scope.component_id().unwrap();
+        graph.exchanges(id, 2);
+        assert_eq!(binding.submit_log(&record()), TelemetrySubmission::Accepted);
+        logging.flush().await.unwrap();
+        let key = ComponentLogKey::new(
+            "instance",
+            drasi_contracts::ComponentRole::Source,
+            id.clone(),
+        );
+        let lines = logging.registry().get_history_by_key(&key).await;
+        assert_eq!(lines[0].metadata.as_ref().unwrap().generation, 2);
+        let limit = std::time::Duration::from_secs(10);
+        logging.shutdown(limit).await.unwrap();
+    }
+
+    /// The last handle of a resource goes while threads of its plugin write to the log.
+    #[tokio::test]
+    async fn a_thread_that_logs_ends_with_its_resource() {
+        let graph = GraphTelemetry::default();
+        let logging = ComponentLogRuntime::new(super::super::LogPolicy::new("info").unwrap());
+        let logging = logging.unwrap();
+        for number in 0..300 {
+            let (owner, binding) = graph
+                .resource_binding("instance", "graph", "disk", number, Some(logging.clone()))
+                .unwrap();
+            let (ends, ended) = std::sync::mpsc::channel();
+            for _ in 0..4 {
+                let (binding, ends) = (binding.clone(), ends.clone());
+                std::thread::spawn(move || {
+                    while binding.is_active().unwrap() {
+                        binding.submit_log(&record());
+                    }
+                    let _ = ends.send(());
+                });
+            }
+            drop(owner);
+            for _ in 0..4 {
+                let ended = ended.recv_timeout(std::time::Duration::from_secs(10));
+                ended.unwrap_or_else(|_| panic!("a thread of resource {number} hangs"));
+            }
+        }
+        let limit = std::time::Duration::from_secs(10);
+        logging.shutdown(limit).await.unwrap();
+    }
+
+    /// An object that is gone can still have a task that registers one.
+    #[test]
+    fn a_metric_of_an_object_that_is_gone_is_no_error() {
+        let (graph, scope) = graph_and_source();
+        let binding = graph.plugin_binding(scope, 1, "test", None).unwrap();
+        binding.retire().unwrap();
+        let read = binding
+            .metrics()
+            .counter("orders_read", MetricUnit::Events, "");
+        read.unwrap().increment(1);
     }
 }

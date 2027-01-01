@@ -123,7 +123,10 @@ impl Graph {
     /// Nothing has failed. A record that a full buffer dropped is a failure too.
     pub fn is_well(&mut self) {
         while let Ok(event) = self.events.try_recv() {
-            if let Event::Failed { component, failure } = event {
+            if let Event::Failed {
+                component, failure, ..
+            } = event
+            {
                 panic!("{component} failed: {failure:?}");
             }
         }

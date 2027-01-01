@@ -12,7 +12,10 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     future::{poll_fn, Future},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 use tokio::time::Instant;
 use tracing::{field::Empty, Instrument, Span};
@@ -79,7 +82,7 @@ impl ObservedOperation {
         }
     }
 
-    fn error_kind(self) -> &'static str {
+    pub(super) fn error_kind(self) -> &'static str {
         match self {
             Self::Start | Self::Reconfigure | Self::Control => "configuration",
             Self::Stop | Self::Reaction | Self::ReactionBatch | Self::ServiceWork => "processing",
@@ -101,9 +104,11 @@ struct OperationMetrics {
     errors: Counter,
 }
 
+/// What one object of a component has of telemetry, from its build to its end.
 #[derive(Debug)]
 pub(crate) struct ComponentObservations {
-    pub generation: u64,
+    /// The number of the object in the graph. One that comes back gets a new number.
+    generation: AtomicU64,
     pub(super) config: GraphTelemetry,
     metrics: BTreeMap<ObservedOperation, OperationMetrics>,
     implementation: std::sync::OnceLock<Arc<str>>,
@@ -130,12 +135,29 @@ impl Drop for CurrentGuard {
 }
 
 impl ComponentObservations {
-    pub(crate) fn new(
+    /// The observations of the active object of a component.
+    pub(crate) fn new(config: GraphTelemetry, generation: u64) -> Arc<Self> {
+        let lifetime = super::TelemetryLifetime::default();
+        let observations = Self::with_lifetime(config, generation, lifetime);
+        observations.update_up(false);
+        observations
+    }
+
+    /// The observations of an object that is built beside the active one. They leave alone
+    /// what the metrics say of the component.
+    pub(super) fn beside(config: GraphTelemetry, generation: u64) -> Arc<Self> {
+        Self::with_lifetime(config, generation, super::TelemetryLifetime::beside())
+    }
+
+    fn with_lifetime(
         config: GraphTelemetry,
         generation: u64,
-    ) -> Result<Arc<Self>, TelemetryError> {
-        let counter = |name, labels| -> Result<Counter, TelemetryError> {
-            config.register(name, labels)?.counter()
+        lifetime: super::TelemetryLifetime,
+    ) -> Arc<Self> {
+        // The catalogue says what each metric is.
+        let counter = |name, labels| {
+            let registered = config.register(name, labels).counter();
+            registered.unwrap_or_else(|_| Counter::noop())
         };
         let mut metrics = BTreeMap::new();
         if config.policy().metrics_enabled()
@@ -157,8 +179,9 @@ impl ComponentObservations {
                         .register(
                             drasi_contracts::telemetry::metric_names::COMPONENT_OPERATION_DURATION,
                             labels,
-                        )?
+                        )
                         .histogram()
+                        .unwrap_or_else(|_| Histogram::noop())
                 };
                 metrics.insert(
                     operation,
@@ -166,19 +189,15 @@ impl ComponentObservations {
                         calls: counter(
                             drasi_contracts::telemetry::metric_names::COMPONENT_CALLS,
                             labels.clone(),
-                        )?,
-                        durations: [
-                            duration("success")?,
-                            duration("error")?,
-                            duration("cancelled")?,
-                        ],
+                        ),
+                        durations: [duration("success"), duration("error"), duration("cancelled")],
                         errors: counter(
                             drasi_contracts::telemetry::metric_names::ERRORS,
                             vec![
                                 ("operation".into(), operation.label().into()),
                                 ("error_kind".into(), operation.error_kind().into()),
                             ],
-                        )?,
+                        ),
                     },
                 );
             }
@@ -193,19 +212,43 @@ impl ComponentObservations {
                 .register(
                     drasi_contracts::telemetry::metric_names::COMPONENT_UP,
                     vec![],
-                )?
-                .gauge()?;
+                )
+                .gauge()
+                .unwrap_or_else(|_| Gauge::noop());
         }
-        up.set(0.0);
-        Ok(Arc::new(Self {
-            generation,
+        Arc::new(Self {
+            generation: AtomicU64::new(generation),
             config,
             metrics,
             implementation: std::sync::OnceLock::new(),
             state: Mutex::new(BindingState { up }),
-            lifetime: super::TelemetryLifetime::default(),
+            lifetime,
             plugins: Mutex::new(BTreeMap::new()),
-        }))
+        })
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// The object is the active one of its component, and has this number from here on.
+    pub(super) fn gets_the_number(&self, generation: u64) {
+        self.generation.store(generation, Ordering::Release);
+    }
+
+    /// The object is the active one of its component from here on. The one before it has stepped
+    /// back.
+    pub(super) fn comes_forward(&self) {
+        if let Err(error) = self.lifetime.comes_forward() {
+            log::error!("Moving component telemetry: {error}");
+        }
+    }
+
+    /// Another object of the component is the active one from here on.
+    pub(super) fn steps_back(&self) {
+        if let Err(error) = self.lifetime.steps_back() {
+            log::error!("Moving component telemetry: {error}");
+        }
     }
 
     pub(crate) fn current() -> Option<Arc<Self>> {
@@ -226,17 +269,12 @@ impl ComponentObservations {
         Ok(())
     }
 
-    // INVARIANT: disabled observations
-    #[allow(clippy::expect_used)]
     pub(crate) fn current_or_disabled() -> Arc<Self> {
         static DISABLED: std::sync::OnceLock<Arc<ComponentObservations>> =
             std::sync::OnceLock::new();
         Self::current().unwrap_or_else(|| {
-            DISABLED
-                .get_or_init(|| {
-                    Self::new(GraphTelemetry::default(), 0).expect("disabled observations")
-                })
-                .clone()
+            let disabled = DISABLED.get_or_init(|| Self::new(GraphTelemetry::default(), 0));
+            disabled.clone()
         })
     }
 
@@ -365,7 +403,7 @@ impl ComponentObservations {
                 operation,
                 self.config.scope(),
                 self.implementation.get().map(|name| name.as_ref()),
-                self.generation,
+                self.generation(),
                 &fields,
                 truncated,
             )
@@ -397,7 +435,7 @@ impl ComponentObservations {
             .with_adapter(self.config.context_adapter().cloned());
         if ExecutionScope::current_component().is_none() {
             if let Some(identity) = self.config.scope() {
-                scope = scope.with_component(identity.clone(), self.generation);
+                scope = scope.with_component(identity.clone(), self.generation());
             }
         }
         Ok(OperationObservation {

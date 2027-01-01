@@ -191,7 +191,7 @@ impl Operations {
         let mut lease = slot.take()?;
         let node = graph.nodes[index].clone();
         let generation = slot.generation();
-        let scope = self.scope(graph, index, generation)?;
+        let scope = self.scope(graph, index, generation, operation)?;
         let epoch = OperationEpoch(
             graph.observed().components[&slot.id]
                 .operation
@@ -203,6 +203,7 @@ impl Operations {
         let construction_timeout = graph.construction_timeout;
         let activation_timeout = graph.activation_timeout;
         let context = BuildContext::new(graph, index);
+        let telemetry = graph.observability.telemetry.clone();
         // The place of the component in the data flow.
         let link = graph.data_flow.link(&slot.id);
         let graph_side = link
@@ -342,7 +343,11 @@ impl Operations {
                             deadline,
                             &work_identity,
                         )
-                        .await?;
+                        .await;
+                    if let (Err(_), Some(link)) = (&settings, &link) {
+                        link.settings_have_no_value();
+                    }
+                    let settings = settings?;
                     let given = async {
                         // A `stop` that was cut can have left the object with the runner.
                         let mut late = None;
@@ -750,7 +755,8 @@ impl Operations {
                     // From the return of the stop to the exchange there is no await.
                     if let (Some((update, keeps_data)), Some(its_place)) = (exchange, its_place) {
                         let slot = lease.slot.clone();
-                        if matches!(slot.exchange(&mut lease, &update, keeps_data), Ok(true)) {
+                        let done = slot.exchange(&mut lease, &update, keeps_data, &telemetry);
+                        if matches!(done, Ok(true)) {
                             let placed =
                                 take_place(&mut lease, link.as_ref(), its_place, &node).await;
                             if let Err(error) = placed {

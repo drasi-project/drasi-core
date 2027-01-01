@@ -466,6 +466,7 @@ impl World {
         );
         self.thrown_away.push(Box::new(old));
         self.is_heard_by(at, hears);
+        self.begins_with_nothing(at)?;
         self.place_buffers();
         self.numbers_anew(at)?;
         let lifecycle = Lifecycle::AtRest;

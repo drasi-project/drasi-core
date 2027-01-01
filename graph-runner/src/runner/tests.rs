@@ -85,7 +85,9 @@ async fn s5_every_object_comes_back_when_the_lock_of_the_flow_is_poisoned() {
             .expect("an event in time")
             .expect("the runner is there")
         {
-            Event::Failed { component, failure } => {
+            Event::Failed {
+                component, failure, ..
+            } => {
                 assert!(
                     matches!(failure, crate::Failure::Runner(RunnerError::Poisoned(_))),
                     "{failure}"
@@ -233,7 +235,9 @@ async fn s5_c6_uf4_a_poisoned_lock_leaves_no_call_without_an_answer() {
     let model = id("big-orders");
     while let Some(event) = next(seen.is_empty() || others < 2).await {
         match event {
-            Event::Failed { component, failure } if component == model => {
+            Event::Failed {
+                component, failure, ..
+            } if component == model => {
                 assert!(matches!(failure, Failure::Runner(RunnerError::Poisoned(_))));
                 seen.push("failed");
             }

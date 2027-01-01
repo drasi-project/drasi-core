@@ -150,14 +150,20 @@ impl Side {
         refused.error
     }
 
-    /// The refusal of a push that the store of the graph is the cause of.
+    /// The refusal of a push, when the graph was not asked for its ports.
     #[cold]
-    fn refused_by_the_store(&self, error: RunnerError, writes: &StepWrites) -> Refused {
+    fn refused_at_once(&self, error: PushError, writes: &StepWrites) -> Refused {
         let only = match (&writes.records[..], &self.hears) {
             ([(port, _)], Some(hears)) => hears.out_port(port),
             _ => None,
         };
-        Refused::of_a_push(PushError::Store(Error::permanent(error)), only)
+        Refused::of_a_push(error, only)
+    }
+
+    /// The same for one that the store of the graph is the cause of.
+    #[cold]
+    fn refused_by_the_store(&self, error: RunnerError, writes: &StepWrites) -> Refused {
+        self.refused_at_once(PushError::Store(Error::permanent(error)), writes)
     }
 
     /// The first half of a push of a source. Nobody has looked at it yet: a step checks each
@@ -180,7 +186,7 @@ impl Side {
                 Ok(gives)
             }
             None if writes.records.is_empty() => Ok(false),
-            None => Err(PushError::NotRunning.into()),
+            None => Err(self.refused_at_once(PushError::NotRunning, writes)),
         }
     }
 
@@ -299,7 +305,10 @@ impl GraphSide for Side {
     }
 
     fn check(&self, port: &str, changes: Changes) -> Result<Changes, PushError> {
-        let ports = self.ports().map_err(Refused::from);
+        let ports = self.ports().map_err(|error| {
+            let port = self.hears.as_ref().and_then(|hears| hears.out_port(port));
+            Refused::of_a_push(error, port)
+        });
         let checked = ports.and_then(|ports| checked(&ports, port, changes));
         checked.map_err(|refused| self.refused(refused))
     }

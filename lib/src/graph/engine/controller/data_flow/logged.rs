@@ -540,9 +540,9 @@ impl Places {
 
 impl DataFlow {
     /// What a runner that has no log takes of the desired graph. The logged one refuses the whole
-    /// graph for what this one refuses of one component.
+    /// graph for what this one refuses of one component. No data flows here, so nobody counts.
     pub(super) fn tries(&self, desired: &DesiredFlow) -> anyhow::Result<Trial> {
-        let tried = Running::new(self.changes.clone(), self.clock.clone())?;
+        let tried = Running::new(self.changes.clone(), self.clock.clone(), None)?;
         let mut places = Places::default();
         places.follow(&tried, desired.clone(), &BTreeMap::new(), &BTreeSet::new());
         let mailboxes = tried.mailboxes.clone();
@@ -580,7 +580,7 @@ impl DataFlow {
         };
         let made = Runner::logged(
             runtime.map_err(|error| failed(error.into()))?,
-            Running::options(self.clock.clone()),
+            Running::options(self.clock.clone(), self.counters.clone()),
             options,
             graph,
         );
@@ -592,7 +592,8 @@ impl DataFlow {
         } = trial;
         let begun = places.has_begun(&made.0, (&desired, inputs), &mailboxes, &without);
         begun.map_err(|error| failed(error.into()))?;
-        let running = Running::over(made, mailboxes, self.changes.clone());
+        let counters = self.counters.clone();
+        let running = Running::over(made, mailboxes, self.changes.clone(), counters);
         *self.its_places.lock_recover() = places;
         self.running = Some(Arc::new(running));
         Ok(())

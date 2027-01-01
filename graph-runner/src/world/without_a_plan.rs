@@ -371,8 +371,13 @@ impl World {
                 self.node_mut(old.reader)?.has_up_to.remove(old);
             }
         }
+        // What the log had of it is gone.
+        let (id, has_begun) = (plan.id.clone(), self.node(at)?.has_begun);
         self.removes(at)?;
         self.adds(plan, hears)?;
+        if has_begun {
+            self.tells_began_again(self.place(&id)?);
+        }
         let mut now = Vec::new();
         for (old, input) in &inputs {
             self.connects(input)?;

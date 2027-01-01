@@ -822,8 +822,9 @@ async fn lg6_a_kept_error_outlives_a_new_object() {
             graph.is_built_again("big-orders").await;
             let ready = graph.host.times_ready("big-orders").await;
             graph.host.start_as("big-orders", StartedBy::Graph).await;
-            let failure = graph.host.failure("big-orders").await;
+            let (failure, loads) = graph.host.failure_and_loads("big-orders").await;
             assert!(matches!(failure, Failure::LostItsPlace(_)), "{failure}");
+            assert_eq!(loads, at_a_load, "{steps_behind} steps behind");
             graph.host.fail("big-orders").await;
             graph.is_stored().await;
             assert_eq!(graph.host.times_ready("big-orders").await, ready);

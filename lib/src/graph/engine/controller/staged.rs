@@ -302,6 +302,7 @@ impl InstanceSlot {
         active: &mut Instance,
         update: &str,
         keeps_data: bool,
+        telemetry: &crate::observability::GraphTelemetry,
     ) -> GraphResult<bool> {
         // A newer definition cannot come between this look and the exchange.
         let switching = self.switching.lock_recover();
@@ -344,6 +345,10 @@ impl InstanceSlot {
             generation: *generation,
             not_placed: None,
         });
+        drop(place);
+        // `switching` is still locked: a newer definition disposes of the old object at once,
+        // and that ends the metrics of the object beside the active one.
+        telemetry.exchanges(&self.id, generation.0);
         Ok(true)
     }
 
@@ -587,6 +592,7 @@ impl Operations {
                 built
             }
         };
+        graph.observability.telemetry.ends_beside(&slot.id);
         let result = built.map_or(Ok(()), |error| Err(reported(&error)));
         answer(reply, &slot.id, result);
         if let Some(next) = next {
@@ -780,7 +786,7 @@ impl Operations {
             Operation::Stage => slot.next_generation(),
             _ => generation,
         };
-        let scope = self.scope(graph, index, of_object)?;
+        let scope = self.scope(graph, index, of_object, operation)?;
         // It has no epoch of its own: that would be a publication.
         let epoch = graph.observed().components[&slot.id].operation;
         let identity = super::super::execution::Identity {

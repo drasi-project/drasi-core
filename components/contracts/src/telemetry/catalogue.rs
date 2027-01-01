@@ -329,7 +329,6 @@ pub fn valid_category(key: &str, value: &str) -> bool {
                 | "no_such_port"
                 | "wrong_position"
                 | "not_storable"
-                | "second_push"
                 | "store"
         ),
         "activity" => matches!(

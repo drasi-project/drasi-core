@@ -35,6 +35,10 @@ pub use records::*;
 pub use registration::*;
 pub use scoped_metrics::*;
 
+/// The handles of the metrics that a component makes of its own ([`ScopedMetricEmitter`]), for
+/// the fields of its object.
+pub use metrics::{Counter, Gauge, Histogram};
+
 use crate::{ComponentId, ComponentRole};
 use std::{str::FromStr, sync::Arc};
 
@@ -60,6 +64,9 @@ pub enum TelemetryError {
     /// The telemetry binding has been retired.
     #[error("telemetry binding has been retired")]
     Retired,
+    /// The recorder of the host panicked, or its guard.
+    #[error("the metric recorder panicked")]
+    RecorderPanicked,
 }
 
 /// The result of a telemetry operation.
@@ -388,7 +395,11 @@ impl TelemetrySettings {
         self
     }
 
-    /// Requires plugins to support plugin metrics.
+    /// Refuses a loaded plugin that cannot register metrics of its own. It needs metrics on.
+    ///
+    /// There is nothing to check for a component of the contract: the graph gives each one
+    /// the door to its metrics, `contract::Build::metrics`. Only the Host SDK reads the
+    /// setting, when it loads a plugin.
     pub fn require_plugin_metrics(mut self) -> Self {
         self.plugin_metrics = true;
         self
@@ -442,7 +453,8 @@ impl Default for ResolvedTelemetry {
 }
 
 impl ResolvedTelemetry {
-    /// Returns whether plugins must support plugin metrics.
+    /// Returns whether a loaded plugin must be able to register metrics of its own
+    /// ([`TelemetrySettings::require_plugin_metrics`]).
     pub fn plugin_metrics_required(&self) -> bool {
         self.plugin_metrics
     }

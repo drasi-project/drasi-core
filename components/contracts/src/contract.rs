@@ -104,6 +104,7 @@ pub mod prelude {
         Schemas, Secret, Service, Settings, Source, SourceTime, StartRequest, State, StateMap,
         StateView, Step, StopMode, Value,
     };
+    pub use crate::telemetry::MetricUnit;
     pub use futures_util::{Stream, StreamExt, TryStreamExt};
     pub use serde_json;
     pub use std::{future::Future, time::Duration};

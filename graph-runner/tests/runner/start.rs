@@ -660,7 +660,8 @@ async fn s3_b5_a_reader_that_loads_too_slowly_is_in_error_at_the_push() {
     host.pushes(["3", "4"]).await;
     host.no_event().await;
     host.push("5").await.expect("a push");
-    assert!(lost(&host.failure("email").await));
+    let (failure, loads) = host.failure_and_loads("email").await;
+    assert!(lost(&failure) && loads, "{failure}, loads: {loads}");
     gate.release();
     quiet().await;
     assert!(seen(&host, "email").is_empty());

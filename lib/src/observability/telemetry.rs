@@ -10,7 +10,10 @@ pub use drasi_contracts::telemetry::*;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use tracing_subscriber::EnvFilter;
 
@@ -154,6 +157,7 @@ impl TelemetryOptions {
             plugin_limits,
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
+            misses_a_series: Arc::default(),
         })
     }
 }
@@ -168,8 +172,25 @@ pub struct GraphTelemetry {
     link_limits: TraceLinkLimits,
     plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
-    owners: Arc<Mutex<BTreeMap<drasi_contracts::ComponentId, Arc<super::ComponentObservations>>>>,
+    owners: Arc<Mutex<BTreeMap<drasi_contracts::ComponentId, Owners>>>,
     component_names: Arc<Mutex<ComponentNames>>,
+    /// The log said that the graph has not all of its series.
+    misses_a_series: Arc<AtomicBool>,
+}
+
+/// The objects of one component that have metrics.
+#[derive(Debug, Default)]
+struct Owners {
+    active: Option<Arc<super::ComponentObservations>>,
+    /// The staged object: it is prepared, or another one has replaced it and it is kept.
+    beside: Option<Arc<super::ComponentObservations>>,
+}
+
+/// The object of `owner`, if there is one, is gone: a late task of it counts nothing.
+fn ends(owner: Option<Arc<super::ComponentObservations>>) {
+    if let Some(owner) = owner {
+        owner.revoke();
+    }
 }
 
 /// `drasi.component.info` series: the current name gauge per component, plus
@@ -205,6 +226,7 @@ impl Default for GraphTelemetry {
             plugin_limits: TelemetryLimits::default(),
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
+            misses_a_series: Arc::default(),
         }
     }
 }
@@ -240,7 +262,7 @@ impl GraphTelemetry {
                 .framework(
                     &self.policy,
                     &scope.scoped(component),
-                    drasi_contracts::telemetry::metric_names::COMPONENT_INFO,
+                    metric_names::COMPONENT_INFO,
                     [("component_name".to_string(), name.clone())],
                 )
                 .and_then(RegisteredMetric::gauge);
@@ -249,10 +271,15 @@ impl GraphTelemetry {
                     gauge.set(1.0);
                     Some(gauge)
                 }
-                Err(error) => {
+                // The name is refused, such as one that is too long.
+                Err(error @ TelemetryError::Invalid(_)) => {
                     if names.warned.insert(id.clone()) {
                         log::warn!("Omitting drasi.component.info for component {id}: {error}");
                     }
+                    None
+                }
+                Err(error) => {
+                    self.misses(metric_names::COMPONENT_INFO, &error);
                     None
                 }
             };
@@ -285,16 +312,14 @@ impl GraphTelemetry {
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?,
             drasi_contracts::ComponentRole::Service,
         );
-        let mut config = self.clone();
-        config.owners = Arc::new(Mutex::new(BTreeMap::new()));
         // Resource lifetimes use the shared fence, without registering synthetic
         // component calls/up measurements or publishing another graph node.
-        let mut owner = super::ComponentObservations::new(GraphTelemetry::default(), generation)?;
+        let mut owner = super::ComponentObservations::new(GraphTelemetry::default(), generation);
         Arc::get_mut(&mut owner)
             .ok_or_else(|| {
                 TelemetryError::Invalid("resource telemetry owner is unexpectedly shared".into())
             })?
-            .config = config;
+            .config = self.without_the_components();
         let binding = super::plugin_telemetry::bind(&owner, scope, "resource", logging)?;
         Ok((owner, binding))
     }
@@ -306,12 +331,11 @@ impl GraphTelemetry {
         kind: &str,
         logging: Option<super::ComponentLogRuntime>,
     ) -> Result<PluginTelemetry> {
-        let owner = self.observations(
-            scope.scoped_component().cloned().ok_or_else(|| {
-                TelemetryError::Invalid("plugin binding needs a component".into())
-            })?,
-            generation,
-        )?;
+        let component = scope
+            .scoped_component()
+            .cloned()
+            .ok_or_else(|| TelemetryError::Invalid("plugin binding needs a component".into()))?;
+        let owner = self.observations_of(component, generation);
         super::plugin_telemetry::bind(&owner, scope, kind, logging)
     }
 
@@ -328,60 +352,189 @@ impl GraphTelemetry {
         self.link_limits
     }
 
-    pub(crate) fn register(
-        &self,
-        name: &str,
-        labels: Vec<(String, String)>,
-    ) -> Result<RegisteredMetric> {
-        match (&self.metrics, &self.scope) {
+    /// The metric with these labels. One that the registry refuses, because it is full or because
+    /// the host has another definition of it, is missing: telemetry never stops a graph.
+    pub(crate) fn register(&self, name: &str, labels: Vec<(String, String)>) -> RegisteredMetric {
+        let registered = match (&self.metrics, &self.scope) {
             (Some(context), Some(scope)) => context.framework(&self.policy, scope, name, labels),
             _ => Ok(RegisteredMetric::Disabled),
+        };
+        registered.unwrap_or_else(|error| {
+            self.misses(name, &error);
+            RegisteredMetric::Disabled
+        })
+    }
+
+    /// The log says it once for a graph.
+    pub(super) fn misses(&self, name: &str, error: &TelemetryError) {
+        if !self.misses_a_series.swap(true, Ordering::Relaxed) {
+            let graph = self.scope.as_ref().map_or("", TelemetryScope::graph_id);
+            log::warn!(
+                "The metrics of the graph {graph} are not complete: {name} is missing, and so is \
+                 each later one that is refused: {error}"
+            );
         }
     }
 
+    /// The same for who can outlive the graph: without what ends with the last handle of it.
+    pub(super) fn without_the_components(&self) -> Self {
+        Self {
+            owners: Arc::default(),
+            component_names: Arc::default(),
+            ..self.clone()
+        }
+    }
+
+    // The recorder is code of the host: nothing below calls it, and nothing of it is dropped,
+    // while the lock of the owners is held.
+
+    /// The observations of the active object of a component, which has the number
+    /// `generation`. An object with an earlier number is gone: an exchange tells the new
+    /// number with [`Self::exchanges`].
     pub(crate) fn observations(
         &self,
         component: ScopedComponent,
         generation: u64,
-    ) -> Result<Arc<super::ComponentObservations>> {
+    ) -> Arc<super::ComponentObservations> {
+        let mut all = self.owners.lock_recover();
+        let owners = all.entry(component.id.clone()).or_default();
+        if let Some(owner) = &owners.active {
+            if owner.generation() == generation {
+                return owner.clone();
+            }
+        }
+        // A component that an open change adds has no active object before the prepared one.
+        let is_it =
+            |owner: &mut Arc<super::ComponentObservations>| owner.generation() == generation;
+        let prepared = owners.beside.take_if(is_it);
+        let old = std::mem::replace(&mut owners.active, prepared.clone());
+        drop(all);
+        ends(old);
+        match prepared {
+            Some(prepared) => {
+                prepared.comes_forward();
+                prepared
+            }
+            None => self.builds(component, generation),
+        }
+    }
+
+    /// The observations of the object with the number `generation`, wherever it stands. One
+    /// that nobody has told of is the active one if there is none, and else beside it.
+    pub(crate) fn observations_of(
+        &self,
+        component: ScopedComponent,
+        generation: u64,
+    ) -> Arc<super::ComponentObservations> {
+        let mut all = self.owners.lock_recover();
+        let owners = all.entry(component.id.clone()).or_default();
+        let known = [&owners.active, &owners.beside].into_iter().flatten();
+        let known = known.into_iter().find(|it| it.generation() == generation);
+        let (known, has_an_active_one) = (known.cloned(), owners.active.is_some());
+        drop(all);
+        known.unwrap_or_else(|| match has_an_active_one {
+            true => self.observations_beside(component, generation),
+            false => self.builds(component, generation),
+        })
+    }
+
+    /// The observations of an object that is built beside the active one of its component. Its
+    /// gauges are written when it is the active one.
+    pub(crate) fn observations_beside(
+        &self,
+        component: ScopedComponent,
+        generation: u64,
+    ) -> Arc<super::ComponentObservations> {
         let id = component.id.clone();
-        let mut owners = self.owners.lock_checked("telemetry owners")?;
-        if let Some(owner) = owners
-            .get(&id)
-            .filter(|owner| owner.generation == generation)
-        {
-            return Ok(owner.clone());
+        let config = self.component(component).without_the_components();
+        let owner = super::ComponentObservations::beside(config, generation);
+        self.is_an_owner(id, &owner, |owners| &mut owners.beside);
+        owner
+    }
+
+    /// The active object of a component that has none.
+    fn builds(
+        &self,
+        component: ScopedComponent,
+        generation: u64,
+    ) -> Arc<super::ComponentObservations> {
+        let id = component.id.clone();
+        let config = self.component(component).without_the_components();
+        let owner = super::ComponentObservations::new(config, generation);
+        self.is_an_owner(id, &owner, |owners| &mut owners.active);
+        owner
+    }
+
+    fn is_an_owner(
+        &self,
+        id: drasi_contracts::ComponentId,
+        owner: &Arc<super::ComponentObservations>,
+        place: impl FnOnce(&mut Owners) -> &mut Option<Arc<super::ComponentObservations>>,
+    ) {
+        let mut all = self.owners.lock_recover();
+        let old = place(all.entry(id).or_default()).replace(owner.clone());
+        drop(all);
+        ends(old);
+    }
+
+    /// The two objects of a component have changed places. The active one has the number
+    /// `generation` from here on, also one that was the active one before.
+    pub(crate) fn exchanges(&self, id: &drasi_contracts::ComponentId, generation: u64) {
+        let mut all = self.owners.lock_recover();
+        let Some(owners) = all.get_mut(id) else {
+            return;
+        };
+        std::mem::swap(&mut owners.active, &mut owners.beside);
+        if let Some(new) = &owners.active {
+            new.gets_the_number(generation);
         }
-        let mut config = self.component(component);
-        // A binding must not retain the cache which owns it.
-        config.owners = Arc::new(Mutex::new(BTreeMap::new()));
-        let owner = super::ComponentObservations::new(config, generation)?;
-        if let Some(previous) = owners.insert(id, owner.clone()) {
-            previous.revoke();
+        let (new, old) = (owners.active.clone(), owners.beside.clone());
+        drop(all);
+        if let Some(old) = old {
+            old.steps_back();
         }
-        Ok(owner)
+        if let Some(new) = new {
+            new.comes_forward();
+        }
+    }
+
+    /// The object beside the active one of a component is gone, or it was never built.
+    pub(crate) fn ends_beside(&self, id: &drasi_contracts::ComponentId) {
+        let mut all = self.owners.lock_recover();
+        let gone = all.get_mut(id).and_then(|owners| owners.beside.take());
+        drop(all);
+        ends(gone);
     }
 
     pub(crate) fn publish_components(&self, observed: &crate::graph::ObservedGraph) {
-        let mut owners = self.owners.lock_recover();
-        owners.retain(|id, owner| {
-            let current = observed
-                .components
-                .get(id)
-                .filter(|component| component.generation.0 == owner.generation);
-            if let Some(component) = current {
-                owner.update_up(
-                    component.lifecycle == crate::graph::ComponentLifecycle::Running
-                        && component.started
-                        && !component.exhausted
-                        && component.failure.is_none(),
-                );
-                true
-            } else {
-                owner.revoke();
-                false
+        use crate::graph::RealizationState::{CreationFailed, Pending};
+        let (mut gone, mut active) = (Vec::new(), Vec::new());
+        let mut all = self.owners.lock_recover();
+        all.retain(|id, owners| {
+            let Some(component) = observed.components.get(id) else {
+                gone.extend(owners.active.take());
+                gone.extend(owners.beside.take());
+                return false;
+            };
+            // Another object is built in the place of this one, or none yet.
+            gone.extend(owners.active.take_if(|active| {
+                component.generation.0 > active.generation()
+                    || matches!(component.realization, Pending | CreationFailed)
+            }));
+            if let Some(owner) = &owners.active {
+                let is_up = component.lifecycle == crate::graph::ComponentLifecycle::Running
+                    && component.started
+                    && !component.exhausted
+                    && component.failure.is_none();
+                active.push((owner.clone(), is_up));
             }
+            owners.active.is_some() || owners.beside.is_some()
         });
+        drop(all);
+        gone.into_iter().map(Some).for_each(ends);
+        for (owner, is_up) in active {
+            owner.update_up(is_up);
+        }
     }
 
     pub fn context_adapter(&self) -> Option<&Arc<dyn TraceContextAdapter>> {
@@ -459,5 +612,134 @@ mod tests {
             .with_trace_directives("target=not-a-level")
             .resolve("graph", None)
             .is_err());
+    }
+
+    /// Nothing piles up: a component has one owner after a hundred updates, and two while an
+    /// open change keeps its earlier object.
+    #[tokio::test]
+    async fn a_component_has_an_owner_for_each_object_that_it_has() {
+        use crate::{
+            definition::{GraphDefinition, GraphDefinitionExt},
+            management::Request,
+            test_fixtures::scripted,
+        };
+        use drasi_scripted_components::{Hook, Scripts};
+
+        let scripts = Scripts::new();
+        let orders = |number: usize| scripted::source(true).setting("keptSetting", number);
+        let core = scripted::builder(&scripts).with_source("orders", orders(0));
+        let core = core.build().await.unwrap();
+        core.start().await.unwrap();
+        let owners = || {
+            let telemetry = &core.graph_runtime.observability.telemetry;
+            let all = telemetry.owners.lock_recover();
+            let all = all.values();
+            let mut all: Vec<_> = all
+                .map(|its| (its.active.is_some(), its.beside.is_some()))
+                .collect();
+            all.sort_unstable();
+            all
+        };
+        for number in 1..=100 {
+            let change = core.update_component("orders", move |_| orders(number));
+            let revision = change.await.unwrap().revision;
+            core.settled(revision).await.unwrap();
+            assert_eq!(owners(), [(true, false)], "after the update {number}");
+        }
+        assert_eq!(scripts.script("orders").objects().len(), 101);
+
+        let start = scripts.script("returns").hold(Hook::Start);
+        let change = "
+version: 1
+sources:
+  orders: { kind: test.source/scripted, config: { keptSetting: 101 } }
+  returns: { kind: test.source/scripted }
+";
+        let change = Request::merge(GraphDefinition::from_yaml(change).unwrap());
+        let change = core
+            .apply(change)
+            .all_or_nothing(std::time::Duration::from_secs(3600));
+        let revision = change.await.unwrap().revision;
+        start.entered().await.unwrap();
+        assert_eq!(owners(), [(true, false), (true, true)]);
+        start.release();
+        core.settled(revision).await.unwrap();
+        assert_eq!(owners(), [(true, false), (true, false)]);
+        core.shutdown().await.result.unwrap();
+    }
+
+    /// The recorder is code of the host. All tasks of the graph are on one thread here, so a lock
+    /// that it meets is held by who calls it.
+    #[tokio::test]
+    async fn the_recorder_is_called_while_the_owners_are_free() {
+        use crate::{
+            definition::{GraphDefinition, GraphDefinitionExt as _},
+            management::Request,
+            test_fixtures::metrics::{Counting, Telling},
+        };
+        use drasi_scripted_components::Scripts;
+        use std::sync::{atomic::AtomicUsize, OnceLock};
+
+        let graph = Arc::new(OnceLock::<GraphTelemetry>::new());
+        let calls = Arc::new([const { AtomicUsize::new(0) }; 2]);
+        let (looks_at, counts) = (graph.clone(), calls.clone());
+        let recorder = Telling {
+            metrics: Default::default(),
+            hears: Arc::new(move |_: Counting<'_>| {
+                if let Some(graph) = looks_at.get() {
+                    let is_locked = graph.owners.try_lock().is_err();
+                    counts[usize::from(is_locked)].fetch_add(1, Ordering::Relaxed);
+                }
+            }),
+        };
+        let limits = RegistrationLimits::default();
+        let context = MetricRegistrationContext::new(Arc::new(recorder), limits).unwrap();
+        let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
+        let telemetry = TelemetryOptions::new(settings).with_metric_context(context);
+        let orders = crate::test_fixtures::scripted::source(true);
+        let core = crate::test_fixtures::scripted::builder(&Scripts::new())
+            .with_telemetry(telemetry)
+            .with_source("orders", orders);
+        let core = core.build().await.unwrap();
+        let telemetry = core.graph_runtime.observability.telemetry.clone();
+        assert!(graph.set(telemetry).is_ok());
+        core.start().await.unwrap();
+        for (setting, is_open) in
+            [("keptSetting: 1", false), ("setting: 1", false), ("setting: 2", true)]
+        {
+            let change = format!(
+                "version: 1\nsources:\n  orders: {{ kind: test.source/scripted, config: {{ {setting} }} }}"
+            );
+            let change = GraphDefinition::from_yaml(&change).unwrap();
+            let mut change = core.apply(Request::merge(change));
+            if is_open {
+                change = change.all_or_nothing(std::time::Duration::from_secs(3600));
+            }
+            let revision = change.await.unwrap().revision;
+            core.settled(revision).await.unwrap();
+        }
+        let revision = core.remove_component("orders").await.unwrap().revision;
+        core.settled(revision).await.unwrap();
+        core.shutdown().await.result.unwrap();
+
+        // Two objects that have gauges of their own change places, and then others replace them.
+        let telemetry = graph.get().unwrap();
+        let id = crate::test_fixtures::named_component_id("returns");
+        let returns = ScopedComponent::new(id.clone(), drasi_contracts::ComponentRole::Source);
+        for owner in [
+            telemetry.observations(returns.clone(), 1),
+            telemetry.observations_beside(returns.clone(), 2),
+        ] {
+            let scope = telemetry.scope().unwrap().scoped(returns.clone());
+            let metrics = owner.plugin_binding(scope, "test", None).unwrap().metrics();
+            let level = metrics.gauge("level", MetricUnit::Rows, "The rows that are left");
+            level.unwrap().set(1.0);
+        }
+        telemetry.exchanges(&id, 3);
+        telemetry.observations_beside(returns.clone(), 4);
+        telemetry.observations(returns, 5);
+        telemetry.ends_beside(&id);
+        let [free, locked] = [0, 1].map(|at| calls[at].load(Ordering::Relaxed));
+        assert!(free > 100 && locked == 0, "{free} and {locked}");
     }
 }

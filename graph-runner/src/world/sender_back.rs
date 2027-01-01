@@ -97,6 +97,7 @@ impl World {
 
     /// The same reader has its object again, and begins with nothing.
     pub(super) fn begins_again(&mut self, at: Place, again: Again) -> Result<(), RunnerError> {
+        self.begins_with_nothing(at)?;
         self.numbers_anew(at)?;
         let node = self.node_mut(at)?;
         node.object = again.object;

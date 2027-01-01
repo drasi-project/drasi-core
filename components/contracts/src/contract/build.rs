@@ -9,6 +9,7 @@ use drasi_core_types::{
 };
 
 use super::{graph_side::GraphSide, Result};
+use crate::telemetry::ScopedMetricEmitter;
 
 /// The id of the instance of DrasiLib that a component is in.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -52,6 +53,7 @@ pub struct Build {
     /// The identity provider, for a component that declared it (Rule K4).
     pub identity: Option<Identity>,
     graph: Arc<dyn GraphSide>,
+    metrics: ScopedMetricEmitter,
 }
 
 impl Build {
@@ -61,6 +63,7 @@ impl Build {
         name: String,
         identity: Option<Identity>,
         graph: Arc<dyn GraphSide>,
+        metrics: ScopedMetricEmitter,
     ) -> Self {
         Self {
             component_id,
@@ -68,6 +71,7 @@ impl Build {
             name,
             identity,
             graph,
+            metrics,
         }
     }
 
@@ -78,6 +82,55 @@ impl Build {
     /// Returns an error when the component has none.
     pub fn index(&self) -> Result<IndexHandle> {
         self.graph.index()
+    }
+
+    /// The door to the metrics that only the component can count: a counter, a gauge or a
+    /// histogram. What the graph can count of a component, such as its records, it counts
+    /// itself.
+    ///
+    /// ```
+    /// # use drasi_contracts::contract::prelude::*;
+    /// use drasi_contracts::telemetry::Gauge;
+    ///
+    /// # #[derive(Settings)]
+    /// # struct Settings {}
+    /// struct BigOrders {
+    ///     rows: Gauge,
+    /// }
+    ///
+    /// # #[component("example/big-orders")]
+    /// # impl ContinuousModel for BigOrders {
+    /// # type Settings = Settings;
+    /// # fn ports(_: &Settings, ports: &mut Ports) -> Result<()> {
+    /// #     ports.input("in");
+    /// #     Ok(())
+    /// # }
+    /// fn build(settings: Settings, build: &Build) -> Result<Self> {
+    ///     let rows = build.metrics().gauge("live_results", MetricUnit::Rows, "Rows of the result")?;
+    ///     Ok(Self { rows })
+    /// }
+    ///
+    /// async fn step(&self, record: Record, step: &mut Step<'_>) -> Result<()> {
+    ///     self.rows.increment(record.changes().len() as f64);
+    ///     Ok(())
+    /// }
+    /// # }
+    /// ```
+    ///
+    /// - The series is `drasi.plugin.<kind>.<name>`, with the labels of the component: here
+    ///   `drasi.plugin.example-continuous-model-big-orders.live_results`.
+    /// - A name has small letters, digits, `_`, `-` and `.`, begins with a letter, and is not
+    ///   longer than 114 characters. A wrong name fails the component, and the graph does not
+    ///   try it again. So does a name that the component has already with another unit, or
+    ///   with other labels.
+    /// - When telemetry is off, or the registry of the host refuses the metric, the metric
+    ///   counts nothing and the component works all the same. So an author never asks if
+    ///   telemetry is on. Example: the registry has no room, or another component of the same
+    ///   kind has the metric with other labels. The log then says what is missing.
+    /// - A new object of the component goes on with the same series. A gauge shows what the
+    ///   active object says: what one says that is not active yet is shown when it is.
+    pub fn metrics(&self) -> ScopedMetricEmitter {
+        self.metrics.clone()
     }
 }
 

@@ -3,15 +3,16 @@
 
 use super::{
     facade::{MetricRegistrationContext, RegisteredMetric},
-    lifetime::TelemetryRetirement,
+    lifetime::{Place, TelemetryRetirement},
     MetricKind, MetricRegistration, MetricUnit, PluginMetricHandle, PluginMetricRegistration,
-    PluginMetricUpdate, PluginTelemetryConfig, Result, TelemetryDiagnostics, TelemetryError,
-    TelemetryLifetime, TelemetryLoss, TelemetryRecord,
+    PluginMetricUpdate, PluginTelemetryConfig, RegistrationLimits, Result, TelemetryDiagnostics,
+    TelemetryError, TelemetryLifetime, TelemetryLoss, TelemetryRecord, TelemetryScope,
+    MAX_PLUGIN_KIND_BYTES,
 };
-use crate::sync::MutexExt;
+use crate::{sync::MutexExt, ComponentId, ComponentRole};
 use metrics::{Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -30,11 +31,21 @@ pub trait ScopedMetricBackend: std::fmt::Debug + Send + Sync {
 }
 
 /// Explicit, cloneable component scope; never uses the ambient global recorder.
+///
+/// It finds the mistakes of an author itself: a wrong name, and a name that he gives to two
+/// metrics. So a component with one fails in every host and in each test, also when nobody
+/// collects its metrics, and not on the day that an operator turns metrics on.
 #[derive(Debug, Clone)]
 pub struct ScopedMetricEmitter {
     backend: Arc<dyn ScopedMetricBackend>,
     labels: Vec<(String, String)>,
+    /// The metric that each name stands for, in every clone.
+    named: Arc<Mutex<BTreeMap<String, Named>>>,
 }
+
+/// The kind, the unit and the names of the labels, which are the same in each series of a
+/// metric.
+type Named = (MetricKind, MetricUnit, BTreeSet<String>);
 
 impl ScopedMetricEmitter {
     /// Returns an emitter whose metrics are all disabled.
@@ -53,6 +64,7 @@ impl ScopedMetricEmitter {
         Self {
             backend,
             labels: Vec::new(),
+            named: Arc::default(),
         }
     }
 
@@ -61,6 +73,7 @@ impl ScopedMetricEmitter {
         Self {
             backend: self.backend.clone(),
             labels: labels.into_iter().collect(),
+            named: self.named.clone(),
         }
     }
 
@@ -71,13 +84,33 @@ impl ScopedMetricEmitter {
         unit: MetricUnit,
         description: &str,
     ) -> Result<RegisteredMetric> {
-        self.backend.register(&PluginMetricRegistration {
+        let registration = PluginMetricRegistration {
             leaf: leaf.into(),
             kind,
             unit,
             description: description.into(),
             labels: self.labels.clone(),
-        })
+        };
+        check_form(&registration)?;
+        self.names_one_metric(&registration)?;
+        self.backend.register(&registration)
+    }
+
+    fn names_one_metric(&self, registration: &PluginMetricRegistration) -> Result<()> {
+        let labels = registration.labels.iter().map(|(name, _)| name.clone());
+        let this = (registration.kind, registration.unit, labels.collect());
+        let mut named = self.named.lock_recover();
+        match named.get(&registration.leaf) {
+            Some(before) if *before != this => {
+                return Err(TelemetryError::Conflict(registration.leaf.clone()));
+            }
+            // Names without end would fill the memory.
+            None if named.len() < RegistrationLimits::default().definitions => {
+                named.insert(registration.leaf.clone(), this);
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Registers a counter and returns its handle.
@@ -112,6 +145,37 @@ impl ScopedMetricEmitter {
         self.register(leaf, MetricKind::Histogram, unit, description)?
             .histogram()
     }
+}
+
+/// Checks the name, the labels and the description of a metric for every host with the limits
+/// that a host has by default, and for the longest kind of a component.
+///
+/// # Errors
+///
+/// Returns [`TelemetryError::Invalid`] with the name of the metric.
+fn check_form(registration: &PluginMetricRegistration) -> Result<()> {
+    let of_some_component = || {
+        registration.validate()?;
+        let scope = TelemetryScope::graph("instance", "graph")?
+            .component(ComponentId::predictable([]), ComponentRole::Source);
+        MetricRegistration::plugin(
+            &scope,
+            &"k".repeat(MAX_PLUGIN_KIND_BYTES),
+            &registration.leaf,
+            registration.kind,
+            registration.unit,
+            registration.description.clone(),
+            registration.labels.clone(),
+        )?
+        .validate(&RegistrationLimits::default())
+    };
+    of_some_component().map_err(|error| {
+        let why = match error {
+            TelemetryError::Invalid(why) => why,
+            other => other.to_string(),
+        };
+        TelemetryError::Invalid(format!("metric '{}': {why}", registration.leaf))
+    })
 }
 
 type Series = (String, Vec<(String, String)>);
@@ -179,7 +243,7 @@ impl LocalMetricBinding {
         if !self.config.allows_metric(&request.leaf) {
             return Ok(None);
         }
-        self.lifetime.with_active(|| {
+        self.lifetime.with_place(|place| {
             request.validate()?;
             let registration = MetricRegistration::plugin(
                 &self.config.scope,
@@ -226,8 +290,14 @@ impl LocalMetricBinding {
                     common,
                 })),
                 RegisteredMetric::Gauge(raw) => {
-                    raw.set(0.0);
-                    let gauge = Arc::new(ScopedGauge { raw, common });
+                    if place == Place::InFront {
+                        raw.set(0.0);
+                    }
+                    let gauge = Arc::new(ScopedGauge {
+                        raw,
+                        value: Mutex::new(0.0),
+                        common,
+                    });
                     let listener: Arc<dyn TelemetryRetirement> = gauge.clone();
                     self.lifetime.on_retire(Arc::downgrade(&listener))?;
                     Instrument::Gauge(gauge)
@@ -410,19 +480,29 @@ enum GaugeOperation {
 #[derive(Debug)]
 struct ScopedGauge {
     raw: Gauge,
+    /// What the object says. `raw` has it while the object is the active one.
+    value: Mutex<f64>,
     common: MetricOwner,
 }
 
 impl ScopedGauge {
     fn update(&self, value: f64, operation: GaugeOperation) -> Result<()> {
-        self.common.lifetime.with_active(|| {
+        self.common.lifetime.with_place(|place| {
             if !value.is_finite() {
                 return Err(TelemetryError::Invalid("non-finite gauge update".into()));
             }
+            let mut says = self.value.lock_checked("telemetry gauge")?;
             match operation {
-                GaugeOperation::Set => self.raw.set(value),
-                GaugeOperation::Increment => self.raw.increment(value),
-                GaugeOperation::Decrement => self.raw.decrement(value),
+                GaugeOperation::Set => *says = value,
+                GaugeOperation::Increment => *says += value,
+                GaugeOperation::Decrement => *says -= value,
+            }
+            if place == Place::InFront {
+                match operation {
+                    GaugeOperation::Set => self.raw.set(value),
+                    GaugeOperation::Increment => self.raw.increment(value),
+                    GaugeOperation::Decrement => self.raw.decrement(value),
+                }
             }
             Ok(())
         })
@@ -442,8 +522,12 @@ impl GaugeFn for ScopedGauge {
     }
 }
 impl TelemetryRetirement for ScopedGauge {
-    fn retire(&self) {
-        self.raw.set(0.0);
+    fn moves(&self, from: Place, to: Place) {
+        if to == Place::InFront {
+            self.raw.set(*self.value.lock_recover());
+        } else if from == Place::InFront {
+            self.raw.set(0.0);
+        }
     }
 }
 

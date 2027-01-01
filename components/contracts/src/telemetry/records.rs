@@ -25,6 +25,8 @@ pub const MAX_TELEMETRY_LINKS: usize = 32;
 pub const MAX_PLUGIN_OPEN_SPANS: usize = 4096;
 /// The largest allowed [`TelemetryLimits::bindings`].
 pub const MAX_PLUGIN_BINDINGS: usize = 1024;
+/// The longest [`PluginTelemetryConfig::plugin_kind`], in bytes.
+pub const MAX_PLUGIN_KIND_BYTES: usize = 128;
 
 /// The bounds of a plugin's telemetry buffers and handles.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -603,7 +605,7 @@ impl TelemetryRecord for PluginTelemetryConfig {
             ));
         }
         MetricRegistration::plugin_name(&self.plugin_kind, "validation")?;
-        validate_telemetry_text(&self.plugin_kind, 128)?;
+        validate_telemetry_text(&self.plugin_kind, MAX_PLUGIN_KIND_BYTES)?;
         validate_telemetry_text(&self.trace_directives, MAX_TELEMETRY_TEXT_BYTES)?;
         validate_telemetry_text(&self.log_directives, MAX_TELEMETRY_TEXT_BYTES)?;
         if self.metric_exclusions.len() > 64 {

@@ -122,6 +122,8 @@ struct Node {
     in_a_call: bool,
     /// It has been Running, with this object or an earlier one.
     has_run: bool,
+    /// It has begun, and has made something since that goes when it begins again with nothing.
+    has_begun: bool,
     /// The object goes back when the component has ceased.
     leaving: bool,
     /// Its work failed after its last start, and the flow has stopped it (S5).
@@ -209,6 +211,7 @@ impl Node {
             work: None,
             in_a_call: false,
             has_run: false,
+            has_begun: false,
             leaving: false,
             failed: false,
             lost_at_the_load: Vec::new(),
@@ -293,6 +296,9 @@ pub(crate) struct World {
     observer: Option<UnboundedSender<Observed>>,
     /// What the watcher of the runner is told, when there is one.
     watching: Option<watched::Watching>,
+    /// G6: the components that began again with the first write of a logged graph, until the
+    /// watcher is told.
+    began_at_first: Vec<Place>,
     /// The last number that an object or a `run` got.
     last_number: u64,
     /// How long the clock had counted at the last look at the flow, in nanoseconds. It was read
@@ -341,6 +347,7 @@ impl World {
             told: 0,
             observer,
             watching: None,
+            began_at_first: Vec::new(),
             last_number: 0,
             looked_at: 0,
             ticked: 0,
@@ -496,8 +503,7 @@ impl World {
             Doing::Loads if self.has_read_its_data(at)? => return self.takes_its_place(at),
             _ => return Ok(false),
         }
-        let state = self.flow.world().components.get(at.0);
-        let is_new = state.is_some_and(|state| state.phase == Phase::New);
+        let is_new = self.phase(at) == Some(Phase::New);
         if is_new && self.node(at)?.start == Start::Empty {
             return self.takes_its_place(at);
         }
@@ -516,7 +522,7 @@ impl World {
             self.flow.restart(at)?;
             self.is_erased(at, before, true)?;
             self.observe(|| Observed::Restart(at));
-            self.tells_began_again(at);
+            self.begins_with_nothing(at)?;
             self.numbers_anew(at)?;
             return Ok(true);
         }
@@ -642,7 +648,13 @@ impl World {
             node.told_lost = lost;
             (node.leaving, node.run) = (true, None);
             let component = node.id.clone();
-            self.tell(Event::Failed { component, failure });
+            // S3: the flow has given up a load already whose place a push took.
+            let loads = node.start != Start::Empty && !self.is_ready(at);
+            self.tell(Event::Failed {
+                component,
+                failure,
+                loads,
+            });
         }
         Ok(())
     }
@@ -1110,6 +1122,9 @@ impl World {
             node.owes_its_error = false;
         }
         self.lets_go_of_the_object_before(at, keeps_data)?;
+        if !keeps_data {
+            self.begins_with_nothing(at)?;
+        }
         let number = self.number();
         let node = self.node_mut(at)?;
         node.object = Some(Object { number, keeps_data });
@@ -1119,6 +1134,26 @@ impl World {
             self.numbers_anew(at)?;
         }
         Ok(ObjectNumber(number))
+    }
+
+    /// B6, B7, G6: all that the component has made since it began goes. It is told once for each
+    /// beginning, whatever else comes before the component has begun: more objects, or a load that
+    /// starts anew.
+    fn begins_with_nothing(&mut self, at: Place) -> Result<(), FlowError> {
+        if std::mem::take(&mut self.node_mut(at)?.has_begun) {
+            self.tells_began_again(at);
+        }
+        Ok(())
+    }
+
+    fn phase(&self, at: Place) -> Option<Phase> {
+        let state = self.flow.world().components.get(at.0);
+        state.map(|state| state.phase)
+    }
+
+    /// The component has its starting data and its place on its inputs, or has no inputs.
+    fn is_ready(&self, at: Place) -> bool {
+        self.phase(at) == Some(Phase::Ready)
     }
 
     /// There is data that a new object can go on from: in a memory graph that of the object
@@ -1298,7 +1333,10 @@ impl World {
             (node.failed, node.lost_at_the_load, node.work) = (failed, lost_before, None);
             return Err(error);
         }
-        self.node_mut(at)?.has_run = true;
+        // A source has nothing to load and no place to take, so it begins when it runs.
+        let has_begun = self.is_ready(at);
+        let node = self.node_mut(at)?;
+        (node.has_run, node.has_begun) = (true, node.has_begun || has_begun);
         if owes {
             self.node_mut(at)?.owes_its_error = false;
             self.stops_for(at, Failure::LostItsPlace(lost))?;
@@ -1417,11 +1455,16 @@ impl World {
         &mut self,
         at: Place,
         answer: SettingsAnswer,
+        took: Option<Duration>,
     ) -> Result<(), FlowError> {
         let node = self.node_mut(at)?;
         if node.settings.pop_front().is_some() {
             let component = node.id.clone();
-            self.tell(Event::SettingsChanged { component, answer });
+            self.tell(Event::SettingsChanged {
+                component,
+                answer,
+                took,
+            });
         }
         Ok(())
     }
@@ -1505,7 +1548,7 @@ impl World {
         panic: Option<String>,
     ) -> Result<(), FlowError> {
         while self.settings_to_give(at)?.is_some() {
-            self.settings_answered(at, SettingsAnswer::WorkEnded)?;
+            self.settings_answered(at, SettingsAnswer::WorkEnded, None)?;
         }
         let lifecycle = self.lifecycle(at)?;
         let has_failed = self.has_failed();

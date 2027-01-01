@@ -3,8 +3,9 @@
 
 //! The kit for one component does what the graph does, or refuses.
 
-use drasi_contracts::contract::{
-    graph_side::ReadPorts, testing::LoneComponent, ComponentType, Loss,
+use drasi_contracts::{
+    contract::{graph_side::ReadPorts, testing::LoneComponent, ComponentType, Loss},
+    telemetry::Counter,
 };
 use drasi_plugin_sdk::prelude::*;
 
@@ -936,4 +937,63 @@ async fn c6_a_map_gives_its_entries_in_the_order_of_the_keys() -> Result<()> {
     let keys: Vec<_> = stored.iter().map(|(key, _)| &**key).collect();
     assert_eq!(keys, ["a10", "a2", "b", "d"]);
     Ok(())
+}
+
+/// Counts the orders that come.
+struct Counts {
+    orders: Counter,
+}
+
+#[derive(Settings)]
+struct CountsAs {
+    name: String,
+    /// It counts their changes with the same name.
+    changes: Option<bool>,
+}
+
+#[component("example/counts")]
+impl Reaction for Counts {
+    type Settings = CountsAs;
+
+    fn ports(_: &CountsAs, ports: &mut Ports) -> Result<()> {
+        ports.input("in");
+        Ok(())
+    }
+
+    fn build(settings: CountsAs, build: &Build) -> Result<Self> {
+        let metrics = build.metrics();
+        let orders = metrics.counter(&settings.name, MetricUnit::Records, "Orders that came")?;
+        if settings.changes == Some(true) {
+            let metrics = build.metrics();
+            let _ = metrics.counter(&settings.name, MetricUnit::Changes, "Their changes")?;
+        }
+        Ok(Self { orders })
+    }
+
+    async fn step(&self, _: Record, _: &mut Step<'_>) -> Result<()> {
+        self.orders.increment(1);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_component_with_metrics_of_its_own_needs_no_telemetry() -> Result<()> {
+    let graph = LoneComponent::started::<Counts>(serde_json::json!({ "name": "orders" })).await?;
+    graph.step("in", order("1")).await
+}
+
+#[test]
+fn a_wrong_name_of_a_metric_fails_in_the_kit_too() {
+    for (settings, name) in [
+        (serde_json::json!({ "name": "Orders Read" }), "Orders Read"),
+        (
+            serde_json::json!({ "name": "orders", "changes": true }),
+            "orders",
+        ),
+    ] {
+        let built = LoneComponent::of::<Counts>(settings);
+        let error = built.err().expect("a wrong name");
+        assert!(error.to_string().contains(&format!("'{name}'")), "{error}");
+        assert!(!error.is_retryable());
+    }
 }

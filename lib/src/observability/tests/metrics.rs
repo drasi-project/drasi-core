@@ -2,14 +2,16 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::super::*;
-use drasi_contracts::ComponentRole;
-use std::{sync::Arc, time::Duration};
+use drasi_contracts::{contract::Error, ComponentId, ComponentRole};
+use drasi_graph_runner::{
+    ChangeCounts, Failure, LoadOutcome, Moment, ReaderOf, Refusal, RunnerError, StepOutcome,
+    Watched, Watcher as _,
+};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-#[path = "../../../tests/support/metrics.rs"]
-mod recording;
-use recording::RecordingMetrics;
+use crate::test_fixtures::{metrics::RecordingMetrics, named_component_id};
 
-fn owner(metrics: &RecordingMetrics) -> Arc<ComponentObservations> {
+fn graph(metrics: &RecordingMetrics) -> GraphTelemetry {
     TelemetryOptions::new(TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false))
         .with_instance_id("metrics-tests")
         .with_metric_context(
@@ -21,8 +23,10 @@ fn owner(metrics: &RecordingMetrics) -> Arc<ComponentObservations> {
         )
         .resolve("graph", None)
         .unwrap()
-        .observations(scoped("component", ComponentRole::Reaction), 1)
-        .unwrap()
+}
+
+fn owner(metrics: &RecordingMetrics) -> Arc<ComponentObservations> {
+    graph(metrics).observations(scoped("component", ComponentRole::Reaction), 1)
 }
 
 fn scoped(name: &str, role: ComponentRole) -> ScopedComponent {
@@ -77,8 +81,318 @@ fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     )
     .resolve("graph", None)
     .unwrap();
-    let _owner = graph
-        .observations(scoped("query", ComponentRole::ContinuousModel), 1)
-        .unwrap();
+    let _owner = graph.observations(scoped("query", ComponentRole::ContinuousModel), 1);
     assert!(metrics.is_empty());
+}
+
+/// What each series has counted, and its times in seconds. The name is a short one with the labels
+/// that are not those of the component.
+fn series(metrics: &RecordingMetrics) -> BTreeMap<String, (u64, Vec<f64>)> {
+    let of_a_component = |label: &str| {
+        label.starts_with("component_") || ["instance_id", "graph_id"].contains(&label)
+    };
+    let series = metrics.all().into_iter().map(|(name, labels, values)| {
+        let labels = labels.iter().filter(|(label, _)| !of_a_component(label));
+        let labels = labels.map(|(label, value)| format!(" {label}={value}"));
+        let name = name.trim_start_matches("drasi.component.").to_owned();
+        let name = name + &labels.collect::<String>();
+        (name, (values.counter, values.histogram))
+    });
+    series.collect()
+}
+
+/// A line for each series that has counted more in `now` than in `before`.
+fn growth(
+    before: &BTreeMap<String, (u64, Vec<f64>)>,
+    now: BTreeMap<String, (u64, Vec<f64>)>,
+) -> Vec<String> {
+    let lines = now.into_iter().filter_map(|(name, (count, times))| {
+        let (had, had_times) = before.get(&name).cloned().unwrap_or_default();
+        match (count - had, &times[had_times.len()..]) {
+            (0, []) => None,
+            (0, new) => Some(format!("{name} {new:?}")),
+            (more, _) => Some(format!("{name} +{more}")),
+        }
+    });
+    lines.collect()
+}
+
+/// Each moment comes twice, at the second of two ports. The lines beside it are all that counts,
+/// and no series is registered twice.
+#[test]
+fn each_moment_counts_at_its_port_and_with_its_time() {
+    let metrics = RecordingMetrics::default();
+    let counters = FlowCounters::of(&graph(&metrics)).expect("the metrics are on");
+    let big_orders = scoped("big-orders", ComponentRole::ContinuousModel);
+    let component = big_orders.id.clone();
+    counters.describes([big_orders]);
+    let two = |ports: [&str; 2]| ports.map(Arc::<str>::from);
+    let heard = counters.watches(&Watched {
+        component: &component,
+        in_ports: &two(["orders", "returns"]),
+        out_ports: &two(["out", "more"]),
+        notice_ports: &two(["due", "later"]),
+    });
+    let heard = heard.expect("the metrics are on");
+
+    let processed = |notice, late, step| Moment::Processed {
+        port: 1,
+        notice,
+        late,
+        step,
+        changes: 3,
+    };
+    let sent = Moment::Sent {
+        port: 1,
+        changes: ChangeCounts {
+            inserts: 2,
+            updates: 3,
+            deletes: 4,
+        },
+    };
+    let (took, commit) = (Duration::from_millis(400), Duration::from_millis(50));
+    let step = |outcome, commit| Moment::StepEnded {
+        port: 1,
+        notice: false,
+        outcome,
+        took,
+        commit,
+    };
+    let loads = |commit| Moment::LoadWentOn {
+        port: 1,
+        changes: 5,
+        commit,
+    };
+    let load = |outcome| Moment::LoadEnded { outcome, took };
+    let refused = |reason| Moment::PushRefused {
+        port: Some("more").filter(|_| reason != Refusal::NoSuchPort),
+        reason,
+    };
+    let [orders, audit] = ["orders", "audit"].map(named_component_id);
+    let of = |sender: &ComponentId| ReaderOf {
+        port: 1,
+        sender: sender.clone(),
+        sender_port: "out".into(),
+    };
+    let behind = |what, sender| {
+        format!("drasi.reader.{what} from_component_id={sender} from_port=out port=returns +1")
+    };
+    let (slow_for_orders, slow_for_audit) = (behind("slow", &orders), behind("slow", &audit));
+    let lost_at_orders = behind("places_lost", &orders);
+
+    let steady = "changes_processed phase=steady port=returns +3";
+    let bootstrap = "changes_processed phase=bootstrap port=returns +5";
+    let (input, late) = ("inputs_processed port=returns +1", "late_records +1");
+    let (calls_step, calls_commit) = ("calls operation=step +1", "calls operation=commit +1");
+    let calls_load = "calls operation=load +1";
+    let table: [(Moment<'_>, &[&str]); 30] = [
+        (processed(false, false, true), &[steady, input]),
+        // B4: the component never saw the record.
+        (processed(false, false, false), &[input]),
+        (processed(false, true, true), &[steady, input, late]),
+        // C10: a notice is no input, and it can be late.
+        (processed(true, false, true), &[]),
+        (processed(true, true, true), &[late]),
+        (
+            sent,
+            &[
+                "changes_emitted change_kind=add port=more +2",
+                "changes_emitted change_kind=delete port=more +4",
+                "changes_emitted change_kind=update port=more +3",
+                "outputs_emitted port=more +1",
+            ],
+        ),
+        (
+            step(StepOutcome::Done, Some(commit)),
+            &[
+                calls_commit,
+                calls_step,
+                "operation.duration operation=commit outcome=success [0.05]",
+                "operation.duration operation=step outcome=success [0.4]",
+            ],
+        ),
+        (
+            step(StepOutcome::Failed, Some(commit)),
+            &[
+                calls_commit,
+                calls_step,
+                "operation.duration operation=commit outcome=error [0.05]",
+                "operation.duration operation=step outcome=error [0.4]",
+            ],
+        ),
+        (
+            step(StepOutcome::Undone, None),
+            &[calls_step, "operation.duration operation=step outcome=cancelled [0.4]"],
+        ),
+        (Moment::LoadBegan, &[]),
+        (loads(None), &[bootstrap]),
+        (
+            loads(Some(commit)),
+            &[
+                calls_commit,
+                bootstrap,
+                "operation.duration operation=commit outcome=success [0.05]",
+            ],
+        ),
+        (
+            load(LoadOutcome::Done),
+            &[calls_load, "operation.duration operation=load outcome=success [0.4]"],
+        ),
+        (
+            load(LoadOutcome::Failed),
+            &[calls_load, "operation.duration operation=load outcome=error [0.4]"],
+        ),
+        (
+            load(LoadOutcome::GivenUp),
+            &[calls_load, "operation.duration operation=load outcome=cancelled [0.4]"],
+        ),
+        (
+            refused(Refusal::SwitchedOff),
+            &["pushes_refused port=more reason=switched_off +1"],
+        ),
+        (
+            refused(Refusal::NotRunning),
+            &["pushes_refused port=more reason=not_running +1"],
+        ),
+        (
+            refused(Refusal::Transform),
+            &["pushes_refused port=more reason=does_not_fit +1"],
+        ),
+        (
+            refused(Refusal::Schema),
+            &["pushes_refused port=more reason=does_not_fit +1"],
+        ),
+        (
+            refused(Refusal::NoSuchPort),
+            &["pushes_refused port=none reason=no_such_port +1"],
+        ),
+        (
+            refused(Refusal::WrongPosition),
+            &["pushes_refused port=more reason=wrong_position +1"],
+        ),
+        (
+            refused(Refusal::NotStorable),
+            &["pushes_refused port=more reason=not_storable +1"],
+        ),
+        (
+            refused(Refusal::Store),
+            &["pushes_refused port=more reason=store +1"],
+        ),
+        (Moment::BeganAgain, &["restarts +1"]),
+        (Moment::NoticeDue { port: 1 }, &["notices +1"]),
+        (Moment::Slow(of(&orders)), &[&slow_for_orders]),
+        // The port reads from another component now.
+        (Moment::Slow(of(&audit)), &[&slow_for_audit]),
+        (Moment::PlaceLost(of(&orders)), &[&lost_at_orders]),
+        (Moment::Resized { port: 1, size: 8 }, &[]),
+        (
+            Moment::Taken {
+                port: 1,
+                notice: false,
+            },
+            &[],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (moment, expected) in table {
+        for _ in 0..2 {
+            let before = series(&metrics);
+            heard.sees(moment.clone());
+            let counted = growth(&before, series(&metrics));
+            if counted != expected {
+                wrong.push(format!("{moment:?} counted {counted:?}"));
+            }
+        }
+    }
+    let all = metrics.all().into_iter();
+    let again = all.filter(|(.., values)| values.registrations != 1);
+    let again: Vec<_> = again.map(|(name, labels, _)| (name, labels)).collect();
+    assert!(wrong.is_empty() && again.is_empty(), "{wrong:#?} {again:?}");
+}
+
+/// The work of `orders` is its `run`, and that of `email` its steps. `email` can fail in its load
+/// too.
+#[test]
+fn each_failure_of_the_work_has_its_operation_and_its_kind() {
+    let metrics = RecordingMetrics::default();
+    let counters = FlowCounters::of(&graph(&metrics)).expect("the metrics are on");
+    let orders = scoped("orders", ComponentRole::Source);
+    let email = scoped("email", ComponentRole::Reaction);
+    let (source, reaction) = (orders.id.clone(), email.id.clone());
+    counters.describes([orders, email]);
+    for component in [&source, &reaction] {
+        let heard = counters.watches(&Watched {
+            component,
+            in_ports: &[],
+            out_ports: &[],
+            notice_ports: &[],
+        });
+        assert!(heard.is_some());
+    }
+    let error = || Error::permanent("no");
+    let failures = [
+        (Failure::Run(error()), "processing", ["run", "run"]),
+        (Failure::Index(error()), "storage", ["load", "load"]),
+        (Failure::State(error()), "storage", ["run", "step"]),
+        (
+            Failure::Panicked(String::new()),
+            "processing",
+            ["run", "step"],
+        ),
+        (
+            Failure::LostItsPlace(Vec::new()),
+            "too_slow",
+            ["step", "step"],
+        ),
+        (
+            Failure::Runner(RunnerError::Closed),
+            "other",
+            ["run", "step"],
+        ),
+    ];
+    for (failure, kind, [of_a_source, of_a_reaction]) in failures {
+        let of_a_load = match failure {
+            Failure::Run(_) => "run",
+            _ => "load",
+        };
+        for (component, operation, loads) in [
+            (&source, of_a_source, false),
+            (&reaction, of_a_reaction, false),
+            (&reaction, of_a_load, true),
+        ] {
+            let labels = [
+                ("component_id", component.as_str()),
+                ("operation", operation),
+                ("error_kind", kind),
+            ];
+            let errors = || {
+                let all = metrics.count("drasi.errors", &[]);
+                (metrics.count("drasi.errors", &labels), all)
+            };
+            let (of_it, all) = errors();
+            counters.failed(component, &failure, loads);
+            assert_eq!(errors(), (of_it + 1, all + 1), "{failure} of {operation}");
+        }
+    }
+    let before = metrics.count("drasi.errors", &[]);
+    counters.forgets(&source);
+    counters.failed(&source, &Failure::Run(error()), false);
+    assert_eq!(metrics.count("drasi.errors", &[]), before);
+}
+
+/// A task that a component left behind can keep the runner, and with it the counters.
+#[test]
+fn the_counters_of_the_data_keep_nothing_of_the_graph() {
+    let metrics = RecordingMetrics::default();
+    let telemetry = graph(&metrics);
+    let orders = scoped("orders", ComponentRole::Source);
+    telemetry.sync_component_names([(orders.clone(), "orders".to_owned())]);
+    telemetry.observations(orders, 1).update_up(true);
+    let value = |series| metrics.matching(series, &[])[0].gauge;
+    let of_the_graph = ["drasi.component.info", "drasi.component.up"];
+    assert_eq!(of_the_graph.map(value), [1.0, 1.0]);
+    let counters = FlowCounters::of(&telemetry);
+    drop(telemetry);
+    assert_eq!(of_the_graph.map(value), [0.0, 0.0]);
+    drop(counters);
 }

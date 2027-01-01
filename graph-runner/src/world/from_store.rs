@@ -18,7 +18,7 @@ use drasi_contracts::{
     Role,
 };
 use drasi_graph_flow::{
-    ComponentId as Place, Connection, FlowError, Lifecycle, Logging, PortId, Reason, Report,
+    ComponentId as Place, Connection, FlowError, Lifecycle, Logging, Phase, PortId, Reason, Report,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -129,11 +129,18 @@ impl World {
         let mut found = found.components;
         for at in places {
             let of_the_store = placed.stored.components.get(&at);
+            let of_the_store = of_the_store.filter(|_| in_graph.contains(&at));
             // One that begins again in the first write, or is erased after it, has no data.
-            let goes_on = in_graph.contains(&at)
-                && of_the_store.is_some_and(|row| row.epoch == self.epoch_of_the_flow(at));
+            let goes_on = of_the_store.is_some_and(|row| row.epoch == self.epoch_of_the_flow(at));
+            let had_begun =
+                of_the_store.is_some_and(|row| row.epoch > 0 && row.phase == Phase::Ready);
+            if had_begun && !goes_on {
+                self.began_at_first.push(at);
+            }
             let data = found.remove(&self.node(at)?.id).filter(|_| goes_on);
             self.gets_its_data(at, &placed, in_graph.contains(&at), data)?;
+            let node = self.node_mut(at)?;
+            node.has_begun = node.has_run && goes_on && had_begun;
         }
         self.follows_at_first(&open);
         Ok(placed.form)

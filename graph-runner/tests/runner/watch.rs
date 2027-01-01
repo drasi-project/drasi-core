@@ -431,9 +431,9 @@ async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
         ..Options::default()
     };
     // The component goes on with the ports that it had, or begins again with others.
-    for (outputs, known) in [
-        (["out", "more"], "[in] [more, out] []"),
-        (["small", "out"], "[in] [small, out] []"),
+    for (outputs, known, beginnings) in [
+        (["out", "more"], "[in] [more, out] []", 0),
+        (["small", "out"], "[in] [small, out] []", 1),
     ] {
         let mut graph = Logged::line(1).await;
         with_outputs(&mut graph, &["out", "more"]);
@@ -469,10 +469,14 @@ async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
         graph.host.script("big-orders").sends(other, two);
         graph.host.push("o1").await.expect("a push");
         graph.is_stored().await;
-        let mut sent = seen.only("big-orders", "sent");
-        sent.sort();
+        let mut told = seen.of("big-orders");
+        let again = told.iter().filter(|it| *it == "began again").count();
+        assert_eq!(again, beginnings);
+        assert_eq!(seen.only("email", "began again").len(), beginnings);
+        told.retain(|it| it.starts_with("sent"));
+        told.sort();
         let expected = ["sent 1 at out".to_owned(), format!("sent 2 at {other}")];
-        assert_eq!(sent, expected);
+        assert_eq!(told, expected);
     }
 }
 
@@ -597,6 +601,9 @@ async fn f3_a_refused_push_is_told_with_its_reason() {
     quiet().await;
     host.stop("orders").await;
     out.push("out", orders(["2"])).await.expect_err("stopped");
+    let expected = "refused NotRunning at Some(\"out\")";
+    assert_eq!(seen.of("orders"), [expected]);
+    out.push("other", orders(["2"])).await.expect_err("stopped");
     assert_eq!(seen.of("orders"), ["refused NotRunning at None"]);
     host.no_event().await;
 }
@@ -920,7 +927,11 @@ async fn s3_a_place_that_a_load_loses_is_told_once() {
     source.present_state_as_of(2, orders(["1"]));
     host.starts::<ScriptedReaction>("email", "orders", Start::FromInputs)
         .await;
-    host.failure("email").await;
+    let (failure, loads) = host.failure_and_loads("email").await;
+    assert!(
+        matches!(failure, Failure::LostItsPlace(_)) && loads,
+        "{failure}"
+    );
     host.stops_now("email", StopMode::Abort).await;
     let pushed = source.push_as_of("out", 4, orders(["4"])).await;
     pushed.expect("a push");
@@ -946,6 +957,159 @@ async fn s8_a_resize_is_told_with_its_size() {
 }
 
 // ---- The beginnings
+
+/// An object that gives the data up is one beginning of its component, when that has begun before,
+/// and one of each reader below it (B7).
+#[tokio::test(start_paused = true)]
+async fn g6_an_object_that_gives_the_data_up_is_told_once() {
+    let (mut host, seen) = watched();
+    for name in ["orders", "big-orders"] {
+        match name {
+            "orders" => host.add::<ScriptedSource>(name, 10),
+            _ => {
+                host.add_with::<ScriptedModel>(name, 10, json!({}), |plan| {
+                    plan.start = Start::Empty;
+                });
+                host.connect(name, "orders");
+            }
+        }
+        // It has not begun yet.
+        host.build(name, false);
+        host.build(name, false);
+        host.start(name).await;
+    }
+    host.reaction("email", "big-orders").await;
+    let all = ["orders", "big-orders", "email"];
+    let again = || all.map(|name| seen.only(name, "began again").len());
+    assert_eq!(again(), [0, 0, 0]);
+
+    host.stop("big-orders").await;
+    host.build("big-orders", true);
+    host.start("big-orders").await;
+    quiet().await;
+    assert_eq!(again(), [0, 0, 0]);
+
+    host.stop("big-orders").await;
+    // The first of them never runs. `email` runs, so it begins again with each.
+    host.build("big-orders", false);
+    host.build("big-orders", false);
+    host.start("big-orders").await;
+    quiet().await;
+    assert_eq!(again(), [0, 1, 2]);
+
+    // With other ports the two objects are exchanged.
+    gets_ports(&mut host, &["small", "out"]).await;
+    quiet().await;
+    assert_eq!(again(), [0, 1, 1]);
+
+    host.stop("orders").await;
+    host.build("orders", false);
+    host.start("orders").await;
+    quiet().await;
+    assert_eq!(again(), [1, 1, 1]);
+
+    // The data goes with the object, and the next one comes later.
+    host.stop("big-orders").await;
+    host.object_gone("big-orders").expect("it is gone");
+    host.build("big-orders", false);
+    host.start("big-orders").await;
+    quiet().await;
+    assert_eq!(again(), [0, 1, 1]);
+}
+
+/// A component that loads again has thrown its data away already, so an object that comes during that
+/// load gives up nothing more. Each of the two gets one, in both orders.
+#[tokio::test(start_paused = true)]
+async fn g6_an_object_that_comes_while_its_component_loads_again_is_not_told() {
+    for names in [["big-orders", "email"], ["email", "big-orders"]] {
+        let (mut host, seen) = watched();
+        host.source("orders", 10).await;
+        host.add_with::<ScriptedModel>("big-orders", 10, json!({}), |plan| {
+            plan.start = Start::Empty;
+        });
+        host.connect("big-orders", "orders");
+        host.begins("big-orders").await;
+        host.add::<ScriptedBootstrapProvider>("left", 1);
+        host.begins("left").await;
+        let start = Start::FromProvider(id("left"));
+        host.starts::<ScriptedReaction>("email", "big-orders", start)
+            .await;
+        quiet().await;
+        let load = host.script("left").hold(Hook::Provide);
+        for name in names {
+            host.stop(name).await;
+            host.build(name, false);
+            host.start_now(name).await;
+            load.entered().await.expect("`email` loads");
+        }
+        let again = names.map(|name| seen.only(name, "began again").len());
+        assert_eq!(again, [1, 1], "{names:?}");
+        load.release();
+    }
+}
+
+/// The log has data of them, so they have begun before this process.
+#[tokio::test(start_paused = true)]
+async fn lg4_an_object_that_gives_up_the_data_of_the_log_is_told() {
+    let mut graph = Logged::line(1).await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+    graph.ends().await;
+    let seen = Arc::<Seen>::default();
+    let options = Options {
+        graph_time: Some(BEGIN),
+        watcher: Some(seen.clone()),
+        ..Options::default()
+    };
+    let begun = graph.tries_next(1, options, &[]).await;
+    begun.expect("the graph begins");
+    graph.all_go_on(&["orders"]).await;
+    graph.host.build("big-orders", false);
+    graph.is_stored().await;
+    graph.host.start("big-orders").await;
+    graph.all_go_on(&["email"]).await;
+    let all = ["orders", "big-orders", "email"];
+    let again = all.map(|name| seen.only(name, "began again").len());
+    assert_eq!(again, [0, 1, 1]);
+}
+
+/// The ports of a component have changed while no process was there. So it begins again with the
+/// first write of the next one, and each reader below it when that runs.
+#[tokio::test(start_paused = true)]
+async fn lg3_a_component_with_other_ports_in_a_new_process_is_told() {
+    let all = ["orders", "big-orders", "email"];
+    let mut graph = Logged::line(1).await;
+    let (one, two) = (["out"].as_slice(), ["out", "more"].as_slice());
+    for (orders, big_orders, expected) in [
+        (one, one, [0, 0, 0]),
+        (one, two, [0, 1, 1]),
+        (one, two, [0, 0, 0]),
+        (two, two, [1, 1, 1]),
+    ] {
+        with_outputs(&mut graph, big_orders);
+        let settings = json!({ "outputs": orders });
+        let plan = Host::plan::<ScriptedSource>("orders", 100, &settings, |_| {});
+        *graph.host.plan_of("orders") = plan;
+        graph.host.settings("orders", settings);
+        graph.ends().await;
+        let seen = Arc::<Seen>::default();
+        let options = Options {
+            graph_time: Some(BEGIN),
+            watcher: Some(seen.clone()),
+            ..Options::default()
+        };
+        let begun = graph.tries_next(1, options, &[]).await;
+        begun.expect("the graph begins");
+        graph.is_stored().await;
+        // It has begun with nothing, so this object of it gives up nothing more.
+        graph.host.build("orders", expected[0] == 0);
+        graph.is_stored().await;
+        graph.host.start("orders").await;
+        graph.all_go_on(&["big-orders", "email"]).await;
+        let again = all.map(|name| seen.only(name, "began again").len());
+        assert_eq!(again, expected, "{orders:?} {big_orders:?}");
+    }
+}
 
 #[tokio::test(start_paused = true)]
 async fn b2_a_load_tells_its_changes() {
@@ -1072,7 +1236,7 @@ async fn b7_the_increase_goes_on_when_the_numbers_begin_again() {
         .filter(|heard| matches!(heard.is, Is::BeganAgain));
     let again = again.filter_map(|heard| heard.component.as_ref());
     let again: Vec<_> = again.map(name).collect();
-    assert_eq!(again, ["big-orders", "email"]);
+    assert_eq!(again, ["orders", "big-orders", "email"]);
     host.pushes(["4", "5"]).await;
     quiet().await;
     let sums = sums(&seen.all());

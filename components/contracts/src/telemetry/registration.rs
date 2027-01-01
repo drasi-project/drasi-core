@@ -174,7 +174,6 @@ impl MetricRegistration {
         }
         let name = Self::plugin_name(plugin_kind, leaf)?;
         let mut labels = scope.labels();
-        labels.push(("plugin_kind".into(), plugin_kind.into()));
         for (key, value) in additional {
             if RESERVED_LABELS.contains(&key.as_str()) {
                 return Err(TelemetryError::Invalid(format!(
@@ -393,7 +392,8 @@ impl MetricRegistrationState {
             name: registration.name.clone(),
             labels: registration.labels.clone(),
         };
-        let mut state = self.registrations.lock_checked("telemetry registrations")?;
+        // A guard that panicked has changed nothing here.
+        let mut state = self.registrations.lock_recover();
         let new_definition = match state.definitions.get(&registration.name) {
             Some(existing) if existing != &schema => {
                 return Err(TelemetryError::Conflict(registration.name.clone()));
@@ -426,17 +426,13 @@ impl MetricRegistrationState {
     /// ([`MetricUnit::as_str`]) here, or from the registration its
     /// [`MetricRegistrationGuard`] receives.
     pub fn unit(&self, name: &str) -> Result<Option<MetricUnit>> {
-        let state = self.registrations.lock_checked("telemetry registrations")?;
+        let state = self.registrations.lock_recover();
         Ok(state.definitions.get(name).map(|schema| schema.unit))
     }
 
     /// Returns the numbers of accepted definitions and series.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TelemetryError::Poisoned`] if the registry lock was poisoned.
     pub fn counts(&self) -> Result<(usize, usize)> {
-        let state = self.registrations.lock_checked("telemetry registrations")?;
+        let state = self.registrations.lock_recover();
         Ok((state.definitions.len(), state.series.len()))
     }
 }

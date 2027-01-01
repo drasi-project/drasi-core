@@ -75,6 +75,9 @@ impl World {
             let hears = self.ports_now(at).map(&asks);
             self.is_heard_by(at, hears);
         }
+        for at in std::mem::take(&mut self.began_at_first) {
+            self.tells_began_again(at);
+        }
     }
 
     /// Who hears of a component. The sender of its notices has nobody.
@@ -358,7 +361,7 @@ impl World {
 
     // ---- The beginnings
 
-    /// B6, B7.
+    /// B6, B7, G6. Whether it has begun before is asked by who calls this.
     pub(super) fn tells_began_again(&mut self, at: Place) {
         self.tells(at, Moment::BeganAgain);
     }

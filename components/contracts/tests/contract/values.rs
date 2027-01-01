@@ -3,7 +3,10 @@
 
 //! The data of the contract: changes, times, errors and `retry`.
 
-use drasi_contracts::contract::graph_side::{self, parts_of, position, record_id, MarkRecord};
+use drasi_contracts::{
+    contract::graph_side::{self, parts_of, position, record_id, MarkRecord},
+    telemetry::TelemetryError,
+};
 use drasi_plugin_sdk::prelude::*;
 
 #[test]
@@ -95,6 +98,26 @@ fn an_error_keeps_the_kind_of_a_refused_push() {
     assert_eq!(stored.wait(), Some(Duration::from_secs(5)));
     assert!(matches!(stored.as_push(), Some(PushError::Store(_))));
     assert!(Error::from(std::io::Error::other("gone")).is_retryable());
+}
+
+#[test]
+fn a_wrong_metric_stays_wrong() {
+    let wrong = [
+        TelemetryError::Invalid("`Orders Read`".into()),
+        TelemetryError::Conflict("orders_read".into()),
+    ];
+    for error in wrong {
+        let text = error.to_string();
+        let of_a_library = anyhow::Error::from(error.clone()).context("the metrics");
+        let of_a_library = Error::from_anyhow(of_a_library);
+        assert_eq!(of_a_library.to_string(), format!("the metrics: {text}"));
+        let error = Error::from(error);
+        assert_eq!(error.to_string(), text);
+        assert!(!error.is_retryable() && !of_a_library.is_retryable());
+    }
+    let full = || TelemetryError::Capacity("metric series");
+    assert!(Error::from(full()).is_retryable());
+    assert!(Error::from_anyhow(full().into()).is_retryable());
 }
 
 #[tokio::test(start_paused = true)]

@@ -204,6 +204,7 @@ impl World {
             true => Observed::FinishLoad(at),
             false => Observed::Begin(at),
         });
+        self.node_mut(at)?.has_begun = true;
         self.tells_ready(at)?;
         Ok(true)
     }

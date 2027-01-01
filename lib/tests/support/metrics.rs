@@ -36,6 +36,8 @@ pub struct Values {
     pub gauge: f64,
     pub histogram: Vec<f64>,
     pub gauge_samples: Vec<f64>,
+    /// How often somebody asked for the series.
+    pub registrations: usize,
 }
 
 #[derive(Default)]
@@ -83,12 +85,13 @@ pub struct RecordingMetrics(
 
 impl RecordingMetrics {
     fn instrument(&self, key: &Key) -> Arc<Measurement> {
-        self.0
-            .lock()
-            .unwrap()
+        let mut series = self.0.lock().unwrap();
+        let measurement = series
             .entry(key.into())
             .or_insert_with(|| Arc::new(Measurement(Mutex::new(Values::default()), self.1.clone())))
-            .clone()
+            .clone();
+        measurement.0.lock().unwrap().registrations += 1;
+        measurement
     }
 
     pub fn is_empty(&self) -> bool {
@@ -103,6 +106,24 @@ impl RecordingMetrics {
             .filter(|key| key.0 == name)
             .map(|key| key.1.clone())
             .collect()
+    }
+
+    /// Every series with its labels.
+    pub fn all(&self) -> Vec<(String, BTreeMap<String, String>, Values)> {
+        let series = self.0.lock().unwrap();
+        let series = series.iter().map(|(key, measurement)| {
+            let values = measurement.0.lock().unwrap().clone();
+            (key.0.clone(), key.1.clone(), values)
+        });
+        series.collect()
+    }
+
+    /// Whether a label of any series has this value.
+    pub fn has_label_value(&self, value: &str) -> bool {
+        let series = self.0.lock().unwrap();
+        series
+            .keys()
+            .any(|key| key.1.values().any(|it| it == value))
     }
 
     pub async fn wait_for(&self, predicate: impl Fn() -> bool) {
@@ -170,5 +191,96 @@ impl Recorder for RecordingMetrics {
     }
     fn register_histogram(&self, key: &Key, _: &Metadata<'_>) -> Histogram {
         Histogram::from_arc(self.instrument(key))
+    }
+}
+
+/// Tells `hears` when a series is registered, when it counts, and when its handle goes.
+#[derive(Clone)]
+pub struct Telling {
+    pub metrics: RecordingMetrics,
+    pub hears: Arc<dyn Fn(Counting<'_>) + Send + Sync>,
+}
+
+pub enum Counting<'a> {
+    Begins,
+    OneMore(&'a str),
+    Ends,
+}
+
+struct Handle<H> {
+    handle: H,
+    name: String,
+    of: Telling,
+}
+
+impl<H> Handle<H> {
+    fn new(of: &Telling, key: &Key, register: impl FnOnce(&RecordingMetrics) -> H) -> Arc<Self> {
+        (of.hears)(Counting::Begins);
+        Arc::new(Self {
+            handle: register(&of.metrics),
+            name: key.name().to_owned(),
+            of: of.clone(),
+        })
+    }
+
+    fn counts(&self) {
+        (self.of.hears)(Counting::OneMore(&self.name));
+    }
+}
+
+impl<H> Drop for Handle<H> {
+    fn drop(&mut self) {
+        (self.of.hears)(Counting::Ends);
+    }
+}
+
+impl CounterFn for Handle<Counter> {
+    fn increment(&self, value: u64) {
+        self.handle.increment(value);
+        self.counts();
+    }
+    fn absolute(&self, value: u64) {
+        self.handle.absolute(value);
+        self.counts();
+    }
+}
+
+impl GaugeFn for Handle<Gauge> {
+    fn increment(&self, value: f64) {
+        self.handle.increment(value);
+        self.counts();
+    }
+    fn decrement(&self, value: f64) {
+        self.handle.decrement(value);
+        self.counts();
+    }
+    fn set(&self, value: f64) {
+        self.handle.set(value);
+        self.counts();
+    }
+}
+
+impl HistogramFn for Handle<Histogram> {
+    fn record(&self, value: f64) {
+        self.handle.record(value);
+        self.counts();
+    }
+}
+
+impl Recorder for Telling {
+    fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+    fn register_counter(&self, key: &Key, metadata: &Metadata<'_>) -> Counter {
+        let handle = Handle::new(self, key, |it| it.register_counter(key, metadata));
+        Counter::from_arc(handle)
+    }
+    fn register_gauge(&self, key: &Key, metadata: &Metadata<'_>) -> Gauge {
+        let handle = Handle::new(self, key, |it| it.register_gauge(key, metadata));
+        Gauge::from_arc(handle)
+    }
+    fn register_histogram(&self, key: &Key, metadata: &Metadata<'_>) -> Histogram {
+        let handle = Handle::new(self, key, |it| it.register_histogram(key, metadata));
+        Histogram::from_arc(handle)
     }
 }

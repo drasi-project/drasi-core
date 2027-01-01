@@ -14,59 +14,110 @@ use std::{
 
 /// The lifetime of a telemetry binding, which retires once.
 ///
-/// Updates and retirement are linearized; callers never hold this across an
-/// await.
+/// A component can have two objects for a time: the active one, and one beside it that is
+/// prepared or kept. Each has a lifetime, and both count. But a gauge shows what the active
+/// object says, so the gauges of the one beside it remember what they are given and write
+/// nothing.
+///
+/// Updates, a change of the place and retirement are linearized; callers never hold this
+/// across an await.
 #[derive(Debug, Clone)]
 pub struct TelemetryLifetime(Arc<Lifetime>);
 
+/// Where the object of a lifetime stands in its component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Place {
+    /// It is the active object.
+    InFront,
+    /// It is beside the active object.
+    Beside,
+    /// It is gone, and counts no more.
+    Retired,
+}
+
 #[derive(Debug)]
 struct Lifetime {
-    active: RwLock<bool>,
+    place: RwLock<Place>,
     retirements: Mutex<Vec<Weak<dyn TelemetryRetirement>>>,
 }
 
 pub(super) trait TelemetryRetirement: std::fmt::Debug + Send + Sync {
-    fn retire(&self);
+    /// The object goes from one place to another, and no update comes meanwhile.
+    fn moves(&self, from: Place, to: Place);
 }
 
 impl Lifetime {
-    fn revoke(&self, retire: impl FnOnce()) -> Result<bool> {
-        let mut active = self.active.write_checked("telemetry active")?;
-        if !*active {
+    fn new(place: Place) -> Arc<Self> {
+        Arc::new(Self {
+            place: RwLock::new(place),
+            retirements: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Returns whether the object went there: it was elsewhere, and it is not gone. `then` gets
+    /// the place where it was.
+    fn goes(&self, to: Place, then: impl FnOnce(Place)) -> Result<bool> {
+        let mut place = self.place.write_checked("telemetry place")?;
+        let from = *place;
+        if from == to || from == Place::Retired {
             return Ok(false);
         }
-        *active = false;
-        let listeners =
-            std::mem::take(&mut *self.retirements.lock_checked("telemetry retirements")?);
-        for listener in listeners
-            .into_iter()
-            .filter_map(|listener| listener.upgrade())
-        {
-            listener.retire();
-        }
-        retire();
+        *place = to;
+        let mut listeners = self.retirements.lock_checked("telemetry retirements")?;
+        listeners.retain(|listener| {
+            let listener = listener.upgrade();
+            if let Some(listener) = &listener {
+                listener.moves(from, to);
+            }
+            listener.is_some() && to != Place::Retired
+        });
+        drop(listeners);
+        then(from);
         Ok(true)
     }
 }
 
 impl TelemetryRetirement for Lifetime {
-    fn retire(&self) {
-        if let Err(error) = self.revoke(|| {}) {
-            log::error!("Retiring child telemetry binding: {error}");
+    fn moves(&self, _: Place, to: Place) {
+        if let Err(error) = self.goes(to, |_| {}) {
+            log::error!("Moving a child telemetry binding: {error}");
         }
     }
 }
 
 impl Default for TelemetryLifetime {
     fn default() -> Self {
-        Self(Arc::new(Lifetime {
-            active: RwLock::new(true),
-            retirements: Mutex::new(Vec::new()),
-        }))
+        Self(Lifetime::new(Place::InFront))
     }
 }
 
 impl TelemetryLifetime {
+    /// Returns the lifetime of an object that is built beside the active one of its
+    /// component: its gauges write nothing until [`Self::comes_forward`].
+    pub fn beside() -> Self {
+        Self(Lifetime::new(Place::Beside))
+    }
+
+    /// Another object becomes the active one of the component: the gauges of this one write
+    /// 0, and only remember what they are given from here on.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if a lock was poisoned.
+    pub fn steps_back(&self) -> Result<()> {
+        self.0.goes(Place::Beside, |_| {}).map(drop)
+    }
+
+    /// The object becomes the active one of its component: its gauges write what they were
+    /// given last, or 0. Call it after [`Self::steps_back`] of the one before it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if a lock was poisoned.
+    pub fn comes_forward(&self) -> Result<()> {
+        self.0.goes(Place::InFront, |_| {}).map(drop)
+    }
+
     /// Runs `work` while the lifetime is active, excluding retirement.
     ///
     /// # Errors
@@ -74,12 +125,16 @@ impl TelemetryLifetime {
     /// Returns [`TelemetryError::Retired`] after retirement, or the error of
     /// `work`.
     pub fn with_active<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        let active = self.0.active.read_checked("telemetry active")?;
-        if !*active {
-            return Err(TelemetryError::Retired);
-        }
+        self.with_place(|_| work())
+    }
 
-        work()
+    /// As [`Self::with_active`], and `work` gets the place of the object, which stays so long.
+    pub(super) fn with_place<T>(&self, work: impl FnOnce(Place) -> Result<T>) -> Result<T> {
+        let place = self.0.place.read_checked("telemetry place")?;
+        match *place {
+            Place::Retired => Err(TelemetryError::Retired),
+            place => work(place),
+        }
     }
 
     /// Returns whether the lifetime is still active.
@@ -88,31 +143,37 @@ impl TelemetryLifetime {
     ///
     /// Returns [`TelemetryError::Poisoned`] if its lock was poisoned.
     pub fn is_active(&self) -> Result<bool> {
-        Ok(*self.0.active.read_checked("telemetry active")?)
+        Ok(*self.0.place.read_checked("telemetry place")? != Place::Retired)
     }
 
-    /// Returns a child lifetime that retires with this one.
+    /// Returns a child lifetime that has the place of this one and retires with it.
     ///
     /// # Errors
     ///
     /// Returns [`TelemetryError::Retired`] after retirement or
     /// [`TelemetryError::Capacity`] when too many children are registered.
     pub fn child(&self) -> Result<Self> {
-        let child = Self::default();
-        let listener: Arc<dyn TelemetryRetirement> = child.0.clone();
-        self.with_active(|| self.on_retire(Arc::downgrade(&listener)))?;
-        Ok(child)
+        self.with_place(|place| {
+            let child = Lifetime::new(place);
+            let listener: Arc<dyn TelemetryRetirement> = child.clone();
+            self.on_retire(Arc::downgrade(&listener))?;
+            Ok(Self(child))
+        })
     }
 
-    /// Retires the lifetime and its children, running `retire` (final gauge
-    /// resets) while late writers are excluded; returns whether this call
-    /// retired it.
+    /// Retires the lifetime and its children while late writers are excluded; returns
+    /// whether this call retired it. `retire` (final gauge resets) runs for an active object
+    /// only: one beside it has written nothing.
     ///
     /// # Errors
     ///
     /// Returns [`TelemetryError::Poisoned`] if a lock was poisoned.
     pub fn revoke(&self, retire: impl FnOnce()) -> Result<bool> {
-        self.0.revoke(retire)
+        self.0.goes(Place::Retired, |from| {
+            if from == Place::InFront {
+                retire();
+            }
+        })
     }
 
     pub(super) fn on_retire(&self, listener: Weak<dyn TelemetryRetirement>) -> Result<()> {
