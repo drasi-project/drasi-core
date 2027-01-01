@@ -27,6 +27,7 @@ mod flow_at_a_component;
 mod graph_as_data;
 mod graph_kind;
 mod host_components;
+mod how_a_change_stops;
 mod idle;
 mod instance;
 mod isolated_scope;
