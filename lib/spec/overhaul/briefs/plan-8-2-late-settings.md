@@ -18,7 +18,7 @@ Begin every shell command with
 ```sh
 source <files>/overhaul-env.sh
 cd <checkout>
-export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+export CARGO_BUILD_JOBS=10 NEXTEST_TEST_THREADS=10
 ```
 
 Run every cargo command and every loop of runs through

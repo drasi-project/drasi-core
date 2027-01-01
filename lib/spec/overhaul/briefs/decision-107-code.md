@@ -6,7 +6,8 @@ yet and is not to run, are answered with success. No function of the component i
 The owner decided it (`lib/spec/rules/decisions.md`, line 107, the second answer). The models and the rules page say
 it: rule P9 in `lib/spec/rules/computation-graph.md`, rule 6 in `lib/spec/rules/drasilib-as-a-unit.md`, and
 `component_state.qnt`. Only the code refuses such a request. Of the other three answers of line 107, the first and the
-fourth are in the code already, and the third comes with the step 8.2-engine-4b (`plan-8-2-repairs-engine-4b.md`).
+fourth are in the code already, and line 110 has replaced the third. Three more answers that are wrong today are repaired
+with it.
 
 You work in the one checkout, `<checkout>`, branch
 `main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`,
@@ -18,7 +19,7 @@ Begin every shell command with
 ```sh
 source <files>/overhaul-env.sh
 cd <checkout>
-export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+export CARGO_BUILD_JOBS=10 NEXTEST_TEST_THREADS=10
 ```
 
 Run every cargo command and every loop of runs through
@@ -43,12 +44,28 @@ The example: `orders` -> `big-orders` -> `email`.
 | start | a failed creation, a refused update, a failed clean-up, one that leaves | refused, as today |
 | stop `email` | Stopped, Blocked, or not built yet, and it is not to run | `Ok(())` |
 | stop `email` | the same, and it is to run | `Ok(())`, and it is not to run after it, as today |
+| stop `email` | the same, and a start of it waits | `Ok(())`, as since 8.2-answers: it takes the start back |
 | stop `email` | Failed | as today: a stop ends the error (P3) |
 | stop | a failed creation, one that leaves | refused, as today |
 | retry `orders` | it has no failure | refused with `NotNeeded`, as today: rule P9 names only the start and the stop |
 
 A request for what is already so changes nothing that a host can read: no revision, no log line, no event, no new
 `to_run`, no end of an error.
+
+## Three more answers
+
+Each was found in the steps before, and each needs a test that fails first.
+
+1. **A start of a component that leaves meanwhile.** Two moments say `Internal`, where every other one says `NotFound`.
+   A person starts `orders` while it is being removed: the start waits until `orders` has left, and then answers
+   `Internal(… obsolete component generation …)`. And a panic damaged `big-orders`, so its start builds a new object
+   first; a change removes `big-orders` during that build, and the start answers `Internal(… unknown component …)`.
+   Both are `NotFound`.
+2. **`apply_snapshot` without a revision.** The host names no revision. `DrasiLib::carry_out` (`lib/src/lib_core/api.rs`)
+   reads the revision of now and sends it as the expected one, so a change that comes in between gives this host a
+   `RevisionConflict` that he did not ask for. A request that names no revision is never refused for one.
+3. **`apply_snapshot` and a store that fails.** The same function answers `NotFound` for every error of reading the
+   snapshot. It is `NotFound` only when there is no such snapshot, and the error of the store otherwise.
 
 ## Where
 

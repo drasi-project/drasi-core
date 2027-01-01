@@ -1,7 +1,12 @@
 # Plan 8.2: only the component whose name is taken waits
 
 STEP 8.2-name: a removal whose clean-up failed for good holds back the new component that wants its name, and
-nothing else of the change.
+nothing else of the change. A component that comes back before it could leave has a way on.
+
+It has two parts, one after the other. Do only the part that you are given:
+- **part 1**: the tasks 1 to 5, best effort: only the component whose name is taken waits, and the kit;
+- **part 2**: the tasks 6 to 8: a component that comes back with its own ID, a fix that the graph refuses, and the same
+  name in an all-or-nothing change.
 
 It comes after the step 8.2-answers (`plan-8-2-answers.md`) is accepted, because both change `run.rs` of the random
 runs and the engine.
@@ -16,7 +21,7 @@ Begin every shell command with
 ```sh
 source <files>/overhaul-env.sh
 cd <checkout>
-export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+export CARGO_BUILD_JOBS=10 NEXTEST_TEST_THREADS=10
 ```
 
 Run every cargo command and every loop of runs through
@@ -88,7 +93,7 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    another one's name is a finding again.
 
 5. **A kept removal is still in the graph** (the kit is wrong). The seed 414 of
-   `g7_s3_c2_random_runs_of_building_comfort` fails each time: "P9: stop of `dashboard`, which is not in the graph:
+   `g7_s3_c2_random_runs_of_building_comfort` failed each time (since 8.2-answers it passes, and nobody looked why): "P9: stop of `dashboard`, which is not in the graph:
    None". The shortest script: the next `stop` of `dashboard` fails for good; a change removes `dashboard`; rest;
    stop `dashboard`. Its removal is kept, so the component is in the graph, and the request reaches it: `stop` is
    called again (`requestCleanupAgain` in `component_state.qnt`). `is_there` in `run.rs` says that it has left. It
@@ -96,14 +101,21 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    `g7_s3_c2_random_runs_of_high_risk_containers` and of `c5_random_runs_with_a_window` fails each time with the
    same words about `pod-containers`.
 
-6. **A component that comes back with its own ID.** `big-orders` is in a long step and still has to get
-   `liveSetting: 1`; a snapshot of this configuration is saved. A change removes `big-orders`, which ends that update.
-   Its `stop` fails for good, so its removal is kept. Then `apply_snapshot` brings `big-orders` back, with the same ID.
-   Found by reading: the accepted configuration did not have it, so the planner plans no update
-   (`lib/src/management/runtime/update_planning.rs`, near 966), and the node in the graph says `liveSetting: 1` already,
-   so the graph sees no difference. After the retry of the `stop`, `big-orders` runs with `liveSetting: 0`, and nothing
-   says so. The rule is the one of a name that is taken: the old one leaves first, and then the component is built with
-   the accepted settings. A removal that was accepted erases its data too. Show it with a test first.
+6. **A component that comes back with its own ID.** A change removes a component, and `apply_snapshot` brings it back,
+   with the same ID, before it could leave. Since 8.2-answers that undoes the removal, and its readers start again
+   (`Operations::stay`). Two cases are still wrong; show each with a test first.
+   - *Its settings.* `big-orders` is in a long step and still has to get `liveSetting: 1`; a snapshot of this
+     configuration is saved. The removal of `big-orders` ends that update. Its `stop` fails for good, so its removal is
+     kept, and then the snapshot brings it back. By reading: the accepted configuration did not have it, so the planner
+     plans no update (`lib/src/management/runtime/update_planning.rs`), and the node in the graph says `liveSetting: 1`
+     already, so the graph sees no difference. After the retry of the `stop`, `big-orders` runs with `liveSetting: 0`, and
+     nothing says so. The rule: it goes on with its object and its data, and it has the accepted settings when it runs, so
+     the update that the removal had ended is due again (`updateDue` in `unit_change.qnt`).
+   - *Its `dispose` has begun.* The `dispose` of `orders` fails for good, so the removal is kept, and then the snapshot
+     brings `orders` back. `reconcile/realize.rs` sets it to Created although its `dispose` has begun, so it is published as
+     Failed, and each retry and each start ends with "component is not initialized for activation". Only a removal and a
+     new addition help. The rule (P8, P13): it stays in Disposing and waits for the retry, which calls `dispose` again;
+     then it is built with the accepted settings. It begins again, because that `dispose` was told to erase its data.
 
 7. **A fix that the graph refuses** (found in 8.2-answers, ran). `orders` uses the identity provider `corp`. A change
    removes `orders`; its object is disposed, and then `corp` cannot be closed. `orders` stays Disposing, and
@@ -115,8 +127,16 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    (`Identity` and `Host`). Look at each other place where `needs_fixing` names `Retry` for a component whose own
    clean-up has not failed (`held_by_clean_up` in `lib/src/lib_core/api/state.rs`).
 
-An all-or-nothing change that adds a component under a name that is taken is put back at once, with the name as
-the cause. Leave that as it is, and show with its test that it still is so.
+8. **The same in an all-or-nothing change.** Today a change that adds `orders` with a new ID, while the old `orders` is
+   still leaving, is put back at once for a duplicate name. By unit rule 33 only a failure puts a change back, and a wait
+   does not. So the change stays open: nothing of it reaches the running graph, the cause is the clean-up of the old
+   `orders` with its fix, and when that has left, the change goes on. Its time limit and a withdrawal end it as every open
+   change. Turn the test that holds today's behaviour. (An earlier form of this brief said to leave it as it is; that did
+   not count against the rule.)
+   One case is different, because the component that has the name is not leaving: an all-or-nothing `apply_snapshot` of a
+   snapshot in which `orders` has another ID than the `orders` of now. The old one would leave last and the new one come
+   first, so two would have the name. It is accepted today and put back at once. It is refused before the acceptance, as
+   another kind under one name is (`choices.md`, "Another kind under one name is refused in an all-or-nothing change").
 
 You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/src/graph/runtime.rs`,
 `lib/src/management/runtime/`, `lib/src/lib_core/api.rs` and `api/`, `lib/src/management.rs`, tests under `lib/tests/management/`, the three files `run.rs`,

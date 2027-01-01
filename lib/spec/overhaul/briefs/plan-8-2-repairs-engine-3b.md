@@ -16,7 +16,7 @@ Begin every shell command with
 ```sh
 source <files>/overhaul-env.sh
 cd <checkout>
-export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+export CARGO_BUILD_JOBS=10 NEXTEST_TEST_THREADS=10
 ```
 
 Run every cargo command and every loop of runs through
@@ -61,11 +61,21 @@ begins again, against K2.
 2. **Take the `#[ignore]` off**: `p5_a_stopped_reader_keeps_its_object_each_time`,
    `p5_a_failed_reader_keeps_its_failure_each_time` and `g7_a_reader_with_its_old_object_reads_a_sender_that_is_back` in
    `components/test-graph/tests/random_runs/findings.rs`. The cases of 21 go back into the runs (its arm of `ends_with`).
-3. **The two checks of the kit are strict again** (`checks.rs`, both marked "Finding 16"): a reader that was too slow
+3. **Two more ways in which a reader gets an object for nothing** (found in the steps before; each needs a test that fails
+   first).
+   - *A sender that is removed and added again before the graph has carried out the removal.* Both come in one pass, and
+     `big-orders` is restarted twice: once by the graph, and once more by the management after the commit. Once is enough.
+   - *Another component under the name of its sender, in a change that also gives the reader a live setting.* `orders` gets
+     another kind, and `big-orders` gets `liveSetting: 2` in the same change. `same_inputs` (`lib/src/graph/engine/update_plan.rs`)
+     compares the IDs of the senders, so it says that the inputs of `big-orders` changed, and `big-orders` begins again with a
+     new object. By choice 37 its inputs are the same: the same name and the same ports. So it keeps its object and takes the
+     setting.
+4. **The two checks of the kit are strict again** (`checks.rs`, both marked "Finding 16"): a reader that was too slow
    stays Failed also when a sender of it comes back, and a reader that is left alone gets no new object for a sender that
    is back, also when that one was added in the same window.
 
-You may change: `lib/src/graph/engine/controller/data_flow.rs`, `controller/reconcile/`, `controller/deploy.rs`, one line
+You may change: `lib/src/graph/engine/controller/data_flow.rs`, `controller/reconcile/`, `controller/deploy.rs`,
+`lib/src/graph/engine/update_plan.rs`, `lib/src/management/runtime/`, one line
 of another file of the controller that your work forces (name it), tests under `controller/tests/` and
 `lib/tests/management/`, the files of the random runs, a line of `lib/AGENTS.md` that your change makes untrue, and
 `lib/spec/overhaul/deleted-tests.tsv`. `controller/data_flow/logged.rs` by reading needs no change: say so if it does.

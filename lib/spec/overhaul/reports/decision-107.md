@@ -7,8 +7,9 @@ component that is to run already) since 16:50. The choices that are not in the o
 ## The question that came out of it, and its answer
 
 `big-orders` is removed while two orders wait for it. Its reader `email` is told to finish at the same moment, so the
-two results reach nobody. The models have it so, and the code stops the readers even before the component that they
-read (`controller/reconcile/execute.rs`). The owner answered on 2026-12-31 (`../../rules/decisions.md`, line 109): the
+two results reach nobody. The models had it so. The code does not lose them: a run on 2026-12-31 showed that
+`email` gets every result, because the graph drains the components of a change one after the other, senders first, before
+it calls a `stop` (`controller/reconcile/execute.rs`). The owner answered on 2026-12-31 (`../../rules/decisions.md`, line 109): the
 request says which way, and the default is that the component which is removed finishes first. So the patch below goes
 into the models as the first part of `../briefs/model-decision-109.md`.
 

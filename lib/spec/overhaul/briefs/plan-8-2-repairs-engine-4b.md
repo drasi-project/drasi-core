@@ -17,7 +17,7 @@ Begin every shell command with
 ```sh
 source <files>/overhaul-env.sh
 cd <checkout>
-export CARGO_BUILD_JOBS=6 NEXTEST_TEST_THREADS=6
+export CARGO_BUILD_JOBS=10 NEXTEST_TEST_THREADS=10
 ```
 
 Run every cargo command and every loop of runs through
@@ -46,13 +46,17 @@ The example: `orders` -> `big-orders` -> `email`. Short: `ctl/` is `lib/src/grap
    The rule (`putBack` of both models): it gets a new object with the settings from before the change, here 2, keeps its
    data, and starts if it is to run and the instance runs. The object that refused is never started again
    (`InstanceSlot::has_refused_one` knows it).
-2. **A put-back and a failed creation: tests only** (decision 110 of `decisions.md`, which replaces the third answer of
-   decision 107). `email` could not be built, and only a retry is the way out. An all-or-nothing change gives `email` other
-   settings, and it is put back because `big-orders` fails, by the time limit, or by a withdrawal. By reading, the code does
-   both cases already; where a test says otherwise, repair it.
-   - *The change had built `email`* (rule 58: DrasiLib had begun to apply it): `email` is built again with its settings
-     from before the change. It runs, or it fails again and waits for a retry. Show it for an `email` that ran with the
-     settings of the change, and for one that failed with them too.
+2. **A put-back and a failed creation** (decision 110 of `decisions.md`, which replaces the third answer of decision
+   107). `email` could not be built, and only a retry is the way out. An all-or-nothing change gives `email` other
+   settings, and it is put back because `big-orders` fails, by the time limit, or by a withdrawal.
+   - *The change had built `email`* (rule 58: DrasiLib had begun to apply it): the object of the change goes first, and
+     `email` is built again with its settings from before the change. It runs, or it fails again (CreationFailed) and waits
+     for a retry. Show it for an `email` that ran with the settings of the change, and for one that failed with them too.
+     By reading, the code does not do it in one case: `email` runs with the settings of the change, and the build with the
+     settings from before fails again. `email` is in none of the three sets of `plans_the_way_back`, so it gets its
+     settings from before as any settings, the new object cannot be built, and `email` runs on with the settings of a
+     change that was put back. Repair it: nothing of such a change stays (`choices.md`, "Decision 110, the case that it
+     does not name").
    - *The change had not reached `email`*: it stays CreationFailed with its failure, and the graph does not build it by
      itself. Its retry builds it with the settings from before. An own retry that the graph still had to make (P8) goes on
      with the count that it had.
