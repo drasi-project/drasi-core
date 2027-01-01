@@ -22,7 +22,7 @@ use serde_json::json;
 use tokio::time::sleep;
 
 use crate::{
-    begins_from_store::with_outputs,
+    begins_from_store::{with_outputs, with_sizes, with_two_outputs},
     fit::{typed, wrong, Typed},
     host::{id, order, orders, quiet, Host, BEGIN},
     index::{index_store, Counted, Store},
@@ -473,6 +473,47 @@ async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
         sent.sort();
         let expected = ["sent 1 at out".to_owned(), format!("sent 2 at {other}")];
         assert_eq!(sent, expected);
+    }
+}
+
+/// Nothing is kept of `big-orders` and of `email`. A plan with the same sizes leaves the ports in
+/// the order of the log. With another size the component goes and comes back, with the ports in the
+/// order of its plan.
+#[tokio::test(start_paused = true)]
+async fn a_component_with_another_plan_is_asked_about_in_the_order_of_its_ports() {
+    for (sizes, known) in [
+        ([100, 100], "[in] [more, out] []"),
+        ([100, 7], "[in] [out, more] []"),
+    ] {
+        let mut graph = with_two_outputs(1, [100, 100]).await;
+        graph.ends().await;
+        graph.host.without_a_plan.insert(id("big-orders"));
+        let seen = Arc::<Seen>::default();
+        let options = Options {
+            graph_time: Some(BEGIN),
+            watcher: Some(seen.clone()),
+            ..Options::default()
+        };
+        let begun = graph.tries_next(1, options, &["big-orders", "email"]).await;
+        begun.expect("the graph begins");
+        graph.host.without_a_plan.clear();
+        graph.plan_comes("big-orders").await.expect("its plan");
+        seen.asked("big-orders");
+
+        let plan = graph.host.plan_of("big-orders");
+        with_sizes(plan, sizes);
+        let plan = plan.clone();
+        graph.host.runner.replan(plan).expect("another plan");
+        graph.is_stored().await;
+        assert_eq!(seen.asked("big-orders"), [known]);
+        graph.all_go_on(&["orders", "big-orders", "email"]).await;
+        let two = |_: &Record| orders(["s1", "s2"]);
+        graph.host.script("big-orders").sends("more", two);
+        graph.host.push("o2").await.expect("a push");
+        graph.is_stored().await;
+        let mut sent = seen.only("big-orders", "sent");
+        sent.sort();
+        assert_eq!(sent, ["sent 1 at out", "sent 2 at more"]);
     }
 }
 

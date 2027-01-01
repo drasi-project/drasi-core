@@ -17,7 +17,7 @@ use std::sync::Arc;
 use drasi_contracts::contract::graph_side::ReadOutPort;
 use drasi_graph_flow::{ComponentDefinition, ComponentId as Place, Connection, Lifecycle};
 
-use super::{Rest, World};
+use super::{Node, Rest, World};
 use crate::{
     state::Store,
     transforms::Form,
@@ -35,16 +35,20 @@ pub(super) struct Replan {
 }
 
 impl World {
-    /// The ports of the component with this plan, for the watcher: those that it has. None: the
-    /// plan is refused.
+    /// The ports of the component with this plan, for the watcher. They stay in the order that they
+    /// have in the flow when the plan changes nothing there. None: the plan is refused.
     pub(crate) fn ports_to_replan(&self, plan: &ComponentPlan) -> Option<PortNames> {
         let at = self.place(&plan.id).ok()?;
         let node = self.node(at).ok()?;
         let can = self.has_room() && !node.has_no_plan && !node.has_run;
-        match can && **node.ports == plan.ports {
-            true => self.ports_now(at),
-            false => None,
+        if !can || **node.ports != plan.ports {
+            return None;
         }
+        let now = self.ports_now(at)?;
+        Some(match has_the_definition_of(node, plan) {
+            true => now,
+            false => PortNames::of(plan, now.ins),
+        })
     }
 
     /// `hears` is the answer of the watcher about the ports of the plan.
@@ -93,6 +97,9 @@ impl World {
             inputs,
             hears,
         } = *replan;
+        // The answer is code of the host. When one of these fails, the last of it still goes after
+        // the lock is open.
+        self.thrown_away.push(Box::new(hears.clone()));
         self.removes(at)?;
         self.adds(plan, hears)?;
         for input in &inputs {
@@ -128,17 +135,7 @@ impl World {
         }
         // G3: the switch is the user's.
         plan.switched_on = self.flow.joint(at)?.on;
-        let definition = plan.definition();
-        let stays = self.flow.graph().components().any(|(place, has)| {
-            // The flow keeps the switch of the first plan here.
-            let switched_on = definition.switched_on;
-            place == at
-                && definition
-                    == ComponentDefinition {
-                        switched_on,
-                        ..has.clone()
-                    }
-        });
+        let stays = has_the_definition_of(node, plan);
         if node.object.is_some() {
             // The object has the indexes that its `Build` gave it.
             let same_index = match (&node.index, &plan.index) {
@@ -193,6 +190,8 @@ impl World {
     /// The component takes a plan that changes nothing in the flow.
     fn takes(&mut self, at: Place, plan: ComponentPlan) -> Result<(), RunnerError> {
         let form = Form::build(&plan.name, &plan.ports, &plan.transforms)?;
+        // The ports stay as they are in the flow.
+        let form = form.in_the_order_of(&self.node(at)?.ports);
         let kept = Some(Box::new(plan.clone()));
         if self.line.is_some() {
             // Its state and its indexes come from the log, so the plan has none.
@@ -235,4 +234,17 @@ impl World {
         self.thrown_away.push(Box::new(old));
         self.renamed(at, plan.name.into())
     }
+}
+
+/// The plan asks for nothing else of the flow than the plan that the component has, but for its
+/// switch. The flow itself can still have the sizes of the log (S8).
+fn has_the_definition_of(node: &Node, plan: &ComponentPlan) -> bool {
+    let switched_on = plan.switched_on;
+    node.plan.as_ref().is_some_and(|has| {
+        let has = ComponentDefinition {
+            switched_on,
+            ..has.definition()
+        };
+        has == plan.definition()
+    })
 }

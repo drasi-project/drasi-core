@@ -34,6 +34,7 @@ use crate::{
     logged::Logged,
     observed::replays,
     one_write::{kept, stock_alone, Kept, Stock},
+    transforms::transform,
     watch::Seen,
 };
 
@@ -1966,6 +1967,122 @@ async fn lg3_an_open_erase_of_a_place_holder_is_repeated() {
         graph.is_stored().await;
         assert_eq!(graph.counts(), counted(["o2"]));
         replays(&mut graph.host, &["orders", "big-orders", "email"]);
+    }
+}
+
+/// `big-orders` names its ports `out` and `more`, with buffers of these sizes, and has run. The
+/// log has `more` before `out`.
+pub async fn with_two_outputs(steps_behind: usize, sizes: [usize; 2]) -> Logged {
+    let mut graph = Logged::line(steps_behind).await;
+    with_outputs(&mut graph, &["out", "more"]);
+    with_sizes(graph.host.plan_of("big-orders"), sizes);
+    graph.crashes(steps_behind).await;
+    graph.all_go_on(&["orders", "big-orders", "email"]).await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+    graph
+}
+
+/// The plan says these sizes for the buffers of `out` and `more`.
+pub fn with_sizes(plan: &mut ComponentPlan, sizes: [usize; 2]) {
+    let sizes = sizes.map(|size| NonZeroUsize::new(size).expect("a size"));
+    let ports = ["out", "more"].map(str::to_owned);
+    plan.buffers = ports.into_iter().zip(sizes).collect();
+}
+
+/// Nothing is kept of `big-orders`, and it has not been built since. So it can get another plan
+/// after the one that comes, and then each port is still at its place.
+#[tokio::test(start_paused = true)]
+async fn lg3_a_port_is_at_its_place_after_another_plan() {
+    let names = ["orders", "big-orders", "email"];
+    for steps_behind in [0, 1, 3] {
+        for is_open in [false, true] {
+            let mut graph = with_two_outputs(steps_behind, [100, 100]).await;
+            let mut open = vec!["big-orders"];
+            if !is_open {
+                graph.host.stop("big-orders").await;
+                graph.is_stored().await;
+                graph.host.leaves("big-orders").await;
+                graph.is_stored().await;
+                open.clear();
+            }
+            graph.ends().await;
+            graph.host.without_a_plan.insert(id("big-orders"));
+            let begun = graph.tries_next(steps_behind, at_begin(), &open).await;
+            begun.expect("the graph begins");
+            graph.host.without_a_plan.clear();
+            graph.plan_comes("big-orders").await.expect("its plan");
+
+            let labels = json!({ "labelMappings": { "Order": "Big" } });
+            let plan = graph.host.plan_of("big-orders");
+            let of_out = vec![transform("relabel", labels)];
+            plan.transforms.insert("out".to_owned(), of_out);
+            let plan = plan.clone();
+            graph.host.runner.replan(plan).expect("another plan");
+            let wrong = |_: &Record| orders(["wrong"]);
+            graph.host.script("big-orders").sends("more", wrong);
+            graph.all_go_on(&names).await;
+            graph.host.push("o2").await.expect("a push");
+            graph.is_stored().await;
+            assert_eq!(graph.host.received("email"), ["o1", "o2"]);
+            let last = graph.host.script("email").records().pop();
+            let last = last.expect("a record");
+            let label = last.changes()[0].item().and_then(Item::label);
+            assert_eq!(label, Some("Big"));
+
+            // The log finds the names of the ports again when a component comes.
+            graph.host.stop("email").await;
+            graph.reads::<ScriptedReaction>("audit", "orders").await;
+            graph.host.push("o3").await.expect("a push");
+            graph.is_stored().await;
+            graph.crashes(steps_behind).await;
+            graph.all_go_on(&names).await;
+            assert_eq!(graph.host.received("email"), ["o1", "o2", "o3"]);
+            replays(&mut graph.host, &["orders", "big-orders", "email", "audit"]);
+        }
+    }
+}
+
+/// S8: another plan is compared with the plan that the component has, and not with the sizes of
+/// the log, as when it had that plan from the beginning of the process.
+#[tokio::test(start_paused = true)]
+async fn lg2_s8_another_plan_with_the_same_sizes_changes_nothing_in_the_flow() {
+    for (of_the_log, sizes, others) in [
+        ([100, 7], [100, 7], [7, 100]),
+        ([100, 100], [100, 7], [100, 100]),
+    ] {
+        for has_a_plan in [true, false] {
+            let mut graph = with_two_outputs(1, of_the_log).await;
+            graph.ends().await;
+            with_sizes(graph.host.plan_of("big-orders"), sizes);
+            if !has_a_plan {
+                graph.host.without_a_plan.insert(id("big-orders"));
+            }
+            let begun = graph.tries_next(1, at_begin(), &["big-orders"]).await;
+            begun.expect("the graph begins");
+            graph.is_stored().await;
+            graph.host.without_a_plan.clear();
+            if !has_a_plan {
+                graph.plan_comes("big-orders").await.expect("its plan");
+            }
+
+            let plan = graph.host.plan_of("big-orders").clone();
+            let mut other = plan.clone();
+            with_sizes(&mut other, others);
+            // With other sizes it goes and comes back, and `email` has run.
+            let refused = graph.host.runner.replan(other);
+            let has_run = matches!(refused, Err(RunnerError::ReaderHasRun(_)));
+            assert!(has_run, "{has_a_plan} {others:?}: {refused:?}");
+            let taken = graph.host.runner.replan(plan);
+            assert!(taken.is_ok(), "{has_a_plan} {sizes:?}: {taken:?}");
+            graph.all_go_on(&["orders", "big-orders", "email"]).await;
+            let ports = graph.host.runner.ports_of(&id("big-orders"));
+            let ports = ports.expect("the ports").outputs.into_iter();
+            let ports: Vec<_> = ports.map(|it| (it.name, it.size)).collect();
+            let expected = ["out", "more"].map(str::to_owned).into_iter().zip(sizes);
+            assert_eq!(ports, expected.collect::<Vec<_>>());
+            replays(&mut graph.host, &["orders", "big-orders", "email"]);
+        }
     }
 }
 

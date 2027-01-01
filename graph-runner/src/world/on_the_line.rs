@@ -270,15 +270,17 @@ impl World {
 
     fn goes_on(&mut self) -> Result<(), RunnerError> {
         let mut rest = std::mem::take(&mut self.rest);
+        let mut done = Ok(());
         // What one of them leaves comes before the others.
-        while self.is_free() {
+        while done.is_ok() && self.is_free() {
             let Some(next) = rest.pop_front() else {
                 break;
             };
-            self.does(next)?;
+            done = self.does(next);
         }
+        // After an error `store_failed` throws it away, when the lock is open.
         self.rest.append(&mut rest);
-        Ok(())
+        done
     }
 
     // ---- The names

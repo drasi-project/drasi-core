@@ -363,6 +363,8 @@ impl World {
             readers,
             hears,
         } = *begins;
+        // As in `replans`.
+        self.thrown_away.push(Box::new(hears.clone()));
         for (old, input) in &inputs {
             if old.from.component == at {
                 self.disconnects(input)?;

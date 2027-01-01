@@ -12,7 +12,7 @@ use serde_json::{json, Value as Json};
 
 use crate::host::{id, quiet, Host};
 
-fn transform(kind: &str, config: Json) -> TransformEntry {
+pub fn transform(kind: &str, config: Json) -> TransformEntry {
     let transform = json!({ "kind": kind, "config": config });
     serde_json::from_value(transform).expect("a transform")
 }

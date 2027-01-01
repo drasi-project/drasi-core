@@ -65,9 +65,11 @@ pub trait Watcher: Send + Sync {
 /// **The order.** The moments of one call come in the order in which they happened, also those
 /// of several components. So do all moments of the work of one component: its
 /// [`Moment::StepBegan`], what the step did, and its [`Moment::StepEnded`]. A source that pushes
-/// from several tasks at once has the order of each task only. What another component did to it
-/// ([`Moment::PlaceLost`], [`Moment::Slow`], and a [`Moment::LoadEnded`] that is not `Done`)
-/// comes on the task of that one or of the controller, and has no order with its own work.
+/// from several tasks at once has the order of each task only. Some moments come on the task of
+/// another component or of the controller, and have no order with the work of the component: what
+/// another one did to it ([`Moment::PlaceLost`], [`Moment::Slow`], and a [`Moment::LoadEnded`]
+/// that is not `Done`), and its beginnings ([`Moment::LoadBegan`] and [`Moment::BeganAgain`]). So
+/// a [`Moment::LoadWentOn`] can be heard before the [`Moment::LoadBegan`] of its load.
 ///
 /// **A counter.** No moment has a number that the runner keeps, because these begin at 0 again
 /// with a new epoch (B7). Each has the increase, and it is told by the code that moves the
@@ -147,6 +149,9 @@ pub enum Moment<'a> {
     ///
     /// The contract itself refuses some pushes before the graph hears of them, and those are
     /// not here: a second push to one port in one step, and a value that cannot be written.
+    /// Nobody hears of a push through the side that
+    /// [`Runner::graph_side`](crate::Runner::graph_side) gives: each is refused, because only a
+    /// `run` can push.
     PushRefused {
         /// The name of the OUT port that it is about. It is always one that the component
         /// declares, so it can be a label. None when the refusal is about no single port, for
@@ -219,8 +224,10 @@ pub enum Moment<'a> {
     },
     /// The step has ended, in one way or another. A component does one step at a time, so it is
     /// the one that began last. The time is from the look at the graph that gave the record to
-    /// the look at which the graph takes the step. So the transforms of the IN port, every wait
-    /// for a store and a commit are in it.
+    /// the look at which the graph takes the step. So the transforms of the IN port, a commit and
+    /// every wait for the log of a logged graph are in it. The write of the state and the copy of
+    /// what the step sends are not: they come after that look, under the lock of the graph. Another
+    /// component that waits for the lock meanwhile, to get its record, has them in its own time.
     StepEnded {
         /// The port of [`Moment::StepBegan`].
         port: usize,
