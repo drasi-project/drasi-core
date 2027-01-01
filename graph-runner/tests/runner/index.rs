@@ -17,8 +17,8 @@ use async_trait::async_trait;
 use drasi_contracts::{contract::prelude::*, sync::MutexExt, Role};
 use drasi_core_types::{interface::*, models::*};
 use drasi_graph_runner::{
-    Command, Doing, EndedBy, Failure, IndexStore, PutOffCall, RunnerError, Start, StartedBy,
-    StateStore, StoreCall, Switch,
+    Command, Doing, EndedBy, Failure, IndexStore, LaterIndex, PutOffCall, RunnerError, Start,
+    StartedBy, StateStore, StoreCall, Switch,
 };
 use drasi_scripted_components::ScriptedReaction;
 use ordered_float::OrderedFloat;
@@ -928,6 +928,24 @@ async fn c7_a_component_gets_an_index_store_only_when_its_ports_ask_for_one() {
         assert_eq!(side.index().is_ok(), asks, "{name}");
         assert_eq!(!store.seen().0.is_empty(), asks, "{name}");
         assert_eq!(host.received(name), [name]);
+    }
+}
+
+/// The same for the index of an object that is built before the runner has its plan.
+#[test]
+fn c7_uf3_a_later_index_is_for_a_component_that_asks_for_one() {
+    let both = [Need::IndexStore, Need::Archive];
+    for (needs, has_store, has_archive) in [
+        (&both[..0], true, None),
+        (&both, false, None),
+        (&both[..1], true, Some(false)),
+        (&both, true, Some(true)),
+    ] {
+        let mut ports = Ports::default();
+        needs.iter().for_each(|need| ports.needs(*need));
+        let index = LaterIndex::new(&ports, has_store).handle().ok();
+        let found = index.map(|index| index.archive.is_some());
+        assert_eq!(found, has_archive, "{needs:?}");
     }
 }
 

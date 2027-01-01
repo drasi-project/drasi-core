@@ -17,7 +17,7 @@ use super::{Node, Rest, World};
 use crate::{
     index::Indexes,
     session::{Erasure, Sessions},
-    Failure, IndexStore, PutOffCall, RunnerError, StoreCall,
+    Failure, IndexStore, LaterIndex, PutOffCall, RunnerError, StoreCall,
 };
 
 /// The index store of a component.
@@ -41,6 +41,10 @@ impl Index {
     /// The same indexes for another object, with nothing to do first.
     pub(super) fn another(&self) -> Self {
         Self::new(self.indexes().clone(), self.handle.archive.is_some())
+    }
+
+    pub(super) fn handle(&self) -> IndexHandle {
+        self.handle.clone()
     }
 
     pub(super) fn indexes(&self) -> &Arc<Indexes> {
@@ -98,14 +102,14 @@ impl PutOff {
 }
 
 /// K4: whether the ports need this, or use it when it is given.
-pub(super) fn asks_for(ports: &Ports, need: Need) -> bool {
+pub(crate) fn asks_for(ports: &Ports, need: Need) -> bool {
     ports.needed().contains(&need) || ports.accepted().contains(&need)
 }
 
 /// What the `Build` of an object gets, when its component has these ports.
-pub(super) fn handle_of(index: Option<&Index>, ports: &Ports) -> Result<IndexHandle> {
-    match index {
-        Some(index) => Ok(index.handle.clone()),
+pub(crate) fn handle_of(handle: Option<IndexHandle>, ports: &Ports) -> Result<IndexHandle> {
+    match handle {
+        Some(handle) => Ok(handle),
         None if asks_for(ports, Need::IndexStore) || asks_for(ports, Need::Archive) => {
             Err(Error::permanent("the component has no index store"))
         }
@@ -209,7 +213,15 @@ impl World {
 
     pub(crate) fn index_of(&self, at: Place) -> Result<IndexHandle> {
         let node = self.node(at).map_err(Error::permanent)?;
-        handle_of(node.index.as_ref(), &node.ports)
+        handle_of(node.index.as_ref().map(Index::handle), &node.ports)
+    }
+
+    /// UF3: the component has the object that was built with `later`.
+    pub(crate) fn gives_index(&self, at: Place, later: &LaterIndex) -> Result<(), FlowError> {
+        if let Some(index) = &self.node(at)?.index {
+            later.is_of(index.indexes());
+        }
+        Ok(())
     }
 
     pub(crate) fn sessions_of(&self, at: Place) -> Result<Option<Sessions>, FlowError> {

@@ -16,8 +16,8 @@ use drasi_contracts::{
     Role,
 };
 use drasi_graph_runner::{
-    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, Failure, Input, Observed,
-    Prepared, RunnerError, Start, StartedBy,
+    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, Failure, Input, LaterIndex,
+    Observed, Prepared, RunnerError, Start, StartedBy,
 };
 use drasi_scripted_components::{
     Hook, Keep, ScriptedBootstrapProvider, ScriptedModel, ScriptedReaction, ScriptedSource,
@@ -924,6 +924,55 @@ async fn u6_c6_an_object_that_is_put_back_has_its_index_again() {
     }
     replays(&mut host, &NAMES);
     host.no_event().await;
+}
+
+/// UF3: an object is built before the runner has the plan for it. No call of its index reaches
+/// the store before the object is the one of the component. Then each does, and the graph sees
+/// one that fails (C6).
+#[tokio::test(start_paused = true)]
+async fn uf3_c6_a_later_index_is_the_one_of_the_component_when_it_has_the_object() {
+    let mut host = line().await;
+    let (store, one) = (Arc::new(Store::default()), OrderedFloat(1.0));
+    let mut ports = Ports::default();
+    ports.needs(Need::IndexStore);
+    let later = LaterIndex::new(&ports, true);
+    let index = later.handle().expect("an index store");
+    let object = Careless {
+        index: index.clone(),
+    };
+    let object = object.into_object();
+
+    let inputs = [input("big-orders", "in", "orders", "out")];
+    let with_index = |plan: &mut ComponentPlan| plan.index = Some(index_store(&store));
+    let prepared = host.prepares::<Careless>("big-orders", &json!({}), &inputs, with_index);
+    let prepared = prepared.expect("prepared");
+    pauses(&mut host, "big-orders").await;
+    let refused = index.results.increment_value_count(0, one, 1).await;
+    let text = refused.expect_err("a refusal").to_string();
+    assert!(text.contains("the object is not in use yet"), "{text}");
+    host.exchanges("big-orders", &prepared, object)
+        .expect("exchanged");
+    assert!(index.elements.clear().await.is_err());
+    assert_eq!(store.seen(), (vec![], 0));
+
+    let given = host.runner.gives_index(&id("big-orders"), &later);
+    given.expect("the component is there");
+    host.start("big-orders").await;
+    host.push_at("orders", "2", 2).await;
+    quiet().await;
+    let (calls, count) = store.seen();
+    assert_eq!(count, 1);
+    assert_eq!(calls[calls.len() - 3..], ["begin", "add", "commit"]);
+    store.fails_add.store(true, SeqCst);
+    host.push_at("orders", "3", 3).await;
+    let failure = host.failure("big-orders").await.to_string();
+    assert!(
+        failure.contains("a change of the index failed"),
+        "{failure}"
+    );
+    assert_eq!(store.seen(), (vec!["begin", "rollback"], 1));
+    host.fail("big-orders").await;
+    replays(&mut host, &NAMES);
 }
 
 // ---- P7: a port that goes under a reader

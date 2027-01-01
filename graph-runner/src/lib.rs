@@ -95,6 +95,13 @@
 //! To go back, `prepares` with [`Exchanged::old_plan`] and [`Exchanged::old_inputs`], and
 //! `built_with` with the old object. It begins again too.
 //!
+//! **An object that is built before the runner can have its plan** (UF3): its component is not
+//! added yet, or the plan names what is not there. The controller gives its `Build` a side of its
+//! own, and `index()` of that is [`LaterIndex::handle`]. Each call of this index is refused until
+//! [`Runner::gives_index`], which comes when [`Runner::built`] or [`Runner::built_with`] has
+//! taken the object, and before its `start`. So the object reaches no index while another one
+//! works with it.
+//!
 //! **A damaged object** ([`Returned::Damaged`], with or without an [`Event::Failed`]):
 //! drop it, and [`Runner::built`] with a new one. It can keep the data, because the graph
 //! has only whole steps. After [`RunnerError::Torn`] it cannot: `built` with `false`.
@@ -193,6 +200,7 @@
 //! | [`Runner::graph_side`] | | |
 //! | [`Runner::built`] | an object of another role than its plan says ([`RunnerError::OtherRole`]); work that has not ended; inputs that the ports do not allow; `true` without an object, and without data that waits for one, in a memory graph ([`RunnerError::NoDataToKeep`]; in a logged one the component goes on from the data of the graph, and begins when there is none), or `true` for a state that is not known ([`RunnerError::Torn`]); with `false`, a state store that cannot be emptied | |
 //! | [`Runner::prepares`] | a component without an object ([`RunnerError::NotBuilt`]); another role; what `add` refuses in a plan; for each input what `connect` refuses, but not that its reader has run; an input of another component ([`RunnerError::NotItsInput`]); inputs that the ports do not allow; a logged graph ([`RunnerError::NotInALoggedGraph`]). It changes nothing | |
+//! | [`Runner::gives_index`] | | |
 //! | [`Runner::built_with`] | what `prepares` refuses, because the graph can have changed since; work that has not ended; an object of another role; a component that was removed and added again since ([`RunnerError::PreparedForAnother`]); a reader of an OUT port that goes, when it has run and is not at rest ([`RunnerError::ReaderHasRun`]); a state store that cannot be emptied. A refusal has changed nothing | |
 //! | [`Runner::runs`] | work that has not ended; an object that is gone, also when its data waits ([`RunnerError::NotBuilt`]), or that another one has replaced ([`RunnerError::NotItsObject`]); no `rests` after a stop ([`RunnerError::NotAtRest`]); [`RunnerError::Torn`]; a plan that names no bootstrap provider yet ([`RunnerError::WaitsForProvider`]); [`StartedBy::Graph`] for a component in error; inputs that the ports do not allow; no receiver of the events | [`Event::WorkEnded`], once. Before it: [`Event::RunReturned`] for each `run`, [`Event::Ready`] each time that the component takes its place on its inputs, [`Event::Failed`] at most once |
 //! | [`Runner::stops`] | a component without work, but not after a failure; no receiver of the events | [`Event::WorkEnded`]. [`Event::Failed`] can come before it, also for a place that is lost in the drain |
@@ -551,6 +559,7 @@ pub use drasi_graph_flow::{
 };
 pub use error::RunnerError;
 pub use event::{EndedBy, Event, Failure, LostInput, RunEnd, SettingsAnswer};
+pub use index::LaterIndex;
 pub use line::{LineNow, LogOptions};
 pub use object::{
     BuiltObject, Exchanged, GivesBack, NotBuilt, NotStarted, ObjectNumber, Prepared, Returned,

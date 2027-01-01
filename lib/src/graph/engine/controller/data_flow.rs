@@ -46,8 +46,8 @@ use drasi_contracts::{
     FlowSettings, Role, StartsFrom,
 };
 use drasi_graph_runner::{
-    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, EndedBy, Event, Failure,
-    GraphClock, Input, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
+    Command, ComponentFlow, ComponentPorts, Doing, EndedBy, Event, Failure, GraphClock, IndexStore,
+    Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
     SettingsAnswer, StartedBy, TaskScope,
 };
 use serde_json::Value;
@@ -62,10 +62,10 @@ use crate::graph::{
     component_type::hook_error,
     engine::{
         node::NodeObject, registry::MetadataChanges, specification::ComponentUpdateExecution,
-        GraphResult,
+        ComponentSpecification, GraphResult,
     },
     ComponentLifecycle, ComponentRole, DesiredRelationship, EdgeDefinition, GraphError,
-    LifecycleError, LogOfGraph, ObservedGraph,
+    LifecycleError, LogOfGraph, ObservedGraph, ResourcePurpose,
 };
 pub(super) use logged::{
     log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
@@ -75,8 +75,9 @@ mod logged;
 
 /// Where a slot holds the object of its component.
 pub(in crate::graph::engine) enum HeldObject {
-    /// The runner does not know it yet: `initialize` has not returned.
-    New(ComponentObject),
+    /// The runner does not know it yet: `initialize` has not returned. With the index of an
+    /// object that was built before it had its place, which it gets with that.
+    New(ComponentObject, Option<LaterIndex>),
     /// The runner knows it, and the slot has it.
     Back {
         object: Returned,
@@ -95,7 +96,7 @@ impl HeldObject {
     /// Returns an error while the runner has the object.
     pub(in crate::graph::engine) fn hooks(&mut self) -> anyhow::Result<&mut dyn AnyComponent> {
         match self {
-            Self::New(object) => Ok(object.any_mut()),
+            Self::New(object, _) => Ok(object.any_mut()),
             Self::Back { object, .. } => Ok(object.hooks()),
             Self::WithTheRunner => anyhow::bail!("the runner of the graph has the object"),
         }
@@ -109,10 +110,13 @@ impl HeldObject {
     /// back too: only the controller knows of the damage.
     pub(super) fn goes_back(&mut self) {
         *self = match self.take() {
-            Self::Back { object, .. } => Self::New(match object {
-                Returned::Whole(object) => object.into_object(),
-                Returned::Damaged { object, .. } => object,
-            }),
+            Self::Back { object, .. } => {
+                let object = match object {
+                    Returned::Whole(object) => object.into_object(),
+                    Returned::Damaged { object, .. } => object,
+                };
+                Self::New(object, None)
+            }
             other => other,
         };
     }
@@ -121,7 +125,7 @@ impl HeldObject {
     pub(super) fn number(&self) -> Option<ObjectNumber> {
         match self {
             Self::Back { object, .. } => Some(object.number()),
-            Self::New(_) | Self::WithTheRunner => None,
+            Self::New(..) | Self::WithTheRunner => None,
         }
     }
 }
@@ -158,8 +162,8 @@ struct Mailbox {
     has_run: AtomicBool,
     /// The component has run in this flow, with whatever object.
     ever_ran: AtomicBool,
-    /// The next object of a component of a logged graph begins again: a change has lost the
-    /// data (G6), and the log has it until that object is built.
+    /// The next object begins again: a change has lost the data (G6). The log of a logged graph
+    /// has it until that object is built.
     begins_again: AtomicBool,
     /// The store of a new object that is not in the runner yet: its exchange has begun and
     /// has not ended.
@@ -280,10 +284,13 @@ impl NewPlace {
     }
 }
 
-/// The plan and the inputs that a component had with the object before the present one.
+/// What a place in the flow had of its own, which the object of that place was built with. An
+/// object that comes back to such a place needs it again. All else of the place is as the
+/// definition says.
+#[derive(Clone)]
 pub(super) struct OldPlace {
-    pub(super) plan: ComponentPlan,
-    pub(super) inputs: Vec<Input>,
+    index: Option<IndexStore>,
+    store: Option<Arc<ComponentStore>>,
 }
 
 /// Whether they are the same inputs, in whatever order.
@@ -574,6 +581,8 @@ pub(in crate::graph::engine) struct DataFlow {
     log: Option<LogOfGraph>,
     /// How far the opening of that log is.
     its_log: logged::ItsLog,
+    /// The components whose indexes are in memory: the definition names no store for them.
+    in_memory: BTreeSet<ComponentId>,
 }
 
 /// Puts the runner in step with the desired graph: before the first build of its
@@ -596,10 +605,28 @@ pub(super) fn follow_graph(graph: &mut Graph) {
     let with_objects = with_objects.map(|(id, slot)| (id.clone(), slot.is_switching()));
     let with_objects = with_objects.collect();
     graph.data_flow.changes = graph.metadata_changes.clone();
+    graph.data_flow.in_memory = without_a_store(graph);
     if graph.data_flow.running.is_none() {
         graph.data_flow.log.clone_from(&graph.snapshot.log);
     }
     graph.data_flow.follow(desired, &with_objects);
+}
+
+/// The components for which the definition names no store.
+fn without_a_store(graph: &Graph) -> BTreeSet<ComponentId> {
+    let names_one = |specification: &ComponentSpecification| {
+        let component_type = graph.component_types.get(&specification.implementation);
+        let slots = component_type.into_iter();
+        let mut slots = slots.flat_map(|it| &it.descriptor().dependencies);
+        slots.any(|(slot, requirement)| {
+            let bound = specification.dependencies.get(slot);
+            requirement.purpose == ResourcePurpose::StateStore
+                && bound.is_some_and(|bound| !bound.is_empty())
+        })
+    };
+    let components = graph.snapshot.specifications.iter();
+    let without = components.filter(|(_, specification)| !names_one(specification));
+    without.map(|(id, _)| id.clone()).collect()
 }
 
 /// The desired graph, with all that it says without the plugins.
@@ -1315,7 +1342,7 @@ impl Places {
 impl DataFlow {
     /// The place of a new object with the desired settings of the component, checked by the
     /// runner, or None for the place that the component has. `loses_data`: the new object
-    /// begins again.
+    /// begins again. `had` is what an object that comes back had before.
     ///
     /// # Errors
     ///
@@ -1324,6 +1351,7 @@ impl DataFlow {
         &self,
         id: &ComponentId,
         loses_data: bool,
+        had: Option<OldPlace>,
     ) -> GraphResult<Option<Arc<NewPlace>>> {
         let places = self.places();
         let asks = places.asks_for(id, loses_data);
@@ -1339,8 +1367,11 @@ impl DataFlow {
         let ports = ports.map_err(|error| refused(anyhow::anyhow!(error)))?;
         let (name, flow) = (member.name.clone(), desired.flow.clone());
         let is_logged = places.is_logged;
-        let (plan, store) =
+        let (mut plan, mut store) =
             component_stores::plan(id.clone(), name, desired.role, ports, &flow, is_logged);
+        if let Some(had) = had {
+            (plan.index, store) = (had.index, had.store);
+        }
         let prepared = running.runner.prepares(plan, desired.inputs.clone());
         Ok(Some(Arc::new(NewPlace {
             prepared: prepared.map_err(|error| refused(error.into()))?,
@@ -1395,13 +1426,21 @@ impl DataFlow {
         })
     }
 
-    /// The graph's side for an object that gets its place later.
-    pub(super) fn later_side(&self) -> Arc<LaterSide> {
+    /// The graph's side for an object that gets its place later, when its component has these
+    /// ports.
+    pub(super) fn later_side(&self, id: &ComponentId, role: Role, ports: Ports) -> Arc<LaterSide> {
         let running = self.running.as_ref().map(Arc::downgrade);
-        LaterSide::new(Box::new(move || {
+        let now = Box::new(move || {
             let running = running.as_ref().and_then(Weak::upgrade);
             running.map_or_else(Default::default, |running| running.runner.graph_time())
-        }))
+        });
+        let is_logged = self.places().is_logged;
+        let flow = FlowSettings::default();
+        // It has an index store when the plan of its place has one.
+        let (plan, _) =
+            component_stores::plan(id.clone(), String::new(), role, ports, &flow, is_logged);
+        let index = LaterIndex::new(&plan.ports, is_logged || plan.index.is_some());
+        LaterSide::new(now, index)
     }
 
     /// Whether an object that was built for `place` still has the place that the desired
@@ -1631,6 +1670,7 @@ impl DataFlow {
             store: member.store.clone(),
             problem: member.problem.clone(),
             is_logged: places.is_logged,
+            is_in_memory: self.in_memory.contains(id),
             changes: self.changes.clone(),
         })
     }
@@ -1825,6 +1865,7 @@ pub(super) struct Link {
     store: Option<Arc<ComponentStore>>,
     problem: Option<String>,
     is_logged: bool,
+    is_in_memory: bool,
     changes: MetadataChanges,
 }
 
@@ -1865,11 +1906,20 @@ impl Link {
 
     /// The store of the component is closed for the object that had it, and is empty when
     /// the next one begins again. In a logged graph the next object empties it ([`Wired::built`]).
+    /// Nothing but the store has the data of one in memory, so that stays open for an object
+    /// that goes on with the data (G6).
     ///
     /// # Errors
     ///
     /// Returns the error of the store.
     pub(super) async fn closes_the_store(&self, keeps_data: bool) -> GraphResult<()> {
+        match keeps_data && self.is_in_memory {
+            true => Ok(()),
+            false => self.closes(keeps_data).await,
+        }
+    }
+
+    async fn closes(&self, keeps_data: bool) -> GraphResult<()> {
         if !keeps_data {
             self.mailbox.begins_again.store(true, Ordering::Release);
         }
@@ -1884,10 +1934,11 @@ impl Link {
     }
 
     /// The store to open for the object that comes: the one of its new place, or the one that
-    /// the component has.
+    /// the component has. None when that is open ([`Self::closes_the_store`]).
     pub(super) fn store_for(&self, place: Option<&NewPlace>) -> Option<Arc<ComponentStore>> {
         let Some(place) = place else {
-            return self.store();
+            let is_open = self.is_in_memory && !self.mailbox.begins_again.load(Ordering::Acquire);
+            return self.store().filter(|_| !is_open);
         };
         let store = place.store();
         self.mailbox.of_the_next.lock_recover().clone_from(&store);
@@ -2031,8 +2082,8 @@ impl Wired<'_> {
         };
         let mut goes_on = keeps_data;
         loop {
-            let object = match self.held.take() {
-                HeldObject::New(object) => object,
+            let (object, index) = match self.held.take() {
+                HeldObject::New(object, index) => (object, index),
                 other => {
                     *self.held = other;
                     return Ok(());
@@ -2047,11 +2098,11 @@ impl Wired<'_> {
                         object: Returned::Whole(object),
                         ended_by: None,
                     };
-                    return Ok(());
+                    return self.gets_its_index(index);
                 }
                 Err(refused) => refused,
             };
-            *self.held = HeldObject::New(refused.object);
+            *self.held = HeldObject::New(refused.object, index);
             match refused.error {
                 RunnerError::WaitsForTheStore => running.has_room().await,
                 // The data is damaged, so there is nothing to go on with.
@@ -2070,8 +2121,8 @@ impl Wired<'_> {
     /// Returns the refusal of the runner. The slot keeps the object, and the call can be made
     /// again.
     pub(super) fn built_with(&mut self, place: &Arc<NewPlace>) -> GraphResult<()> {
-        let object = match self.held.take() {
-            HeldObject::New(object) => object,
+        let (object, index) = match self.held.take() {
+            HeldObject::New(object, index) => (object, index),
             other => {
                 *self.held = other;
                 return Ok(());
@@ -2082,6 +2133,7 @@ impl Wired<'_> {
             Ok(exchanged) => {
                 let mailbox = &self.link.mailbox;
                 mailbox.has_run.store(false, Ordering::Release);
+                mailbox.begins_again.store(false, Ordering::Release);
                 *mailbox.of_the_next.lock_recover() = None;
                 *self.held = HeldObject::Back {
                     object: Returned::Whole(exchanged.object),
@@ -2091,17 +2143,25 @@ impl Wired<'_> {
                     id: self.link.id.clone(),
                     place: place.clone(),
                     had: OldPlace {
-                        plan: exchanged.old_plan,
-                        inputs: exchanged.old_inputs,
+                        index: exchanged.old_plan.index,
+                        store: self.link.store(),
                     },
                 });
-                Ok(())
+                self.gets_its_index(index)
             }
             Err(refused) => {
-                *self.held = HeldObject::New(refused.object);
+                *self.held = HeldObject::New(refused.object, index);
                 Err(self.link.error("exchange the objects", refused.error))
             }
         }
+    }
+
+    /// The object is the one of the component now, and so is the index that it was built with
+    /// (rule 40 of `spec/rules/drasilib-as-a-unit.md`).
+    fn gets_its_index(&self, index: Option<LaterIndex>) -> GraphResult<()> {
+        let Some(index) = index else { return Ok(()) };
+        let given = self.link.running.runner.gives_index(&self.link.id, &index);
+        given.map_err(|error| self.link.error("give the object its index", error))
     }
 
     /// The component is Running: the runner has the object until its work has ended, by
@@ -2331,7 +2391,7 @@ impl Wired<'_> {
         // First the store, which can fail or be cut: this is called again then, and the
         // runner takes the end of an object only once.
         let erases = matches!(leaves, Leaves::TheGraph | Leaves::Nothing);
-        self.link.closes_the_store(!erases).await?;
+        self.link.closes(!erases).await?;
         let mailbox = &self.link.mailbox;
         let (id, running) = (&self.link.id, &self.link.running);
         let gone = match (leaves, &self.held) {
@@ -2351,7 +2411,7 @@ impl Wired<'_> {
             }
             // The runner never knew it, or it has it still, which is refused above. What
             // it keeps is of an object from before this one.
-            (_, HeldObject::New(_) | HeldObject::WithTheRunner) => return Ok(()),
+            (_, HeldObject::New(..) | HeldObject::WithTheRunner) => return Ok(()),
         };
         gone.map_err(|error| self.link.error("dispose", error))?;
         mailbox.has_run.store(false, Ordering::Release);

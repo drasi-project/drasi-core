@@ -30,8 +30,9 @@ use crate::{
     watch::{Hears, PortNames},
     work::work,
     world::World,
-    BuiltObject, ComponentPlan, Event, Exchanged, GivesBack, Input, LineNow, LogOptions, NotBuilt,
-    NotStarted, ObjectNumber, Observed, Prepared, RunnerError, Start, Watcher, WholeGraph,
+    BuiltObject, ComponentPlan, Event, Exchanged, GivesBack, Input, LaterIndex, LineNow,
+    LogOptions, NotBuilt, NotStarted, ObjectNumber, Observed, Prepared, RunnerError, Start,
+    Watcher, WholeGraph,
 };
 
 /// A clock that says the time of the outside world (C8).
@@ -671,6 +672,18 @@ impl Runner {
             }),
             Err(error) => Err(NotBuilt { error, object }),
         }
+    }
+
+    /// UF3: the object that was built with `later` is the one of the component: [`Self::built`]
+    /// or [`Self::built_with`] has taken it. From now on each call of that index is one of the
+    /// index of the component. This comes before [`Self::runs`], and before any hook of the
+    /// object that needs the index.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn gives_index(&self, id: &ComponentId, later: &LaterIndex) -> Result<(), RunnerError> {
+        self.at(id, |world, at| Ok(world.gives_index(at, later)?))
     }
 
     /// The component is Running: `start` or `resume` has returned. The runner has

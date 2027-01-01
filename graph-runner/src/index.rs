@@ -9,12 +9,14 @@
 //!   in the work of the component, because the log can wait there.
 //! - A log that is closed refuses each call. That is the end of the graph and no failure of the
 //!   component, so it is noted here: a component can give the error on as another one.
+//! - UF3: an object that is built before its component has the plan for it asks for its index
+//!   then ([`LaterIndex`]). Each call is refused until it is the object of the component.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use drasi_contracts::{
-    contract::{ComponentId, Error, IndexHandle, Result as Answer},
+    contract::{ComponentId, Error, IndexHandle, Need, Ports, Result as Answer},
     sync::MutexExt,
 };
 use drasi_core_types::{
@@ -30,7 +32,10 @@ use futures_util::StreamExt;
 use ordered_float::OrderedFloat;
 use tokio::sync::OnceCell;
 
-use crate::IndexStore;
+use crate::{
+    world::{asks_for, handle_of},
+    IndexStore,
+};
 
 /// The indexes with their session.
 struct Set {
@@ -182,12 +187,7 @@ impl Indexes {
 
     /// What the component gets.
     pub(crate) fn handle(self: &Arc<Self>, has_archive: bool) -> IndexHandle {
-        IndexHandle {
-            elements: self.clone(),
-            archive: has_archive.then(|| self.clone() as _),
-            results: self.clone(),
-            delayed: self.clone(),
-        }
+        Arc::new(OfAnObject(OnceLock::from(self.clone()))).handle(has_archive)
     }
 
     /// Both write in the same session.
@@ -240,20 +240,82 @@ impl Indexes {
     }
 }
 
+/// The indexes of a component, as an object of it has them. Empty: it is not the object of its
+/// component yet.
+#[derive(Default)]
+struct OfAnObject(OnceLock<Arc<Indexes>>);
+
+impl OfAnObject {
+    fn handle(self: Arc<Self>, has_archive: bool) -> IndexHandle {
+        IndexHandle {
+            elements: self.clone(),
+            archive: has_archive.then(|| self.clone() as _),
+            results: self.clone(),
+            delayed: self,
+        }
+    }
+
+    fn indexes(&self) -> Result<&Arc<Indexes>, IndexError> {
+        let refused =
+            || IndexError::Other("the object is not in use yet, so it has no index".into());
+        self.0.get().ok_or_else(refused)
+    }
+}
+
+/// The index for an object that is built before its component has the plan for it (UF3), until
+/// [`Runner::gives_index`](crate::Runner::gives_index). Before that each call of it is refused
+/// and does nothing.
+#[derive(Clone)]
+pub struct LaterIndex {
+    object: Arc<OfAnObject>,
+    handle: Answer<IndexHandle>,
+}
+
+impl LaterIndex {
+    /// For an object whose component will have these ports. `has_store`: its plan has an index
+    /// store, or the graph is a logged one.
+    pub fn new(ports: &Ports, has_store: bool) -> Self {
+        let object = Arc::<OfAnObject>::default();
+        let has_archive = asks_for(ports, Need::Archive);
+        let asks = has_archive || asks_for(ports, Need::IndexStore);
+        let handle = (has_store && asks).then(|| object.clone().handle(has_archive));
+        Self {
+            object,
+            handle: handle_of(handle, ports),
+        }
+    }
+
+    /// The answer to `index()` of the `Build` of the object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a component that has no index store.
+    pub fn handle(&self) -> Answer<IndexHandle> {
+        self.handle.clone()
+    }
+
+    /// The object is the one of the component with these indexes.
+    pub(crate) fn is_of(&self, indexes: &Arc<Indexes>) {
+        // A second call for the same object changes nothing.
+        let _ = self.object.0.set(indexes.clone());
+    }
+}
+
 /// Gives each call on to the index of the set, and notes how it ended.
 macro_rules! calls_of {
     ($trait:ident, $index:ident: $(
         $kind:ident $name:ident($($given:ident: $type:ty),*) -> $result:ty $(=> $then:ident)?;
     )*) => {
         #[async_trait]
-        impl $trait for Indexes {
+        impl $trait for OfAnObject {
             $(async fn $name(&self, $($given: $type),*) -> Result<$result, IndexError> {
-                let call = self.calls.$kind();
-                let done = match self.set().await.and_then(Set::$index) {
+                let indexes = self.indexes()?;
+                let call = indexes.calls.$kind();
+                let done = match indexes.set().await.and_then(Set::$index) {
                     Ok(index) => index.$name($($given),*).await,
                     Err(error) => Err(error),
                 };
-                call.ends(done)$(.map(|done| self.$then(done)))?
+                call.ends(done)$(.map(|done| indexes.$then(done)))?
             })*
         }
     };
@@ -303,7 +365,7 @@ calls_of! { ResultSequenceCounter, results:
     read sequence() -> ResultSequence;
 }
 
-impl ResultIndex for Indexes {}
+impl ResultIndex for OfAnObject {}
 
 calls_of! { FutureQueue, delayed:
     change push(

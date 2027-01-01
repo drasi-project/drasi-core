@@ -93,8 +93,6 @@ pub(super) struct OldObject {
     kept: Option<Kept>,
     /// A damaged object waits for nothing (`keptAtSwitch`).
     at_once: bool,
-    /// The plan and the inputs that it had. None: those of the object that replaced it.
-    place: Option<OldPlace>,
     answer: Option<oneshot::Receiver<GraphResult<()>>>,
     failure: Option<ComponentFailure>,
     retries: u32,
@@ -201,7 +199,10 @@ fn rests(node: &ObservedComponent) -> bool {
 /// The change is applied, so its object that is ready gets its place in the data flow.
 fn gives_place(graph: &Graph, index: usize, update: &ComponentUpdateExecution) -> GraphResult<()> {
     let slot = &graph.components[index];
-    let place = graph.data_flow.new_place(&slot.id, update.loses_data())?;
+    let had = slot.place_before(&update.operation_id);
+    let place = graph
+        .data_flow
+        .new_place(&slot.id, update.loses_data(), had)?;
     let side = match &place {
         Some(place) => place.graph_side(),
         None => {
@@ -749,10 +750,9 @@ impl Operations {
     /// The component has the place of its new object, or its exchange did not end. The
     /// connections that waited for it are made, and their readers can start.
     pub(super) fn follows_the_exchange(&mut self, graph: &Graph, index: usize) {
-        if let Some(place) = graph.data_flow.old_place(&graph.components[index].id) {
-            if let Some(old) = self.old_objects.get_mut(&index) {
-                old.place = Some(place);
-            }
+        let slot = &graph.components[index];
+        if let Some(place) = graph.data_flow.old_place(&slot.id) {
+            slot.has_replaced(place);
         }
         let decided = graph.data_flow.decided(graph.snapshot.edges.iter());
         for edge in &decided {
@@ -868,7 +868,6 @@ impl Operations {
         let old = OldObject {
             kept,
             at_once,
-            place: None,
             answer: None,
             failure: None,
             retries: 0,
@@ -971,13 +970,7 @@ impl Operations {
                         self.old_objects.insert(index, old);
                         continue;
                     }
-                    Ok(Ok(())) => {
-                        if let Some(OldPlace { plan, inputs }) = &old.place {
-                            let (name, inputs) = (&plan.name, inputs.len());
-                            log::debug!("The old object of `{name}`, which had {inputs} inputs, is gone with its plan");
-                        }
-                        continue;
-                    }
+                    Ok(Ok(())) => continue,
                     Ok(Err(error)) if !matches!(error.underlying(), GraphError::Cancelled) => {
                         let failed = failure(error, FailurePhase::Removal);
                         let id = &graph.components[index].id;

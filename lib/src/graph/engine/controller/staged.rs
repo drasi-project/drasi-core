@@ -19,9 +19,10 @@
 //! [`InstanceSlot::exchange`] puts it in the active place (`switched`), and the object that
 //! it replaces waits in the second place, stopped, until it is disposed.
 //!
-//! A staged object is not started, it has no connection, it opens nothing, and nothing publishes it: the
-//! state of the component is the state of its active object. Its operations go on beside
-//! the one in [`Operations::active`], one at a time for each component. An object is
+//! A staged object is not started, it has no connection, it opens nothing and reaches no index
+//! of the component ([`LaterSide`]), and nothing publishes it: the state of the component is
+//! the state of its active object. Its operations go on beside the one in
+//! [`Operations::active`], one at a time for each component. An object is
 //! dropped only after its `dispose`: a build that is cut leaves its object in its place,
 //! and nothing else begins there, and nobody gets an answer, before that object is disposed.
 
@@ -51,6 +52,9 @@ struct StagedObject {
     /// It is ready for a change that was not applied when it got here, so it has no place in
     /// the data flow: [`InstanceSlot::gives_place`] gives it one after the apply.
     no_place: Option<WithoutPlace>,
+    /// The place that the component had with it, when the object that replaced it has another
+    /// one.
+    had: Option<OldPlace>,
 }
 
 /// An object that is ready and has no place in the data flow yet.
@@ -183,6 +187,25 @@ impl InstanceSlot {
         }
     }
 
+    /// The object that waits for its `dispose` had this place, and the one that replaced it has
+    /// another.
+    pub(super) fn has_replaced(&self, place: OldPlace) {
+        if let Held::Object(old) = &mut *self.staged.held.lock_recover() {
+            if old.settings.is_none() {
+                old.had = Some(place);
+            }
+        }
+    }
+
+    /// The place that the component had with the object that comes back for `update`, when the
+    /// present one is another.
+    pub(super) fn place_before(&self, update: &str) -> Option<OldPlace> {
+        match &*self.staged.held.lock_recover() {
+            Held::Object(staged) if staged.is_prepared_for(update) => staged.had.clone(),
+            _ => None,
+        }
+    }
+
     /// Whether a prepared object waits for its place.
     pub(super) fn has_an_object_without_a_place(&self) -> bool {
         let held = self.staged.held.lock_recover();
@@ -220,6 +243,7 @@ impl InstanceSlot {
                 mut object,
                 initialized,
                 settings: None,
+                had,
                 ..
             }) => {
                 if let Some(object) = object.held() {
@@ -234,6 +258,7 @@ impl InstanceSlot {
                         place: None,
                     }),
                     no_place: Some(WithoutPlace::FromBefore),
+                    had,
                 });
                 true
             }
@@ -311,6 +336,7 @@ impl InstanceSlot {
             initialized: old.initialized,
             settings: None,
             no_place: None,
+            had: None,
         });
         self.exchanges_resources();
         *self.exchanged.lock_recover() = Some(Exchanged {
@@ -602,24 +628,30 @@ impl Operations {
         if component_type.descriptor().role != node.role {
             return Err(topology("constructed role differs from its declaration"));
         }
-        let mut place = None;
-        let mut no_place = None;
-        let graph_side = match of_the_change {
+        let flow = &graph.data_flow;
+        let later_side = || {
+            // The build says what is wrong with settings that give no ports.
+            let ports = component_type.ports(&specification).unwrap_or_default();
+            flow.later_side(&slot.id, node.role.into(), ports)
+        };
+        let (mut place, mut no_place, mut later) = (None, None, None);
+        match of_the_change {
             Some(_) => {
-                let later = graph.data_flow.later_side();
-                no_place = Some(WithoutPlace::New(later.clone()));
-                Some(later as Arc<dyn GraphSide>)
+                let side = later.insert(later_side());
+                no_place = Some(WithoutPlace::New(side.clone()));
             }
             None => {
-                place = graph.data_flow.new_place(&slot.id, update.loses_data())?;
-                match &place {
-                    Some(place) => Some(place.graph_side()),
-                    None => {
-                        let link = graph.data_flow.link(&slot.id);
-                        link.map(|link| link.graph_side()).transpose()?
-                    }
+                place = flow.new_place(&slot.id, update.loses_data(), None)?;
+                // It takes the place of the active object, which has the index until then.
+                if let Some(link) = flow.link(&slot.id).filter(|_| place.is_none()) {
+                    later.insert(later_side()).is(link.graph_side()?);
                 }
             }
+        }
+        let later_index = later.as_ref().map(|side| side.later_index());
+        let graph_side = match &place {
+            Some(place) => Some(place.graph_side()),
+            None => later.map(|side| side as Arc<dyn GraphSide>),
         };
         let mut context = BuildContext::new(graph, index);
         if of_the_change.is_some() {
@@ -664,7 +696,7 @@ impl Operations {
                     object: NodeObject::Component {
                         descriptor: specification.descriptor.clone(),
                         role: specification.role,
-                        object: HeldObject::New(object),
+                        object: HeldObject::New(object, later_index),
                     },
                     update,
                     initialized: false,
@@ -673,6 +705,7 @@ impl Operations {
                         place,
                     }),
                     no_place,
+                    had: None,
                 });
                 tokio::time::timeout_at(deadline, staged.object.initialize())
                     .await

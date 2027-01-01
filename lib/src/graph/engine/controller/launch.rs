@@ -455,7 +455,7 @@ impl Operations {
                         lease.component = NodeObject::Component {
                             descriptor: specification.descriptor.clone(),
                             role: component_type.descriptor().role,
-                            object: HeldObject::New(object),
+                            object: HeldObject::New(object, None),
                         };
                         lease.publish_built();
                     } else if let NodeObject::Unresolved(definition) = &lease.component {

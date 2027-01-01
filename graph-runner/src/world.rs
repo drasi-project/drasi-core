@@ -57,6 +57,7 @@ use crate::{
     SettingsAnswer, Start, StartedBy, StateRead, StateWrites, StoreCall,
 };
 
+pub(crate) use commit::{asks_for, handle_of};
 pub(crate) use edges::Answer;
 use edges::NotYet;
 pub(crate) use exchange::Staged;

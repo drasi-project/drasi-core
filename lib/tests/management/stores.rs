@@ -99,7 +99,7 @@ fn need(cause: &Cause) -> (&str, &str) {
 }
 
 /// How many components have data in the store. DrasiLib has its own record there.
-async fn owners(store: &dyn StateStore) -> anyhow::Result<usize> {
+pub async fn owners(store: &dyn StateStore) -> anyhow::Result<usize> {
     match store.inventory().await? {
         StoreInventory::Listed { owners, .. } => {
             let components = owners

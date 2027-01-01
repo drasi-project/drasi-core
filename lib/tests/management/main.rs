@@ -6,6 +6,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod a_query_in_a_whole_change;
 mod active_and_staged;
 mod answers;
 mod apply_definition;

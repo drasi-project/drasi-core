@@ -1,12 +1,17 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The graph's side of an object that is built while its change is open and not applied.
+//! The graph's side of an object that is built before the component can have it.
 //!
-//! The graph has the settings of the change only from the apply (rule 58 of
-//! `spec/rules/drasilib-as-a-unit.md`), so the object has no place in the data flow when it
-//! is built. An author gets the graph's side in `build` and can keep it, so it is there
+//! The graph has the settings of an all-or-nothing change only from the apply (rule 58 of
+//! `spec/rules/drasilib-as-a-unit.md`), so an object of it has no place in the data flow when
+//! it is built. An author gets the graph's side in `build` and can keep it, so it is there
 //! already, and gets what is behind it with the place.
+//!
+//! An object can also have the place of the active one, and then that is behind it from the
+//! beginning. For both the index comes last, with the exchange: an author asks for it in
+//! `build` (rule C7 of `spec/rules/computation-graph.md`), and until the exchange the active
+//! object has the data, so each call of this index is refused (rules 40 and 50).
 
 use std::sync::{Arc, RwLock};
 
@@ -17,17 +22,20 @@ use drasi_contracts::{
     },
     sync::RwLockExt as _,
 };
+use drasi_graph_runner::LaterIndex;
 use futures::{
     future::{ready, BoxFuture},
     stream::{once, BoxStream},
     FutureExt as _, StreamExt as _,
 };
 
-/// Until it has its place it answers as the side of a component that does not run.
+/// Until it has its place it answers as the side of a component that does not run. Its index is
+/// good from the exchange on.
 pub(super) struct LaterSide {
     side: RwLock<Option<Arc<dyn GraphSide>>>,
     /// The Graph Time needs no place.
     now: Box<dyn Fn() -> GraphTime + Send + Sync>,
+    index: LaterIndex,
 }
 
 fn has_no_place() -> Error {
@@ -35,11 +43,20 @@ fn has_no_place() -> Error {
 }
 
 impl LaterSide {
-    pub(super) fn new(now: Box<dyn Fn() -> GraphTime + Send + Sync>) -> Arc<Self> {
+    pub(super) fn new(
+        now: Box<dyn Fn() -> GraphTime + Send + Sync>,
+        index: LaterIndex,
+    ) -> Arc<Self> {
         Arc::new(Self {
             side: RwLock::new(None),
             now,
+            index,
         })
+    }
+
+    /// The index that the object was built with, for the exchange.
+    pub(super) fn later_index(&self) -> LaterIndex {
+        self.index.clone()
     }
 
     /// The object gets its place, or another one before it becomes the active object.
@@ -114,6 +131,6 @@ impl GraphSide for LaterSide {
     }
 
     fn index(&self) -> Result<IndexHandle> {
-        self.side().ok_or_else(has_no_place)?.index()
+        self.index.handle()
     }
 }

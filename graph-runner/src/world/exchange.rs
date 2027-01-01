@@ -73,7 +73,8 @@ impl Staged {
 
     /// The index for an object of this plan.
     pub(crate) fn index(&self) -> Answer<IndexHandle> {
-        commit::handle_of(self.index.as_ref(), &self.plan.ports)
+        let handle = self.index.as_ref().map(commit::Index::handle);
+        commit::handle_of(handle, &self.plan.ports)
     }
 }
 
