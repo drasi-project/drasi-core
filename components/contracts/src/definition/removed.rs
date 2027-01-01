@@ -127,7 +127,7 @@ pub const REMOVED_KEYS: [(KeyPlace, &str, &str); 31] = [
     (
         KeyPlace::Telemetry,
         "handledBranchLatency",
-        "take it out: no time from a source to a reaction is measured",
+        "take it out: the profile turns it on",
     ),
     (
         KeyPlace::Kind,

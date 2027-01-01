@@ -363,6 +363,26 @@ reactions:
     );
 }
 
+/// The check of the form refuses it in what a host writes, and the types in what a store has.
+#[cfg(feature = "schema")]
+#[test]
+fn a_definition_with_the_older_profile_names_the_three_that_there_are() {
+    let text = "version: 1\ninstance: {telemetry: {profile: persistence}}\n";
+    let document: Value = yaml_serde::from_str(text).unwrap();
+    let issues = check_structure(&document);
+    let [issue] = issues.as_slice() else {
+        panic!("one problem: {issues:#?}");
+    };
+    assert_eq!(issue.pointer, "/instance/telemetry/profile");
+    let stored = document["instance"].clone();
+    let stored = serde_json::from_value::<InstanceSettings>(stored).unwrap_err();
+    for answer in [issue.message.clone(), stored.to_string()] {
+        for name in ["persistence", "off", "basic", "debug"] {
+            assert!(answer.contains(name), "{name}: {answer}");
+        }
+    }
+}
+
 #[test]
 fn m1_the_choice_for_the_whole_graph_is_read_in_each_of_its_shapes() {
     let graph = |text: &str| parse(&format!("version: 1\n{text}")).map(|it| it.graph);

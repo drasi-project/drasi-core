@@ -473,7 +473,7 @@ mod tests {
         assert!(MetricRegistration::framework(
             crate::telemetry::metric_names::COMPONENT_CALLS,
             &scope,
-            [("operation".into(), "transform".into())],
+            [("operation".into(), "step".into())],
         )
         .is_ok());
         assert!(MetricRegistration::framework(
@@ -492,8 +492,8 @@ mod tests {
             crate::telemetry::metric_names::COMPONENT_CALLS,
             &scope,
             [
-                ("operation".into(), "transform".into()),
-                ("operation".into(), "transform".into())
+                ("operation".into(), "step".into()),
+                ("operation".into(), "step".into())
             ],
         )
         .is_err());

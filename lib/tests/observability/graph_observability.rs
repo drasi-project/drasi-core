@@ -1,10 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! What the metrics say of a component: whether it runs, and its name.
+//! What the metrics say of a component: whether it runs, its name, and the calls that failed.
 
 use std::sync::Arc;
 
+use drasi_contracts::contract::Error;
 use drasi_lib::{
     management::Request,
     observability::{
@@ -17,7 +18,7 @@ use drasi_scripted_components::{Hook, Scripts};
 use crate::support::{
     declared_id,
     metrics::RecordingMetrics,
-    scripted_instance::{builder, entered, in_time, settle, yaml},
+    scripted_instance::{builder, entered, in_time, settle, starts_without, yaml, DEFINITION},
 };
 
 const TWO: &str = "
@@ -78,6 +79,29 @@ async fn readiness_updates_synchronously_and_idle_service_stays_up() -> anyhow::
     assert_eq!(up(&metrics, &source), [1.0]);
     in_time("the shutdown", core.shutdown()).await.result?;
     assert_eq!(up(&metrics, &source), [0.0]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_start_is_counted_with_its_operation() -> anyhow::Result<()> {
+    let metrics = RecordingMetrics::default();
+    let scripts = Scripts::new();
+    let email = scripts.script("email");
+    email.fail_next(Hook::Start, Error::permanent("no mail server"));
+    let core = builder(&scripts, DEFINITION).with_telemetry(settings(&metrics)?);
+    let core = core.build().await?;
+    starts_without(&core, &["email"]).await;
+    let email = declared_id(&core, "email")?;
+    let start = [
+        ("component_id", email.as_str()),
+        ("component_role", "reaction"),
+        ("component_kind", "test.reaction/scripted"),
+        ("operation", "start"),
+        ("error_kind", "configuration"),
+    ];
+    assert_eq!(metrics.count("drasi.errors", &start), 1);
+    assert_eq!(metrics.count("drasi.errors", &[]), 1);
+    in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }
 

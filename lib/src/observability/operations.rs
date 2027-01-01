@@ -174,7 +174,10 @@ impl ComponentObservations {
                         ],
                         errors: counter(
                             drasi_contracts::telemetry::metric_names::ERRORS,
-                            vec![("error_kind".into(), operation.error_kind().into())],
+                            vec![
+                                ("operation".into(), operation.label().into()),
+                                ("error_kind".into(), operation.error_kind().into()),
+                            ],
                         )?,
                     },
                 );

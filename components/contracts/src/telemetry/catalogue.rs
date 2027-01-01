@@ -13,10 +13,6 @@ pub enum ObservationDetail {
     Basic,
     /// Collected by the `debug` profile.
     Debug,
-    /// Collected by the `persistence` profile.
-    Persistence,
-    /// Collected only when explicitly enabled.
-    Deferred,
 }
 
 /// The kind of a metric.
@@ -32,7 +28,7 @@ pub enum MetricKind {
 
 /// A metric's unit, in the UCUM form OpenTelemetry uses ([`Self::as_str`]).
 ///
-/// A count names what it counts with an annotation (`{envelope}`, `{row}`,
+/// A count names what it counts with an annotation (`{record}`, `{row}`,
 /// ...), so the metadata says what a value of 3 means. `1` is only for
 /// dimensionless values: ratios, booleans and info gauges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -43,24 +39,20 @@ pub enum MetricUnit {
     Seconds,
     /// `{call}`: operation invocations.
     Calls,
-    /// `{change}`: result-row changes.
+    /// `{change}`: changes in records.
     Changes,
-    /// `{delivery}`: queued deliveries.
-    Deliveries,
-    /// `{enqueue}`: enqueue attempts.
-    Enqueues,
-    /// `{entry}`: retained entries.
-    Entries,
-    /// `{envelope}`: input or output envelopes.
-    Envelopes,
     /// `{error}`: failed operations.
     Errors,
-    /// `{event}`: events, such as the positions a checkpoint is behind.
+    /// `{event}`: events, such as the loss of a place in a buffer.
     Events,
-    /// `{gap}`: detected sequence gaps.
-    Gaps,
-    /// `{recovery}`: recovery-policy invocations.
-    Recoveries,
+    /// `{notice}`: notices that a component asked for.
+    Notices,
+    /// `{push}`: calls that push to an output port.
+    Pushes,
+    /// `{record}`: records that pass between components.
+    Records,
+    /// `{restart}`: times that a component began again.
+    Restarts,
     /// `{row}`: result rows.
     Rows,
 }
@@ -74,14 +66,12 @@ impl MetricUnit {
             Self::Seconds => "s",
             Self::Calls => "{call}",
             Self::Changes => "{change}",
-            Self::Deliveries => "{delivery}",
-            Self::Enqueues => "{enqueue}",
-            Self::Entries => "{entry}",
-            Self::Envelopes => "{envelope}",
             Self::Errors => "{error}",
             Self::Events => "{event}",
-            Self::Gaps => "{gap}",
-            Self::Recoveries => "{recovery}",
+            Self::Notices => "{notice}",
+            Self::Pushes => "{push}",
+            Self::Records => "{record}",
+            Self::Restarts => "{restart}",
             Self::Rows => "{row}",
         }
     }
@@ -170,25 +160,14 @@ macro_rules! span {
 /// `fields` lists only the fields beyond the shared component identity and
 /// outcome fields. Durations use local monotonic clocks.
 pub const SPANS: &[SpanDefinition] = &[
-    span!("source.publish", Basic, "graph source publication", "One available-envelope publication attempt, excluding idle next() waiting", ["output_port", "publication_mode", "change_count"]),
-    span!("component.process", Basic, "actual service work owner or unclassified processing", "One bounded service work unit or unclassified transform, excluding idle waiting and subsequent forwarding", ["input_port", "input_count", "output_count"]),
-    span!("continuous_model.process", Basic, "graph continuous model execution", "One transform or input-driven continuation, excluding idle waiting and subsequent forwarding; a continuation consumes no new input", ["input_port", "input_count", "output_count"]),
-    span!("query.process", Basic, "graph query execution", "One query transform or input-driven continuation, including evaluation and commit but excluding subsequent forwarding and reaction handling; a continuation consumes no new input", ["input_port", "input_count", "output_count"]),
-    span!("query.evaluate", Debug, "query evaluator", "Actual inner evaluation only, excluding result hooks and commit; never output-only replay", ["change_count", "result_change_count"]),
-    span!("query.commit", Debug, "query transaction owner", "One actual commit attempt, not downstream handling", []),
-    span!("query.prepare_input", Debug, "library query input owner", "Input decoding, progress/checkpoint validation, output-capacity reservation and non-atomic setup; elapsed time includes any waits and may overlap a bookkeeping commit", []),
-    span!("query.prepare_output", Debug, "library query result hook", "Result projection/serialization, identity stamping and staging output/live-result/checkpoint writes before commit; one phase per result batch, not per row", []),
-    span!("query.finalize", Debug, "library query post-commit owner", "Post-commit bookkeeping, live profiling metadata, result-cache publication and output-envelope preparation; excludes downstream forwarding and handling", []),
-    span!("query.confirm_outputs", Debug, "graph query delivery_completed invocation", "One query confirmation hook after outgoing acceptance, not downstream handling completion; an empty emission batch is allowed", ["output_count"]),
-    span!("continuous_model.confirm_outputs", Debug, "graph continuous model delivery_completed invocation", "One continuous model confirmation hook after outgoing acceptance, not downstream handling completion; an empty emission batch is allowed", ["output_count"]),
-    span!("component.confirm_outputs", Debug, "unclassified graph delivery_completed invocation", "One confirmation hook after outgoing acceptance, not downstream handling completion; an empty emission batch is allowed", ["output_count"]),
-    span!("pipe.send", Debug, "physical pipe provider", "One acceptance attempt including capacity wait, not one per logical edge; partial or uncertain acceptance is not rollback", ["queue_id", "output_port", "acceptance"]),
-    span!("reaction.handle", Basic, "graph reaction execution", "One input handler call to its declared accepted or handled boundary", ["input_port", "input_count", "change_count", "completion"]),
-    span!("reaction.handle_batch", Basic, "graph reaction execution", "One actual batch handler call, excluding batch collection", ["input_port", "input_count", "change_count", "completion", "links_truncated"]),
-    span!("pipe.acknowledge", Debug, "acknowledgement provider", "One supported acknowledgement completion; dropping a delivery is not acknowledgement", ["queue_id", "input_port", "handling_outcome"]),
-    span!("query.bootstrap", Basic, "query bootstrap owner", "One aggregate bootstrap run, not a span per snapshot row", ["input_count", "change_count"]),
-    span!("component.scheduled", Basic, "graph/query scheduled execution", "One actual due-work unit, not an idle wakeup; do not duplicate query.process, continuous_model.process or component.process", ["work_kind", "output_count"]),
-    span!("bootstrap.snapshot", Basic, "bootstrap provider", "One bounded provider snapshot run, not one span per row", ["input_count", "change_count"]),
+    span!("source.publish", Basic, "data flow of the graph", "One push of a source, from the call to the answer", ["port", "change_count", "reason"]),
+    span!("query.process", Basic, "data flow of the graph", "One step of a Continuous Query with its commit, started by a record or by a notice", ["port", "change_count", "output_count", "late", "started_by"]),
+    span!("continuous_model.process", Basic, "data flow of the graph", "One step of another continuous model with its commit, started by a record or by a notice", ["port", "change_count", "output_count", "late", "started_by"]),
+    span!("reaction.handle", Basic, "data flow of the graph", "One step of a reaction with its commit, started by a record or by a notice", ["port", "change_count", "output_count", "late", "started_by"]),
+    span!("component.load", Basic, "data flow of the graph", "One load of starting data, until it ends, fails or is given up", ["change_count"]),
+    span!("component.commit", Debug, "data flow of the graph", "The commit of one step", []),
+    span!("query.evaluate", Debug, "Continuous Query", "The evaluation in one step, without the commit", ["row_count"]),
+    span!("component.process", Basic, "actual service work owner", "One bounded service work unit, excluding idle waiting", []),
     span!("reaction.process", Basic, "reaction worker", "Actual dequeued result handling, distinct from graph acceptance", ["input_count", "change_count", "completion"]),
     span!("reaction.process_batch", Basic, "reaction worker", "Actual batch handling, excluding collection", ["input_count", "change_count", "completion", "links_truncated"]),
     span!("component.start", Basic, "graph lifecycle execution", "Actual startup call including awaited initialization; success is not unconditional readiness", []),
@@ -225,48 +204,40 @@ pub mod metric_names {
     pub const COMPONENT_UP: &str = "drasi.component.up";
     /// `drasi.component.info`.
     pub const COMPONENT_INFO: &str = "drasi.component.info";
-    /// `drasi.component.calls`.
-    pub const COMPONENT_CALLS: &str = "drasi.component.calls";
     /// `drasi.component.inputs_processed`.
     pub const COMPONENT_INPUTS_PROCESSED: &str = "drasi.component.inputs_processed";
     /// `drasi.component.outputs_emitted`.
     pub const COMPONENT_OUTPUTS_EMITTED: &str = "drasi.component.outputs_emitted";
+    /// `drasi.component.changes_processed`.
+    pub const COMPONENT_CHANGES_PROCESSED: &str = "drasi.component.changes_processed";
+    /// `drasi.component.changes_emitted`.
+    pub const COMPONENT_CHANGES_EMITTED: &str = "drasi.component.changes_emitted";
+    /// `drasi.component.calls`.
+    pub const COMPONENT_CALLS: &str = "drasi.component.calls";
     /// `drasi.component.operation.duration`.
     pub const COMPONENT_OPERATION_DURATION: &str = "drasi.component.operation.duration";
-    /// `drasi.source.events_dispatched`.
-    pub const SOURCE_EVENTS_DISPATCHED: &str = "drasi.source.events_dispatched";
-    /// `drasi.query.events_processed`.
-    pub const QUERY_EVENTS_PROCESSED: &str = "drasi.query.events_processed";
-    /// `drasi.query.results_emitted`.
-    pub const QUERY_RESULTS_EMITTED: &str = "drasi.query.results_emitted";
-    /// `drasi.reaction.results_processed`.
-    pub const REACTION_RESULTS_PROCESSED: &str = "drasi.reaction.results_processed";
-    /// `drasi.queue.depth`.
-    pub const QUEUE_DEPTH: &str = "drasi.queue.depth";
-    /// `drasi.queue.depth_max`.
-    pub const QUEUE_DEPTH_MAX: &str = "drasi.queue.depth_max";
-    /// `drasi.queue.blocked_enqueues`.
-    pub const QUEUE_BLOCKED_ENQUEUES: &str = "drasi.queue.blocked_enqueues";
-    /// `drasi.queue.drops`.
-    pub const QUEUE_DROPS: &str = "drasi.queue.drops";
-    /// `drasi.queue.edge_info`.
-    pub const QUEUE_EDGE_INFO: &str = "drasi.queue.edge_info";
     /// `drasi.errors`.
     pub const ERRORS: &str = "drasi.errors";
-    /// `drasi.query.engine.duration`.
-    pub const QUERY_ENGINE_DURATION: &str = "drasi.query.engine.duration";
-    /// `drasi.query.commit.duration`.
-    pub const QUERY_COMMIT_DURATION: &str = "drasi.query.commit.duration";
-    /// `drasi.query.outbox.entries`.
-    pub const QUERY_OUTBOX_ENTRIES: &str = "drasi.query.outbox.entries";
-    /// `drasi.query.live_results`.
-    pub const QUERY_LIVE_RESULTS: &str = "drasi.query.live_results";
-    /// `drasi.reaction.dedup_skips`.
-    pub const REACTION_DEDUP_SKIPS: &str = "drasi.reaction.dedup_skips";
-    /// `drasi.reaction.gaps_detected`.
-    pub const REACTION_GAPS_DETECTED: &str = "drasi.reaction.gaps_detected";
-    /// `drasi.reaction.recovery_triggers`.
-    pub const REACTION_RECOVERY_TRIGGERS: &str = "drasi.reaction.recovery_triggers";
+    /// `drasi.component.pushes_refused`.
+    pub const COMPONENT_PUSHES_REFUSED: &str = "drasi.component.pushes_refused";
+    /// `drasi.component.late_records`.
+    pub const COMPONENT_LATE_RECORDS: &str = "drasi.component.late_records";
+    /// `drasi.component.restarts`.
+    pub const COMPONENT_RESTARTS: &str = "drasi.component.restarts";
+    /// `drasi.component.notices`.
+    pub const COMPONENT_NOTICES: &str = "drasi.component.notices";
+    /// `drasi.component.activity`.
+    pub const COMPONENT_ACTIVITY: &str = "drasi.component.activity";
+    /// `drasi.buffer.records`.
+    pub const BUFFER_RECORDS: &str = "drasi.buffer.records";
+    /// `drasi.buffer.size`.
+    pub const BUFFER_SIZE: &str = "drasi.buffer.size";
+    /// `drasi.reader.behind`.
+    pub const READER_BEHIND: &str = "drasi.reader.behind";
+    /// `drasi.reader.slow`.
+    pub const READER_SLOW: &str = "drasi.reader.slow";
+    /// `drasi.reader.places_lost`.
+    pub const READER_PLACES_LOST: &str = "drasi.reader.places_lost";
     /// `drasi.pipeline.end_to_end.duration`.
     pub const PIPELINE_END_TO_END_DURATION: &str = "drasi.pipeline.end_to_end.duration";
 }
@@ -289,35 +260,29 @@ macro_rules! metric {
 /// Every metric Drasi defines.
 ///
 /// Identity labels are appended by the host: a component metric names its own
-/// component only through `component_id`, and `<kind>_id` labels (`query_id`,
-/// `queue_id`) name another component or a queue. Generic and specialized
-/// counters are different views, not additive totals or globally deduplicated
-/// events. Units are metadata, never part of a name.
+/// component only through `component_id`, and `from_component_id` names the
+/// component that it reads. Units are metadata, never part of a name.
 pub const METRICS: &[MetricDefinition] = &[
     metric!(metric_names::COMPONENT_UP, Gauge, One, Basic, true, [], "graph lifecycle/readiness owner", "One after successful start and required readiness; zero when stopped, failed, exhausted or quiesced, not while idle"),
     metric!(metric_names::COMPONENT_INFO, Gauge, One, Basic, true, ["component_name"], "graph component registry", "One for the component's current configured name; zero for a name it no longer has after a rename or removal"),
-    metric!(metric_names::COMPONENT_CALLS, Counter, Calls, Basic, true, ["operation"], "graph execution or actual service adapter", "One per invocation including failure/cancellation; wrapper and adapter must not double count"),
-    metric!(metric_names::COMPONENT_INPUTS_PROCESSED, Counter, Envelopes, Basic, true, ["completion"], "actual processing owner", "Successful input envelopes at the declared accepted/handled/transformed boundary; not continuation invocations"),
-    metric!(metric_names::COMPONENT_OUTPUTS_EMITTED, Counter, Envelopes, Basic, true, [], "output validation owner", "Validated output envelopes per attempt before fan-out, not subscriber deliveries"),
-    metric!(metric_names::COMPONENT_OPERATION_DURATION, Histogram, Seconds, Basic, true, ["operation", "outcome"], "operation owner", "Monotonic call duration, independent of trace sampling; source waiting is a distinct operation"),
-    metric!(metric_names::SOURCE_EVENTS_DISPATCHED, Counter, Envelopes, Basic, true, ["phase"], "source publication owner", "Envelope attempts accepted by all bound destinations, once before fan-out"),
-    metric!(metric_names::QUERY_EVENTS_PROCESSED, Counter, Envelopes, Basic, true, ["phase"], "query input owner", "Completed input envelopes; no increment for output-only replay or dedup skips"),
-    metric!(metric_names::QUERY_RESULTS_EMITTED, Counter, Changes, Basic, true, ["change_kind"], "query result publication owner", "New result-row changes published locally; replay is not a new computed result"),
-    metric!(metric_names::REACTION_RESULTS_PROCESSED, Counter, Changes, Basic, true, ["query_id"], "reaction processor", "Successfully handled non-Noop result-row changes, not envelopes, enqueue acceptance or checkpoint advances"),
-    metric!(metric_names::QUEUE_DEPTH, Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Current pending deliveries; one series per actual queue, absent when unsupported"),
-    metric!(metric_names::QUEUE_DEPTH_MAX, Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Peak pending deliveries for the binding; not duplicated for shared edges or multicast"),
-    metric!(metric_names::QUEUE_BLOCKED_ENQUEUES, Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
-    metric!(metric_names::QUEUE_DROPS, Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
-    metric!(metric_names::QUEUE_EDGE_INFO, Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!(metric_names::ERRORS, Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
-    metric!(metric_names::QUERY_ENGINE_DURATION, Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
-    metric!(metric_names::QUERY_COMMIT_DURATION, Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
-    metric!(metric_names::QUERY_OUTBOX_ENTRIES, Gauge, Entries, Persistence, true, [], "query output owner", "Known retained output entry count, not storage-engine or disk statistics"),
-    metric!(metric_names::QUERY_LIVE_RESULTS, Gauge, Rows, Persistence, true, [], "query output owner", "Known live result cardinality at publication/recovery boundaries"),
-    metric!(metric_names::REACTION_DEDUP_SKIPS, Counter, Envelopes, Persistence, true, ["query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
-    metric!(metric_names::REACTION_GAPS_DETECTED, Counter, Gaps, Persistence, true, ["query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
-    metric!(metric_names::REACTION_RECOVERY_TRIGGERS, Counter, Recoveries, Persistence, true, ["query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
-    metric!(metric_names::PIPELINE_END_TO_END_DURATION, Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
+    metric!(metric_names::COMPONENT_INPUTS_PROCESSED, Counter, Records, Basic, true, ["port"], "data flow of the graph", "Records processed at the input port, each once however often its step was tried; a notice is none"),
+    metric!(metric_names::COMPONENT_OUTPUTS_EMITTED, Counter, Records, Basic, true, ["port"], "data flow of the graph", "Records sent from the output port, each once for all of its readers"),
+    metric!(metric_names::COMPONENT_CHANGES_PROCESSED, Counter, Changes, Basic, true, ["port", "phase"], "data flow of the graph", "Changes that the component processed at the input port: in its steps (steady) and in its starting data (bootstrap)"),
+    metric!(metric_names::COMPONENT_CHANGES_EMITTED, Counter, Changes, Basic, true, ["port", "change_kind"], "data flow of the graph", "Changes in the records sent from the output port"),
+    metric!(metric_names::COMPONENT_CALLS, Counter, Calls, Basic, true, ["operation"], "operation owner", "One for each call of the operation, also when it fails or is cancelled; a step that is tried again is another call"),
+    metric!(metric_names::COMPONENT_OPERATION_DURATION, Histogram, Seconds, Basic, true, ["operation", "outcome"], "operation owner", "Monotonic duration of a call of the operation, independent of trace sampling"),
+    metric!(metric_names::ERRORS, Counter, Errors, Basic, true, ["operation", "error_kind"], "failed operation owner", "One for each failed operation, not each reporting or propagation of its cause"),
+    metric!(metric_names::COMPONENT_PUSHES_REFUSED, Counter, Pushes, Basic, true, ["port", "reason"], "data flow of the graph", "Pushes that the graph refused, by the reason; the port is none when the refusal names no port of the component"),
+    metric!(metric_names::COMPONENT_LATE_RECORDS, Counter, Records, Basic, true, [], "data flow of the graph", "Records processed after a record with a later time"),
+    metric!(metric_names::COMPONENT_RESTARTS, Counter, Restarts, Basic, true, [], "data flow of the graph", "Times that the component threw its data away and began again"),
+    metric!(metric_names::COMPONENT_NOTICES, Counter, Notices, Basic, true, [], "data flow of the graph", "Notices that the component asked for and that became due"),
+    metric!(metric_names::COMPONENT_ACTIVITY, Gauge, One, Basic, true, ["activity"], "data flow of the graph", "One for what the component does now, zero for every other activity"),
+    metric!(metric_names::BUFFER_RECORDS, Gauge, Records, Basic, true, ["port"], "data flow of the graph", "Records in the buffer of the output port"),
+    metric!(metric_names::BUFFER_SIZE, Gauge, Records, Basic, true, ["port"], "data flow of the graph", "The most records that the buffer of the output port can hold"),
+    metric!(metric_names::READER_BEHIND, Gauge, Records, Basic, true, ["port", "from_component_id", "from_port"], "data flow of the graph", "Records in the buffer of the sender that the component has not processed"),
+    metric!(metric_names::READER_SLOW, Counter, Events, Basic, true, ["port", "from_component_id", "from_port"], "data flow of the graph", "Times that the component was found slow: it had not processed the oldest record of the full buffer of the sender"),
+    metric!(metric_names::READER_PLACES_LOST, Counter, Events, Basic, true, ["port", "from_component_id", "from_port"], "data flow of the graph", "Times that the component lost its place: a record left the buffer of the sender before the component had processed it"),
+    metric!(metric_names::PIPELINE_END_TO_END_DURATION, Histogram, Seconds, Basic, true, [], "data flow of the graph", "From the moment that the graph accepted a push of a source to the end of the step of the reaction; one sample for each record, none for a failed step, a notice or starting data"),
 ];
 
 /// Returns the catalogue definition of a metric name.
@@ -331,27 +296,19 @@ pub fn valid_category(key: &str, value: &str) -> bool {
         "phase" => matches!(value, "bootstrap" | "steady"),
         "change_kind" => matches!(value, "add" | "update" | "delete"),
         "outcome" => matches!(value, "success" | "error" | "cancelled"),
-        "completion" => matches!(value, "accepted" | "handled" | "transformed"),
         "operation" => matches!(
             value,
-            "next"
-                | "publish"
-                | "transform"
-                | "continue_transform"
-                | "handle"
-                | "handle_batch"
-                | "scheduled"
+            "step"
+                | "load"
+                | "commit"
+                | "run"
                 | "start"
                 | "stop"
                 | "reconfigure"
-                | "run"
-                | "confirm_outputs"
-                | "acknowledge"
                 | "reaction"
                 | "reaction_batch"
                 | "service_work"
         ),
-        "policy" => matches!(value, "strict" | "autoReset" | "autoSkipGap"),
         "error_kind" => matches!(
             value,
             "configuration"
@@ -361,7 +318,23 @@ pub fn valid_category(key: &str, value: &str) -> bool {
                 | "transport"
                 | "timeout"
                 | "cancelled"
+                | "too_slow"
                 | "other"
+        ),
+        "reason" => matches!(
+            value,
+            "switched_off"
+                | "not_running"
+                | "does_not_fit"
+                | "no_such_port"
+                | "wrong_position"
+                | "not_storable"
+                | "second_push"
+                | "store"
+        ),
+        "activity" => matches!(
+            value,
+            "processing" | "loading" | "waiting_for_sender" | "stopped" | "failed"
         ),
         _ => true,
     }
@@ -412,7 +385,7 @@ mod tests {
         let dimensionless = [
             "drasi.component.up",
             "drasi.component.info",
-            "drasi.queue.edge_info",
+            "drasi.component.activity",
         ];
         for metric in METRICS {
             let unit = metric.unit.as_str();
@@ -437,9 +410,9 @@ mod tests {
             );
         }
         assert_eq!(
-            metric_definition(metric_names::QUERY_EVENTS_PROCESSED)
+            metric_definition(metric_names::COMPONENT_INPUTS_PROCESSED)
                 .map(|metric| metric.unit.as_str()),
-            Some("{envelope}")
+            Some("{record}")
         );
     }
 }

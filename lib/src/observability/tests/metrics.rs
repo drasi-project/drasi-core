@@ -48,6 +48,13 @@ async fn worker_effect_success_precedes_checkpointing_and_stale_updates_are_fenc
     );
     let mut failed = worker.reaction_work();
     failed.finish(false);
+    assert_eq!(
+        metrics.count(
+            "drasi.errors",
+            &[("operation", "reaction"), ("error_kind", "processing")]
+        ),
+        1
+    );
     assert_eq!(metrics.count("drasi.errors", &[]), 1);
     let mut stale = worker.reaction_work();
     owner.revoke();

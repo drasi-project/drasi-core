@@ -41,7 +41,7 @@ pub(super) fn bind(
             tracing: graph.policy().tracing_enabled(),
             metrics: graph.policy().metrics_enabled(),
             plugin_metrics_required: graph.policy().plugin_metrics_required(),
-            plugin_query_observations_required: graph.policy().plugin_query_observations_required(),
+            plugin_query_observations_required: false,
             trace_directives: graph.trace_directives(),
             log_directives: logging.as_ref().map_or_else(
                 || "off".into(),

@@ -2596,29 +2596,13 @@
       "type": "object"
     },
     "TelemetryProfileName": {
-      "description": "A telemetry profile.",
-      "oneOf": [
-        {
-          "const": "off",
-          "description": "No telemetry.",
-          "type": "string"
-        },
-        {
-          "const": "basic",
-          "description": "Basic telemetry.",
-          "type": "string"
-        },
-        {
-          "const": "debug",
-          "description": "Debug telemetry.",
-          "type": "string"
-        },
-        {
-          "const": "persistence",
-          "description": "Persistence telemetry.",
-          "type": "string"
-        }
-      ]
+      "description": "A telemetry profile. `off` is no telemetry, `basic` has every metric and\nmost spans, and `debug` has the spans inside a step too.",
+      "enum": [
+        "off",
+        "basic",
+        "debug"
+      ],
+      "type": "string"
     },
     "TransformEntry": {
       "additionalProperties": false,

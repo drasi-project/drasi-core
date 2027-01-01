@@ -172,8 +172,6 @@ pub enum TelemetryProfile {
     Basic,
     /// The basic telemetry plus debug detail.
     Debug,
-    /// The basic telemetry plus persistence detail.
-    Persistence,
 }
 
 impl FromStr for TelemetryProfile {
@@ -184,7 +182,6 @@ impl FromStr for TelemetryProfile {
             "off" => Ok(Self::Off),
             "basic" => Ok(Self::Basic),
             "debug" => Ok(Self::Debug),
-            "persistence" => Ok(Self::Persistence),
             _ => Err(TelemetryError::Invalid(format!(
                 "unknown profile '{value}'"
             ))),
@@ -203,8 +200,6 @@ impl TelemetryProfile {
             sampling: RootSampling::Always,
             distributed_tracing: false,
             plugin_metrics: false,
-            plugin_query_observations: false,
-            handled_branch: None,
         }
     }
 }
@@ -337,13 +332,6 @@ pub struct TelemetrySettings {
     distributed_tracing: bool,
     #[serde(rename = "requirePluginMetrics")]
     plugin_metrics: bool,
-    #[serde(rename = "requirePluginQueryObservations")]
-    plugin_query_observations: bool,
-    #[serde(
-        rename = "handledBranchLatency",
-        skip_serializing_if = "Option::is_none"
-    )]
-    handled_branch: Option<HandledBranchLimits>,
 }
 
 impl Default for TelemetrySettings {
@@ -364,8 +352,6 @@ impl TelemetrySettings {
             sampling: RootSampling::Always,
             distributed_tracing: false,
             plugin_metrics: false,
-            plugin_query_observations: false,
-            handled_branch: None,
         }
     }
 
@@ -408,28 +394,12 @@ impl TelemetrySettings {
         self
     }
 
-    /// Requires plugins to support query observations before construction.
-    pub fn require_plugin_query_observations(mut self) -> Self {
-        self.plugin_query_observations = true;
-        self
-    }
-
-    /// Turns on source-to-handled-reaction timing, independent of traces and
-    /// sampling.
-    ///
-    /// Metric disablement and exclusions still take precedence.
-    pub fn with_handled_branch_latency(mut self, limits: HandledBranchLimits) -> Self {
-        self.handled_branch = Some(limits);
-        self
-    }
-
     /// Resolves the settings into a policy.
     ///
     /// # Errors
     ///
     /// Returns [`TelemetryError::Invalid`] for more than 64 metric exclusions or
-    /// one longer than 256 bytes, invalid handled-branch limits, required plugin
-    /// metrics without metrics, or required query observations without tracing or
+    /// one longer than 256 bytes, or for required plugin metrics without
     /// metrics.
     pub fn resolve(&self) -> Result<ResolvedTelemetry> {
         if self.exclusions.len() > 64 || self.exclusions.iter().any(|value| value.len() > 256) {
@@ -444,19 +414,9 @@ impl TelemetrySettings {
         policy.sampling = self.sampling;
         policy.distributed_tracing = self.distributed_tracing;
         policy.plugin_metrics = self.plugin_metrics;
-        policy.plugin_query_observations = self.plugin_query_observations;
-        policy.handled_branch = self
-            .handled_branch
-            .map(HandledBranchLimits::validate)
-            .transpose()?;
         if self.plugin_metrics && !policy.metrics {
             return Err(TelemetryError::Invalid(
                 "required metrics need enabled metric collection".into(),
-            ));
-        }
-        if self.plugin_query_observations && !policy.traces && !policy.metrics {
-            return Err(TelemetryError::Invalid(
-                "required query observations need enabled tracing or metric collection".into(),
             ));
         }
         Ok(policy)
@@ -473,8 +433,6 @@ pub struct ResolvedTelemetry {
     sampling: RootSampling,
     distributed_tracing: bool,
     plugin_metrics: bool,
-    plugin_query_observations: bool,
-    handled_branch: Option<HandledBranchLimits>,
 }
 
 impl Default for ResolvedTelemetry {
@@ -484,20 +442,9 @@ impl Default for ResolvedTelemetry {
 }
 
 impl ResolvedTelemetry {
-    /// Returns the handled-branch latency limits, when that metric is collected.
-    pub fn handled_branch_limits(&self) -> Option<HandledBranchLimits> {
-        self.handled_branch.filter(|_| {
-            self.allows_metric(crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION)
-        })
-    }
-
     /// Returns whether plugins must support plugin metrics.
     pub fn plugin_metrics_required(&self) -> bool {
         self.plugin_metrics
-    }
-    /// Returns whether plugins must support query observations.
-    pub fn plugin_query_observations_required(&self) -> bool {
-        self.plugin_query_observations
     }
     /// Returns the excluded metric-name substrings.
     pub fn metric_exclusions(&self) -> &[String] {
@@ -538,8 +485,6 @@ impl ResolvedTelemetry {
         match detail {
             ObservationDetail::Basic => self.profile != TelemetryProfile::Off,
             ObservationDetail::Debug => self.profile == TelemetryProfile::Debug,
-            ObservationDetail::Persistence => self.profile == TelemetryProfile::Persistence,
-            ObservationDetail::Deferred => false,
         }
     }
 
@@ -560,13 +505,7 @@ impl ResolvedTelemetry {
             && METRICS
                 .iter()
                 .find(|metric| metric.name == name)
-                .is_none_or(|metric| {
-                    if metric.name == crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION {
-                        self.handled_branch.is_some() && self.profile != TelemetryProfile::Off
-                    } else {
-                        self.allows_detail(metric.detail)
-                    }
-                })
+                .is_none_or(|metric| self.allows_detail(metric.detail))
     }
 }
 
@@ -786,7 +725,6 @@ mod tests {
             TelemetryProfile::Off,
             TelemetryProfile::Basic,
             TelemetryProfile::Debug,
-            TelemetryProfile::Persistence,
         ] {
             for traces in [false, true] {
                 for metrics in [false, true] {
@@ -807,9 +745,12 @@ mod tests {
                         policy.allows_span("query.evaluate"),
                         traces && profile == TelemetryProfile::Debug
                     );
-                    assert!(!policy.allows_metric(
-                        crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION
-                    ));
+                    assert_eq!(
+                        policy.allows_metric(
+                            crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION
+                        ),
+                        metrics && profile != TelemetryProfile::Off
+                    );
                 }
             }
         }
@@ -821,8 +762,7 @@ mod tests {
         let settings: TelemetrySettings = serde_json::from_value(serde_json::json!({
             "profile": "basic",
             "metrics": false,
-            "sampling": 0.25,
-            "handledBranchLatency": {}
+            "sampling": 0.25
         }))
         .unwrap();
         assert_eq!(
@@ -830,7 +770,6 @@ mod tests {
             TelemetrySettings::new(TelemetryProfile::Basic)
                 .with_metrics(false)
                 .with_sampling(RootSampling::Ratio(SamplingRatio::new(0.25).unwrap()))
-                .with_handled_branch_latency(HandledBranchLimits::default())
         );
         assert_eq!(
             serde_json::from_value::<TelemetrySettings>(serde_json::to_value(&settings).unwrap())
@@ -841,23 +780,24 @@ mod tests {
             serde_json::to_value(TelemetrySettings::default()).unwrap()["sampling"],
             "always"
         );
-        assert!(
-            serde_json::from_value::<TelemetrySettings>(serde_json::json!({
-                "sampling": 2
-            }))
-            .is_err()
-        );
+        for refused in [
+            serde_json::json!({"sampling": 2}),
+            serde_json::json!({"handledBranchLatency": {}}),
+            serde_json::json!({"requirePluginQueryObservations": true}),
+        ] {
+            assert!(serde_json::from_value::<TelemetrySettings>(refused).is_err());
+        }
     }
 
     #[test]
     fn exclusions_are_literal_and_cannot_enable_collection() {
         let policy = TelemetrySettings::new(TelemetryProfile::Basic)
-            .exclude_metrics("query.")
-            .exclude_metrics("queue.*")
+            .exclude_metrics("reader.")
+            .exclude_metrics("buffer.*")
             .resolve()
             .unwrap();
-        assert!(!policy.allows_metric(crate::telemetry::metric_names::QUERY_EVENTS_PROCESSED));
-        assert!(policy.allows_metric(crate::telemetry::metric_names::QUEUE_DEPTH));
+        assert!(!policy.allows_metric(crate::telemetry::metric_names::READER_BEHIND));
+        assert!(policy.allows_metric(crate::telemetry::metric_names::BUFFER_RECORDS));
         assert!(!TelemetrySettings::default()
             .resolve()
             .unwrap()
@@ -958,30 +898,6 @@ mod tests {
 
     #[test]
     fn required_context_and_metrics_are_explicit() {
-        assert!(!TelemetrySettings::default()
-            .resolve()
-            .unwrap()
-            .plugin_query_observations_required());
-        assert!(matches!(
-            TelemetrySettings::default()
-                .require_plugin_query_observations()
-                .resolve(),
-            Err(TelemetryError::Invalid(_))
-        ));
-        assert!(matches!(
-            TelemetrySettings::new(TelemetryProfile::Basic)
-                .with_tracing(false)
-                .with_metrics(false)
-                .require_plugin_query_observations()
-                .resolve(),
-            Err(TelemetryError::Invalid(_))
-        ));
-        assert!(TelemetrySettings::new(TelemetryProfile::Basic)
-            .with_metrics(false)
-            .require_plugin_query_observations()
-            .resolve()
-            .unwrap()
-            .plugin_query_observations_required());
         assert!(TelemetrySettings::default()
             .require_distributed_tracing()
             .resolve()

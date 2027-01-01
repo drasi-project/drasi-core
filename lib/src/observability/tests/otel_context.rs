@@ -15,23 +15,16 @@ use tracing::instrument::WithSubscriber;
 use tracing_subscriber::{filter::filter_fn, prelude::*};
 
 async fn record(future: impl Future<Output = ()>) -> Vec<SpanData> {
-    record_filtered(TelemetryProfile::Debug, true, future).await
-}
-
-async fn record_filtered(
-    profile: TelemetryProfile,
-    phase_detail: bool,
-    future: impl Future<Output = ()>,
-) -> Vec<SpanData> {
     let exporter = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder()
         .with_simple_exporter(exporter.clone())
         .build();
-    let config = TelemetryOptions::new(TelemetrySettings::new(profile).with_metrics(false))
-        .with_instance_id("async-tests")
-        .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
-        .resolve("async-tests", None)
-        .unwrap();
+    let config =
+        TelemetryOptions::new(TelemetrySettings::new(TelemetryProfile::Debug).with_metrics(false))
+            .with_instance_id("async-tests")
+            .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
+            .resolve("async-tests", None)
+            .unwrap();
     let owner = config
         .observations(
             ScopedComponent::new(
@@ -61,14 +54,8 @@ async fn record_filtered(
         tracing_subscriber::registry().with(
             tracing_opentelemetry::layer()
                 .with_tracer(provider.tracer("async-tests"))
-                .with_filter(filter_fn(move |metadata| {
-                    metadata.is_span()
-                        && metadata.target() == TELEMETRY_TARGET
-                        && (phase_detail
-                            || !matches!(
-                                metadata.name(),
-                                "query.prepare_input" | "query.prepare_output" | "query.finalize"
-                            ))
+                .with_filter(filter_fn(|metadata| {
+                    metadata.is_span() && metadata.target() == TELEMETRY_TARGET
                 })),
         ),
     )

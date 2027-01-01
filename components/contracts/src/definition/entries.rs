@@ -120,10 +120,15 @@ pub struct TelemetryEntry {
     pub link_limits: Option<LinkLimits>,
 }
 
-/// A telemetry profile.
+/// A telemetry profile. `off` is no telemetry, `basic` has every metric and
+/// most spans, and `debug` has the spans inside a step too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(transform = super::schema::as_one_list)
+)]
 pub enum TelemetryProfileName {
     /// No telemetry.
     Off,
@@ -131,8 +136,6 @@ pub enum TelemetryProfileName {
     Basic,
     /// Debug telemetry.
     Debug,
-    /// Persistence telemetry.
-    Persistence,
 }
 
 /// Root trace sampling: `always`, `never`, or a fraction from 0 to 1.

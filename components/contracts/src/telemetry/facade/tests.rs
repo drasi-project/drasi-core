@@ -585,7 +585,7 @@ fn recording_is_typed_labelled_and_independent_of_sampling() {
                     &policy,
                     &scope("one"),
                     "drasi.component.calls",
-                    [("operation".into(), "transform".into())],
+                    [("operation".into(), "step".into())],
                 )
                 .unwrap()
                 .counter()
@@ -601,8 +601,11 @@ fn recording_is_typed_labelled_and_independent_of_sampling() {
                 .framework(
                     &policy,
                     &scope("one"),
-                    "drasi.query.engine.duration",
-                    [("phase".into(), "steady".into())],
+                    "drasi.component.operation.duration",
+                    [
+                        ("operation".into(), "step".into()),
+                        ("outcome".into(), "success".into()),
+                    ],
                 )
                 .unwrap()
                 .histogram()
@@ -653,6 +656,7 @@ fn disabled_and_excluded_registrations_do_no_recorder_work() {
         TelemetryProfile::Off.resolve(),
         TelemetrySettings::new(TelemetryProfile::Debug)
             .exclude_metrics("component.")
+            .exclude_metrics("end_to_end")
             .resolve()
             .unwrap(),
     ] {
@@ -662,18 +666,18 @@ fn disabled_and_excluded_registrations_do_no_recorder_work() {
             .counter()
             .unwrap()
             .increment(100);
+        context
+            .framework(
+                &policy,
+                &scope("one"),
+                "drasi.pipeline.end_to_end.duration",
+                [],
+            )
+            .unwrap()
+            .histogram()
+            .unwrap()
+            .record(1.0);
     }
-    context
-        .framework(
-            &TelemetryProfile::Debug.resolve(),
-            &scope("one"),
-            "drasi.pipeline.end_to_end.duration",
-            [],
-        )
-        .unwrap()
-        .histogram()
-        .unwrap()
-        .record(1.0);
     assert_eq!(context.registrations().counts().unwrap(), (0, 0));
     assert_eq!(recorder.registrations.load(Ordering::SeqCst), 0);
     assert!(recorder.descriptions.lock().unwrap().is_empty());

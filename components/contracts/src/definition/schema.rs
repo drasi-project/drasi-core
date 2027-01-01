@@ -24,6 +24,17 @@ fn either(description: &str, scalar_type: &str, scalar: Value, otherwise: Value)
     Schema::from(schema)
 }
 
+/// Writes the names that a setting takes as one list. The refusal of another name then says them
+/// all, which it does not when each name has a schema of its own.
+pub(super) fn as_one_list(schema: &mut Schema) {
+    let Some(Value::Array(names)) = schema.remove("oneOf") else {
+        return;
+    };
+    let names = names.iter().filter_map(|name| name.get("const").cloned());
+    schema.insert("enum".into(), names.collect());
+    schema.insert("type".into(), "string".into());
+}
+
 impl<T: JsonSchema> JsonSchema for Setting<T> {
     fn inline_schema() -> bool {
         true

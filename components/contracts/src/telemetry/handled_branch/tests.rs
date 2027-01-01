@@ -8,48 +8,6 @@ fn tracker() -> Arc<HandledBranchTracker> {
     HandledBranchTracker::new(HandledBranchLimits::default()).unwrap()
 }
 
-#[test]
-fn opt_in_policy_obeys_profiles_signals_exclusions_and_validates_limits() {
-    use crate::telemetry::{TelemetryProfile, TelemetrySettings};
-    let name = "drasi.pipeline.end_to_end.duration";
-    for profile in [
-        TelemetryProfile::Off,
-        TelemetryProfile::Basic,
-        TelemetryProfile::Debug,
-        TelemetryProfile::Persistence,
-    ] {
-        assert!(!TelemetrySettings::new(profile)
-            .resolve()
-            .unwrap()
-            .allows_metric(name));
-        for metrics in [true, false] {
-            let policy = TelemetrySettings::new(profile)
-                .with_metrics(metrics)
-                .with_tracing(false)
-                .with_handled_branch_latency(Default::default())
-                .resolve()
-                .unwrap();
-            assert_eq!(
-                policy.allows_metric(name),
-                profile != TelemetryProfile::Off && metrics
-            );
-            let excluded = TelemetrySettings::new(profile)
-                .with_handled_branch_latency(Default::default())
-                .exclude_metrics("end_to_end")
-                .resolve()
-                .unwrap();
-            assert!(excluded.handled_branch_limits().is_none());
-        }
-    }
-    assert!(TelemetrySettings::new(TelemetryProfile::Basic)
-        .with_handled_branch_latency(HandledBranchLimits {
-            max_records: 0,
-            max_bytes: 0
-        })
-        .resolve()
-        .is_err());
-}
-
 fn key(output: u64, reaction: &str) -> HandledBranchKey {
     HandledBranchKey {
         producer_epoch: [1; 16],

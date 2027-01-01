@@ -20,12 +20,7 @@ fn scoped(name: &str, role: ComponentRole, continuous_query: bool) -> ScopedComp
 
 #[test]
 fn processing_span_names_follow_component_identity() {
-    for profile in [
-        TelemetryProfile::Off,
-        TelemetryProfile::Basic,
-        TelemetryProfile::Debug,
-        TelemetryProfile::Persistence,
-    ] {
+    for profile in [TelemetryProfile::Off, TelemetryProfile::Basic, TelemetryProfile::Debug] {
         for (role, continuous_query) in [
             (ComponentRole::ContinuousModel, true),
             (ComponentRole::ContinuousModel, false),
