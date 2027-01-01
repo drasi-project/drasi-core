@@ -37,7 +37,7 @@ use crate::{
     shared::{Locked, Shared},
     side::{refuse_maps_of_the_graph, Side},
     transforms::Form,
-    watch::StepWatch,
+    watch::{Hears, StepWatch},
     world::{Next, Owner, World},
     BuiltObject, Failure, RunEnd, RunnerError, SettingsAnswer,
 };
@@ -54,9 +54,13 @@ pub(crate) async fn work(
         object,
     }: BuiltObject,
 ) {
-    let (sessions, ports) = match shared.world() {
-        Ok(world) => (world.sessions_of(at).ok().flatten(), world.ports(at)),
-        Err(_) => (None, None),
+    let (sessions, ports, hears) = match shared.world() {
+        Ok(world) => (
+            world.sessions_of(at).ok().flatten(),
+            world.ports(at),
+            world.who_hears(at),
+        ),
+        Err(_) => (None, None, None),
     };
     let work = Work {
         shared: &shared,
@@ -66,6 +70,7 @@ pub(crate) async fn work(
         object: &object,
         sessions: sessions.as_ref(),
         ports: ports.as_deref(),
+        hears: hears.as_ref(),
     };
     // A panic of the component, also in a drop, damages its object and nothing else.
     let ended = AssertUnwindSafe(work.until_it_ceases())
@@ -120,6 +125,8 @@ struct Work<'a> {
     sessions: Option<&'a Sessions>,
     /// The ports and their transforms, which stay as they are while it works.
     ports: Option<&'a Form>,
+    /// Who hears of this work, which stays too.
+    hears: Option<&'a Arc<Hears>>,
 }
 
 impl Work<'_> {
@@ -148,7 +155,7 @@ impl Work<'_> {
     /// The graph's side of the contract for this work.
     fn side(&self) -> Side {
         let owner = Owner::Work(self.number);
-        Side::new(self.shared.clone(), self.component, (self.at, owner))
+        Side::new(self.shared.clone(), (self.at, owner)).heard_by(self.hears.cloned())
     }
 
     /// Each part of the work has a receiver of its own, so that no wake is lost
@@ -266,8 +273,9 @@ impl Work<'_> {
                         return Failure::Runner(error);
                     }
                 }
-                Ok(Next::Step(ticket, record)) => {
-                    if let Err(failure) = self.step(&side, turn.clone(), ticket, record).await {
+                Ok(Next::Step(step, asked_at, record)) => {
+                    let turn = turn.clone();
+                    if let Err(failure) = self.step(&side, turn, (step, asked_at), record).await {
                         return failure;
                     }
                     // Steps that never wait leave room for the other tasks.
@@ -308,12 +316,13 @@ impl Work<'_> {
         &self,
         side: &Arc<dyn GraphSide>,
         turn: watch::Receiver<()>,
-        ticket: Ticket,
+        ((ticket, port), asked_at): ((Ticket, usize), u64),
         record: Record,
     ) -> Result<(), Failure> {
         let id = record.id().clone();
         // Dropped at any `await`, it tells that the step was undone.
-        let watch = StepWatch::begins(self.shared, self.component, &record);
+        let begins = |hears| StepWatch::begins(hears, (port, asked_at), &record);
+        let mut watch = self.hears.map(begins);
         // The step is dropped before its session, which rolls back then.
         let mut session = None;
         let written = {
@@ -336,16 +345,16 @@ impl Work<'_> {
                 let failed = Err(failed(error));
                 let closed = self.sessions.map(Sessions::indexes);
                 if closed.is_none_or(|indexes| indexes.log_is_closed().is_none()) {
-                    StepWatch::ends(watch, &failed, None);
+                    StepWatch::ends(&mut watch, None, &failed, None);
                 }
                 return failed.map(drop);
             }
         };
         let can = |world: &World| Ok(world.has(ticket));
         let take = move |world: &mut World, writes, session: &mut Option<Session>, _| {
-            world.finish(ticket, writes, session)
+            world.finish((ticket, port), writes, session)
         };
-        self.end_step((session, watch), (writes, true), failed, can, take)
+        self.end_step((session, &mut watch), (writes, true), failed, can, take)
             .await
     }
 
@@ -435,14 +444,14 @@ impl Work<'_> {
     /// With `gives` the component can give up its turn once before that
     /// ([`World::gives_a_turn`]).
     ///
-    /// `take` gets the time of the commit when a memory graph has a watcher, and returns whether
-    /// the writes were still wanted. A session that it leaves is rolled back.
+    /// In a memory graph `take` gets the time of the commit when somebody hears of the component.
+    /// It returns whether the writes were still wanted. A session that it leaves is rolled back.
     ///
     /// L2: in a logged graph the end of a step waits until the store is near enough. Nothing of
     /// the step has happened then, and the session stays open.
     async fn end_step(
         &self,
-        (mut session, watch): (Option<Session>, Option<StepWatch>),
+        (mut session, watch): (Option<Session>, &mut Option<StepWatch>),
         (writes, mut gives): (StepWrites, bool),
         failed: impl FnOnce(Error) -> Failure + Send + 'static,
         can: impl Fn(&World) -> Result<bool, Failure>,
@@ -472,9 +481,10 @@ impl Work<'_> {
                             break session;
                         }
                         let taken = take(&mut world, writes, &mut session, None);
+                        let at = world.looked_at;
                         drop(world);
                         drop(session);
-                        StepWatch::ends(watch, &taken, None);
+                        StepWatch::ends(watch, Some(at), &taken, None);
                         return taken.map(drop);
                     }
                     world.waits_for_the_store(at);
@@ -500,7 +510,8 @@ impl Work<'_> {
                 None => yield_now().await,
             }
         };
-        self.commits(session, watch, writes, failed, take).await
+        self.commits(session, watch.take(), writes, failed, take)
+            .await
     }
 
     /// The commit of a step in a memory graph, and then the graph takes the step.
@@ -511,7 +522,7 @@ impl Work<'_> {
     async fn commits(
         &self,
         session: Session,
-        watch: Option<StepWatch>,
+        mut watch: Option<StepWatch>,
         writes: StepWrites,
         failed: impl FnOnce(Error) -> Failure + Send + 'static,
         take: impl FnOnce(
@@ -524,8 +535,9 @@ impl Work<'_> {
             + 'static,
     ) -> Result<(), Failure> {
         let commit = Commit::new(self.shared.clone(), self.at);
+        let is_heard = self.hears.is_some();
         let piece = uncut(self.tasks(), async move {
-            let begun = commit.shared.watches().then(Instant::now);
+            let begun = is_heard.then(Instant::now);
             let (_turn, committed) = session.commit().await;
             let time = begun.map(|begun| begun.elapsed());
             let mut world = locked(&commit.shared)?;
@@ -535,8 +547,9 @@ impl Work<'_> {
             };
             let ended = commit.ends(&mut world).map_err(Failure::Runner);
             let taken = taken.and_then(|taken| ended.map(|()| taken));
+            let at = world.looked_at;
             drop(world);
-            StepWatch::ends(watch, &taken, time);
+            StepWatch::ends(&mut watch, Some(at), &taken, time);
             taken.map(drop)
         });
         piece
@@ -560,7 +573,7 @@ impl Work<'_> {
         let session = session.await.map_err(Failure::Index)?;
         let at = self.at;
         self.end_step(
-            (session, None),
+            (session, &mut None),
             (StepWrites::default(), false),
             Failure::Index,
             |_| Ok(true),

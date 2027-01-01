@@ -22,7 +22,7 @@ use drasi_graph_flow::{
     ComponentId as Place, Connection, FlowError, GraphError, Lifecycle, Object, Report,
 };
 
-use super::{flow, flow::Flow, named, Rest, World};
+use super::{flow, flow::Flow, named, EndsAt, Rest, World};
 use crate::{Input, Observed, RunnerError, Start};
 
 /// A connection that moves to the sender that is there again.
@@ -138,7 +138,12 @@ impl World {
         self.observe(|| Observed::Disconnected(old));
         self.flow.add_connection(new)?;
         self.observe(|| Observed::Connected(new, port.to_string()));
-        self.in_ports.remove(&old);
+        // It is the same IN port.
+        let of_the_old = self.in_ports.remove(&old);
+        let port = of_the_old.unwrap_or(EndsAt {
+            name: port,
+            number: 0,
+        });
         self.in_ports.insert(new, port);
         let mut others = self.in_ports.keys();
         let reads_on = others.any(|k| k.reader == at && k.from.component == old.from.component);

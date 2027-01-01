@@ -260,6 +260,8 @@ async fn l3_a_push_fails_when_the_store_fails() {
         let told = seen.of("orders");
         let count = |what: &str| told.iter().filter(|it| it.starts_with(what)).count() as u64;
         assert_eq!((count("pushed"), count("refused")), (taken, 2 - taken));
+        let mut refused = told.iter().filter(|it| it.starts_with("refused"));
+        assert!(refused.all(|it| it == "refused Store at Some(\"out\")"));
         has_ended(&mut graph, &["orders", "email"]).await;
         assert_eq!(graph.host.received("email"), Vec::<String>::new());
     }

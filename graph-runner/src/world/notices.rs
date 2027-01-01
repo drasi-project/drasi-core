@@ -21,7 +21,7 @@ use drasi_graph_flow::{
     PortId, Start as FlowStart, Switch,
 };
 
-use super::{flow, Node, Rest, With, World};
+use super::{flow, EndsAt, Node, Rest, With, World};
 use crate::{Observed, RunnerError, Start};
 
 /// The notices that a component has asked for and that have not been sent, by port
@@ -81,7 +81,8 @@ impl World {
             self.definition_changes();
             self.flow.add_connection(connection)?;
             self.observe(|| Observed::Connected(connection, name.clone()));
-            self.in_ports.insert(connection, name.as_str().into());
+            let (name, number) = (name.as_str().into(), port);
+            self.in_ports.insert(connection, EndsAt { name, number });
         }
         self.node_mut(at)?.notice_sender = Some(sender);
         self.report(sender, Lifecycle::AtRest)
@@ -212,9 +213,10 @@ impl World {
             return Err(FlowError::UnknownComponent(sender));
         };
         let before = self.on_the_line();
+        let port = outputs.first().map_or(0, |output| output.port);
         self.flow.create(sender, source_time, outputs)?;
         self.is_made(sender, before)?;
-        self.tells_notice(at, &place.0);
+        self.tells_notice(at, port);
         self.observe(|| Observed::Create {
             source: sender,
             source_time,

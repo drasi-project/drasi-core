@@ -37,10 +37,13 @@ use drasi_graph_flow::{
     Change, ComponentId as Place, Connection, FlowError, GraphError, Lifecycle, Object, Report,
 };
 
-use super::{commit, load, named, Asked, Owner, World};
+use super::{commit, load, named, Asked, EndsAt, Owner, World};
 use crate::{
-    index::Indexes, state::Store, transforms::Form, ComponentPlan, IndexStore, Input, ObjectNumber,
-    Observed, RunnerError, Start,
+    index::Indexes,
+    state::Store,
+    transforms::Form,
+    watch::{Hears, PortNames},
+    ComponentPlan, IndexStore, Input, ObjectNumber, Observed, RunnerError, Start,
 };
 
 /// A plan and inputs that were checked for a component, which has others until the exchange.
@@ -307,12 +310,24 @@ impl World {
 
     // ---- Exchange
 
+    /// The ports of the component after the exchange, for the watcher. None: the exchange is
+    /// refused.
+    pub(crate) fn ports_to_exchange(&self, staged: &Staged) -> Option<PortNames> {
+        let at = self.place(&staged.plan.id).ok()?;
+        let node = self.node(at).ok()?;
+        let can = self.has_room() && node.number == staged.number && node.work.is_none();
+        let given = staged.inputs.iter();
+        let given = given.map(|input| input.in_port.as_str().into());
+        can.then(|| PortNames::of(&staged.plan, given))
+    }
+
     /// The component has a new object, with this plan and these inputs. Nothing of a refused
-    /// call has happened.
+    /// call has happened. `hears` is the answer of the watcher about the new ports.
     pub(crate) fn exchanges(
         &mut self,
         staged: &Staged,
         role: Role,
+        hears: Option<Arc<Hears>>,
     ) -> Result<(ObjectNumber, Before), RunnerError> {
         self.takes_a_call()?;
         let plan = &staged.plan;
@@ -347,7 +362,7 @@ impl World {
             let gives_up = self.gives_up(*reader)?;
             again.push((*reader, gives_up.with_inputs(|k| stays(k, at, ports))));
         }
-        let number = self.takes_its_place_in_the_graph(at, staged, allowed, state)?;
+        let number = self.takes_its_place_in_the_graph(at, (staged, hears), allowed, state)?;
         staged.was_taken.store(true, SeqCst);
         for (reader, again) in again {
             self.begins_again(reader, again)?;
@@ -382,7 +397,7 @@ impl World {
     fn takes_its_place_in_the_graph(
         &mut self,
         at: Place,
-        staged: &Staged,
+        (staged, hears): (&Staged, Option<Arc<Hears>>),
         allowed: Allowed,
         state: Store,
     ) -> Result<ObjectNumber, RunnerError> {
@@ -449,6 +464,7 @@ impl World {
             node.loading.take(),
         );
         self.thrown_away.push(Box::new(old));
+        self.is_heard_by(at, hears);
         self.place_buffers();
         self.numbers_anew(at)?;
         let lifecycle = Lifecycle::AtRest;
@@ -483,6 +499,8 @@ impl World {
         let others = std::mem::take(&mut self.in_ports).into_iter();
         let others = others.filter(|(k, _)| k.reader != at);
         let others = others.filter_map(|(k, port)| Some((stays(k, at, ports)?, port)));
+        let inputs = inputs.into_iter();
+        let inputs = inputs.map(|(k, name)| (k, EndsAt { name, number: 0 }));
         self.in_ports = others.chain(inputs).collect();
         self.renames_who_lost(|k| stays(k, at, ports).filter(|k| k.reader != at));
         for node in self.nodes.iter_mut().flatten() {

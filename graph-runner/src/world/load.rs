@@ -124,6 +124,8 @@ pub(crate) struct Load {
 pub(crate) struct Part {
     pub(crate) connection: Connection,
     pub(crate) port: Arc<str>,
+    /// The number of the port, for who hears of the load.
+    pub(crate) number: usize,
     pub(crate) answer: oneshot::Receiver<Result<Given>>,
     /// The end of the sender's log in its records from before the call.
     log_end: Option<u64>,
@@ -186,9 +188,11 @@ impl World {
         for connection in inputs.into_iter().filter(|k| k.reader == at) {
             if let Some(answer) = self.ask_for(connection)? {
                 let sender = self.node(connection.from.component)?;
+                let number = self.in_ports.get(&connection);
                 parts.push(Part {
                     connection,
                     port: self.in_port(connection),
+                    number: number.map_or(0, |port| port.number),
                     answer,
                     log_end: sender
                         .logs
@@ -454,13 +458,13 @@ impl World {
     /// A step with starting data has succeeded. Its state is kept. A load sends
     /// nothing: the component has no place in its output yet, and a reader of it
     /// gets the result as its present state (A7). `part` and `commit` are for the watcher:
-    /// the IN port with the count of the changes, and the time of the commit. Returns whether
-    /// the load still goes on.
+    /// the number of the IN port with the count of the changes, and the time of the commit.
+    /// Returns whether the load still goes on.
     pub(crate) fn finish_starting_data(
         &mut self,
         (at, load): (Place, u64),
         writes: StepWrites,
-        part: (Arc<str>, u64),
+        part: (usize, usize),
         commit: Option<Duration>,
     ) -> Result<bool, Failure> {
         let runner = |error: FlowError| Failure::Runner(error.into());

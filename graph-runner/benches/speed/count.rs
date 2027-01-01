@@ -14,7 +14,7 @@ use std::{
 };
 
 use drasi_contracts::contract::GraphTime;
-use drasi_graph_runner::{GraphClock, Moment, Watcher};
+use drasi_graph_runner::{ComponentWatcher, GraphClock, Moment, Watched, Watcher};
 
 static COUNTS: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -72,30 +72,84 @@ fn clock() -> GraphTime {
     GraphTime::default() + now.unwrap_or_default()
 }
 
-/// A watcher that only counts: the least that one costs.
-#[derive(Default)]
-struct Counts {
-    records: AtomicU64,
-    changes: AtomicU64,
+/// A watcher that only counts, as one does that feeds metrics: the least that one costs.
+struct Counts;
+
+/// What happened to one component: a number for each port and each kind of change.
+struct CountsOfIt {
+    ins: Vec<In>,
+    outs: Vec<Out>,
+    steps: AtomicU64,
     nanoseconds: AtomicU64,
 }
 
+#[derive(Default)]
+struct In {
+    records: AtomicU64,
+    changes: AtomicU64,
+}
+
+#[derive(Default)]
+struct Out {
+    records: AtomicU64,
+    inserts: AtomicU64,
+    updates: AtomicU64,
+    deletes: AtomicU64,
+}
+
 impl Watcher for Counts {
-    fn sees(&self, moment: Moment) {
+    fn watches(&self, component: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        let (ins, outs) = (component.in_ports.iter(), component.out_ports.iter());
+        Some(Arc::new(CountsOfIt {
+            ins: ins.map(|_| In::default()).collect(),
+            outs: outs.map(|_| Out::default()).collect(),
+            steps: AtomicU64::new(0),
+            nanoseconds: AtomicU64::new(0),
+        }))
+    }
+}
+
+impl ComponentWatcher for CountsOfIt {
+    /// A record from `orders` to `email` is five adds and one time.
+    fn sees(&self, moment: Moment<'_>) {
         match moment {
-            Moment::Sent { changes, .. } => {
-                self.records.fetch_add(1, Relaxed);
-                self.changes.fetch_add(changes.all(), Relaxed);
+            Moment::Sent { port, changes } => {
+                let out = &self.outs[port];
+                out.records.fetch_add(1, Relaxed);
+                for (kind, count) in [
+                    (&out.inserts, changes.inserts),
+                    (&out.updates, changes.updates),
+                    (&out.deletes, changes.deletes),
+                ] {
+                    if count > 0 {
+                        kind.fetch_add(count, Relaxed);
+                    }
+                }
             }
-            Moment::Processed { changes, .. } => {
-                self.records.fetch_add(1, Relaxed);
-                self.changes.fetch_add(changes, Relaxed);
+            Moment::Processed {
+                port,
+                notice: false,
+                changes,
+                ..
+            } => {
+                let of = &self.ins[port];
+                of.records.fetch_add(1, Relaxed);
+                of.changes.fetch_add(changes, Relaxed);
             }
             Moment::StepEnded { took, .. } => {
+                self.steps.fetch_add(1, Relaxed);
                 self.nanoseconds.fetch_add(took.as_nanos() as u64, Relaxed);
             }
             _ => {}
         }
+    }
+
+    fn wants_takes(&self) -> bool {
+        false
+    }
+
+    fn wants_beginnings(&self) -> bool {
+        false
     }
 }
 
@@ -106,7 +160,7 @@ pub fn watches(watches: bool) {
 /// The watcher of a graph, or none.
 pub fn watcher() -> Option<Arc<dyn Watcher>> {
     let watches = WATCHES.load(Relaxed);
-    watches.then(|| Arc::<Counts>::default() as Arc<dyn Watcher>)
+    watches.then(|| Arc::new(Counts) as Arc<dyn Watcher>)
 }
 
 #[derive(Clone, Copy, Debug, Default)]

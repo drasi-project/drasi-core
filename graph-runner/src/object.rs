@@ -111,7 +111,7 @@ impl Prepared {
     /// of the new plan. It answers nothing else before the exchange (UF1). From then on it
     /// is as the one of [`Runner::graph_side`](crate::Runner::graph_side).
     pub fn graph_side(&self) -> Arc<dyn GraphSide> {
-        let side = Side::new(self.shared.clone(), &self.plan().id, self.place);
+        let side = Side::new(self.shared.clone(), self.place);
         Arc::new(side.of_a_plan(self.staged.clone()))
     }
 

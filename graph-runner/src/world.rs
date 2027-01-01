@@ -23,6 +23,7 @@ use std::{
     any::Any,
     collections::{BTreeMap, VecDeque},
     num::NonZeroUsize,
+    ops::Deref,
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -38,16 +39,22 @@ use drasi_contracts::{
 };
 use drasi_graph_flow::{
     Action, Command, ComponentDefinition, ComponentId as Place, Connection, Doing, Due, FlowError,
-    GraphError, Lifecycle, Object, Output, Phase, PortId, Reason, Report, Switch, Ticket,
+    GraphError, Lifecycle, NextRecord, Object, Output, Phase, PortId, Reason, Report, Switch,
+    Ticket,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc::UnboundedSender, watch};
 
 use crate::{
-    index::Indexes, rate::Rate, session::Session, state::Store, transforms::Form, BuiltObject,
-    ComponentFlow, ComponentPlan, ComponentPorts, EndedBy, Event, Failure, InPortNow, IndexStore,
-    Input, LostInput, ObjectNumber, Observed, OutPortNow, Returned, RunnerError, SettingsAnswer,
-    Start, StartedBy, StateRead, StateWrites, StoreCall,
+    index::Indexes,
+    rate::Rate,
+    session::Session,
+    state::Store,
+    transforms::Form,
+    watch::{Hears, Refused},
+    BuiltObject, ComponentFlow, ComponentPlan, ComponentPorts, EndedBy, Event, Failure, InPortNow,
+    IndexStore, Input, LostInput, ObjectNumber, Observed, OutPortNow, Returned, RunnerError,
+    SettingsAnswer, Start, StartedBy, StateRead, StateWrites, StoreCall,
 };
 
 pub(crate) use edges::Answer;
@@ -67,6 +74,23 @@ pub(crate) struct Stored {
     /// Where the record stands in the log of the outside system that its source
     /// reads, when the source said it (B4).
     pub(crate) log_position: Option<u64>,
+}
+
+/// The IN port at which a connection ends, by its name.
+#[derive(Clone)]
+struct EndsAt {
+    name: Arc<str>,
+    /// Its place in the list of IN ports, or of ports for notices, that the watcher was asked
+    /// about. Nobody looks at it when nobody hears of the component.
+    number: usize,
+}
+
+impl Deref for EndsAt {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.name
+    }
 }
 
 /// One component of the graph.
@@ -160,6 +184,8 @@ struct Node {
     waits_for_the_store: bool,
     /// Why the component waits to take its place, although it is Running and its switch is on.
     not_yet: Option<NotYet>,
+    /// Who hears what happens to its data. None: nobody, as for the sender of its notices.
+    hears: Option<Arc<Hears>>,
     /// Wakes the work of the component, which then looks at the flow again.
     turn: watch::Sender<()>,
 }
@@ -211,6 +237,7 @@ impl Node {
             settings: VecDeque::new(),
             waits_for_the_store: false,
             not_yet: None,
+            hears: None,
             turn: watch::Sender::new(()),
             ports: Arc::new(ports),
         }
@@ -230,8 +257,9 @@ pub(crate) enum Owner {
 pub(crate) enum Next {
     /// It gives these new settings to the object.
     Settings(Value),
-    /// It gives this record to the component.
-    Step(Ticket, Record),
+    /// It gives this record to the component. For who hears of the step: the number of the IN
+    /// port, and [`World::looked_at`].
+    Step((Ticket, usize), u64, Record),
     /// It loads its starting data.
     Load(Load),
     /// It empties the index, because the component has begun again. The number is
@@ -254,7 +282,7 @@ pub(crate) struct World {
     epochs: epochs::Epochs,
     places: BTreeMap<ComponentId, Place>,
     /// The IN port that each connection ends at.
-    in_ports: BTreeMap<Connection, Arc<str>>,
+    in_ports: BTreeMap<Connection, EndsAt>,
     /// The inputs of the definition that a logged graph did not begin with, because a component
     /// at an end had no plan.
     not_connected: Vec<Input>,
@@ -263,9 +291,13 @@ pub(crate) struct World {
     told: u64,
     observer: Option<UnboundedSender<Observed>>,
     /// What the watcher of the runner is told, when there is one.
-    watched: Option<watched::Watched>,
+    watching: Option<watched::Watching>,
     /// The last number that an object or a `run` got.
     last_number: u64,
+    /// How long the clock had counted at the last look at the flow, in nanoseconds. It was read
+    /// before the lock was taken. A step is timed from one look to another, so it reads no
+    /// clock itself.
+    pub(crate) looked_at: u64,
     /// The Graph Time up to which the flow has its ticks, in milliseconds.
     ticked: u64,
     /// The ticks that the flow has not taken: in a logged graph it counts none in the middle
@@ -307,8 +339,9 @@ impl World {
             events,
             told: 0,
             observer,
-            watched: None,
+            watching: None,
             last_number: 0,
+            looked_at: 0,
             ticked: 0,
             ticks_left: 0,
             broken: Vec::new(),
@@ -628,7 +661,8 @@ impl World {
     }
 
     fn in_port(&self, connection: Connection) -> Arc<str> {
-        self.in_ports.get(&connection).cloned().unwrap_or_default()
+        let port = self.in_ports.get(&connection);
+        port.map_or_else(Arc::default, |port| port.name.clone())
     }
 
     /// A push or a reduce of `sender` has happened. The flow follows the readers
@@ -737,9 +771,13 @@ impl World {
 
     // ---- The plumbing: what the controller says
 
-    pub(crate) fn add(&mut self, plan: ComponentPlan) -> Result<(), RunnerError> {
+    pub(crate) fn add(
+        &mut self,
+        plan: ComponentPlan,
+        hears: Option<Arc<Hears>>,
+    ) -> Result<(), RunnerError> {
         match self.takes_a_call() {
-            Ok(()) => self.adds(plan),
+            Ok(()) => self.adds(plan, hears),
             Err(error) => {
                 self.thrown_away.push(Box::new(plan));
                 Err(error)
@@ -747,8 +785,9 @@ impl World {
         }
     }
 
-    /// The same as a part of a call that was taken: it needs no room on the line.
-    fn adds(&mut self, plan: ComponentPlan) -> Result<(), RunnerError> {
+    /// The same as a part of a call that was taken: it needs no room on the line. `hears` is the
+    /// answer of the watcher, when it was asked about the ports of this plan.
+    fn adds(&mut self, plan: ComponentPlan, hears: Option<Arc<Hears>>) -> Result<(), RunnerError> {
         let form = match self.require_a_good_plan(&plan) {
             Ok(form) => form,
             Err(error) => {
@@ -766,6 +805,7 @@ impl World {
         node.index = self.index_for(&node.id, &node.ports, plan.index);
         let at = self.add_node(node, definition)?;
         self.places.insert(plan.id, at);
+        self.is_heard_by(at, hears);
         self.report(at, Lifecycle::AtRest)?;
         self.add_sender_of_notices(at, plan.switched_on)
     }
@@ -949,10 +989,16 @@ impl World {
         Ok(Connection { from, reader })
     }
 
-    pub(crate) fn connect(&mut self, input: &Input) -> Result<(), RunnerError> {
+    pub(crate) fn connect(
+        &mut self,
+        input: &Input,
+        hears: Option<Arc<Hears>>,
+    ) -> Result<(), RunnerError> {
         self.takes_a_call()?;
         self.require_known_ports(input)?;
-        self.connects(input)
+        self.connects(input)?;
+        self.is_heard_by(self.place(&input.reader)?, hears);
+        Ok(())
     }
 
     /// The same as a part of a call that was taken.
@@ -973,8 +1019,9 @@ impl World {
         let added = self.flow.add_connection(connection);
         added.map_err(|error| named(error, input))?;
         self.observe(|| Observed::Connected(connection, input.in_port.clone()));
-        self.in_ports
-            .insert(connection, input.in_port.as_str().into());
+        let name = input.in_port.as_str().into();
+        let number = self.number_of(reader, &input.in_port);
+        self.in_ports.insert(connection, EndsAt { name, number });
         let readers = &mut self.node_mut(connection.from.component)?.readers;
         if !readers.contains(&reader) {
             readers.push(reader);
@@ -1534,9 +1581,10 @@ impl World {
                     }
                     // B4: there is no step of the component for it, and no output.
                     let ticket = next.ticket;
-                    let told = self.processed(&next, None);
+                    let port = self.in_ports.get(&next.connection);
+                    let done = self.done(&next, port.map_or(0, |port| port.number));
                     self.flow.process(ticket, Vec::new())?;
-                    self.tells(told);
+                    self.tells_processed(done, None);
                     self.observe(|| Observed::Process {
                         connection: ticket.connection(),
                         number: ticket.number(),
@@ -1546,7 +1594,9 @@ impl World {
                 }
                 let stored = &next.record.payload;
                 let time = SourceTime::from_millis(next.record.source_time);
-                let port = self.in_port(next.connection);
+                let port = self.in_ports.get(&next.connection);
+                let number = port.map_or(0, |port| port.number);
+                let port = port.map_or_else(Arc::default, |port| port.name.clone());
                 let record =
                     graph_side::record(stored.id.clone(), port, stored.changes.clone(), time);
                 let record = self.with_schema(record, next.connection);
@@ -1557,7 +1607,8 @@ impl World {
                 };
                 // C4: the transforms of the IN port are a part of the step, so the work of the
                 // component runs them, with the state that they remember in.
-                return Ok(Next::Step(next.ticket, record));
+                let step = (next.ticket, number);
+                return Ok(Next::Step(step, self.looked_at, record));
             }
             if let Some(connection) = self.flow.next_to_take(at) {
                 let ticket = self.flow.take(connection)?;
@@ -1616,6 +1667,16 @@ impl World {
         }
     }
 
+    /// What the watcher hears of this record when the component has processed it.
+    fn done(&self, next: &NextRecord<'_, Stored>, port: usize) -> watched::Done {
+        watched::Done {
+            connection: next.connection,
+            port,
+            late: next.late,
+            changes: next.record.payload.changes.len(),
+        }
+    }
+
     /// The component still has the record of the ticket.
     pub(crate) fn has(&self, ticket: Ticket) -> bool {
         let next = self.flow.next_record(ticket.connection().reader);
@@ -1629,9 +1690,11 @@ impl World {
     /// L1: in a logged graph the flow takes the step first. Then its write gets the session, the
     /// state and the notices, and nothing takes them back. A session that stays in `session` is
     /// the caller's to roll back.
+    ///
+    /// `port` is the number that [`Next::Step`] gave with the ticket.
     pub(crate) fn finish(
         &mut self,
-        ticket: Ticket,
+        (ticket, port): (Ticket, usize),
         writes: StepWrites,
         session: &mut Option<Session>,
     ) -> Result<bool, Failure> {
@@ -1650,25 +1713,23 @@ impl World {
         let (outputs, records) = self
             .outputs(at, writes.records, source_time, Some(&cause), None)
             .map_err(|refusal| step_failed(refusal.into()))?;
-        let told = self.processed(&next, Some(&outputs));
+        let done = self.done(&next, port);
         // The component has this ticket, so the flow takes the step after this.
         let mut state = Some(writes.state);
         if self.line.is_none() {
             let written = self.writes(at, state.take().unwrap_or_default());
             written.map_err(runner)?.map_err(Failure::State)?;
         }
+        let told = self.tells_processed(done, Some(&outputs));
         let before = self.on_the_line();
-        self.flow.process(ticket, outputs).map_err(runner)?;
-        if let Some(state) = state {
-            let mut with = With::of(self.node(at).map_err(runner)?.id.clone());
-            with.session = session.take();
-            with.data.state = state.clone();
-            with.data.notices = writes.notices.clone();
-            self.goes_with(before, with).map_err(runner)?;
-            let written = self.writes(at, state).map_err(runner)?;
-            written.map_err(Failure::State)?;
+        let mut taken = self.flow.process(ticket, outputs).map_err(runner);
+        if let (Ok(()), Some(state)) = (&taken, state) {
+            taken = self.goes_with_a_step((at, before), state, &writes.notices, session);
         }
-        self.tells(told);
+        if let Err(failure) = taken {
+            self.untells(told);
+            return Err(failure);
+        }
         self.observe(|| Observed::Process {
             connection: ticket.connection(),
             number: ticket.number(),
@@ -1680,6 +1741,25 @@ impl World {
         self.may_have_caught_up(at, ticket.connection().from)
             .map_err(runner)?;
         self.sent(at).map_err(Failure::Runner).map(|()| true)
+    }
+
+    /// L1: the flow of a logged graph has just taken a step, and there were `before` writes on the
+    /// line before it. The write of the step gets the session, the state and the notices.
+    fn goes_with_a_step(
+        &mut self,
+        (at, before): (Place, usize),
+        state: StateWrites,
+        notices: &BTreeMap<(String, String), Option<GraphTime>>,
+        session: &mut Option<Session>,
+    ) -> Result<(), Failure> {
+        let runner = |error: FlowError| Failure::Runner(error.into());
+        let mut with = With::of(self.node(at).map_err(runner)?.id.clone());
+        with.session = session.take();
+        with.data.state = state.clone();
+        with.data.notices = notices.clone();
+        self.goes_with(before, with).map_err(runner)?;
+        let written = self.writes(at, state).map_err(runner)?;
+        written.map_err(Failure::State)
     }
 
     /// The records of one step, as the flow takes them and with their ids. A
@@ -1756,8 +1836,15 @@ impl World {
         owner: Owner,
         run: Option<u64>,
         writes: StepWrites,
-    ) -> Result<Option<Answer>, PushError> {
-        self.require_right_push(at, owner, run, &writes)?;
+    ) -> Result<Option<Answer>, Refused> {
+        if let Err(error) = self.require_right_push(at, owner, run, &writes) {
+            let only = match &writes.records[..] {
+                [(port, _)] => self.port(at, port).ok(),
+                _ => None,
+            };
+            let only = only.map(|port| self.out_port(port));
+            return Err(Refused::of_a_push(error, only));
+        }
         // C8: the time that the outside gave, else the time at which the graph got it.
         // The time of the first change is the one of the step.
         let pushed_at = SourceTime::from_millis(self.now().as_millis());
@@ -1767,7 +1854,6 @@ impl World {
         let position = writes.log_position;
         let (outputs, records) = self.outputs(at, writes.records, pushed_at, None, position)?;
         let ports: Vec<_> = outputs.iter().map(|output| output.port).collect();
-        let told = self.pushed(at, &outputs);
         // Nothing after this is refused: every guard of the flow holds.
         let mut state = Some(writes.state);
         if self.line.is_none() {
@@ -1775,15 +1861,28 @@ impl World {
             if let Err(error) = written.map_err(not_taken)? {
                 self.fails(at, Failure::State(error.clone()))
                     .map_err(not_taken)?;
-                return Err(PushError::Store(error));
+                let only = match ports[..] {
+                    [port] => Some(PortId {
+                        component: at,
+                        port,
+                    }),
+                    _ => None,
+                };
+                let only = only.map(|port| self.out_port(port));
+                return Err(Refused::of_a_push(PushError::Store(error), only));
             }
         }
+        let told = self.tells_a_push(at, &outputs);
         let before = self.on_the_line();
-        self.flow
-            .create(at, source_time, outputs)
-            .map_err(not_taken)?;
-        let answer = self.is_made(at, before).map_err(not_taken)?;
-        self.tells(told);
+        let made = self.flow.create(at, source_time, outputs);
+        let made = made.and_then(|()| self.is_made(at, before));
+        let answer = match made {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.untells(told);
+                return Err(not_taken(error).into());
+            }
+        };
         self.observe(|| Observed::Create {
             source: at,
             source_time,
@@ -1887,6 +1986,12 @@ impl World {
 
     pub(crate) fn ports(&self, at: Place) -> Option<Arc<Form>> {
         Some(self.node(at).ok()?.ports.clone())
+    }
+
+    /// The name of an OUT port.
+    fn out_port(&self, port: PortId) -> Arc<str> {
+        let node = self.node(port.component);
+        node.map_or_else(|_| Arc::default(), |node| node.ports.out_name(port.port))
     }
 
     fn buffer(&self, port: PortId) -> Option<&drasi_graph_flow::Buffer<Stored>> {

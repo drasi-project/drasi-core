@@ -25,8 +25,10 @@ use super::{
     Rest, World,
 };
 use crate::{
-    stored_form::StoredGraph, transforms::Form, ComponentPlan, Input, RunnerError, Start,
-    WithoutAPlan,
+    stored_form::StoredGraph,
+    transforms::Form,
+    watch::{Hears, PortNames},
+    ComponentPlan, Input, RunnerError, Start, WithoutAPlan,
 };
 
 /// What the plan of a place holder does.
@@ -46,6 +48,7 @@ pub(super) struct BeginsWith {
     inputs: Vec<(Connection, Input)>,
     /// The readers that had something, each with what it begins again with (B7).
     readers: Vec<(Place, Again)>,
+    hears: Option<Arc<Hears>>,
 }
 
 impl World {
@@ -93,7 +96,7 @@ impl World {
                 buffers: sizes.collect(),
                 ..ComponentPlan::new(it.id, it.name, it.role, ports)
             };
-            self.adds(plan)?;
+            self.adds(plan, None)?;
             let at = self.place(&id)?;
             let node = self.node_mut(at)?;
             (node.plan, node.start) = (None, it.start);
@@ -127,10 +130,36 @@ impl World {
 
     // ---- The plan comes
 
-    pub(crate) fn gets_its_plan(&mut self, plan: ComponentPlan) -> Result<(), RunnerError> {
+    /// The ports of a place holder that gets this plan, for the watcher. When it goes on, the
+    /// flow has its OUT ports in the order of the log. None: the plan is refused.
+    pub(crate) fn ports_to_get(&self, plan: &ComponentPlan) -> Option<PortNames> {
+        let at = self.place(&plan.id).ok()?;
+        let node = self.node(at).ok()?;
+        if !self.has_room() || !node.has_no_plan {
+            return None;
+        }
+        let now = self.ports_now(at)?;
+        let new = PortNames::of(plan, now.ins);
+        Some(match self.goes_on_as(at, plan).ok()? {
+            true => PortNames {
+                ins: new.ins,
+                component: now.component,
+                outs: now.outs,
+                notices: now.notices,
+            },
+            false => new,
+        })
+    }
+
+    /// `hears` is the answer of the watcher about the ports of the plan.
+    pub(crate) fn gets_its_plan(
+        &mut self,
+        plan: ComponentPlan,
+        hears: Option<Arc<Hears>>,
+    ) -> Result<(), RunnerError> {
         match self.may_get(&plan) {
-            Ok((at, Comes::GoesOn(form))) => self.goes_on_with(at, plan, form),
-            Ok((at, Comes::BeginsAgain(inputs))) => self.gives_all_up(at, plan, inputs),
+            Ok((at, Comes::GoesOn(form))) => self.goes_on_with(at, (plan, form), hears),
+            Ok((at, Comes::BeginsAgain(inputs))) => self.gives_all_up(at, plan, inputs, hears),
             Err(error) => {
                 // A plan can have code of the host.
                 self.thrown_away.push(Box::new(plan));
@@ -161,11 +190,16 @@ impl World {
         if let Some((_, port)) = its.find(|(_, port)| !declared(port)) {
             return Err(no_such_port(plan, port));
         }
-        let goes_on = node.role == plan.role && has_the_same_ports(&node.ports, &plan.ports);
-        Ok(match goes_on {
+        Ok(match self.goes_on_as(at, plan)? {
             true => (at, Comes::GoesOn(form)),
             false => (at, Comes::BeginsAgain(self.may_begin_again(at, plan)?)),
         })
+    }
+
+    /// The component can go on from its data: it has the ports that the log has.
+    fn goes_on_as(&self, at: Place, plan: &ComponentPlan) -> Result<bool, RunnerError> {
+        let node = self.node(at)?;
+        Ok(node.role == plan.role && has_the_same_ports(&node.ports, &plan.ports))
     }
 
     /// The flow has the way to start and the window of a component in its definition, and
@@ -233,8 +267,8 @@ impl World {
     fn goes_on_with(
         &mut self,
         at: Place,
-        plan: ComponentPlan,
-        form: Form,
+        (plan, form): (ComponentPlan, Form),
+        hears: Option<Arc<Hears>>,
     ) -> Result<(), RunnerError> {
         // The flow has the ports in the order of the log.
         let form = form.in_the_order_of(&self.node(at)?.ports);
@@ -246,6 +280,7 @@ impl World {
         (node.ports, node.start) = (Arc::new(form), plan.start.clone());
         (node.index, node.sizes) = (index, sizes);
         (node.plan, node.has_no_plan) = (Some(Box::new(plan)), false);
+        self.is_heard_by(at, hears);
         self.renamed(at, name)?;
         self.answers_for_ports_without_a_state(at)?;
         // LG5: the switch is as the plan says. One that has left the graph has none.
@@ -290,6 +325,7 @@ impl World {
         at: Place,
         plan: ComponentPlan,
         inputs: Vec<(Connection, Input)>,
+        hears: Option<Arc<Hears>>,
     ) -> Result<(), RunnerError> {
         let mut readers: Vec<(Place, Again)> = Vec::new();
         for (connection, _) in &inputs {
@@ -306,6 +342,7 @@ impl World {
             plan,
             inputs,
             readers,
+            hears,
         };
         self.follows(Rest::BeginsWith(Box::new(begins)))
     }
@@ -324,6 +361,7 @@ impl World {
             plan,
             inputs,
             readers,
+            hears,
         } = *begins;
         for (old, input) in &inputs {
             if old.from.component == at {
@@ -332,7 +370,7 @@ impl World {
             }
         }
         self.removes(at)?;
-        self.adds(plan)?;
+        self.adds(plan, hears)?;
         let mut now = Vec::new();
         for (old, input) in &inputs {
             self.connects(input)?;

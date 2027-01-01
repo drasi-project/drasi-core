@@ -46,19 +46,19 @@ fn a8_b4_a_load_that_was_given_up_writes_nothing_into_the_next_one() {
     let mut ports = Ports::default();
     ports.output("out");
     let orders = ComponentPlan::new(id("orders"), "orders", Role::Source, ports);
-    world.add(orders).expect("a source");
+    world.add(orders, None).expect("a source");
     let mut ports = Ports::default();
     ports.input("in");
     let mut email = ComponentPlan::new(id("email"), "email", Role::Reaction, ports);
     email.start = Start::FromInputs;
-    world.add(email).expect("a reaction");
+    world.add(email, None).expect("a reaction");
     let input = Input {
         reader: id("email"),
         in_port: "in".to_owned(),
         sender: id("orders"),
         out_port: "out".to_owned(),
     };
-    world.connect(&input).expect("a connection");
+    world.connect(&input, None).expect("a connection");
 
     let orders = runs(&mut world, "orders");
     let email = runs(&mut world, "email");
@@ -119,19 +119,17 @@ async fn b4_l2_a_reader_that_starts_gets_the_state_of_the_moment_of_its_place() 
     let mut ports = Ports::default();
     ports.output("out");
     world
-        .add(ComponentPlan::new(
-            id("orders"),
-            "orders",
-            Role::Source,
-            ports,
-        ))
+        .add(
+            ComponentPlan::new(id("orders"), "orders", Role::Source, ports),
+            None,
+        )
         .expect("a source");
     all_is_stored(&mut world);
     let mut ports = Ports::default();
     ports.input("in");
     let mut email = ComponentPlan::new(id("email"), "email", Role::Reaction, ports);
     email.start = Start::Empty;
-    world.add(email).expect("a reaction");
+    world.add(email, None).expect("a reaction");
     all_is_stored(&mut world);
     let input = Input {
         reader: id("email"),
@@ -139,7 +137,7 @@ async fn b4_l2_a_reader_that_starts_gets_the_state_of_the_moment_of_its_place() 
         sender: id("orders"),
         out_port: "out".to_owned(),
     };
-    world.connect(&input).expect("a connection");
+    world.connect(&input, None).expect("a connection");
     all_is_stored(&mut world);
     let orders = runs(&mut world, "orders");
     all_is_stored(&mut world);

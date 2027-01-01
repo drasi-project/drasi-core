@@ -18,7 +18,12 @@ use drasi_contracts::contract::graph_side::ReadOutPort;
 use drasi_graph_flow::{ComponentDefinition, ComponentId as Place, Connection, Lifecycle};
 
 use super::{Rest, World};
-use crate::{state::Store, transforms::Form, ComponentPlan, Input, RunnerError, Start};
+use crate::{
+    state::Store,
+    transforms::Form,
+    watch::{Hears, PortNames},
+    ComponentPlan, Input, RunnerError, Start,
+};
 
 /// Another plan for a component that holds nothing.
 pub(super) struct Replan {
@@ -26,12 +31,34 @@ pub(super) struct Replan {
     plan: ComponentPlan,
     /// Its connections, which are the same after it.
     inputs: Vec<Input>,
+    hears: Option<Arc<Hears>>,
 }
 
 impl World {
-    pub(crate) fn replan(&mut self, mut plan: ComponentPlan) -> Result<(), RunnerError> {
+    /// The ports of the component with this plan, for the watcher: those that it has. None: the
+    /// plan is refused.
+    pub(crate) fn ports_to_replan(&self, plan: &ComponentPlan) -> Option<PortNames> {
+        let at = self.place(&plan.id).ok()?;
+        let node = self.node(at).ok()?;
+        let can = self.has_room() && !node.has_no_plan && !node.has_run;
+        match can && **node.ports == plan.ports {
+            true => self.ports_now(at),
+            false => None,
+        }
+    }
+
+    /// `hears` is the answer of the watcher about the ports of the plan.
+    pub(crate) fn replan(
+        &mut self,
+        mut plan: ComponentPlan,
+        hears: Option<Arc<Hears>>,
+    ) -> Result<(), RunnerError> {
         let (at, inputs) = match self.prepares_for(&mut plan) {
-            Ok((at, None)) => return self.takes(at, plan),
+            Ok((at, None)) => {
+                self.takes(at, plan)?;
+                self.is_heard_by(at, hears);
+                return Ok(());
+            }
             Ok((at, Some(inputs))) => (at, inputs),
             Err(error) => {
                 // Its stores are code of the host.
@@ -45,7 +72,13 @@ impl World {
             // The log gets the erasure of all that it has of the component.
             self.moves(at, Lifecycle::NotInGraph, false)?;
         }
-        self.follows(Rest::Replan(Box::new(Replan { at, plan, inputs })))
+        let replan = Replan {
+            at,
+            plan,
+            inputs,
+            hears,
+        };
+        self.follows(Rest::Replan(Box::new(replan)))
     }
 
     /// The component holds nothing, and comes back with its other plan.
@@ -54,9 +87,14 @@ impl World {
             self.leaves_for_later(Rest::Replan(replan));
             return Ok(());
         }
-        let Replan { at, plan, inputs } = *replan;
+        let Replan {
+            at,
+            plan,
+            inputs,
+            hears,
+        } = *replan;
         self.removes(at)?;
-        self.adds(plan)?;
+        self.adds(plan, hears)?;
         for input in &inputs {
             self.connects(input)?;
         }

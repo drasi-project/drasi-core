@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use drasi_contracts::contract::{
     graph_side::{GraphSide, ReadOutPort, ReadPorts, StepWrites},
-    Changes, ComponentId, Error, GraphTime, IndexHandle, OutPortSpec, Ports, PushError, Reader,
-    Result,
+    Changes, Error, GraphTime, IndexHandle, OutPortSpec, Ports, PushError, Reader, Result,
 };
 use drasi_graph_flow::ComponentId as Place;
 use futures_util::{
@@ -18,7 +17,7 @@ use tokio::task::{coop::consume_budget, yield_now};
 use crate::{
     shared::Shared,
     transforms::{is_of_the_graph, Form, NOT_FOR_A_COMPONENT},
-    watch::{only_port, Refusal, Refused},
+    watch::{Hears, Refusal, Refused},
     world::{Answer, Owner, Staged, World},
     RunnerError, StateRead,
 };
@@ -49,18 +48,15 @@ pub(crate) struct Side {
     /// The plan that it was made for, when the component had another one then (UF1). It is
     /// good from the exchange on.
     staged: Option<Arc<Staged>>,
-    /// Whose refused pushes the watcher hears of. None without a watcher.
-    watched: Option<Arc<ComponentId>>,
+    /// Who hears of its refused pushes. An object is built with a side that no push of the
+    /// component comes through, and it has none.
+    hears: Option<Arc<Hears>>,
 }
 
 impl Side {
-    pub(crate) fn new(
-        shared: Arc<Shared>,
-        component: &ComponentId,
-        (at, owner): (Place, Owner),
-    ) -> Self {
+    pub(crate) fn new(shared: Arc<Shared>, (at, owner): (Place, Owner)) -> Self {
         Self {
-            watched: shared.watches().then(|| Arc::new(component.clone())),
+            hears: None,
             shared,
             at,
             owner,
@@ -70,6 +66,11 @@ impl Side {
             for_the_graph: false,
             staged: None,
         }
+    }
+
+    /// The side for a work of which this one hears.
+    pub(crate) fn heard_by(self, hears: Option<Arc<Hears>>) -> Self {
+        Self { hears, ..self }
     }
 
     /// The side for an object of a plan that the component does not have yet.
@@ -140,14 +141,23 @@ impl Side {
     }
 
     /// The one place that knows of each refusal of a push, wherever it was found. The lock is
-    /// open here. `only` is the port of the push, when it has one record.
+    /// open here.
     #[cold]
-    fn refused(&self, refused: Refused, only: Option<Arc<str>>) -> PushError {
-        if let Some(component) = &self.watched {
-            self.shared
-                .tells(refused.told(ComponentId::clone(component), only));
+    fn refused(&self, refused: Refused) -> PushError {
+        if let Some(hears) = &self.hears {
+            hears.tell(refused.told());
         }
         refused.error
+    }
+
+    /// The refusal of a push that the store of the graph is the cause of.
+    #[cold]
+    fn refused_by_the_store(&self, error: RunnerError, writes: &StepWrites) -> Refused {
+        let only = match (&writes.records[..], &self.hears) {
+            ([(port, _)], Some(hears)) => hears.out_port(port),
+            _ => None,
+        };
+        Refused::of_a_push(PushError::Store(Error::permanent(error)), only)
     }
 
     /// The first half of a push of a source. Nobody has looked at it yet: a step checks each
@@ -178,24 +188,24 @@ impl Side {
     /// logged graph is near enough (L2). What the graph has taken there gets its answer from the
     /// store.
     #[inline]
-    fn gives(&self, writes: StepWrites) -> Result<Result<Option<Answer>, PushError>, StepWrites> {
+    fn gives(&self, writes: StepWrites) -> Result<Result<Option<Answer>, Refused>, StepWrites> {
         let (at, owner, run) = (self.at, self.owner, self.run);
         let can = |world: &World| world.can_push(at, owner, run, &writes);
         match self.shared.world_if(can) {
             Ok(Some(mut world)) => Ok(world.push(at, owner, run, writes)),
             Ok(None) => Err(writes),
-            Err(error) => Ok(Err(PushError::Store(Error::permanent(error)))),
+            Err(error) => Ok(Err(self.refused_by_the_store(error, &writes))),
         }
     }
 
     /// The same after the wait. Nothing of the push has happened before it.
-    async fn gives_later(self, writes: StepWrites) -> Result<Option<Answer>, PushError> {
+    async fn gives_later(self, writes: StepWrites) -> Result<Option<Answer>, Refused> {
         let _goes_on = self.shared.push_goes_on();
         let (at, owner, run) = (self.at, self.owner, self.run);
-        let failed = |error| PushError::Store(Error::permanent(error));
         let can = |world: &World| world.can_push(at, owner, run, &writes);
         let world = self.shared.world_when(Some(at), can).await;
-        world.map_err(failed)?.push(at, owner, run, writes)
+        let world = world.map_err(|error| self.refused_by_the_store(error, &writes));
+        world?.push(at, owner, run, writes)
     }
 
     /// L3: the graph has the push, and only the store says how it ends: also when the component
@@ -225,9 +235,14 @@ fn out_port<'a>(ports: &'a Ports, port: &str) -> Result<&'a OutPortSpec, PushErr
 pub(crate) fn checked(ports: &Form, port: &str, changes: Changes) -> Result<Changes, Refused> {
     let declared = out_port(ports, port)?;
     let changes = ports.sent(port, changes);
-    let changes = changes.map_err(|error| Refused::at(port, Refusal::Transform, error))?;
+    let refused = |reason, error| {
+        let mut declared = ports.out_ports().iter();
+        let number = declared.position(|declared| declared.name() == port);
+        Refused::at(number.map(|number| ports.out_name(number)), reason, error)
+    };
+    let changes = changes.map_err(|error| refused(Refusal::Transform, error))?;
     let fits = declared.check(&changes);
-    fits.map_err(|error| Refused::at(port, Refusal::Schema, error))?;
+    fits.map_err(|error| refused(Refusal::Schema, error))?;
     Ok(changes)
 }
 
@@ -258,11 +273,9 @@ impl GraphSide for Side {
         let side = self.clone();
         Box::pin(async move {
             consume_budget().await;
-            let only = side.watched.as_ref();
-            let only = only.and_then(|_| only_port(&writes.records));
             let gives = match side.checks(&mut writes) {
                 Ok(gives) => gives,
-                Err(refused) => return Err(side.refused(refused, only)),
+                Err(refused) => return Err(side.refused(refused)),
             };
             let goes_on = if gives {
                 let goes_on = side.shared.push_goes_on();
@@ -280,7 +293,7 @@ impl GraphSide for Side {
             match given {
                 Ok(None) => Ok(()),
                 Ok(Some(answer)) => Box::pin(side.waits_for(answer)).await,
-                Err(error) => Err(side.refused(error.into(), only)),
+                Err(refused) => Err(side.refused(refused)),
             }
         })
     }
@@ -288,7 +301,7 @@ impl GraphSide for Side {
     fn check(&self, port: &str, changes: Changes) -> Result<Changes, PushError> {
         let ports = self.ports().map_err(Refused::from);
         let checked = ports.and_then(|ports| checked(&ports, port, changes));
-        checked.map_err(|refused| self.refused(refused, None))
+        checked.map_err(|refused| self.refused(refused))
     }
 
     fn has_notice_port(&self, port: &str) -> bool {

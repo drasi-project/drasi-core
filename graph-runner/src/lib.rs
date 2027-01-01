@@ -320,9 +320,10 @@
 //!
 //! # What happens to the data
 //!
-//! [`Options::watcher`] hears of each push, record, step, load and lost place, with counts and
-//! times ([`Moment`]). It is for metrics and traces. No call depends on it, and without it
-//! the runner collects nothing.
+//! [`Options::watcher`] is asked about each component, and its answer hears of each push, record,
+//! step, load and lost place there, with counts and times ([`Moment`]). It is for metrics and
+//! traces. A moment costs no allocation and no lookup of a name. No call depends on it, and
+//! without it the runner collects nothing.
 //!
 //! # Starting data, and the time of the join
 //!
@@ -562,4 +563,7 @@ pub use runner::{
 };
 pub use state::{MemoryState, StateRead, StateStore, StateWrites};
 pub use transforms::{refusal_of_rows, refusal_of_transform, PortSide, TRANSFORMS};
-pub use watch::{ChangeCounts, LoadOutcome, Moment, ReaderOf, Refusal, StepOutcome, Watcher};
+pub use watch::{
+    ChangeCounts, ComponentWatcher, GraphMoment, LoadOutcome, Moment, ReaderOf, Refusal,
+    StepOutcome, Watched, Watcher,
+};

@@ -14,8 +14,8 @@ use drasi_core_types::{
     models::ElementReference,
 };
 use drasi_graph_runner::{
-    ComponentPlan, EndedBy, Failure, MemoryState, Moment, Options, RunnerError, Start, StepOutcome,
-    StoreCall, Watcher,
+    ComponentPlan, ComponentWatcher, EndedBy, Failure, MemoryState, Moment, Options, RunnerError,
+    Start, StepOutcome, StoreCall, Watched, Watcher,
 };
 use drasi_scripted_components::ScriptedReaction;
 use ordered_float::OrderedFloat;
@@ -781,15 +781,31 @@ async fn l4_a_crash_after_a_write_at_zero_leaves_all_of_the_step() {
 
 // ---- The watcher
 
+/// The outcome of a step, and the time of its commit.
+type End = (StepOutcome, Option<Duration>);
+
 /// Keeps the ends of the steps, with the time of a commit, and gives everything on.
 #[derive(Default)]
 struct Ends {
     seen: Seen,
-    ends: std::sync::Mutex<Vec<(StepOutcome, Option<Duration>)>>,
+    ends: Arc<std::sync::Mutex<Vec<End>>>,
+}
+
+/// The same for one component.
+struct EndsOfIt {
+    seen: Arc<dyn ComponentWatcher>,
+    ends: Arc<std::sync::Mutex<Vec<End>>>,
 }
 
 impl Watcher for Ends {
-    fn sees(&self, moment: Moment) {
+    fn watches(&self, component: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        let (seen, ends) = (self.seen.watches(component)?, self.ends.clone());
+        Some(Arc::new(EndsOfIt { seen, ends }))
+    }
+}
+
+impl ComponentWatcher for EndsOfIt {
+    fn sees(&self, moment: Moment<'_>) {
         if let Moment::StepEnded {
             outcome, commit, ..
         } = &moment

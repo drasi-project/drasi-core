@@ -27,6 +27,7 @@ use crate::{
     session::Piece,
     shared::{Clock, Locked, Shared},
     side::Side,
+    watch::{Hears, PortNames},
     work::work,
     world::World,
     BuiltObject, ComponentPlan, Event, Exchanged, GivesBack, Input, LineNow, LogOptions, NotBuilt,
@@ -78,8 +79,8 @@ pub struct Options {
     /// for the first, on the thread of the caller; it is called for the others inside the
     /// scope that it gave the first. Without it, the work runs as it is.
     pub task_scope: Option<TaskScope>,
-    /// Hears what happens to the data, to count it and to time it: see [`Watcher`]. Without
-    /// it nothing is collected, and the runner reads no clock for it.
+    /// Says who hears what happens to the data of each component, to count it and to time it:
+    /// see [`Watcher`]. Without it nothing is collected, and the runner reads no clock for it.
     pub watcher: Option<Arc<dyn Watcher>>,
 }
 
@@ -295,6 +296,35 @@ impl Runner {
         }
     }
 
+    /// Makes a call that can give a component other ports. A watcher of the graph is asked first
+    /// who hears of the component. It is code of the host, so no lock is held then. `ports` are
+    /// those that the component will have. None: they stay as they are, or the call is refused,
+    /// which it says itself.
+    fn with_its_watcher<G, T>(
+        &self,
+        given: G,
+        ports: impl Fn(&World, &G) -> Option<PortNames>,
+        call: impl FnOnce(&mut World, G, Option<Arc<Hears>>) -> Result<T, RunnerError>,
+    ) -> Result<T, RunnerError> {
+        let mut asked: Option<Arc<Hears>> = None;
+        loop {
+            let mut world = self.world()?;
+            let ports = match self.shared.watches() {
+                true => ports(&world, &given),
+                false => None,
+            };
+            if ports.as_ref() == asked.as_ref().map(|asked| &asked.ports) {
+                // The last of it is never dropped under the lock.
+                let done = call(&mut world, given, asked.clone());
+                drop(world);
+                return done;
+            }
+            // Nobody was asked yet, or another call has changed the graph since.
+            drop(world);
+            asked = ports.and_then(|ports| self.shared.asks(ports));
+        }
+    }
+
     // ---- The store of a logged graph
 
     /// Makes a call, and makes it again for as long as it has to wait for the store of a logged
@@ -357,7 +387,7 @@ impl Runner {
     /// Refuses a component that is there, a size for a port that is not there, and a plan
     /// without the index store or the archive that the ports need (K4).
     pub fn add(&self, plan: ComponentPlan) -> Result<(), RunnerError> {
-        self.world()?.add(plan)
+        self.with_its_watcher(plan, World::ports_to_add, World::add)
     }
 
     /// The plan of a place holder of a logged graph ([`WholeGraph::without_a_plan`]) has come.
@@ -383,7 +413,7 @@ impl Runner {
     /// ([`RunnerError::NoSuchPort`]); and, when the component begins again, a reader that has run
     /// and is not at rest ([`RunnerError::ReaderHasRun`]).
     pub fn gets_its_plan(&self, plan: ComponentPlan) -> Result<(), RunnerError> {
-        self.world()?.gets_its_plan(plan)
+        self.with_its_watcher(plan, World::ports_to_get, World::gets_its_plan)
     }
 
     /// The inputs of the definition that are not connected, because a component at an end had no
@@ -409,7 +439,8 @@ impl Runner {
     /// second connection from one OUT port to one reader, a cycle (K6), and a place holder as
     /// the reader, or as the sender with a port that the log lacks ([`RunnerError::HasNoPlan`]).
     pub fn connect(&self, input: &Input) -> Result<(), RunnerError> {
-        self.world()?.connect(input)
+        let ports = |world: &World, input: &&Input| world.ports_to_connect(input);
+        self.with_its_watcher(input, ports, World::connect)
     }
 
     /// Takes away a connection of a reader that holds nothing, as [`Self::connect`] makes one.
@@ -481,7 +512,7 @@ impl Runner {
     /// Refuses a component that has run, that has left the graph or that has an object or a
     /// reader as said above; another role; other ports; and what [`Self::add`] refuses in a plan.
     pub fn replan(&self, plan: ComponentPlan) -> Result<(), RunnerError> {
-        self.world()?.replan(plan)
+        self.with_its_watcher(plan, World::ports_to_replan, World::replan)
     }
 
     /// The component has another name, in every message and answer from now on. This is
@@ -518,7 +549,7 @@ impl Runner {
     /// Refuses a component that is not there.
     pub fn graph_side(&self, id: &ComponentId) -> Result<Arc<dyn GraphSide>, RunnerError> {
         let (at, owner) = self.at(id, |world, at| Ok((at, world.owner(at)?)))?;
-        Ok(Arc::new(Side::new(self.shared.clone(), id, (at, owner))))
+        Ok(Arc::new(Side::new(self.shared.clone(), (at, owner))))
     }
 
     /// The component has a new object. The controller gets it back tied to its number:
@@ -620,9 +651,11 @@ impl Runner {
     ) -> Result<Exchanged, NotBuilt> {
         let component = prepared.plan().id.clone();
         let exchanged = match Arc::ptr_eq(&self.shared, &prepared.shared) {
-            true => self
-                .world()
-                .and_then(|mut world| world.exchanges(&prepared.staged, object.role())),
+            true => self.with_its_watcher(
+                &*prepared.staged,
+                |world, staged| world.ports_to_exchange(staged),
+                |world, staged, hears| world.exchanges(staged, object.role(), hears),
+            ),
             false => Err(RunnerError::UnknownComponent(component.clone())),
         };
         match exchanged {

@@ -10,7 +10,7 @@ use std::{
         atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst},
         Arc, Mutex, MutexGuard, TryLockError,
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use drasi_contracts::{
@@ -25,7 +25,7 @@ use tokio::{
 
 use crate::{
     session::Pieces,
-    watch::{tell, Moment, Watcher},
+    watch::{tells_all, Hears, PortNames, Told, Watcher},
     world::World,
     GraphClock, RunnerError, TaskScope,
 };
@@ -68,8 +68,8 @@ impl Shared {
         task_scope: Option<TaskScope>,
         watcher: Option<Arc<dyn Watcher>>,
     ) -> Self {
-        if watcher.is_some() {
-            world.is_watched();
+        if let Some(watcher) = &watcher {
+            world.is_watched(|ports| Hears::asks(&**watcher, ports, clock.started));
         }
         Self {
             world: Mutex::new(world),
@@ -89,22 +89,22 @@ impl Shared {
         self.watcher.is_some()
     }
 
-    /// Tells the watcher something that the flow has no part in. The caller does not hold the
-    /// lock.
-    pub(crate) fn tells(&self, moment: Moment) {
-        if let Some(watcher) = &self.watcher {
-            tell(&**watcher, moment);
-        }
+    /// Asks the watcher who hears of a component with these ports. None without a watcher. The
+    /// caller does not hold the lock.
+    pub(crate) fn asks(&self, ports: PortNames) -> Option<Arc<Hears>> {
+        let watcher = self.watcher.as_ref()?;
+        Some(Hears::asks(&**watcher, ports, self.clock.started))
     }
 
     /// The flow as it is now: every join that waits has counted the time up to
     /// this moment (C5), so nobody sees or changes a flow whose clock is behind.
     pub(crate) fn world(&self) -> Result<Locked<'_>, Poisoned> {
         // The clock can be code of the host, so it is read before.
-        let now = self.now();
+        let (now, counted) = self.clock.read();
         let mut world = self.locked(self.lock()?);
         // Only the time has moved.
         world.world.tick_to(now.as_millis());
+        world.world.looked_at = counted;
         Ok(world)
     }
 
@@ -301,7 +301,7 @@ pub(crate) struct Locked<'a> {
 
 struct Unlocked<'a> {
     shared: &'a Shared,
-    moments: Vec<Moment>,
+    moments: Vec<Told>,
     thrown_away: Vec<Box<dyn Any + Send>>,
     /// Whoever had the lock could change the flow.
     has_moved: bool,
@@ -327,18 +327,18 @@ impl Drop for Locked<'_> {
     fn drop(&mut self) {
         self.unlocked.thrown_away = self.world.thrown_away();
         self.unlocked.wakes_the_line = self.world.wakes_the_line();
-        if self.unlocked.shared.watches() {
-            self.unlocked.moments = self.world.moments();
+        if let Some(moments) = self.world.moments() {
+            self.unlocked.moments = moments;
         }
     }
 }
 
 impl Unlocked<'_> {
     /// Most locks have nothing to tell, and a graph without a watcher never has.
-    #[cold]
+    #[inline(never)]
     fn tells(&mut self) {
-        for moment in std::mem::take(&mut self.moments) {
-            self.shared.tells(moment);
+        if let Some(watcher) = &self.shared.watcher {
+            tells_all(std::mem::take(&mut self.moments), &**watcher);
         }
     }
 }
@@ -397,11 +397,11 @@ enum Outside {
 const SYSTEM_IS_GOOD_FOR: u64 = 1_000_000;
 
 impl Outside {
-    fn read(&self, counted: Duration) -> Option<GraphTime> {
+    /// `counted` is how long the clock has counted, in nanoseconds.
+    fn read(&self, counted: u64) -> Option<GraphTime> {
         match self {
             Self::Nothing => None,
             Self::System(last) => {
-                let counted = u64::try_from(counted.as_nanos()).unwrap_or(u64::MAX);
                 // A count that stands still says nothing of the time that has passed.
                 let since = counted.wrapping_sub(last.load(SeqCst));
                 if (1..SYSTEM_IS_GOOD_FOR).contains(&since) {
@@ -442,19 +442,26 @@ impl Clock {
     }
 
     pub(crate) fn now(&self) -> GraphTime {
+        self.read().0
+    }
+
+    /// The Graph Time, and how long this clock has counted, in nanoseconds.
+    fn read(&self) -> (GraphTime, u64) {
         let elapsed = self.started.elapsed();
+        let nanoseconds = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         let counted = match &self.outside {
             Outside::Host(_) => self.at,
             Outside::Nothing | Outside::System(_) => self.at + elapsed,
         };
         let mut ahead = self.ahead.load(SeqCst);
-        if let Some(outside) = self.outside.read(elapsed) {
+        if let Some(outside) = self.outside.read(nanoseconds) {
             let is_ahead = outside.as_millis().saturating_sub(counted.as_millis());
             if is_ahead > ahead {
                 ahead = self.ahead.fetch_max(is_ahead, SeqCst).max(is_ahead);
             }
         }
-        GraphTime::from_millis(counted.as_millis().saturating_add(ahead))
+        let now = GraphTime::from_millis(counted.as_millis().saturating_add(ahead));
+        (now, nanoseconds)
     }
 }
 

@@ -64,7 +64,7 @@ fn at_begin() -> Options {
 
 impl Logged {
     /// The process ends, wherever it is. Nothing of it reaches the store any more.
-    async fn ends(&mut self) {
+    pub async fn ends(&mut self) {
         self.disk.restart();
         self.host.runner.close().await;
     }
@@ -75,7 +75,7 @@ impl Logged {
         begun.expect("the graph begins");
     }
 
-    async fn tries_next(
+    pub async fn tries_next(
         &mut self,
         steps_behind: usize,
         options: Options,
@@ -121,7 +121,7 @@ impl Logged {
         quiet().await;
     }
 
-    async fn all_go_on(&mut self, names: &[&str]) {
+    pub async fn all_go_on(&mut self, names: &[&str]) {
         for name in names {
             self.goes_on(name).await;
         }
@@ -853,7 +853,7 @@ async fn lg6_a_kept_error_outlives_a_new_object() {
 // ---- G6, S8: the plan has changed
 
 /// The plan of `big-orders` with these OUT ports.
-fn with_outputs(graph: &mut Logged, outputs: &[&str]) {
+pub fn with_outputs(graph: &mut Logged, outputs: &[&str]) {
     let settings = json!({ "outputs": outputs });
     let empty = |plan: &mut ComponentPlan| plan.start = Start::Empty;
     let plan = Host::plan::<ScriptedModel>("big-orders", 100, &settings, empty);
@@ -1473,7 +1473,7 @@ impl Logged {
     }
 
     /// The plan that the host has now for the component is there.
-    async fn plan_comes(&mut self, name: &str) -> Result<(), RunnerError> {
+    pub async fn plan_comes(&mut self, name: &str) -> Result<(), RunnerError> {
         self.is_stored().await;
         let plan = self.host.plan_of(name).clone();
         let done = self.host.runner.gets_its_plan(plan);

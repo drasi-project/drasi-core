@@ -50,7 +50,7 @@ impl World {
         // A plan can name one of them as its bootstrap provider.
         world.adds_place_holders(graph.without_a_plan, &graph.inputs, stored)?;
         for plan in graph.components {
-            world.adds(plan)?;
+            world.adds(plan, None)?;
         }
         for input in graph.inputs {
             let ends = [&input.reader, &input.sender];

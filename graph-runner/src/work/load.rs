@@ -230,7 +230,7 @@ impl Work<'_> {
         changes: Vec<Change>,
         of_the_load: Option<&mut Option<Session>>,
     ) -> Result<(), Failure> {
-        let told = (part.port.clone(), changes.len() as u64);
+        let told = (part.number, changes.len());
         let record = self.ask(|world| world.record_of_starting_data(part, (load, n), changes));
         let record = record.map_err(Failure::Runner)?;
         let id = record.id().clone();
@@ -250,7 +250,7 @@ impl Work<'_> {
         };
         let runner = |error: FlowError| Failure::Runner(error.into());
         self.end_step(
-            (session, None),
+            (session, &mut None),
             (writes, false),
             failed,
             move |world| world.loads(at, load).map_err(runner),

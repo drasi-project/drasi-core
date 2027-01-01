@@ -47,7 +47,7 @@ use crate::{
     index::Indexes,
     session::{Erasure, Session},
     stored_form::{ComponentData, FlowWrite, Member, Names},
-    LineNow, Moment, Observed, RunnerError,
+    LineNow, Observed, RunnerError,
 };
 
 /// A part of a call that was taken. The line had no room for it.
@@ -388,8 +388,9 @@ impl World {
         let stored = stored.map_err(RunnerError::from);
         if stored.is_ok() {
             self.observe(|| Observed::Stored(number));
-            let not_stored = self.on_the_line();
-            self.tells(took.map(|took| Moment::Stored { not_stored, took }));
+            if let Some(took) = took {
+                self.tells_stored(self.on_the_line(), took);
+            }
         }
         let made = stored.and_then(|()| self.accepts(number));
         let gone_on = made.and_then(|made| {

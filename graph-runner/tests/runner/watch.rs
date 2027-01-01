@@ -12,7 +12,8 @@ use std::{
 
 use drasi_contracts::{contract::prelude::*, definition::TransformEntry, sync::MutexExt};
 use drasi_graph_runner::{
-    Command, Failure, Moment, Options, ReaderOf, Runner, Start, StepOutcome, Watcher,
+    ChangeCounts, Command, ComponentPlan, ComponentWatcher, Failure, GraphMoment, Input, Moment,
+    Options, ReaderOf, Runner, RunnerError, Start, StepOutcome, Watched, Watcher,
 };
 use drasi_scripted_components::{
     Hook, ScriptedBootstrapProvider, ScriptedModel, ScriptedReaction, ScriptedSource,
@@ -21,9 +22,11 @@ use serde_json::json;
 use tokio::time::sleep;
 
 use crate::{
+    begins_from_store::with_outputs,
     fit::{typed, wrong, Typed},
     host::{id, order, orders, quiet, Host, BEGIN},
     index::{index_store, Counted, Store},
+    logged::Logged,
     store::{Fragile, WRITE},
 };
 
@@ -42,119 +45,243 @@ fn name(component: &ComponentId) -> &'static str {
     names.find(|name| id(name) == *component).expect("a name")
 }
 
-/// Keeps every moment.
+/// Keeps every moment, with the id of its component and the names of its ports: those that the
+/// runner gave when it asked about the component.
 #[derive(Default)]
-pub struct Seen(Mutex<Vec<Moment>>);
+pub struct Seen {
+    heard: Arc<Mutex<Vec<Heard>>>,
+    /// What it was asked about, in short.
+    asked: Mutex<Vec<(ComponentId, String)>>,
+}
+
+/// A moment as it was heard.
+#[derive(Debug, Clone)]
+struct Heard {
+    /// None for a moment of the graph.
+    component: Option<ComponentId>,
+    /// Without the component, the record and the times.
+    short: String,
+    is: Is,
+}
+
+/// What a test looks at beside the text.
+#[derive(Debug, Clone)]
+enum Is {
+    Stored(usize),
+    Pushed(ChangeCounts),
+    Sent(ChangeCounts),
+    Began(RecordId),
+    Processed { notice: bool, late: bool },
+    Ended(Ended),
+    LoadEnded(Duration),
+    BeganAgain,
+    Another,
+}
+
+#[derive(Debug, Clone)]
+struct Ended {
+    record: RecordId,
+    outcome: StepOutcome,
+    took: Duration,
+    commit: Option<Duration>,
+}
+
+/// Hears of one component.
+struct Of {
+    heard: Arc<Mutex<Vec<Heard>>>,
+    component: ComponentId,
+    ins: Vec<Arc<str>>,
+    outs: Vec<Arc<str>>,
+    notices: Vec<Arc<str>>,
+    /// The record of the step that began last.
+    record: Mutex<Option<RecordId>>,
+}
 
 impl Watcher for Seen {
-    fn sees(&self, moment: Moment) {
-        self.0.lock_recover().push(moment);
+    fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        let (ins, outs) = (of.in_ports, of.out_ports);
+        let notices = of.notice_ports;
+        let asked = format!("{ins:?} {outs:?} {notices:?}").replace('"', "");
+        let asked = (of.component.clone(), asked);
+        self.asked.lock_recover().push(asked);
+        Some(Arc::new(Of {
+            heard: self.heard.clone(),
+            component: of.component.clone(),
+            ins: ins.to_vec(),
+            outs: outs.to_vec(),
+            notices: notices.to_vec(),
+            record: Mutex::default(),
+        }))
+    }
+
+    fn sees(&self, moment: GraphMoment) {
+        let GraphMoment::Stored { not_stored, .. } = moment;
+        self.heard.lock_recover().push(Heard {
+            component: None,
+            short: format!("stored, and {not_stored} are not"),
+            is: Is::Stored(not_stored),
+        });
     }
 }
 
-fn component(moment: &Moment) -> &ComponentId {
-    match moment {
-        Moment::Pushed { component, .. }
-        | Moment::PushRefused { component, .. }
-        | Moment::Sent { component, .. }
-        | Moment::Taken { component, .. }
-        | Moment::StepBegan { component, .. }
-        | Moment::Processed { component, .. }
-        | Moment::StepEnded { component, .. }
-        | Moment::NoticeDue { component, .. }
-        | Moment::Slow(ReaderOf { component, .. })
-        | Moment::PlaceLost(ReaderOf { component, .. })
-        | Moment::Resized { component, .. }
-        | Moment::LoadBegan { component }
-        | Moment::LoadWentOn { component, .. }
-        | Moment::LoadEnded { component, .. }
-        | Moment::BeganAgain { component } => component,
-        // It is about the graph, and no memory graph has it.
-        Moment::Stored { .. } => panic!("a moment of no component: {moment:?}"),
+impl ComponentWatcher for Of {
+    fn sees(&self, moment: Moment<'_>) {
+        let heard = Heard {
+            component: Some(self.component.clone()),
+            short: self.short(&moment),
+            is: self.is(&moment),
+        };
+        self.heard.lock_recover().push(heard);
     }
 }
 
-/// A moment in short, without its component, its record and its times.
-fn short(moment: &Moment) -> String {
-    let mark = |is: bool, mark: &'static str| if is { mark } else { "" };
-    match moment {
-        Moment::Pushed {
-            port,
-            records,
-            changes,
-            ..
-        } => format!("pushed {records} with {} at {port:?}", changes.all()),
-        Moment::PushRefused { port, reason, .. } => format!("refused {reason:?} at {port:?}"),
-        Moment::Sent { port, changes, .. } => format!("sent {} at {port}", changes.all()),
-        Moment::Taken { port, notice, .. } => {
-            format!("took {port}{}", mark(*notice, " notice"))
+impl Of {
+    fn is(&self, moment: &Moment<'_>) -> Is {
+        match *moment {
+            Moment::Pushed { changes, .. } => Is::Pushed(changes),
+            Moment::Sent { changes, .. } => Is::Sent(changes),
+            Moment::StepBegan { record, .. } => {
+                *self.record.lock_recover() = Some(record.clone());
+                Is::Began(record.clone())
+            }
+            Moment::Processed { notice, late, .. } => Is::Processed { notice, late },
+            Moment::StepEnded {
+                outcome,
+                took,
+                commit,
+                ..
+            } => Is::Ended(Ended {
+                record: self.record.lock_recover().take().expect("a step"),
+                outcome,
+                took,
+                commit,
+            }),
+            Moment::LoadEnded { took, .. } => Is::LoadEnded(took),
+            Moment::BeganAgain => Is::BeganAgain,
+            _ => Is::Another,
         }
-        Moment::StepBegan {
-            port,
-            notice,
-            late,
-            changes,
-            ..
-        } => {
-            let marks = [mark(*notice, " notice"), mark(*late, " late")].concat();
-            format!("began {changes} of {port}{marks}")
+    }
+
+    fn of_a_record(&self, port: usize, notice: bool) -> &str {
+        match notice {
+            true => &self.notices[port],
+            false => &self.ins[port],
         }
-        Moment::Processed {
-            port,
-            notice,
-            late,
-            step,
-            changes,
-            ..
-        } => {
-            let marks = [
-                mark(*notice, " notice"),
-                mark(*late, " late"),
-                mark(!*step, " without a step"),
-            ];
-            format!("processed {changes} of {port}{}", marks.concat())
+    }
+
+    fn input(&self, of: &ReaderOf) -> String {
+        let port = &self.ins[of.port];
+        format!("{port} of {} {}", name(&of.sender), of.sender_port)
+    }
+
+    /// A moment in short, without its component, its record and its times.
+    fn short(&self, moment: &Moment<'_>) -> String {
+        let mark = |is: bool, mark: &'static str| if is { mark } else { "" };
+        match *moment {
+            Moment::Pushed {
+                port,
+                records,
+                changes,
+            } => {
+                let port = port.map(|port| &*self.outs[port]);
+                format!("pushed {records} with {} at {port:?}", changes.all())
+            }
+            Moment::PushRefused { port, reason } => format!("refused {reason:?} at {port:?}"),
+            Moment::Sent { port, changes } => {
+                format!("sent {} at {}", changes.all(), self.outs[port])
+            }
+            Moment::Taken { port, notice } => {
+                let port = self.of_a_record(port, notice);
+                format!("took {port}{}", mark(notice, " notice"))
+            }
+            Moment::StepBegan {
+                port,
+                notice,
+                late,
+                changes,
+                ..
+            } => {
+                let port = self.of_a_record(port, notice);
+                let marks = [mark(notice, " notice"), mark(late, " late")].concat();
+                format!("began {changes} of {port}{marks}")
+            }
+            Moment::Processed {
+                port,
+                notice,
+                late,
+                step,
+                changes,
+            } => {
+                let port = self.of_a_record(port, notice);
+                let marks = [
+                    mark(notice, " notice"),
+                    mark(late, " late"),
+                    mark(!step, " without a step"),
+                ];
+                format!("processed {changes} of {port}{}", marks.concat())
+            }
+            Moment::StepEnded {
+                port,
+                notice,
+                outcome,
+                ..
+            } => format!("ended {} {outcome:?}", self.of_a_record(port, notice)),
+            Moment::NoticeDue { port } => format!("notice at {}", self.notices[port]),
+            Moment::Slow(ref of) => format!("slow {}", self.input(of)),
+            Moment::PlaceLost(ref of) => format!("lost {}", self.input(of)),
+            Moment::Resized { port, size } => format!("resized {} to {size}", self.outs[port]),
+            Moment::LoadBegan => "load".to_owned(),
+            Moment::LoadWentOn { port, changes, .. } => {
+                format!("loaded {changes} of {}", self.ins[port])
+            }
+            Moment::LoadEnded { outcome, .. } => format!("load {outcome:?}"),
+            Moment::BeganAgain => "began again".to_owned(),
         }
-        Moment::StepEnded { port, outcome, .. } => format!("ended {port} {outcome:?}"),
-        Moment::NoticeDue { port, .. } => format!("notice at {port}"),
-        Moment::Slow(of) => format!("slow {}", input(of)),
-        Moment::PlaceLost(of) => format!("lost {}", input(of)),
-        Moment::Resized { port, size, .. } => format!("resized {port} to {size}"),
-        Moment::LoadBegan { .. } => "load".to_owned(),
-        Moment::LoadWentOn { port, changes, .. } => format!("loaded {changes} of {port}"),
-        Moment::LoadEnded { outcome, .. } => format!("load {outcome:?}"),
-        Moment::BeganAgain { .. } => "began again".to_owned(),
-        Moment::Stored { not_stored, .. } => format!("stored, and {not_stored} are not"),
     }
 }
 
-fn input(of: &ReaderOf) -> String {
-    format!("{} of {} {}", of.port, name(&of.sender), of.sender_port)
+impl Heard {
+    fn is_of(&self, name: &str) -> bool {
+        self.component.as_ref() == Some(&id(name))
+    }
 }
 
 impl Seen {
-    fn all(&self) -> Vec<Moment> {
-        self.0.lock_recover().clone()
+    fn all(&self) -> Vec<Heard> {
+        self.heard.lock_recover().clone()
     }
 
     /// What was told of this component, and is not told by this again. Nothing else is
     /// forgotten.
     pub fn of(&self, name: &str) -> Vec<String> {
         let mut told = Vec::new();
-        self.0.lock_recover().retain(|moment| {
-            let is_a_write = matches!(moment, Moment::Stored { .. });
-            let is_its = !is_a_write && *component(moment) == id(name);
-            if is_its {
-                told.push(short(moment));
+        self.heard.lock_recover().retain(|heard| {
+            if heard.is_of(name) {
+                told.push(heard.short.clone());
             }
-            !is_its
+            !heard.is_of(name)
         });
         told
     }
 
+    /// The IN ports, the OUT ports and the ports for notices of each question about this
+    /// component. It is not told by this again.
+    fn asked(&self, name: &str) -> Vec<String> {
+        let mut asked = Vec::new();
+        self.asked.lock_recover().retain(|(component, ports)| {
+            let is_its = *component == id(name);
+            if is_its {
+                asked.push(ports.clone());
+            }
+            !is_its
+        });
+        asked
+    }
+
     /// How many steps the store lacked after each of its writes.
     pub fn writes(&self) -> Vec<usize> {
-        let writes = self.all().into_iter().filter_map(|moment| match moment {
-            Moment::Stored { not_stored, .. } => Some(not_stored),
+        let writes = self.all().into_iter().filter_map(|heard| match heard.is {
+            Is::Stored(not_stored) => Some(not_stored),
             _ => None,
         });
         writes.collect()
@@ -169,14 +296,9 @@ impl Seen {
 
     /// The outcome, the time and the commit of each step of the component.
     fn steps(&self, name: &str) -> Vec<(StepOutcome, Duration, Option<Duration>)> {
-        let ended = self.all().into_iter().filter_map(|moment| match moment {
-            Moment::StepEnded {
-                component,
-                outcome,
-                took,
-                commit,
-                ..
-            } if component == id(name) => Some((outcome, took, commit)),
+        let of = self.all().into_iter().filter(|heard| heard.is_of(name));
+        let ended = of.filter_map(|heard| match heard.is {
+            Is::Ended(step) => Some((step.outcome, step.took, step.commit)),
             _ => None,
         });
         ended.collect()
@@ -211,6 +333,149 @@ async fn line(host: &mut Host) {
     host.reaction("email", "big-orders").await;
 }
 
+// ---- Who hears of a component
+
+/// `big-orders` gets a new object with these OUT ports, and works on.
+async fn gets_ports(host: &mut Host, outputs: &[&str]) {
+    let settings = json!({ "outputs": outputs });
+    let input = Input {
+        reader: id("big-orders"),
+        in_port: "in".to_owned(),
+        sender: id("orders"),
+        out_port: "out".to_owned(),
+    };
+    let same = |_: &mut ComponentPlan| {};
+    let prepared = host.prepares::<ScriptedModel>("big-orders", &settings, &[input], same);
+    let prepared = prepared.expect("prepared");
+    let object = host.staged_for::<ScriptedModel>(&prepared, &settings);
+    host.stop("big-orders").await;
+    let exchanged = host.exchanges("big-orders", &prepared, object.expect("an object"));
+    exchanged.expect("exchanged");
+    host.start("big-orders").await;
+}
+
+/// `small` comes before `out`, so `out` has another number than before.
+#[tokio::test(start_paused = true)]
+async fn a_component_with_other_ports_is_asked_about_again() {
+    let (mut host, seen) = watched();
+    line(&mut host).await;
+    assert_eq!(seen.asked("big-orders"), ["[in] [out] []"]);
+    gets_ports(&mut host, &["small", "out"]).await;
+    assert_eq!(seen.asked("big-orders"), ["[in] [small, out] []"]);
+    // `email` reads `out`, and has the ports that it had.
+    assert_eq!(seen.asked("email"), ["[in] [] []"]);
+    seen.of("big-orders");
+    seen.of("email");
+
+    let two = |_: &Record| orders(["s1", "s2"]);
+    host.script("big-orders").sends("small", two);
+    host.push("1").await.expect("a push");
+    quiet().await;
+    let expected = [
+        "took in",
+        "began 1 of in",
+        "processed 1 of in",
+        "sent 2 at small",
+        "sent 1 at out",
+        "ended in Done",
+    ];
+    assert_eq!(seen.of("big-orders"), expected);
+    let expected = [expected[0], expected[1], expected[2], expected[5]];
+    assert_eq!(seen.of("email"), expected);
+}
+
+/// The query reads the inputs of its definition, and names none itself. So the runner knows
+/// such a port when it is connected.
+#[tokio::test(start_paused = true)]
+async fn an_in_port_that_only_the_definition_names_is_asked_about_when_it_comes() {
+    let (mut host, seen) = watched();
+    for sender in ["left", "right", "orders"] {
+        host.source(sender, 10).await;
+    }
+    host.add_with::<ScriptedReaction>("joined", 1, json!({}), |plan| {
+        plan.ports = Ports::default();
+        plan.ports.inputs();
+        plan.ports.input("r");
+        plan.start = Start::Empty;
+    });
+    assert_eq!(seen.asked("joined"), ["[r] [] []"]);
+    host.connect_to("joined", "r", "right");
+    assert!(seen.asked("joined").is_empty());
+    host.connect_to("joined", "l", "left");
+    assert_eq!(seen.asked("joined"), ["[r, l] [] []"]);
+    host.connect_to("joined", "o", "orders");
+    assert_eq!(seen.asked("joined"), ["[r, l, o] [] []"]);
+    // Another plan disconnects them and connects them again.
+    let mut plan = host.plan_of("joined").clone();
+    plan.start = Start::FromInputs;
+    host.runner.replan(plan).expect("another plan");
+    assert_eq!(seen.asked("joined"), ["[r, l, o] [] []"]);
+    host.begins("joined").await;
+    seen.of("joined");
+    for (sender, port) in [("left", "l"), ("orders", "o"), ("right", "r")] {
+        host.push_at(sender, "1", 1).await;
+        quiet().await;
+        let took = seen.of("joined");
+        assert_eq!(took[0], format!("took {port}"));
+        assert_eq!(took[2], format!("processed 1 of {port}"));
+    }
+}
+
+/// The plan of `big-orders` comes later than the process. The log has `more` before `out`, and
+/// so has the flow when the component goes on.
+#[tokio::test(start_paused = true)]
+async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
+    let names = ["orders", "big-orders", "email"];
+    let begin = || Options {
+        graph_time: Some(BEGIN),
+        ..Options::default()
+    };
+    // The component goes on with the ports that it had, or begins again with others.
+    for (outputs, known) in [
+        (["out", "more"], "[in] [more, out] []"),
+        (["small", "out"], "[in] [small, out] []"),
+    ] {
+        let mut graph = Logged::line(1).await;
+        with_outputs(&mut graph, &["out", "more"]);
+        graph.ends().await;
+        let begun = graph.tries_next(1, begin(), &[]).await;
+        begun.expect("the graph begins");
+        graph.all_go_on(&names).await;
+        graph.host.stop("email").await;
+        graph.is_stored().await;
+
+        graph.ends().await;
+        graph.host.without_a_plan.insert(id("big-orders"));
+        let seen = Arc::<Seen>::default();
+        let options = Options {
+            watcher: Some(seen.clone()),
+            ..begin()
+        };
+        let begun = graph.tries_next(1, options, &[]).await;
+        begun.expect("the graph begins");
+        graph.host.without_a_plan.clear();
+        // It is asked about each component of the whole graph.
+        assert_eq!(seen.asked("orders"), ["[] [out] []"]);
+        assert_eq!(seen.asked("big-orders"), ["[in] [more, out] []"]);
+        assert_eq!(seen.asked("email"), ["[in] [] []"]);
+
+        with_outputs(&mut graph, &outputs);
+        graph.plan_comes("big-orders").await.expect("its plan");
+        assert_eq!(seen.asked("big-orders"), [known]);
+        graph.all_go_on(&names).await;
+        let two = |_: &Record| orders(["s1", "s2"]);
+        let other = outputs.into_iter().find(|port| *port != "out");
+        let other = other.expect("another port");
+        graph.host.script("big-orders").sends(other, two);
+        graph.host.push("o1").await.expect("a push");
+        graph.is_stored().await;
+        let mut sent = seen.only("big-orders", "sent");
+        sent.sort();
+        let expected = ["sent 1 at out".to_owned(), format!("sent 2 at {other}")];
+        assert_eq!(sent, expected);
+    }
+}
+
 // ---- A push
 
 #[tokio::test(start_paused = true)]
@@ -227,8 +492,8 @@ async fn c6_a_push_tells_its_records_and_its_changes_by_kind() {
     // No changes send nothing, and the graph takes the push.
     let pushed = host.script("orders").push("out", Changes::new()).await;
     pushed.expect("a push");
-    let told = seen.all();
-    let [Moment::Pushed { changes, .. }, Moment::Sent { changes: sent, .. }, ..] = &told[..] else {
+    let told: Vec<_> = seen.all().into_iter().map(|heard| heard.is).collect();
+    let [Is::Pushed(changes), Is::Sent(sent), ..] = &told[..] else {
         panic!("{told:?}");
     };
     assert_eq!(changes, sent);
@@ -388,13 +653,9 @@ async fn c6_a_step_tells_its_record_its_changes_and_its_times() {
     assert_eq!(seen.steps("email"), [(done, ms(20), None)]);
     // The record that `email` got, and no other.
     let its = host.script("email").records()[0].id().clone();
-    let records = seen.all().into_iter().filter_map(|moment| match moment {
-        Moment::StepBegan {
-            component, record, ..
-        }
-        | Moment::StepEnded {
-            component, record, ..
-        } if component == id("email") => Some(record),
+    let of_email = seen.all().into_iter().filter(|heard| heard.is_of("email"));
+    let records = of_email.filter_map(|heard| match heard.is {
+        Is::Began(record) | Is::Ended(Ended { record, .. }) => Some(record),
         _ => None,
     });
     assert_eq!(records.collect::<Vec<_>>(), [its.clone(), its]);
@@ -680,8 +941,8 @@ async fn b3_a_load_that_fails_or_is_given_up_has_one_end() {
     gate.entered().await.expect("it is asked");
     sleep(Duration::from_millis(40)).await;
     host.stop("email").await;
-    let took = seen.all().into_iter().find_map(|moment| match moment {
-        Moment::LoadEnded { took, .. } => Some(took),
+    let took = seen.all().into_iter().find_map(|heard| match heard.is {
+        Is::LoadEnded(took) => Some(took),
         _ => None,
     });
     assert_eq!(took, Some(Duration::from_millis(40)));
@@ -727,13 +988,15 @@ struct Sums {
     late: u64,
 }
 
-fn sums(told: &[Moment]) -> BTreeMap<&'static str, Sums> {
+fn sums(told: &[Heard]) -> BTreeMap<&'static str, Sums> {
     let mut sums = BTreeMap::<_, Sums>::new();
-    for moment in told {
-        let sum = sums.entry(name(component(moment))).or_default();
-        match moment {
-            Moment::Sent { .. } => sum.sent += 1,
-            Moment::Processed { notice, late, .. } => {
+    for heard in told {
+        // No memory graph has a moment of the graph.
+        let component = heard.component.as_ref().expect("a component");
+        let sum = sums.entry(name(component)).or_default();
+        match &heard.is {
+            Is::Sent(_) => sum.sent += 1,
+            Is::Processed { notice, late } => {
                 sum.processed += u64::from(!notice);
                 sum.late += u64::from(*late);
             }
@@ -765,8 +1028,9 @@ async fn b7_the_increase_goes_on_when_the_numbers_begin_again() {
     let told = seen.all();
     let again = told
         .iter()
-        .filter(|moment| matches!(moment, Moment::BeganAgain { .. }));
-    let again: Vec<_> = again.map(|moment| name(component(moment))).collect();
+        .filter(|heard| matches!(heard.is, Is::BeganAgain));
+    let again = again.filter_map(|heard| heard.component.as_ref());
+    let again: Vec<_> = again.map(name).collect();
     assert_eq!(again, ["big-orders", "email"]);
     host.pushes(["4", "5"]).await;
     quiet().await;
@@ -808,19 +1072,46 @@ async fn the_increases_add_up_to_the_numbers_of_the_runner() {
 
 // ---- The watcher is code of the host
 
-/// Asks the runner for everything at each moment.
+/// Asks the runner for everything at each moment, and for the ports when it is asked.
 #[derive(Default)]
 struct Asks {
-    runner: OnceLock<Weak<Runner>>,
-    answers: Mutex<Vec<(u64, usize)>>,
+    runner: Arc<OnceLock<Weak<Runner>>>,
+    answers: Arc<Mutex<Vec<(u64, usize)>>>,
+    /// How many OUT ports the runner had for the component at each question. None: it had no
+    /// such component yet.
+    before: Mutex<Vec<Option<usize>>>,
+}
+
+/// The same for one component.
+struct AsksOfIt {
+    component: ComponentId,
+    runner: Arc<OnceLock<Weak<Runner>>>,
+    answers: Arc<Mutex<Vec<(u64, usize)>>>,
 }
 
 impl Watcher for Asks {
-    fn sees(&self, moment: Moment) {
+    fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        let runner = self.runner.get().and_then(Weak::upgrade)?;
+        let before = match runner.ports_of(of.component) {
+            Ok(ports) => Some(ports.outputs.len()),
+            Err(RunnerError::UnknownComponent(_)) => None,
+            Err(other) => panic!("{other}"),
+        };
+        self.before.lock_recover().push(before);
+        Some(Arc::new(AsksOfIt {
+            component: of.component.clone(),
+            runner: self.runner.clone(),
+            answers: self.answers.clone(),
+        }))
+    }
+}
+
+impl ComponentWatcher for AsksOfIt {
+    fn sees(&self, _: Moment<'_>) {
         let Some(runner) = self.runner.get().and_then(Weak::upgrade) else {
             return;
         };
-        let component = component(&moment);
+        let component = &self.component;
         let flow = runner.flow_of(component).expect("its flow");
         let ports = runner.ports_of(component).expect("its ports");
         for port in &ports.outputs {
@@ -847,12 +1138,115 @@ async fn a_watcher_that_asks_the_runner_does_not_hang() {
     assert_eq!(asks.answers.lock_recover().len(), 3 * (2 + 5 + 4));
 }
 
-/// Panics at every moment, and counts them.
+/// The questions come in the calls of the controller.
+#[tokio::test(start_paused = true)]
+async fn the_watcher_is_asked_without_the_lock() {
+    let asks = Arc::<Asks>::default();
+    let mut host = hears(asks.clone());
+    let runner = Arc::clone(&host.runner);
+    asks.runner.set(Arc::downgrade(&runner)).expect("once");
+    line(&mut host).await;
+    gets_ports(&mut host, &["small", "out"]).await;
+    // It is asked before the graph takes the call.
+    let before = asks.before.lock_recover().clone();
+    assert_eq!(before, [None, None, None, Some(1)]);
+    host.push("1").await.expect("a push");
+    quiet().await;
+    assert_eq!(host.received("email"), ["1"]);
+}
+
+/// Panics when it is asked about `big-orders`.
 #[derive(Default)]
-struct Panics(Mutex<usize>);
+struct PanicsWhenAsked(Seen);
+
+impl Watcher for PanicsWhenAsked {
+    fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        assert_ne!(*of.component, id("big-orders"), "a panic of the watcher");
+        self.0.watches(of)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watcher_that_panics_when_it_is_asked_stops_nothing() {
+    let watcher = Arc::<PanicsWhenAsked>::default();
+    let mut host = hears(watcher.clone());
+    line(&mut host).await;
+    host.pushes(["1", "2"]).await;
+    quiet().await;
+    assert_eq!(host.received("email"), ["1", "2"]);
+    let seen = &watcher.0;
+    assert!(seen.of("big-orders").is_empty());
+    assert_eq!(seen.only("orders", "sent").len(), 2);
+    assert_eq!(seen.only("email", "processed").len(), 2);
+    host.no_event().await;
+}
+
+/// Wants neither of the two moments that one can do without.
+#[derive(Default)]
+struct WantsLess(Seen);
+
+struct LessOfIt(Arc<dyn ComponentWatcher>);
+
+impl Watcher for WantsLess {
+    fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        // Nobody wants to hear of `orders`.
+        let seen = self.0.watches(of).filter(|_| *of.component != id("orders"));
+        seen.map(|seen| Arc::new(LessOfIt(seen)) as Arc<dyn ComponentWatcher>)
+    }
+}
+
+impl ComponentWatcher for LessOfIt {
+    fn sees(&self, moment: Moment<'_>) {
+        // `Seen` keeps the record of a step from its beginning, and there is none.
+        if !matches!(moment, Moment::StepEnded { .. }) {
+            self.0.sees(moment);
+        }
+    }
+
+    fn wants_takes(&self) -> bool {
+        false
+    }
+
+    fn wants_beginnings(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_wants_no_takes_hears_none() {
+    let less = Arc::<WantsLess>::default();
+    let (mut host, all) = watched();
+    let mut quieter = hears(less.clone());
+    for host in [&mut host, &mut quieter] {
+        line(host).await;
+        host.pushes(["1", "2"]).await;
+        quiet().await;
+    }
+    assert!(less.0.of("orders").is_empty());
+    for name in ["big-orders", "email"] {
+        let mut expected = all.of(name);
+        assert!(expected.contains(&"took in".to_owned()));
+        let is_left_out = |told: &str| {
+            let mut words = ["took", "began", "ended"].into_iter();
+            words.any(|word| told.starts_with(word))
+        };
+        expected.retain(|told| !is_left_out(told));
+        assert_eq!(less.0.of(name), expected);
+    }
+}
+
+/// Panics at every moment, and counts them.
+#[derive(Default, Clone)]
+struct Panics(Arc<Mutex<usize>>);
 
 impl Watcher for Panics {
-    fn sees(&self, _: Moment) {
+    fn watches(&self, _: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+impl ComponentWatcher for Panics {
+    fn sees(&self, _: Moment<'_>) {
         *self.0.lock_recover() += 1;
         panic!("a panic of the watcher");
     }
@@ -860,8 +1254,8 @@ impl Watcher for Panics {
 
 #[tokio::test(start_paused = true)]
 async fn a_watcher_that_panics_does_not_stop_the_graph() {
-    let panics = Arc::<Panics>::default();
-    let mut host = hears(panics.clone());
+    let panics = Panics::default();
+    let mut host = hears(Arc::new(panics.clone()));
     line(&mut host).await;
     host.pushes(["1", "2", "3"]).await;
     quiet().await;
