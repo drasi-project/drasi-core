@@ -38,7 +38,7 @@ use std::{
 use checks::{Reached, TO_REACH};
 use graphs::Graph;
 use run::{Finding, Run};
-use script::{script, Line, Text};
+use script::{script, Edit, Line, Text, Write};
 
 const SCRIPTS: u64 = 40;
 const LINES: usize = 60;
@@ -298,4 +298,39 @@ random_runs! {
     c5_random_runs_with_a_window: WITH_A_WINDOW from 1;
     /// Every run above checks it too. These are other seeds.
     b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000;
+}
+
+/// `inactive-senders` loses its place while a stop drains it, and then gets another object. No
+/// state shows the loss then, so the script goes on to the next start, which must say it.
+#[test]
+fn uf5_g9_a_start_that_owes_an_error_is_checked() {
+    let (source, reader) = (0, 3);
+    let push = |rows: std::ops::Range<usize>, apart| Line::Push {
+        source,
+        writes: rows.map(Write::Put).collect(),
+        apart,
+    };
+    let lines = [
+        Line::Hold(reader),
+        push(1..2, true),
+        push(2..5, false),
+        Line::Release,
+        Line::Stop(reader),
+        Line::Rest,
+        Line::Change(vec![(reader, Edit::Live)]),
+        Line::Rest,
+        Line::Start(reader),
+        Line::Rest,
+        Line::Start(reader),
+        Line::Rest,
+    ];
+    let reached = match one_script(&graphs::GETTING_STARTED, 0, &lines) {
+        Ok(ended) => ended.reached.0,
+        Err(failed) => {
+            let Finding { rule, read } = failed.finding;
+            panic!("line {}: {rule}: {read}\n{}", failed.lines, failed.text)
+        }
+    };
+    let owed = reached.get("a start that ends in an earlier error");
+    assert_eq!(owed, Some(&1), "{reached:?}");
 }

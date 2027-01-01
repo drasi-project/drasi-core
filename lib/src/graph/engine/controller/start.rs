@@ -27,6 +27,20 @@ impl Operations {
         self.begin_start_with_cancellation(graph, selected, reply, by, None);
     }
 
+    /// The start of one component that a person asked for.
+    pub(super) fn begin_start_of_a_person(
+        &mut self,
+        graph: &Graph,
+        selected: BTreeSet<usize>,
+        asked: Asked,
+        reply: oneshot::Sender<GraphResult<StartReport>>,
+    ) {
+        self.begin_start(graph, selected, Some(reply), StartedBy::Person);
+        if let Some(group) = self.starting.last_mut() {
+            group.asked = Some(asked);
+        }
+    }
+
     /// Starts those of `selected` that are to run.
     // INVARIANT: selected component
     #[allow(clippy::expect_used)]
@@ -63,6 +77,7 @@ impl Operations {
             outcomes: BTreeMap::new(),
             reply,
             by,
+            asked: None,
             cancellation,
         });
     }
@@ -76,6 +91,7 @@ impl Operations {
     }
 
     pub(super) fn advance_start(&mut self, graph: &Graph) -> GraphResult<bool> {
+        self.publish_who_lost_a_sender(graph, BTreeSet::new());
         let mut released = false;
         for mut group in std::mem::take(&mut self.starting) {
             match self.advance_start_group(graph, &mut group) {
@@ -168,9 +184,12 @@ impl Operations {
                     self.pending_auto_start.insert(index, group.intent());
                 }
                 Some(StartOutcome::NotCreated)
-            } else if !starts_by_itself(graph, id) {
-                Some(StartOutcome::NotRequested)
-            } else if !binding_dependencies(graph, id).is_empty() || awaits(graph, id) {
+            } else if !starts_by_itself(graph, id) || self.leaving.contains(id) {
+                Some(taken_back(graph))
+            } else if !binding_dependencies(graph, id).is_empty()
+                || awaits(graph, id)
+                || self.loses_a_sender(graph, index)
+            {
                 self.pending_auto_start.insert(index, group.intent());
                 Some(StartOutcome::Blocked {
                     dependencies: binding_dependencies(graph, id),
@@ -245,7 +264,7 @@ impl Operations {
             }
             if let Some(outcome) = outcome {
                 if matches!(outcome, StartOutcome::Blocked { .. }) && current.failure.is_none() {
-                    let waiting = binding_waits(graph, id);
+                    let waiting = self.waits_of(graph, id);
                     if current.waiting_for != waiting {
                         update(graph, |state| {
                             state.components.get_mut(id).expect("component").waiting_for = waiting;
@@ -272,14 +291,34 @@ impl Operations {
         Ok(())
     }
 
-    /// Finishes `group` once every member is decided and no Start of a
-    /// member is running: publishes its report and answers its caller.
-    fn finish_start_group(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
-        if group.pending.is_empty()
-            && !self.active.iter().any(|(index, active)| {
-                group.selected.contains(index) && active.operation == Operation::Start
+    /// Whether the start of a member is still to come to something: its hook runs, or a person
+    /// waits for the answer of the runner. That one can refuse the start, and the first start
+    /// after a lost place ends in that error (G9).
+    fn is_still_starting(&self, graph: &Graph, group: &Starting) -> bool {
+        let observed = graph.observed();
+        let waits_for_the_runner = |index: usize| {
+            let id = graph.nodes[index].descriptor.id();
+            let node = observed.components.get(id);
+            node.is_some_and(|node| match node.lifecycle {
+                ComponentLifecycle::Starting => true,
+                ComponentLifecycle::Running => !graph.data_flow.view().works(id),
+                _ => false,
             })
-        {
+        };
+        group.selected.iter().any(|index| {
+            let active = self.active.get(index).map(|active| active.operation);
+            match active {
+                Some(Operation::Start) => true,
+                Some(Operation::Process) => group.asked.is_some() && waits_for_the_runner(*index),
+                _ => false,
+            }
+        })
+    }
+
+    /// Finishes `group` once every member is decided and no start of a
+    /// member goes on: publishes its report and answers its caller.
+    fn finish_start_group(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
+        if group.pending.is_empty() && !self.is_still_starting(graph, group) {
             let failed = group.outcomes.values().any(|outcome| {
                 matches!(
                     outcome,
@@ -310,16 +349,17 @@ impl Operations {
         }
     }
 
-    /// Rejects queued handle starts for `component`, which a later stop
-    /// supersedes; otherwise they would restart the component afterwards.
-    pub(super) fn supersede_queued_starts(&mut self, component: &ComponentId) {
-        let is_superseded = |queued: &PendingHandleRequest| match &queued.request {
-            HandleRequest::Start { component: id, .. } => id == component,
-            HandleRequest::StartMembers { members, .. } => members.contains_key(component),
-            _ => false,
-        };
+    /// Answers queued handle starts for `component`, which a later stop
+    /// supersedes; otherwise they would restart the component afterwards. Returns whether there
+    /// was one.
+    pub(super) fn supersede_queued_starts(
+        &mut self,
+        graph: &Graph,
+        component: &ComponentId,
+    ) -> bool {
+        let is_superseded = |queued: &PendingHandleRequest| queued.starts(component);
         if !self.handle_requests.iter().any(is_superseded) {
-            return;
+            return false;
         }
         let (superseded, retained): (VecDeque<_>, VecDeque<_>) =
             std::mem::take(&mut self.handle_requests)
@@ -327,9 +367,19 @@ impl Operations {
                 .partition(is_superseded);
         self.handle_requests = retained;
         for start in superseded {
-            start.request.reject(GraphError::StartSuperseded {
-                component: component.clone(),
-            });
+            match start.request {
+                HandleRequest::Start {
+                    asked: Asked::Start,
+                    reply,
+                    ..
+                } => {
+                    let _ = reply.send(Ok(report_of(graph, component.clone(), taken_back(graph))));
+                }
+                request => request.reject(GraphError::StartSuperseded {
+                    component: component.clone(),
+                }),
+            }
         }
+        true
     }
 }

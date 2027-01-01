@@ -134,6 +134,12 @@ pub struct Run<'a> {
     pub before: Option<Seen>,
     /// The components that were too slow and that nobody has started since.
     pub slow: BTreeSet<usize>,
+    /// The components that could not get the object for a setting with which they begin again.
+    /// The next object has it too.
+    pub owe_a_setting: BTreeSet<usize>,
+    /// The components that were too slow and have another object since, which has not run, with
+    /// the number of calls then. The next start ends in that error (UF5, G9).
+    pub owe_an_error: BTreeMap<usize, usize>,
     /// What the last accepted change said would wait, and the number of calls then.
     pub will_wait: Option<(Vec<Cause>, usize)>,
     /// Nothing happened since the last rest.
@@ -206,6 +212,8 @@ impl<'a> Run<'a> {
             since: Since::default(),
             before: None,
             slow: BTreeSet::new(),
+            owe_a_setting: BTreeSet::new(),
+            owe_an_error: BTreeMap::new(),
             will_wait: None,
             is_at_rest: false,
             reached: Reached::default(),
@@ -550,7 +558,29 @@ impl<'a> Run<'a> {
     fn asks(&mut self, component: usize) {
         self.since.asked.insert(component);
         self.since.requested.insert(component);
-        self.slow.remove(&component);
+        let had = self.owe_an_error.remove(&component).is_some();
+        if self.slow.remove(&component) || had {
+            // It begins again, and so does each reader after it (B7).
+            self.owe_an_error
+                .retain(|reader, _| !self.graph.above(*reader).contains(&component));
+        }
+    }
+
+    /// Whether the next start of the component, which is Stopped, must end in the error that it
+    /// lost its place. A new object of a sender can have begun again, and a query does not say
+    /// it, so the error can be over then (B7).
+    fn owes_an_error(&self, component: usize) -> bool {
+        let Some(mark) = self.owe_an_error.get(&component) else {
+            return false;
+        };
+        let above = self.graph.above(component);
+        let names: Vec<_> = above.iter().map(|it| self.graph.name_of(*it)).collect();
+        let calls = self.calls();
+        let mut since = calls[*mark..].iter();
+        let is_new = |call: &Call| call.hook == Hook::Build && names.contains(&&*call.component);
+        above.iter().all(|it| self.graph.is_scripted(*it))
+            && self.has_every_sender(component)
+            && !since.any(is_new)
     }
 
     /// Whether the graph must refuse this request (P9), and the state that says so. None when
@@ -654,6 +684,7 @@ impl<'a> Run<'a> {
         let waits = self.waits_for_its_name(component).await?;
         let name = self.graph.name_of(component);
         let what = format!("the start of `{name}`");
+        let owes = must_refuse == Some(false) && self.owes_an_error(component);
         let start = self.test.core().start_component(name);
         let answer = Self::at_once(&mut self.notes, "P12", what, start).await?;
         let error = answer.as_ref().err();
@@ -664,6 +695,17 @@ impl<'a> Run<'a> {
             return Ok(());
         }
         self.asks(component);
+        if owes {
+            self.reached.saw("a start that ends in an earlier error");
+            let says_so = matches!(
+                error,
+                Some(DrasiError::OperationFailed { reason, .. }) if reason.contains("too slow")
+            );
+            if !says_so {
+                let read = format!("the first start of `{name}` after its error: {answer:?}");
+                return finding("UF5, G9", read);
+            }
+        }
         // The request can be for the component before it, whose name it has still.
         self.to_run[component] = (!waits).then_some(true);
         if !matches!(answer, Ok(Started::Running)) {
@@ -853,6 +895,9 @@ impl<'a> Run<'a> {
             // A query gets a new object for every setting.
             if *edit != Edit::Live || !self.graph.is_scripted(*component) {
                 self.slow.remove(component);
+            }
+            if comes || matches!(edit, Edit::Remove | Edit::Setting) {
+                self.owe_an_error.remove(component);
             }
             self.since.asked.insert(*component);
             self.since.moving.insert(*component);

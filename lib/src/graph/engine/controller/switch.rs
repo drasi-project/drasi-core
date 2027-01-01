@@ -130,10 +130,13 @@ impl Switch {
 }
 
 impl OldObject {
-    /// Whether the graph still has something to do for it by itself.
-    fn is_under_way(&self) -> bool {
-        self.kept.is_none()
-            && (self.failure.is_none() || self.next_try.is_some() || self.answer.is_some())
+    /// Whether the graph still has something to do for it by itself. It waits until the switch
+    /// has settled, and only a person can bring that when the component cannot be stopped
+    /// (`switchSettled` and `noStagedObjectIsLeft`).
+    fn is_under_way(&self, cannot_be_stopped: bool) -> bool {
+        let is_disposed = self.next_try.is_some() || self.answer.is_some();
+        let waits = self.failure.is_none() && !cannot_be_stopped;
+        self.kept.is_none() && (is_disposed || waits)
     }
 
     pub(super) fn is_kept(&self) -> bool {
@@ -326,8 +329,7 @@ impl Operations {
             Build::Ready => !self.stop_failed.contains(&index),
             // No object is built while an older one could not be disposed.
             Build::Due | Build::GoesOn(_) => {
-                let old = self.old_objects.get(&index);
-                old.is_none_or(OldObject::is_under_way)
+                (!self.old_objects.contains_key(&index) || self.old_object_is_under_way(index))
                     && (self.reconciliation.is_some()
                         || self.waits_to_build(graph, index).is_empty())
             }
@@ -349,7 +351,7 @@ impl Operations {
 
     pub(super) fn old_object_is_under_way(&self, index: usize) -> bool {
         let old = self.old_objects.get(&index);
-        old.is_some_and(OldObject::is_under_way)
+        old.is_some_and(|old| old.is_under_way(self.stop_failed.contains(&index)))
     }
 
     /// Whether the graph starts the component when it has its new object.
@@ -364,7 +366,10 @@ impl Operations {
             .switches
             .keys()
             .any(|index| self.switch_goes_on(graph, *index))
-            && !self.old_objects.values().any(OldObject::is_under_way)
+            && !self
+                .old_objects
+                .keys()
+                .any(|index| self.old_object_is_under_way(*index))
     }
 
     /// The component has stopped and has the old object still. When a newer definition came
@@ -468,7 +473,11 @@ impl Operations {
             let Some(mut switch) = self.switches.remove(&index) else {
                 continue;
             };
+            let had_failed = switch.why_not_built().is_some();
             self.advance_build(graph, index, &mut switch);
+            if !had_failed && switch.why_not_built().is_some() {
+                self.goes_on_without_a_new_object(graph, index);
+            }
             self.goes_on_after_its_sender(graph, index, &mut switch);
             if matches!(switch.build, Build::GivenUp)
                 && switch.stops.is_none()
@@ -498,6 +507,18 @@ impl Operations {
         });
         let readers = readers.filter_map(|id| graph.ids.get(&id).copied());
         readers.collect()
+    }
+
+    /// The new object could not be built. While it was to come, it was the one to be started
+    /// ([`Self::starts_with_its_new_object`]), so a component at rest starts with its own now.
+    fn goes_on_without_a_new_object(&mut self, graph: &Graph, index: usize) {
+        let id = &graph.components[index].id;
+        let observed = graph.observed();
+        let node = observed.components.get(id);
+        let rests = node.is_some_and(|node| node.lifecycle == ComponentLifecycle::Stopped);
+        if rests && starts_by_itself(graph, id) {
+            self.pending_auto_start.entry(index).or_default();
+        }
     }
 
     /// A reader was stopped for the exchange of its sender, and that is over. When its own
@@ -1002,11 +1023,7 @@ impl Operations {
         for mut answering in std::mem::take(&mut self.answering) {
             let goes_on = answering.components.iter().any(|id| {
                 graph.ids.get(id).is_some_and(|index| {
-                    self.switch_goes_on(graph, *index)
-                        || self
-                            .old_objects
-                            .get(index)
-                            .is_some_and(OldObject::is_under_way)
+                    self.switch_goes_on(graph, *index) || self.old_object_is_under_way(*index)
                 })
             });
             if goes_on {
@@ -1049,7 +1066,7 @@ impl Operations {
         for (index, old) in self.old_objects.iter().filter(|(_, old)| !old.is_kept()) {
             let object = objects.entry(graph.components[*index].id.clone());
             let object = object.or_default();
-            object.under_way |= old.is_under_way();
+            object.under_way |= self.old_object_is_under_way(*index);
             object.not_disposed.clone_from(&old.failure);
         }
         for (id, waits) in self.preparations_that_wait() {

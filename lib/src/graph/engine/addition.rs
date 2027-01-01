@@ -15,6 +15,7 @@
 use super::*;
 use crate::graph::{
     ComponentLifecycle, FailurePhase, ObservedComponent, RealizationState, ResourceSpecification,
+    StartOutcome,
 };
 use tokio::sync::oneshot;
 
@@ -218,8 +219,8 @@ impl ComponentHandle {
         self.wait(false).await
     }
 
-    /// Observe readiness without a deadline; `start()` bounds its entire
-    /// operation, including this observation, with the owning graph's budget.
+    /// Observe readiness without a deadline; `start()` bounds its own
+    /// operation with the owning graph's budget.
     pub async fn wait_started(&self) -> GraphResult<()> {
         self.wait(true).await
     }
@@ -270,11 +271,12 @@ impl ComponentHandle {
         &self,
         deadline: &super::super::OperationDeadline,
         asked: controller::Asked,
+        another: Option<controller::AnotherObject>,
     ) -> GraphResult<super::super::StartReport> {
         // The request goes to the controller also while the component is not built or waits
         // for a part: there it calls no hook and records that the component is to run (P9).
         self.creation_failure()?;
-        let report = self.request_start(deadline, asked).await;
+        let report = self.request_start(deadline, asked, another).await;
         let created = |report: &super::super::StartReport| {
             !matches!(
                 report.components.get(&self.id),
@@ -305,66 +307,92 @@ impl ComponentHandle {
         &self,
         deadline: &super::super::OperationDeadline,
         asked: controller::Asked,
+        another: Option<controller::AnotherObject>,
     ) -> GraphResult<super::super::StartReport> {
         self.control
             .lifecycle_request_until(deadline, |reply| controller::Command::HandleStart {
                 component: self.id.clone(),
                 generation: self.generation,
                 asked,
+                another,
                 reply,
             })
             .await
     }
 
     pub async fn start(&self) -> GraphResult<()> {
-        self.start_as(controller::Asked::Start).await
+        match self.starts(controller::Asked::Start).await? {
+            StartOutcome::Started | StartOutcome::AlreadyRunning => Ok(()),
+            StartOutcome::StartFailed(failure) => Err(GraphError::Reported {
+                cause: failure.cause,
+            }),
+            StartOutcome::NotRequested => Err(GraphError::StartSuperseded {
+                component: self.id.clone(),
+            }),
+            StartOutcome::InstanceNotRunning => Err(GraphError::InstanceNotRunning),
+            StartOutcome::NotCreated | StartOutcome::Blocked { .. } => {
+                Err(GraphError::StartupIncomplete)
+            }
+        }
     }
 
-    /// Starts the component after a retry, if it is to run. One that is not stays Stopped.
-    pub(crate) async fn start_if_to_run(&self) -> GraphResult<()> {
-        self.start_as(controller::Asked::Retry).await
+    /// Asks for a start, and gives what it has come to. The report of the graph is the answer:
+    /// a change or a stop can have stopped the component again when this reads it, or given it
+    /// another object, so the state that it has then does not say what became of the start.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the graph did not take the request.
+    pub(crate) async fn starts(&self, asked: controller::Asked) -> GraphResult<StartOutcome> {
+        self.asks_for_a_start(asked, None).await
     }
 
-    async fn start_as(&self, asked: controller::Asked) -> GraphResult<()> {
+    /// The same for a start of a person, when the object of the component is damaged and another
+    /// one is asked for beside. `has_settled` turns true when the graph does no more for that
+    /// one, also when there is none. It is [`StartOutcome::Blocked`] then.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the graph did not take the request.
+    pub(crate) async fn starts_with_another_object(
+        &self,
+        has_settled: tokio::sync::watch::Receiver<bool>,
+    ) -> GraphResult<StartOutcome> {
+        let another = controller::AnotherObject { has_settled };
+        let asked = controller::Asked::Start;
+        self.asks_for_a_start(asked, Some(another)).await
+    }
+
+    async fn asks_for_a_start(
+        &self,
+        asked: controller::Asked,
+        another: Option<controller::AnotherObject>,
+    ) -> GraphResult<StartOutcome> {
         let deadline = self.lifecycle_deadline("start", self.control.startup_timeout)?;
         self.refuse_after_failed_creation("start")?;
-        let report = match self.start_requested_until(&deadline, asked).await {
-            Err(GraphError::OperationInProgress)
-                if matches!(
-                    self.component()?.lifecycle,
-                    ComponentLifecycle::Starting | ComponentLifecycle::Running
-                ) =>
-            {
-                return deadline
-                    .wait("waiting for component readiness", true, self.wait_started())
-                    .await?;
+        let mut publications = self.control.subscribe_registry();
+        let report = loop {
+            publications.borrow_and_update();
+            let request = self.start_requested_until(&deadline, asked, another.clone());
+            match request.await {
+                // Too many requests wait. This one is made again when the graph has gone on.
+                Err(GraphError::OperationInProgress)
+                    if matches!(
+                        self.component()?.lifecycle,
+                        ComponentLifecycle::Starting | ComponentLifecycle::Running
+                    ) =>
+                {
+                    let goes_on = publications.changed();
+                    deadline
+                        .wait("waiting for component readiness", true, goes_on)
+                        .await?
+                        .map_err(|_| GraphError::ControllerClosed)?;
+                }
+                report => break report?,
             }
-            report => report?,
         };
-        match report.components.get(&self.id) {
-            Some(
-                super::super::StartOutcome::Started | super::super::StartOutcome::AlreadyRunning,
-            ) => {
-                // The component can have got a new object while the request waited, and that
-                // one was started.
-                let started = self.control.component_handle_by_id(&self.id)?;
-                let started = started.wait_started();
-                deadline
-                    .wait("waiting for component readiness", true, started)
-                    .await?
-            }
-            Some(super::super::StartOutcome::StartFailed(failure)) => Err(GraphError::Reported {
-                cause: failure.cause.clone(),
-            }),
-            Some(
-                super::super::StartOutcome::NotRequested
-                | super::super::StartOutcome::InstanceNotRunning,
-            ) if asked == controller::Asked::Retry => Ok(()),
-            Some(super::super::StartOutcome::InstanceNotRunning) => {
-                Err(GraphError::InstanceNotRunning)
-            }
-            _ => Err(GraphError::StartupIncomplete),
-        }
+        let outcome = report.components.get(&self.id).cloned();
+        outcome.ok_or(GraphError::StartupIncomplete)
     }
 
     /// Refuses a start or a stop request after a failed creation, where

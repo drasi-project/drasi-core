@@ -753,12 +753,14 @@ impl ComponentFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Started {
-    /// The component runs.
+    /// The start has succeeded: the component runs. A later request can have stopped the
+    /// component again when this answer comes.
     Running,
     /// The component is to run and waits: it starts by itself when what it
     /// waits for is there. The causes say why, when something needs fixing.
     Waiting(Vec<Cause>),
-    /// The instance does not run, so the component does not run either. The next start of
+    /// The instance does not run, so the component does not run either. It can have been
+    /// stopped after the start was asked for. The next start of
     /// the instance starts each component whose definition says `autoStart`, and only those.
     InstanceNotRunning,
 }

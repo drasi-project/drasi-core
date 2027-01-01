@@ -29,6 +29,9 @@ pub(in crate::graph::engine) enum Command {
         activation: Option<crate::graph::instance::StartupCancellation>,
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+        /// `desired` is what the graph has between two configurations, and not the accepted
+        /// one: it says nothing about who leaves.
+        is_between: bool,
         reply: oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>,
     },
     /// Opens an all-or-nothing change.
@@ -63,15 +66,11 @@ pub(in crate::graph::engine) enum Command {
     },
     /// The instance starts, before any of its components.
     InstanceStarts { reply: oneshot::Sender<()> },
-    /// A person asks for the start of a component that first gets another object.
-    IsToRun {
-        component: ComponentId,
-        reply: oneshot::Sender<()>,
-    },
     HandleStart {
         component: ComponentId,
         generation: ComponentGeneration,
         asked: Asked,
+        another: Option<AnotherObject>,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
     HandleStop {
@@ -179,7 +178,7 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             // Who asked sees that the controller has ended.
-            Self::RetryNewObject { .. } | Self::InstanceStarts { .. } | Self::IsToRun { .. } => {}
+            Self::RetryNewObject { .. } | Self::InstanceStarts { .. } => {}
             Self::CompletedUpdates { reply, .. } => {
                 let _ = reply.send(Err(error));
             }

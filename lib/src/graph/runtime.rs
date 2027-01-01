@@ -308,6 +308,7 @@ impl Runtime {
     ) -> anyhow::Result<()> {
         // The retry is asked for: it is made although the graph's own
         // retries are used up, and it starts their count again.
+        let before = control.object_of(component);
         control.request_retry(component);
         let owner = self.configuration_owner()?;
         let owner = owner
@@ -320,15 +321,16 @@ impl Runtime {
             status.error
         );
         // One that a panic damaged gets its new object beside the damaged one.
-        control.new_object_settles(component).await?;
+        control.new_object_settles(component, before).await?;
         Ok(())
     }
 
+    /// Starts the component, and gives what the start has come to.
     pub(crate) async fn start_component(
         self: &Arc<Self>,
         id: &ComponentId,
         kind: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<StartOutcome> {
         let control = self.control()?;
         let publication = control.registry_snapshot();
         let kind = public_kind(kind)?;
@@ -371,12 +373,12 @@ impl Runtime {
             if new_object.is_some_and(|object| object.waits_for.is_empty()) {
                 return Ok(control.retry_new_object(id).await?);
             }
-            return self.start_again(id, kind, Asked::Retry).await;
+            return self.retries_the_start(id, kind).await;
         }
         // A stop for the exchange of its object takes back no start: the new one is to run
-        // as the old one was.
-        let new_object = publication.new_objects.get(id);
-        let switches = new_object.is_some_and(|object| object.switches_to.is_some());
+        // as the old one was. An old one waits for this `stop` too.
+        let has_another_object = publication.new_objects.contains_key(id);
+        let before = Some(observed.generation);
         control.request_retry(id);
         let owner = self.configuration_owner()?;
         let owner = owner
@@ -395,12 +397,32 @@ impl Runtime {
             anyhow::bail!("the clean-up is not done: {error}");
         }
         if observed.is_failed_creation() {
-            return self.start_again(id, kind, Asked::Retry).await;
+            return self.retries_the_start(id, kind).await;
         }
-        if switches {
-            control.new_object_settles(id).await?;
+        if has_another_object {
+            control.new_object_settles(id, before).await?;
         }
         Ok(())
+    }
+
+    /// The start of a retry. A component that is not to run stays Stopped.
+    async fn retries_the_start(
+        self: &Arc<Self>,
+        id: &ComponentId,
+        kind: &'static str,
+    ) -> anyhow::Result<()> {
+        match self.start_again(id, kind, Asked::Retry).await? {
+            StartOutcome::StartFailed(ComponentFailure { cause, .. }) => {
+                Err(GraphError::Reported { cause }.into())
+            }
+            StartOutcome::NotCreated | StartOutcome::Blocked { .. } => {
+                Err(GraphError::StartupIncomplete.into())
+            }
+            StartOutcome::Started
+            | StartOutcome::AlreadyRunning
+            | StartOutcome::NotRequested
+            | StartOutcome::InstanceNotRunning => Ok(()),
+        }
     }
 
     async fn start_again(
@@ -408,13 +430,9 @@ impl Runtime {
         id: &ComponentId,
         kind: &'static str,
         asked: Asked,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<StartOutcome> {
         let starts = |handle: ComponentHandle| async move {
-            match asked {
-                Asked::Start => handle.start().await,
-                Asked::Retry => handle.start_if_to_run().await,
-            }
-            .map_err(anyhow::Error::from)
+            handle.starts(asked).await.map_err(anyhow::Error::from)
         };
         let control = self.control()?;
         let publication = control.registry_snapshot();
@@ -449,13 +467,46 @@ impl Runtime {
             return starts(handle).await;
         }
         if observed.is_damaged() {
-            if asked == Asked::Start {
-                control.is_to_run(&component).await?;
+            if asked == Asked::Retry {
+                self.retry_creation(&control, &component).await?;
+                return starts(control.component_handle_by_id(&component)?).await;
             }
-            self.retry_creation(&control, &component).await?;
-            return starts(control.component_handle_by_id(&component)?).await;
+            return self.starts_another_object(&control, &handle).await;
         }
         starts(handle).await
+    }
+
+    /// A person starts a component whose object is damaged. The request has its place among the
+    /// others from here on, and begins when the component has another object.
+    async fn starts_another_object(
+        &self,
+        control: &GraphControl,
+        handle: &ComponentHandle,
+    ) -> anyhow::Result<StartOutcome> {
+        let (settles, has_settled) = tokio::sync::watch::channel(false);
+        let started = handle.starts_with_another_object(has_settled);
+        let built = async {
+            let built = self.retry_creation(control, handle.id()).await;
+            settles.send_replace(true);
+            // The controller looks at the requests that wait again.
+            control.caught_up().await?;
+            built
+        };
+        tokio::pin!(started, built);
+        let (outcome, built) = tokio::select! {
+            biased;
+            outcome = &mut started => match outcome? {
+                // There is no other object to start. The build says why, when it has failed.
+                blocked @ StartOutcome::Blocked { .. } => (blocked, built.await),
+                // A stop that came after it does not wait for the build.
+                outcome => return Ok(outcome),
+            },
+            built = &mut built => (started.await?, built),
+        };
+        if matches!(outcome, StartOutcome::Blocked { .. }) {
+            built?;
+        }
+        Ok(outcome)
     }
 
     pub(crate) async fn stop_component(&self, id: &ComponentId, kind: &str) -> anyhow::Result<()> {

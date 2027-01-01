@@ -145,12 +145,9 @@ impl Operations {
             if !of_the_instance {
                 self.failed_before_stop.remove(&index);
             }
-            self.supersede_queued_starts(id);
             for starting in &mut self.starting {
                 if starting.pending.remove(&index) {
-                    starting
-                        .outcomes
-                        .insert(id.clone(), StartOutcome::NotRequested);
+                    starting.outcomes.insert(id.clone(), taken_back(graph));
                 }
             }
             // A stop of a component whose object is not built yet calls no hook. It says that
@@ -171,13 +168,15 @@ impl Operations {
                         .iter_mut()
                         .filter(|group| group.selected.contains(&index))
                     {
-                        starting.outcomes.insert(
-                            id.clone(),
-                            StartOutcome::StartFailed(failure(
+                        // The start has not failed, and who asked for it hears that.
+                        let outcome = match starting.asked {
+                            Some(Asked::Start) => taken_back(graph),
+                            Some(Asked::Retry) | None => StartOutcome::StartFailed(failure(
                                 GraphError::Cancelled,
                                 FailurePhase::Activation,
                             )),
-                        );
+                        };
+                        starting.outcomes.insert(id.clone(), outcome);
                     }
                 }
                 if !active.operation.is_cleanup() {

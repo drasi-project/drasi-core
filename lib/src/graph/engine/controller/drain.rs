@@ -64,7 +64,6 @@ impl Operations {
             }
             for index in &selected {
                 self.pending_auto_start.remove(index);
-                self.supersede_queued_starts(graph.nodes[*index].descriptor.id());
             }
             update(graph, |state| {
                 for index in &selected {

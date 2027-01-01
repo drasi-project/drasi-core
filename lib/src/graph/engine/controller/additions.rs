@@ -222,6 +222,9 @@ impl Operations {
                 && !connecting.contains(id)
                 && starts_by_itself(graph, id)
                 && !self.conflicts(&BTreeSet::from([*index]), true)
+                && !self.loses_a_sender(graph, *index)
+                // The change that stops it starts it again at its end.
+                && self.reconciliation.as_ref().is_none_or(|it| !it.components.contains(id))
                 && binding_dependencies(graph, id).is_empty()
                 && !awaits(graph, id)
         };

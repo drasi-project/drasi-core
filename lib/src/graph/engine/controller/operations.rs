@@ -15,6 +15,10 @@
 //! The controller's operation groups and the reservations that serialise them.
 
 use super::*;
+use crate::graph::{DependencyWait, EdgeDefinition};
+
+/// The components that were to leave and stay, with what [`Operations::kept`] said of each.
+pub(super) type Stayed = BTreeMap<ComponentId, Option<bool>>;
 
 #[derive(Default)]
 pub(super) struct Operations {
@@ -76,6 +80,9 @@ pub(super) struct Operations {
     pub(super) resources_dirty: bool,
     pub(super) pending_auto_start: BTreeMap<usize, PendingActivation>,
     pub(super) reconciliation: Option<ReconciliationReservation>,
+    /// The components whose removal has begun, until they have left, or until the graph is to
+    /// have them again ([`Self::stay`]). [`Self::kept`] says which of them wait for a request.
+    pub(super) leaving: BTreeSet<ComponentId>,
     pub(super) retirements: FuturesUnordered<BoxFuture<'static, RetirementCompletion>>,
     pub(super) retiring: BTreeSet<usize>,
     /// The graph is stopping for shutdown and is never restarted.
@@ -112,7 +119,6 @@ impl ReconciliationReservation {
             | Command::ObservePlugin { .. }
             | Command::RetryNewObject { .. }
             | Command::InstanceStarts { .. }
-            | Command::IsToRun { .. }
             | Command::ApplyChange { .. }
             | Command::PutBackChange { .. }
             | Command::EndChange { .. }
@@ -305,6 +311,109 @@ impl Operations {
             }
         }
         result
+    }
+
+    /// The configuration that the graph is to have now has these components, also those that
+    /// were to leave. Returns those, with what `kept` said of them.
+    pub(super) fn stay(&mut self, graph: &Graph, has: impl Fn(&ComponentId) -> bool) -> Stayed {
+        let before = self.who_loses_a_sender(graph);
+        let stay: Vec<_> = self.leaving.iter().filter(|id| has(id)).cloned().collect();
+        let mut stayed = Stayed::new();
+        for id in stay {
+            self.leaving.remove(&id);
+            let kept = self.kept.remove(&id);
+            stayed.insert(id, kept);
+        }
+        self.publish_who_lost_a_sender(graph, before);
+        stayed
+    }
+
+    /// The change for which these stayed is put back, so their removal goes on.
+    pub(super) fn leave_again(&mut self, stayed: Stayed) {
+        for (id, kept) in stayed {
+            self.kept.extend(kept.map(|erases| (id.clone(), erases)));
+            self.leaving.insert(id);
+        }
+    }
+
+    /// The senders of this component that leave the graph. From the begin of their removal until
+    /// the commit, which takes the connection away, the component is Blocked when it is at rest,
+    /// and nothing starts it (P5), also when its object is built only now.
+    fn leaving_senders<'a>(
+        &'a self,
+        graph: &'a Graph,
+        id: &'a ComponentId,
+    ) -> impl Iterator<Item = &'a ComponentId> {
+        self.edges_that_leave(graph)
+            .filter(move |edge| &edge.to.component == id)
+            .map(|edge| &edge.from.component)
+    }
+
+    fn edges_that_leave<'a>(
+        &'a self,
+        graph: &'a Graph,
+    ) -> impl Iterator<Item = &'a EdgeDefinition> {
+        let edges = graph.snapshot.edges.iter().map(|edge| &edge.definition);
+        edges.filter(|edge| self.leaving.contains(&edge.from.component))
+    }
+
+    pub(super) fn loses_a_sender(&self, graph: &Graph, index: usize) -> bool {
+        let id = graph.nodes[index].descriptor.id();
+        self.leaving_senders(graph, id).next().is_some()
+    }
+
+    /// Each component for which [`Self::loses_a_sender`] is true.
+    pub(super) fn who_loses_a_sender(&self, graph: &Graph) -> BTreeSet<ComponentId> {
+        if self.leaving.is_empty() {
+            return BTreeSet::new();
+        }
+        let edges = self.edges_that_leave(graph);
+        edges.map(|edge| edge.to.component.clone()).collect()
+    }
+
+    /// Whether the change that removes a sender of one of `selected` is carried out now. A start
+    /// waits for its end, and its answer then says what the component waits for.
+    pub(super) fn is_losing_a_sender(&self, graph: &Graph, selected: &BTreeSet<usize>) -> bool {
+        let mut selected = selected.iter();
+        self.reconciliation.is_some() && selected.any(|index| self.loses_a_sender(graph, *index))
+    }
+
+    /// What the built component waits for, with the senders that leave.
+    pub(super) fn waits_of(&self, graph: &Graph, id: &ComponentId) -> Vec<DependencyWait> {
+        let mut waits = binding_waits(graph, id);
+        for sender in self.leaving_senders(graph, id) {
+            let Some(sender) = graph.ids.get(sender) else {
+                continue;
+            };
+            let name = graph.nodes[*sender].name.clone();
+            let wait = DependencyWait::ComponentName { name };
+            if !waits.contains(&wait) {
+                waits.push(wait);
+            }
+        }
+        waits
+    }
+
+    /// Publishes for each component that loses a sender, and for each of `others`, whether it is
+    /// Stopped or Blocked now (`settle` in `spec/component_state.qnt`).
+    pub(super) fn publish_who_lost_a_sender(&self, graph: &Graph, others: BTreeSet<ComponentId>) {
+        for id in others.union(&self.who_loses_a_sender(graph)) {
+            let observed = graph.observed();
+            let rests = observed.components.get(id).filter(|node| {
+                node.realization == RealizationState::Created
+                    && node.lifecycle == ComponentLifecycle::Stopped
+                    && node.failure.is_none()
+            });
+            let Some(node) = rests else { continue };
+            let waits = self.waits_of(graph, id);
+            if node.waiting_for != waits {
+                update(graph, |state| {
+                    if let Some(node) = state.components.get_mut(id) {
+                        node.waiting_for = waits;
+                    }
+                });
+            }
+        }
     }
 
     /// Whether a lifecycle group or retirement reserves any of `selected`.

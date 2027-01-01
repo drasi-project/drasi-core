@@ -104,14 +104,8 @@ impl Driver {
                 defer_activation: true,
                 ..Default::default()
             };
-            let pass = control.reconcile_components(
-                applied.clone(),
-                applied,
-                bindings,
-                Some(graph.startup_cancellation()),
-                BTreeSet::new(),
-                BTreeMap::new(),
-            );
+            let activation = Some(graph.startup_cancellation());
+            let pass = control.tries_again_between(applied, bindings, activation);
             let report = pass.await?;
             // Each failure is at its component, and the graph tells one that fails the change.
             if !report.failures.is_empty() {

@@ -46,8 +46,12 @@ pub(in crate::graph::engine::controller) async fn execute(
             .collect(),
         committed: false,
     });
+    operations.leaving.extend(supplied.remove.iter().cloned());
+    let lose_a_sender = operations.who_loses_a_sender(graph);
     let result = execute_reserved(graph, operations, cancel, supplied, bindings, commands).await;
     operations.reconciliation = None;
+    operations.leaving.retain(|id| graph.ids.contains_key(id));
+    operations.publish_who_lost_a_sender(graph, lose_a_sender);
     operations.dependencies_changed();
     let metadata = flush_metadata(graph, operations, cancel, commands).await;
     match result {

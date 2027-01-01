@@ -26,6 +26,36 @@ pub(crate) enum Asked {
     Retry,
 }
 
+/// What a start of a component whose object is damaged waits for: the object that the component
+/// gets instead, which is asked for beside the start.
+#[derive(Clone)]
+pub(crate) struct AnotherObject {
+    /// True when the graph does no more for it, also when there is none.
+    pub(crate) has_settled: watch::Receiver<bool>,
+}
+
+impl AnotherObject {
+    fn is_to_come(&self, graph: &Graph, component: &ComponentId) -> bool {
+        is_damaged(graph, component) && !*self.has_settled.borrow()
+    }
+
+    /// What the start has come to when there is none to begin with.
+    fn without_it(graph: &Graph, component: &ComponentId) -> Option<StartOutcome> {
+        if !graph.instance_runs {
+            return Some(StartOutcome::InstanceNotRunning);
+        }
+        is_damaged(graph, component).then(|| StartOutcome::Blocked {
+            dependencies: Vec::new(),
+        })
+    }
+}
+
+fn is_damaged(graph: &Graph, component: &ComponentId) -> bool {
+    let observed = graph.observed();
+    let node = observed.components.get(component);
+    node.is_some_and(ObservedComponent::is_damaged)
+}
+
 /// Lifecycle requests waiting behind conflicting work. Each names its components, whatever
 /// objects they have when it begins; a removed component has none.
 /// Requests for the same component begin in arrival order.
@@ -34,6 +64,7 @@ pub(super) enum HandleRequest {
         component: ComponentId,
         generation: ComponentGeneration,
         asked: Asked,
+        another: Option<AnotherObject>,
         reply: oneshot::Sender<GraphResult<StartReport>>,
     },
     StartMembers {
@@ -43,6 +74,8 @@ pub(super) enum HandleRequest {
     Stop {
         component: ComponentId,
         generation: ComponentGeneration,
+        /// It has taken back a start that waited.
+        took_back: bool,
         reply: oneshot::Sender<GraphResult<StopReport>>,
     },
     /// The stop of the instance.
@@ -224,9 +257,15 @@ impl HandleRequest {
             .filter_map(|id| graph.ids.get(id).copied())
             .collect::<BTreeSet<_>>();
         match self {
-            Self::Start { .. } => {
+            Self::Start {
+                component, another, ..
+            } => {
+                let another = another.as_ref();
                 Self::start_dependencies_settled(graph, operations, &selected)
+                    && !another.is_some_and(|it| it.is_to_come(graph, component))
+                    && !operations.leaving.contains(component)
                     && !operations.conflicts(&selected, true)
+                    && !operations.is_losing_a_sender(graph, &selected)
                     && operations
                         .reconciliation
                         .as_ref()
@@ -267,10 +306,12 @@ impl HandleRequest {
         }
     }
 
+    /// The components of a request that is valid now. `waiting` are the requests from before it
+    /// that wait still.
     pub(super) fn validate(
         &self,
         graph: &Graph,
-        operations: &Operations,
+        waiting: &VecDeque<PendingHandleRequest>,
     ) -> GraphResult<BTreeSet<usize>> {
         let selected = match self {
             Self::StartMembers { members, .. } => member_indices(graph, members)?,
@@ -311,7 +352,8 @@ impl HandleRequest {
                             | crate::graph::LifecycleState::Creating
                             | crate::graph::LifecycleState::Blocked
                     )
-                    && !operations.has_a_start_to_withdraw(graph, index);
+                    && !is_to_run(graph, component)
+                    && !waiting.iter().any(|queued| queued.starts(component));
                 if state == crate::graph::LifecycleState::CreationFailed
                     || stops_nothing
                     || matches!(self, Self::Start { .. })
@@ -334,6 +376,44 @@ impl HandleRequest {
         Ok(selected)
     }
 
+    /// Whether the request starts this component.
+    pub(super) fn starts(&self, id: &ComponentId) -> bool {
+        match self {
+            Self::Start { component, .. } => component == id,
+            Self::StartMembers { members, .. } => members.contains_key(id),
+            Self::Stop { .. } | Self::StopMembers { .. } => false,
+        }
+    }
+
+    /// The request is not valid any more. A stop has done what it asks for when the start that
+    /// it took back was all that it had to stop.
+    fn refuse(self, graph: &Graph, error: GraphError) {
+        match (self, error) {
+            (
+                Self::Stop {
+                    component,
+                    took_back: true,
+                    reply,
+                    ..
+                },
+                GraphError::RequestRefused { .. },
+            ) if !is_to_run(graph, &component) => {
+                let _ = reply.send(Ok(StopReport {
+                    revision: graph.snapshot.revision,
+                    summary: OperationSummary::Completed,
+                    components: BTreeMap::from([(component, StopOutcome::AlreadyStopped)]),
+                }));
+            }
+            (request, error) => request.reject(error),
+        }
+    }
+
+    fn answers_the_start(self, report: StartReport) {
+        if let Self::Start { reply, .. } = self {
+            let _ = reply.send(Ok(report));
+        }
+    }
+
     pub(super) fn reject(self, error: GraphError) {
         match self {
             Self::Start { reply, .. } | Self::StartMembers { reply, .. } => {
@@ -351,13 +431,27 @@ impl HandleRequest {
         operations: &mut Operations,
         _cancel: &mut watch::Receiver<bool>,
     ) -> GraphResult<()> {
-        let selected = match self.validate(graph, operations) {
+        // Those that wait still came after it.
+        let selected = match self.validate(graph, &VecDeque::new()) {
             Ok(selected) => selected,
             Err(error) => {
-                self.reject(error);
+                self.refuse(graph, error);
                 return Ok(());
             }
         };
+        if let Self::Start {
+            component,
+            another: Some(_),
+            ..
+        } = &self
+        {
+            if let Some(outcome) = AnotherObject::without_it(graph, component) {
+                set_to_run(graph, [component], true);
+                let report = report_of(graph, component.clone(), outcome);
+                self.answers_the_start(report);
+                return Ok(());
+            }
+        }
         // A request for a component starts the count of the graph's own retries again. One
         // for the instance does so only for what it starts.
         let selected = match &self {
@@ -379,14 +473,11 @@ impl HandleRequest {
                 }
                 operations.ends_the_failures(graph, &selected);
                 if !graph.instance_runs {
-                    let _ = reply.send(Ok(StartReport {
-                        revision: graph.snapshot.revision,
-                        summary: OperationSummary::Completed,
-                        components: BTreeMap::from([(component, StartOutcome::InstanceNotRunning)]),
-                    }));
+                    let outcome = StartOutcome::InstanceNotRunning;
+                    let _ = reply.send(Ok(report_of(graph, component, outcome)));
                     return Ok(());
                 }
-                operations.begin_start(graph, selected, Some(reply), StartedBy::Person);
+                operations.begin_start_of_a_person(graph, selected, asked, reply);
                 Ok(())
             }
             Self::StartMembers { reply, .. } => {
@@ -410,6 +501,28 @@ impl HandleRequest {
                 Ok(())
             }
         }
+    }
+}
+
+/// What becomes of a start that a stop takes back. A stop of the instance leaves what is to run.
+pub(super) fn taken_back(graph: &Graph) -> StartOutcome {
+    if graph.instance_runs {
+        StartOutcome::NotRequested
+    } else {
+        StartOutcome::InstanceNotRunning
+    }
+}
+
+/// The report of a start of one component that calls no hook.
+pub(super) fn report_of(
+    graph: &Graph,
+    component: ComponentId,
+    outcome: StartOutcome,
+) -> StartReport {
+    StartReport {
+        revision: graph.snapshot.revision,
+        summary: OperationSummary::Completed,
+        components: BTreeMap::from([(component, outcome)]),
     }
 }
 
@@ -456,19 +569,6 @@ impl Operations {
             super::stop::acknowledge_stop(graph, &id);
         }
     }
-
-    /// Whether a stop has a start to withdraw: the component is to run, or a request that
-    /// waits says so.
-    fn has_a_start_to_withdraw(&self, graph: &Graph, index: usize) -> bool {
-        let id = graph.nodes[index].descriptor.id();
-        let asked = self.handle_requests.iter().any(|queued| {
-            matches!(
-                queued.request,
-                HandleRequest::Start { .. } | HandleRequest::StartMembers { .. }
-            ) && queued.components().contains(id)
-        });
-        asked || is_to_run(graph, id)
-    }
 }
 
 pub(super) struct PendingHandleRequest {
@@ -486,12 +586,13 @@ impl std::ops::Deref for PendingHandleRequest {
 /// Accepts a single-component start or stop. A request that conflicts only
 /// with the operation in flight, or follows a queued request for the same
 /// component, is queued for the controller loop instead of failing. A stop
-/// supersedes the same component's queued starts.
+/// supersedes the same component's queued starts, which came before it: a start that comes
+/// while the stop waits is the later request, and stays (P9).
 pub(super) async fn submit_handle_request(
     graph: &mut Graph,
     operations: &mut Operations,
     cancel: &mut watch::Receiver<bool>,
-    request: HandleRequest,
+    mut request: HandleRequest,
 ) -> GraphResult<()> {
     if matches!(
         &request,
@@ -500,7 +601,7 @@ pub(super) async fn submit_handle_request(
     {
         return Ok(());
     }
-    if let Err(error) = request.validate(graph, operations) {
+    if let Err(error) = request.validate(graph, &operations.handle_requests) {
         request.reject(error);
         return Ok(());
     }
@@ -509,7 +610,10 @@ pub(super) async fn submit_handle_request(
         HandleRequest::Start { .. } | HandleRequest::StartMembers { .. }
     ) {
         for component in request.components() {
-            operations.supersede_queued_starts(&component);
+            let some = operations.supersede_queued_starts(graph, &component);
+            if let HandleRequest::Stop { took_back, .. } = &mut request {
+                *took_back = some;
+            }
         }
     }
     let components = request.components();

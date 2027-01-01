@@ -125,6 +125,10 @@ pub(super) struct Starting {
     pub(super) outcomes: BTreeMap<ComponentId, StartOutcome>,
     pub(super) reply: Option<oneshot::Sender<GraphResult<StartReport>>>,
     pub(super) by: StartedBy,
+    /// What a person asked for this one component. The answer waits until the runner works with
+    /// the component or has refused it. A start of the instance ends before that, because the
+    /// runner of a logged graph waits for the store.
+    pub(super) asked: Option<Asked>,
     pub(super) cancellation: Option<crate::graph::instance::StartupCancellation>,
 }
 

@@ -29,8 +29,8 @@ use crate::definition::{
 };
 use crate::error::{DrasiError, Result};
 use crate::graph::{
-    ComponentConstruction, ComponentId, GraphError, GraphRegistrySnapshot, LifecycleState,
-    ObservedComponent,
+    ComponentConstruction, ComponentId, FailurePhase, GraphError, GraphRegistrySnapshot,
+    LifecycleState, ObservedComponent, StartOutcome,
 };
 use crate::lib_core::DrasiLib;
 use crate::management::request::{Action, RequestKind, RequestOptions};
@@ -627,7 +627,9 @@ impl DrasiLib {
 
     /// Starts the component `name`. It answers [`Started::Running`] when the
     /// component runs, and [`Started::Waiting`] when it is to run and waits
-    /// for a part, with the causes when something needs fixing.
+    /// for a part, with the causes when something needs fixing. When the
+    /// instance does not run, or is stopped before the start has come to its
+    /// end, it answers [`Started::InstanceNotRunning`].
     ///
     /// A component that lost its place at an input while it was stopped was too slow: this
     /// start ends with that failure, and the component is Failed. The next start begins it
@@ -642,7 +644,9 @@ impl DrasiLib {
     /// [`Fix::ChangeDefinition`]), and while it stops or leaves the graph, with the fix;
     /// [`DrasiError::OperationFailed`] with the failure
     /// when the component has failed after it began, as one that lost its
-    /// place does; the failure of the start otherwise.
+    /// place does, and with the reason that a later request stopped the
+    /// component when that came before the start had succeeded; the failure
+    /// of the start otherwise.
     pub async fn start_component(&self, name: &str) -> Result<Started> {
         let (id, role, observed) = self.component_state(name)?;
         let state = observed.state();
@@ -661,38 +665,60 @@ impl DrasiLib {
             });
         }
         self.has_an_object_to_work_with(name, &id, &observed)?;
-        let started = self.graph_runtime.start_component(&id, role.as_str()).await;
-        if let Err(error) = started {
-            let waits = error
-                .downcast_ref::<GraphError>()
-                .is_some_and(|error| matches!(error, GraphError::StartupIncomplete));
-            if matches!(
-                error.downcast_ref::<GraphError>(),
-                Some(GraphError::InstanceNotRunning)
-            ) {
+        let role = role.as_str();
+        let fails = |reason: String| {
+            let name = crate::ComponentName::try_new(name).map_err(anyhow::Error::from)?;
+            let subject = crate::error::OperationSubject::Name(name);
+            Err(DrasiError::operation_failed(role, subject, "start", reason))
+        };
+        let outcome = self.graph_runtime.start_component(&id, role).await;
+        let outcome = outcome.map_err(|error| self.refusal(name, error))?;
+        match &outcome {
+            StartOutcome::InstanceNotRunning => {
+                self.ready()?;
                 return Ok(Started::InstanceNotRunning);
             }
-            if !waits {
-                return Err(self.refusal(name, error));
+            StartOutcome::NotRequested => {
+                return fails("a later request stopped the component".into())
+            }
+            // It began, and has failed already, for example because it lost its place at an input
+            // while it was stopped (G9).
+            StartOutcome::StartFailed(failure) if failure.phase == FailurePhase::Processing => {
+                return fails(failure.cause.to_string())
+            }
+            StartOutcome::StartFailed(failure) => {
+                let cause = failure.cause.clone();
+                return Err(self.refusal(name, GraphError::Reported { cause }.into()));
+            }
+            StartOutcome::Started
+            | StartOutcome::AlreadyRunning
+            | StartOutcome::NotCreated
+            | StartOutcome::Blocked { .. } => {}
+        }
+        self.ready()?;
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        let (_, _, observed) = Self::component_at(&publication, name)?;
+        // The start has succeeded, whatever a later stop has done since.
+        if matches!(
+            outcome,
+            StartOutcome::Started | StartOutcome::AlreadyRunning
+        ) {
+            if !publication.observed.instance_runs {
+                return Ok(Started::InstanceNotRunning);
+            }
+            if !observed.to_run {
+                return Ok(Started::Running);
             }
         }
-        let (_, _, observed) = self.component_state(name)?;
+        let has_failed = matches!(
+            observed.state(),
+            LifecycleState::Stopping | LifecycleState::Failed
+        );
+        if let Some(failure) = observed.failure.as_ref().filter(|_| has_failed) {
+            return fails(failure.cause.to_string());
+        }
         if observed.state() == LifecycleState::Running {
             return Ok(Started::Running);
-        }
-        // It ran and has failed already, for example because it lost its place at an input
-        // while it was stopped (G9). It waits for nothing.
-        if let (LifecycleState::Stopping | LifecycleState::Failed, Some(failure)) =
-            (observed.state(), &observed.failure)
-        {
-            return Err(DrasiError::operation_failed(
-                role.as_str(),
-                crate::error::OperationSubject::Name(
-                    crate::ComponentName::try_new(name).map_err(anyhow::Error::from)?,
-                ),
-                "start",
-                failure.cause.to_string(),
-            ));
         }
         let causes = self
             .needs_fixing()
@@ -1350,7 +1376,14 @@ impl DrasiLib {
         name: &str,
     ) -> Result<(ComponentId, ComponentRole, ObservedComponent)> {
         self.ready()?;
-        let publication = self.graph_runtime.control()?.registry_snapshot();
+        Self::component_at(&self.graph_runtime.control()?.registry_snapshot(), name)
+    }
+
+    /// The same, as this publication has it.
+    fn component_at(
+        publication: &GraphRegistrySnapshot,
+        name: &str,
+    ) -> Result<(ComponentId, ComponentRole, ObservedComponent)> {
         let not_found = || DrasiError::NotFound {
             name: name.to_owned(),
         };

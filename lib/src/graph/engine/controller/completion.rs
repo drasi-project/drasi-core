@@ -570,9 +570,7 @@ impl Operations {
         });
         let starting = self.starting.iter_mut();
         for group in starting.filter(|group| group.selected.contains(&index)) {
-            group
-                .outcomes
-                .insert(id.clone(), StartOutcome::NotRequested);
+            group.outcomes.insert(id.clone(), taken_back(graph));
         }
         for group in &mut self.stopping {
             if group.pending.remove(&index) {
@@ -714,12 +712,11 @@ impl Operations {
             node.transition_time = Utc::now();
             outputs_are_unavailable(state, id);
         });
-        if operation == Operation::Start {
-            for group in self
-                .starting
-                .iter_mut()
-                .filter(|group| group.selected.contains(&index))
-            {
+        if matches!(operation, Operation::Start | Operation::Process) {
+            for group in self.starting.iter_mut().filter(|group| {
+                group.selected.contains(&index)
+                    && (operation == Operation::Start || group.asked.is_some())
+            }) {
                 group
                     .outcomes
                     .insert(id.clone(), StartOutcome::StartFailed(failure.clone()));

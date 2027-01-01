@@ -122,6 +122,10 @@ pub(super) struct OpenChange {
     /// The configuration of the change, with all that it removes: that goes only after the
     /// end (rule 34).
     target: DesiredTopology,
+    /// What `target` has only until that end.
+    leaves: BTreeSet<ComponentId>,
+    /// The components that were to leave when the apply began, and that the change has.
+    brought_back: Stayed,
     added: BTreeSet<ComponentId>,
     changed: BTreeSet<ComponentId>,
     /// The updates of the changed components.
@@ -438,6 +442,9 @@ pub(super) async fn open(
     let current = graph.snapshot.select(GraphSelection::All)?;
     let whole = crate::management::compose_definition(current.clone(), &previous, &desired)
         .map_err(|error| GraphError::topology_cause("cannot compose the change", error))?;
+    let leaves = current.components.iter().map(|node| node.descriptor.id());
+    let leaves = leaves.filter(|id| !whole.has_component(id)).cloned();
+    let leaves = leaves.collect();
     let target = with_what_leaves(&current, whole);
     let added: BTreeSet<_> = target
         .components
@@ -494,6 +501,8 @@ pub(super) async fn open(
         was_applied: false,
         before: current.clone(),
         target,
+        leaves,
+        brought_back: Stayed::new(),
         added,
         changed,
         updates,
@@ -758,9 +767,12 @@ async fn applies(
     };
     if open.status.phase == OpenChangePhase::Applying {
         let asked = open.asked.take_if(|it| matches!(it, Asked::Apply(_)));
+        operations.brings_back(graph);
         if let Some(Asked::Apply(activation)) = asked {
             activate(graph, operations, activation);
         }
+        // The prepared objects come before each start (`theOldObjectIsNotStartedAgain`).
+        operations.advance_switches(graph)?;
     }
     Ok(())
 }
@@ -819,6 +831,8 @@ async fn puts_back(
     let current = graph.snapshot.select(GraphSelection::All)?;
     let mut back = open.before.clone();
     takes_the_resources(&mut back, &current);
+    let stayed = std::mem::take(&mut open.brought_back);
+    operations.leave_again(stayed);
     let (updates, stay, rebuild) = operations.plans_the_way_back(graph);
     let Some(open) = operations.open.as_mut() else {
         return Ok(());
@@ -930,6 +944,16 @@ impl Operations {
         }
         self.put_back();
         Ok(())
+    }
+
+    /// The change is applied, so what it has stays, also what was to leave.
+    fn brings_back(&mut self, graph: &Graph) {
+        let Some(mut open) = self.open.take() else {
+            return;
+        };
+        let has = |id: &ComponentId| open.target.has_component(id) && !open.leaves.contains(id);
+        open.brought_back = self.stay(graph, has);
+        self.open = Some(open);
     }
 
     fn put_back(&mut self) {

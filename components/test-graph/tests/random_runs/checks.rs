@@ -276,6 +276,7 @@ impl Run<'_> {
         self.the_graph_has_its_components(seen)?;
         self.every_state_has_its_cause(seen)?;
         self.the_work_is_done(seen)?;
+        self.follows_what_is_owed(seen);
         self.a_slow_reader_stays_failed(seen)?;
         self.no_other_component_got_a_hook(seen)?;
         self.a_reader_without_its_sender_is_blocked(seen)?;
@@ -387,6 +388,29 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// `needsNew`, UF5: a component goes on as it was when the object for its settings could not
+    /// be built. The object of a later change has those settings too. When it begins again with
+    /// one of them, that ends the error of a lost place.
+    fn follows_what_is_owed(&mut self, seen: &Seen) {
+        for component in self.graph.all() {
+            let name = self.graph.name_of(component);
+            let is_not_built = seen.causes.iter().any(|cause| {
+                cause.component == name && matches!(cause.problem, Problem::UpdateNotBuilt { .. })
+            });
+            let is_scripted = self.graph.is_scripted(component);
+            let begins_again = |(it, edit): &(usize, Edit)| {
+                *it == component && (*edit == Edit::Setting || !is_scripted)
+            };
+            if !is_not_built {
+                if self.owe_a_setting.remove(&component) {
+                    self.slow.remove(&component);
+                }
+            } else if self.since.edits.iter().any(begins_again) {
+                self.owe_a_setting.insert(component);
+            }
+        }
+    }
+
     /// S3, S5, G9.
     fn a_slow_reader_stays_failed(&mut self, seen: &Seen) -> Checked {
         for component in self.graph.all() {
@@ -399,7 +423,8 @@ impl Run<'_> {
             let Some(inputs) = slow else {
                 // A failed component takes no live setting: it gets another object, which can
                 // be Blocked. It is Stopped when it is not to run, and its place stays lost
-                // (UF5).
+                // (UF5). An object that has not begun has no place either, so only the next
+                // start shows whether the graph has forgotten it ([`Run::owe_an_error`]).
                 let is_live = self.since.edits.contains(&(component, Edit::Live));
                 let mut inputs = seen.metrics[component].iter().flat_map(|it| &it.inputs);
                 let is_right = match state {
@@ -410,8 +435,9 @@ impl Run<'_> {
                     }
                     _ => false,
                 };
-                if is_live && is_right {
-                    self.slow.remove(&component);
+                let was_slow = is_live && is_right && self.slow.remove(&component);
+                if was_slow && state == Some(LifecycleState::Stopped) {
+                    self.owe_an_error.insert(component, seen.calls.len());
                 }
                 // Finding 16: the new object ends the failure.
                 let is_back = |(it, edit): &(usize, Edit)| {

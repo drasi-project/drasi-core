@@ -202,13 +202,13 @@ pub(super) fn handle_command<'a>(
                 graph.pending_exclusive_commands.push_back(command);
             } else if let Command::StartMembers { members, reply } = command {
                 submit_handle_request(graph, operations, cancel, HandleRequest::StartMembers { members, reply }).await?;
-            } else if let Command::HandleStart { component, generation, asked, reply } = command {
-                submit_handle_request(graph, operations, cancel, HandleRequest::Start { component, generation, asked, reply }).await?;
+            } else if let Command::HandleStart { component, generation, asked, another, reply } = command {
+                submit_handle_request(graph, operations, cancel, HandleRequest::Start { component, generation, asked, another, reply }).await?;
             } else if let Command::StopMembers { members, reply } = command {
                 instance_stops(graph);
                 submit_handle_request(graph, operations, cancel, HandleRequest::StopMembers { members, reply }).await?;
             } else if let Command::HandleStop { component, generation, reply } = command {
-                submit_handle_request(graph, operations, cancel, HandleRequest::Stop { component, generation, reply }).await?;
+                submit_handle_request(graph, operations, cancel, HandleRequest::Stop { component, generation, took_back: false, reply }).await?;
             } else {
                 if let Some(resources) = command.rejected_resources() {
                     graph.rejected_resources.push(resources);
@@ -260,9 +260,12 @@ pub(super) fn handle_command<'a>(
                         }
                     }
                 }
-                Some(Command::ReconcileComponents { previous, desired, bindings, activation, mut delete_owned_resources, mut updates, reply }) => {
+                Some(Command::ReconcileComponents { previous, desired, bindings, activation, mut delete_owned_resources, mut updates, is_between, reply }) => {
                     // A failure of the open change is told before the graph tries again.
                     operations.tells_failures(graph);
+                    if !is_between {
+                        operations.stay(graph, |id| desired.has_component(id));
+                    }
                     updates.retain(|id, _| !operations.is_changed_by_the_open_change(id));
                     let mut kept = BTreeSet::new();
                     let prepared = async {
@@ -551,12 +554,8 @@ pub(super) fn handle_command<'a>(
                     instance_starts(graph);
                     let _ = reply.send(());
                 }
-                Some(Command::IsToRun { component, reply }) => {
-                    set_to_run(graph, [&component], true);
-                    let _ = reply.send(());
-                }
-                Some(Command::HandleStart { component, generation, asked, reply }) => {
-                    submit_handle_request(graph, operations, cancel, HandleRequest::Start { component, generation, asked, reply }).await?;
+                Some(Command::HandleStart { component, generation, asked, another, reply }) => {
+                    submit_handle_request(graph, operations, cancel, HandleRequest::Start { component, generation, asked, another, reply }).await?;
                 }
                 Some(Command::StartMembers { members, reply }) => {
                     submit_handle_request(graph, operations, cancel, HandleRequest::StartMembers { members, reply }).await?;
@@ -566,7 +565,7 @@ pub(super) fn handle_command<'a>(
                     submit_handle_request(graph, operations, cancel, HandleRequest::StopMembers { members, reply }).await?;
                 }
                 Some(Command::HandleStop { component, generation, reply }) => {
-                    submit_handle_request(graph, operations, cancel, HandleRequest::Stop { component, generation, reply }).await?;
+                    submit_handle_request(graph, operations, cancel, HandleRequest::Stop { component, generation, took_back: false, reply }).await?;
                 }
                 Some(Command::Preview { revision, changes, reply }) => {
                     let result = check_revision(graph, revision).and_then(|_| reconcile::preview(graph, changes));

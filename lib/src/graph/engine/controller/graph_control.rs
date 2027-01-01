@@ -93,20 +93,6 @@ impl GraphControl {
         result.await.map_err(|_| GraphError::ControllerClosed)
     }
 
-    /// Records that the component is to run, for a start request that first builds another
-    /// object (`requestStartDamaged` in `spec/component_state.qnt`). The start comes with
-    /// that object, also when only a later build of it succeeds.
-    pub(crate) async fn is_to_run(&self, component: &ComponentId) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        let component = component.clone();
-        let sent = self
-            .commands
-            .send(Command::IsToRun { component, reply })
-            .await;
-        sent.map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)
-    }
-
     /// The instance stops with these components. Which of them are to run stays, for its
     /// next start.
     pub(crate) async fn stop_members(
@@ -128,19 +114,49 @@ impl GraphControl {
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
     ) -> GraphResult<reconcile::ReconciliationReport> {
+        self.passes(|reply| Command::ReconcileComponents {
+            previous,
+            desired,
+            bindings,
+            activation,
+            delete_owned_resources,
+            updates,
+            is_between: false,
+            reply,
+        })
+        .await
+    }
+
+    /// While the graph is between two configurations: it tries again what failed, with
+    /// `applied`, which is what it has.
+    pub(crate) async fn tries_again_between(
+        &self,
+        applied: super::super::DesiredTopology,
+        bindings: super::super::TopologyBindings,
+        activation: Option<crate::graph::instance::StartupCancellation>,
+    ) -> GraphResult<reconcile::ReconciliationReport> {
+        self.passes(|reply| Command::ReconcileComponents {
+            previous: applied.clone(),
+            desired: applied,
+            bindings,
+            activation,
+            delete_owned_resources: BTreeSet::new(),
+            updates: BTreeMap::new(),
+            is_between: true,
+            reply,
+        })
+        .await
+    }
+
+    async fn passes(
+        &self,
+        pass: impl FnOnce(oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>) -> Command,
+    ) -> GraphResult<reconcile::ReconciliationReport> {
         self.observe_control("reconcile_components")?
             .run_control(async {
                 let (reply, result) = oneshot::channel();
                 self.commands
-                    .send(Command::ReconcileComponents {
-                        previous,
-                        desired,
-                        bindings,
-                        activation,
-                        delete_owned_resources,
-                        updates,
-                        reply,
-                    })
+                    .send(pass(reply))
                     .await
                     .map_err(|_| GraphError::ControllerClosed)?;
                 result.await.map_err(|_| GraphError::ControllerClosed)?
@@ -236,12 +252,13 @@ impl GraphControl {
     }
 
     /// Builds the new object of the component again, or disposes the old one again, and waits
-    /// until the graph does nothing more for the two.
+    /// for [`Self::new_object_settles`].
     ///
     /// # Errors
     ///
-    /// Returns the failure when it fails again.
+    /// Returns the failure when it fails again, or the new object does.
     pub(crate) async fn retry_new_object(&self, component: &ComponentId) -> GraphResult<()> {
+        let before = self.object_of(component);
         let (reply, result) = oneshot::channel();
         let retry = Command::RetryNewObject {
             component: component.clone(),
@@ -250,29 +267,55 @@ impl GraphControl {
         let sent = self.commands.send(retry).await;
         sent.map_err(|_| GraphError::ControllerClosed)?;
         result.await.map_err(|_| GraphError::ControllerClosed)?;
-        self.new_object_settles(component).await
+        self.new_object_settles(component, before).await
     }
 
-    /// Waits until the graph does nothing more for the new and the old object of the
-    /// component.
+    /// The object that the component has now.
+    pub(crate) fn object_of(&self, component: &ComponentId) -> Option<ComponentGeneration> {
+        let observed = self.observed();
+        let node = observed.components.get(component);
+        node.map(|node| node.generation)
+    }
+
+    /// Waits until the graph does nothing more by itself for the component, which had the
+    /// object `before` when a new one was asked for, or until the new one has failed.
     ///
     /// # Errors
     ///
-    /// Returns why the new one could not be built, or the old one not disposed.
-    pub(crate) async fn new_object_settles(&self, component: &ComponentId) -> GraphResult<()> {
+    /// Returns why the new one could not be built, or has failed, or why the old one could not
+    /// be stopped or disposed.
+    pub(crate) async fn new_object_settles(
+        &self,
+        component: &ComponentId,
+        before: Option<ComponentGeneration>,
+    ) -> GraphResult<()> {
         let mut publications = self.subscribe_registry();
-        let settled = publications.wait_for(|publication| {
+        loop {
+            let publication = publications.borrow_and_update().clone();
+            let Some(node) = publication.observed.components.get(component) else {
+                return Ok(());
+            };
             let object = publication.new_objects.get(component);
-            object.is_none_or(|object| !object.under_way)
-        });
-        let settled = settled.await.map_err(|_| GraphError::ControllerClosed)?;
-        let object = settled.new_objects.get(component);
-        let failure = object.and_then(|it| it.not_built.as_ref().or(it.not_disposed.as_ref()));
-        failure.map_or(Ok(()), |failure| {
-            Err(GraphError::Reported {
-                cause: failure.cause.clone(),
-            })
-        })
+            // A failure of the object from before is no answer, except that it cannot be stopped.
+            let is_new = Some(node.generation) != before;
+            let failure = node.failure.as_ref().filter(|_| is_new);
+            let starts =
+                node.lifecycle == ComponentLifecycle::Running && !publication.flow.works(component);
+            let goes_on = starts || crate::lib_core::api::is_changing(&publication, component);
+            if failure.is_some() || !goes_on {
+                let object =
+                    object.and_then(|it| it.not_built.as_ref().or(it.not_disposed.as_ref()));
+                let stalled = node.failure.as_ref().filter(|_| node.clean_up_failed());
+                let failure = failure.or(object).or(stalled);
+                return failure.map_or(Ok(()), |failure| {
+                    Err(GraphError::Reported {
+                        cause: failure.cause.clone(),
+                    })
+                });
+            }
+            let changed = publications.changed().await;
+            changed.map_err(|_| GraphError::ControllerClosed)?;
+        }
     }
 
     /// Waits until no component that failed is still to get its new object.

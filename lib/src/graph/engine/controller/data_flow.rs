@@ -1733,6 +1733,22 @@ impl FlowView {
         Ok(told)
     }
 
+    /// The runner was told that the component is Running, and has not refused it: a start has
+    /// come to that. It knows of a lost place before the graph fails the component for it (G9).
+    /// A component without a place in the flow has nothing to be told.
+    pub(crate) fn works(&self, id: &ComponentId) -> bool {
+        let Some(running) = self.0.upgrade() else {
+            return true;
+        };
+        let mailbox = running.mailboxes.lock_recover().get(id).cloned();
+        mailbox.is_none_or(|mailbox| {
+            mailbox.works.load(Ordering::Acquire)
+                && self
+                    .flow_of(id)
+                    .is_none_or(|flow| flow.doing != Doing::Failed)
+        })
+    }
+
     /// Each component that is published as Running works, so the graph has nothing to
     /// publish that the runner knows already.
     pub(crate) fn has_followed(&self, observed: &ObservedGraph) -> bool {

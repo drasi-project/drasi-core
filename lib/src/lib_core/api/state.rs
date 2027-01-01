@@ -278,11 +278,14 @@ fn graph_will_act(publication: &GraphRegistrySnapshot, component: &ObservedCompo
                 let object = publication.new_objects.get(id);
                 object.is_none_or(|object| object.switches_to.is_none() || object.under_way)
             };
-            // One whose clean-up waits for a request can be on its way out of the graph.
+            // One whose clean-up waits for a request can be on its way out of the graph, and one
+            // that is disposed for its removal is (P5).
             let is_there = |id: &ComponentId| {
                 let node = observed.components.get(id);
                 !waits_for_its_change(publication, id)
-                    && !node.is_some_and(|node| stalled(observed, node))
+                    && !node.is_some_and(|node| {
+                        stalled(observed, node) || node.state() == LifecycleState::Disposing
+                    })
             };
             blocked_will_start(desired, observed, component, comes, is_there)
         }

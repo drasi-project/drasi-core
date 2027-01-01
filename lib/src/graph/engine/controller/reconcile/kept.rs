@@ -89,6 +89,7 @@ impl Operations {
             .filter(|(id, _)| target.has_component(id) && graph.ids.contains_key(id))
             .chain(kept.iter().map(|id| (id.clone(), erases.contains(id))))
             .collect();
+        self.leaving.extend(kept.iter().cloned());
         target.keeps(current, &kept);
         erases.retain(|id| !kept.contains(id));
         kept

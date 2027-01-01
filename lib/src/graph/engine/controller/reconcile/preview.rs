@@ -933,14 +933,16 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         let goes = |edge: &EdgeDefinition| {
             absent(edge) || provides(edge) || replaced_by_it(edge) || loses_its_port(edge)
         };
-        if before.difference(&after).any(absent) {
+        let has_run = graph.data_flow.has_run(id);
+        // The start of one that has not run can go on at a producer whose name another one gets.
+        let loses =
+            |edge: &EdgeDefinition| absent(edge) || !has_run && leaves(&edge.from.component);
+        if before.difference(&after).any(loses) && (has_run || is_built(id)) {
             // It finishes what the producer had sent, and is stopped (P5, G5), whatever
             // becomes of its next object (`settle` in `spec/component_state.qnt`).
-            if graph.data_flow.has_run(id) || is_built(id) {
-                loses_a_sender.insert(id.clone());
-            }
+            loses_a_sender.insert(id.clone());
         }
-        if !graph.data_flow.has_run(id) {
+        if !has_run {
             continue;
         }
         let other_set = after
