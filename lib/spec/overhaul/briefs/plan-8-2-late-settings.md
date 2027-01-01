@@ -79,6 +79,12 @@ The example: `orders` -> `big-orders` -> `email`.
    settings (`runtime/update_planning.rs`), and the end of change 2 closes it (`journal.rs`). So `email` keeps its data,
    although an accepted change said that it throws it away. What change 1 said of `email` and is not carried out yet goes
    with change 2, as an earlier setting does since 8.2-open; `replace` the same.
+7. **A live setting that gets the graph's first `${env:…}`** (found in 8.6, ran). `big-orders` runs with `liveSetting: 1`. A
+   change gives it `liveSetting: ${env:LIMIT}`, and no other component of the graph has a reference of this kind. The change
+   is refused: "conflicting update and replacement/removal for …" (`reconcile/preview.rs`, about 984), because the place
+   that gives these values comes new into the graph with this change. T1 does not have such a refusal, and the same change
+   is accepted when another component has such a reference already. The object takes the setting as every live one. Look at
+   the last reference that goes, and at a secret store in place of the environment.
 
 You may change: files under `lib/src/graph/engine/controller/` and `lib/src/management/runtime/`,
 `lib/src/management/store.rs` (point 5), `lib/src/graph/engine/registry.rs`, `lib/src/lib_core/`, tests under

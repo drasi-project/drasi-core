@@ -1417,7 +1417,7 @@ An operator has five questions. The table says where each is answered; the numbe
 
 - A counter is fed at its boundary and never from a sampled read. A gauge is read once a second.
 - The counters 1 and 2 go up with the numbers of `component_metrics`, and they go on when a component begins again and its own numbers begin at 0.
-- `reason` of a refused push is one of `switched_off`, `not_running`, `does_not_fit`, `no_such_port`, `wrong_position`, `not_storable`, `second_push`, `store`. A port that the component does not have is `port="none"`: a text of an author never becomes a label.
+- `reason` of a refused push is one of `switched_off`, `not_running`, `does_not_fit`, `no_such_port`, `wrong_position`, `not_storable`, `store`. A port that the component does not have is `port="none"`, and so is a push with several records: a text of an author never becomes a label.
 - A failed step and its retry are two calls and one record. A notice is a step and no input.
 - A reader that lost its place is counted once, also when it was stopped and its next start fails for it (G9).
 - The series of a connection (15 to 17) end when the connection leaves. The rate of a reader has no series: a scrape makes it from 1.

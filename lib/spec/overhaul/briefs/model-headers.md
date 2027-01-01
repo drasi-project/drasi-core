@@ -40,8 +40,8 @@ This is reading. Nothing is built, no test is run, no checker, no simulator.
 - Only comments change. Show it: take the comments and the empty lines out of the old and the new file, and the two are
   the same, for each of the 11 files. The script for it is in your report.
 - `python3 lib/spec/rules.py --check` and `python3 lib/spec/pictures.py --check` pass on your copy, if they can run there.
-- Short sentences and simple words, for people who do not read English as their first language. Not: "sink", "consumer",
-  "transformer", "native", "legacy", "ordinary".
+- Short sentences and simple words, for people who do not read English as their first language, and only the words of the
+  product for its parts: source, continuous model, query, reaction.
 - No path of a machine, no name of a step, a brief or a worker. A date is fine: "Read in the code on 2027-01-01."
 - Do not write about what the code was before.
 

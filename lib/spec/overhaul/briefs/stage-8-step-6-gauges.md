@@ -48,6 +48,11 @@ minutes.**
    - Only what has changed is set again: a graph at rest costs the reads and nothing else.
 4. **What leaves.** A component, a port or a connection that is not there any more has 0 in all its gauges, once. A
    reader that lost its place has 0 in 15: the loss is in 17, and 12 says `failed`.
+5. **Two small things that `counters` left** (read).
+   - A panic in `settings_changed` is counted as an error `processing` of a step while the component works, and at rest only
+     as a cancelled call. It is one fault: a panic of the hook `reconfigure`, in both states.
+   - The recorder is called under the lock of the component names (`sync_component_names`). No code of a host runs under a
+     lock of the graph: collect first, and call after the lock is open.
 5. **`DrasiLib::progress_metrics`** and `component_metrics` go through every connection of the graph for each component
    (read: `metrics` in `lib/src/lib_core/api.rs` and what it calls). That is slow in a large graph. They use the call of
    task 1, and their answer stays what it is.

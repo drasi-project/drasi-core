@@ -15,7 +15,7 @@ later.** They change `controller/event_loop.rs`, `open_change.rs`, `switch.rs`, 
 tasks need, and move and rename nothing. `pruning.rs` and its tests are yours.
 
 Run every cargo command and every loop of runs through `python3 lib/spec/overhaul/timed.py --label <label> -- <command>`.
-One cargo command at a time, and only with the packages `-p drasi-lib -p drasi-test-graph`, narrowed with `-E`.
+One cargo command at a time, no `nice`, and only with the packages `-p drasi-lib -p drasi-test-graph`, narrowed with `-E`.
 
 ## Read first
 
@@ -47,51 +47,80 @@ outlives the process. The instance keeps its configuration on disk too.
 
 ## The rule
 
-A component whose data on disk is not from the settings that the new process has for it begins again at its first build:
-its indexes and its state are emptied before anybody reads them (G6, rule 56). A component whose settings did not change
-keeps its data and goes on. An emptying that a crash cuts is done again by the next process.
+A component whose data on disk is not from the settings and inputs that the new process has for it begins again at its
+first build: its indexes and its state are emptied before anybody reads them (G6, rule 56). A component whose settings did
+not change, or changed in a way that keeps its data, goes on with it. An emptying that a crash cuts is done again.
+
+## The form
+
+**The store says with which settings the data was made, and whoever opens it for an object compares.**
+
+- *One record for each component, beside its data*, in every store that outlives the process: the entry of the component as
+  the configuration store writes it (the kind, the settings with a reference in place of each secret, the resources), its
+  inputs, and the version of this form. It has the ID of the component in its key, so two components never write the same
+  record.
+- *One place.* Every object gets its store in `open_store` (`lib/src/graph/component_type.rs`). Before the store opens, this
+  place reads the record and asks the planner's own question (`plan_by_loss`) for the change from the entry on record to the
+  entry of the object. Nothing lost, or only the object: the data stays. The data lost, no record, a record of another
+  version, or no answer from the type: the data of the component in this store is emptied.
+- *The order.* The record goes first, then the data, then the new record is written, and then the store opens. So there is
+  never a record beside data that other settings made. A crash at any point leaves no record, or a right one.
+- *When the running object takes new settings* and keeps its data, the record gets them after it has taken them.
+- *The store cannot read or write the record:* then the object is not built, as when the store does not open today, and the
+  cause names the store.
+- *Two cases where the settings are the same and the data must go all the same.* (a) The word `begin_again`, for a component
+  that waits and has no object. (b) A component comes back to a place that it had left: to a store that it used before
+  another one, or to the graph, when its removal could not erase (a snapshot brings it back with its ID). The record must be
+  gone then. Say in the plan for each who takes it away, and what holds when the store is not there at that moment: the
+  journal has the change as open until the record is gone, or the opening knows it from there.
+
+An earlier form was built and not accepted (2027-01-01). It kept the revision of the last change in the owner record, with a
+mark for who has to begin again. Its review found five ways in which a component still read wrong data or lost good data,
+each because the record said what had happened and not what is there: another input is no change of the entry; an update was
+complete before its store had the mark; an ID that came back kept its data; a try to open counted as opened; and a change
+and the change back emptied good data. In a model with up to eight events that form was wrong 1,949 times, and this one never.
 
 ## Tasks
 
-1. **The record has the revision.** The owner record of a store has for each component the revision at which the settings
-   that made its data last changed. It is written with the owner, before a component with the new settings can write (the
-   two places of `have_the_owners`). A change that keeps the data of a component leaves its revision as it is: decide from
-   the plan of the update (`Loss`), and not from any difference of the entry. A record of the older form is read: an
-   owner without a revision counts as made by the stored configuration. The stored form gets a version, so that the next
-   change of it is easy.
-2. **A new instance compares.** For each component of its configuration: when the revision on record is later than the
-   revision of the stored configuration, the component begins again at its first build. After that the record gets the
-   revision of now, because the next instance gives the numbers after the stored one a second time. The order has to
-   survive a crash at each point: between the emptying and the record, and between the record and the first write.
-3. **9c.** A component whose update was accepted, loses its data, and is not complete begins again at its first build in the
-   same way, for a best-effort update and for a put-back. The journal says which (`AcceptedComponentUpdate`). Take the
-   `#[ignore]` off the test.
-4. **The way into the graph.** Use what the graph has for a component that begins again (the word `begin_again`, or the mark
-   in the mailbox), and no second way. Look at a component that waits at the start (its plugin or its store is away): the
-   mark must last until its first build, also when that comes after other changes.
-5. **Two points of step B.** The limit of 5 seconds for the write of the record: its warning names the store, and one
-   store that hangs does not delay the record in the others.
+1. **First a plan** (at most 30 minutes, reading only), with your questions, each with your pick:
+   - the record, its key and its place; what of the present code goes;
+   - *can the owner record go too?* When each component has a record of its own, the clean-up of orphans can read from these
+     who has data in the store. Then nothing has to be written before a change (`have_the_owners`), and no pass waits 5
+     seconds for a store that hangs. Say what is left of it (the owners that are no components), and whether both forms
+     together are simpler than one;
+   - the two cases above;
+   - what a child instance of an isolation group does, and a configuration in memory;
+   - what the logged graph will need: there one store has the data of all components (L1), and stage 7, step 16b asks the same
+     question at its start.
+2. **Tests first**, those below. Then the form.
+3. **No answer counts as lost.** Where the planner gets no answer, because the plugin is not installed, it says "loses
+   nothing" today (`update_planning.rs`, about 1090). By G6 a new object begins again in every case in which the component
+   has not said that it keeps its data.
+4. **What the change makes unnecessary goes**, with its tests and its sentences in `lib/AGENTS.md`.
 
-Not in it: a logged graph (`kind: logged` is refused for a host; there the log has the data, and stage 7 comes to it);
-isolation groups, when the record does not reach them today: then say what a child instance does.
+Not in it: a logged graph (`kind: logged` is refused for a host).
 
-You may change: `lib/src/management/pruning.rs` and `pruning/tests.rs`, `lib/src/graph/component_stores.rs`, tests under
-`lib/src/management/runtime/tests/` and `lib/tests/management/`, the lines of `lib/AGENTS.md` that your change makes untrue,
-and a few lines in `runtime/{driver, update_planning, handle}.rs`, `runtime/open_change/steps.rs` and one file of the
-controller (name each). Never a model or a rules page, and no new public name.
+You may change: `lib/src/management/pruning.rs` and `pruning/`, `lib/src/graph/{component_stores, component_type}.rs`, tests
+under `lib/src/management/runtime/tests/` and `lib/tests/management/`, the lines of `lib/AGENTS.md` that your change makes
+untrue, and a few lines in `runtime/{driver, update_planning, handle}.rs`, `runtime/open_change/steps.rs` and the controller
+(name each file). Never a model or a rules page, and no new public name.
 
 ## Tests
 
 Through the public API with a configuration store that outlives the instance and RocksDB for the data (`KeptStore`,
-`on_disk` and `Told` in `lib/tests/management/keeping_ends.rs`), each failing before your change:
+`on_disk` and `Told` in `lib/tests/management/keeping_ends.rs`), each failing before your change, or the report says why not:
 
 - `u7_a_component_whose_stored_settings_are_older_begins_again`, with a third instance that keeps the data of the second;
-- `u7_a_component_with_unchanged_settings_keeps_its_data`, also when another component of the same store begins again, and
-  when its entry changed in a way that keeps its data;
-- `u7_a_crash_before_the_record_empties_once_more`, for each of the points of task 2;
+- `u7_a_component_with_unchanged_settings_keeps_its_data`, also when another component of the same store begins again, when
+  its entry changed in a way that keeps its data, and when it changed and changed back before it was built;
+- another input in memory only, and another input when the process ends before the new object is there;
+- a store that is down when the change comes, and there in the next process;
+- a component that is removed while it has no object, and that a snapshot brings back;
+- a component that goes to another store and comes back to the first;
+- `begin_again` of a component that waits;
+- a crash between each two writes of the order above, with a store that refuses at that point;
 - the ignored test, and the same for a best-effort update;
-- a component that waits at the start and is built later;
-- beside the code: a record of the older form; a store that hangs beside one that answers.
+- a store that hangs: nothing that does not use it waits, and its users have their cause.
 
 ## Done means
 
@@ -103,6 +132,6 @@ Through the public API with a configuration store that outlives the instance and
 | `new-tests` | each new or changed test 200 times with 16 at once (`repeat.py`) | 0 failed |
 
 Stop and report when you meet a choice that the rules do not settle or a test that you would have to weaken. Stop after
-120 minutes of wall time and report where you are. The report: what changed, each place where the record is written and why
+150 minutes of work and report where you are. The report: what changed, each place where the record is written and why
 the order is right at a crash, the summary lines, what each new test said before, what no test sees, and what you found and
 did not repair.
