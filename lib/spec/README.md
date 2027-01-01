@@ -595,8 +595,15 @@ How the runner behaves:
   reproduces what it should, so it fails too.
 - **Batching:** TLC checks the invariants that an instance must hold together,
   in one run, and the whole-run checks that it must hold together in a
-  second run. When such a run finds a violation, the runner checks each of
-  them again on its own to tell which.
+  second run. TLC does not say which of them it has found violated. For
+  invariants `trace.py` evaluates each one on the last state of the trace, in
+  seconds, and the others are checked again together. Each whole-run check is
+  checked again on its own, and so is each check of a run that ends with an
+  error or at the time limit.
+- **A violation:** the report shows what each step of the trace changes, and
+  which parts of a property such as `allTheRulesHold` the last state breaks.
+  `python3 lib/spec/trace.py <instance> <file>` does the same for an output
+  that you kept.
 - **Isolation:**
   - Each concurrent run uses its own Apalache server port: `--port` sets the
     first, and `--jobs` sets how many runs share the machine.

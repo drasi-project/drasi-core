@@ -16,9 +16,14 @@ property is not vacuous. Text after the expectation is a note.
 
 The invariants that an instance must hold are checked together, in one run of
 the model checker, and so are the whole-run (`temporal`) checks that it must
-hold; if such a run finds a violation, each of its checks is checked again on
-its own to tell which. Every other check has a run of its own. Each line of
-the report gives the states and time of the run that decided the check.
+hold. TLC does not say which of them a run has found violated. For invariants
+`trace.py` evaluates each one on the last state of the trace, and those that
+hold there are checked again, together. When a run of whole-run checks finds a
+violation, and when a run ends with an error or at the time limit, each of its
+checks is checked again on its own. Every other check has a run of its own.
+Each line of the report gives the states and time of the run that decided the
+check. For a violated invariant that had to hold the report shows what each
+step of the trace changes.
 
 A run of the model checker reads copies of the models that hold only the
 instance it checks. An instance is a module that holds one import with
@@ -35,6 +40,7 @@ Quint that is not on the PATH.
 import argparse
 import concurrent.futures
 import dataclasses
+import itertools
 import os
 import pathlib
 import queue
@@ -328,6 +334,32 @@ def interrupted(signum, frame):
     raise KeyboardInterrupt
 
 
+def broken_in(quint, batch, output):
+    """The properties of `batch` that the last state of the trace breaks. None: it could not be told."""
+    import trace  # it imports this module
+
+    try:
+        states = trace.states_in(output)
+        props = [check.prop for check in batch]
+        return trace.broken_at_the_end(quint, batch[0].path, batch[0].instance, props, states) if states else None
+    except (ValueError, IndexError, TypeError, KeyError) as error:
+        print(f"the trace of {batch[0].instance} could not be read: {error!r}", file=sys.stderr)
+        return None
+
+
+def story_of(quint, check, output):
+    """What each step of a trace changes, and which parts of the property its last state breaks."""
+    import trace
+
+    try:
+        lines = trace.steps_of(trace.states_in(output))
+    except (ValueError, IndexError) as error:
+        return [f"the trace could not be read: {error!r}"]
+    parts = trace.parts_of(check.path, check.prop)
+    its = broken_in(quint, [dataclasses.replace(check, prop=part) for part in parts], output) if parts else None
+    return lines + ([f"broken: {', '.join(its)}"] if its else [])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--quint", help="the quint executable")
@@ -381,12 +413,32 @@ def main():
     processes = Processes()
     signal.signal(signal.SIGTERM, interrupted)
 
+    count = itertools.count()
+
     def run(batch):
+        next(count)
         result = run_model_checker(quint, batch, args.timeout, ports, processes)
         if args.progress:
             names = batch[0].name if len(batch) == 1 else f"{batch[0].name} and {len(batch) - 1} more"
             print(f"run ended: {result.actual:<8} {result.seconds:7.1f} s  {names}", file=sys.stderr, flush=True)
         return result
+
+    def decide(batch):
+        """The results of the checks of one run, with the runs that it takes to tell them apart."""
+        decided = {}
+        while batch:
+            result = run(batch)
+            if len(batch) == 1 or result.actual in ("holds", "stopped"):
+                decided.update((check, result) for check in batch)
+                break
+            is_trace = result.actual == "violated" and batch[0].kind == "invariant"
+            broken = broken_in(quint, batch, result.output) if is_trace else None
+            if not broken:
+                decided.update((check, run((check,))) for check in batch)
+                break
+            decided.update((check, result) for check in batch if check.prop in broken)
+            batch = tuple(check for check in batch if check.prop not in broken)
+        return decided
 
     started = time.monotonic()
     runs = plan(checks)
@@ -394,14 +446,8 @@ def main():
     directories = server_directories()
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
     try:
-        again = []
-        for batch, result in zip(runs, pool.map(run, runs)):
-            if len(batch) > 1 and result.actual != "holds":
-                again.extend((check,) for check in batch)
-            else:
-                results.update((check, result) for check in batch)
-        for batch, result in zip(again, pool.map(run, again)):
-            results[batch[0]] = result
+        for decided in pool.map(decide, runs):
+            results.update(decided)
     except KeyboardInterrupt:
         processes.stop()
         pool.shutdown(wait=True, cancel_futures=True)
@@ -423,9 +469,12 @@ def main():
         )
     failures = [outcome for outcome in outcomes if not outcome.passed]
     for outcome in failures:
+        check, result = outcome.check, outcome.result
+        if result.actual == "violated" and check.kind == "invariant":
+            print(f"\n==== {check.name}\n" + "\n".join(story_of(quint, check, result.output)))
         if args.verbose:
-            print(f"\n==== {outcome.check.name}\n{outcome.result.output}")
-    count = len(runs) + len(again)
+            print(f"\n==== {check.name}, the whole output\n{result.output}")
+    count = next(count)
     print(
         f"\n{len(outcomes) - len(failures)} of {len(outcomes)} checks as expected, "
         f"in {count} run{'' if count == 1 else 's'} of the model checker "
