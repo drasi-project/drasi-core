@@ -138,6 +138,11 @@ The example: an instance has the source `orders` and the reaction `email` (compo
     time, so the record must be rewritten. A component whose settings did not change keeps its data.
 15. 9c: a new process empties the store of a component whose pending update loses its data, for a best-effort
     update and for a put-back, in the same way as task 14. The ignored test runs (rule 56).
+15b. Two more ways in which an erase is written as done and nobody did it (by reading, the review of 8.2-open; P10,
+    unit 13). (a) An all-or-nothing change only adds `audit`, and the process ends after its apply: the store has no mark
+    that the apply began (`rt/open_change.rs`, near 107), so the new process puts the change back and erases nothing,
+    although `audit` has written. (b) In an isolation group the erase is written (`rt/driver.rs`, near 915) before the
+    answer of the child is looked at (near 921).
 16. D7: a change back to the settings of a component that failed in its start or its work makes no update and
     no new object. "The new object cannot be built" goes from the list, the old failure stays. After a refused
     update it is built anew, as today. `lib/AGENTS.md` says both.

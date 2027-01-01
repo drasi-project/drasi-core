@@ -105,20 +105,21 @@ Not verified, or known to be wrong:
 `status.md` has a row for each step that was started, and says which one is running now. A worker that ended with
 its session has left its changes in the one checkout: read `git status` and the diff first.
 
-**Two lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
+**Up to three lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
 eye on the disk space because my experience shows you allow hundreds of GB of crap to fill the disk and then it runs out."
-So there is one more working copy, a worktree with no branch of its own, and each copy has one writer at a time:
+So there are more working copies, worktrees with no branch of their own, and each copy has one writer at a time:
 - *Line A*, in the checkout: the steps that change the engine and the management of `drasi-lib`. They come one after the
   other, because they change the same files.
-- *Line B*, in the second copy: the steps that change other files (the random runs, the tests of the flow core, the replay
-  of the unit model, the metrics of step 8.6).
-The primary checks a step of line B in its copy, brings it into the checkout, commits it, and sets the copy to that commit.
-Not a third copy: with 10 processors the builds would only wait for each other.
+- *Line B*, in the second copy: the random runs, the flow core and its tests, the replay of the unit model.
+- *Line C*, in the third copy: what an operator sees of the data (step 8.6, `briefs/stage-8-step-6-*.md`).
+The primary checks a step of line B or C in its copy, brings it into the checkout, commits it, and sets the copy to that
+commit. Measured on that evening: two engineers and the model checker kept the 10 processors about half busy, because a
+worker reads and writes most of the time. So three lines fit; look at `timings.tsv` before a fourth.
 
-**The disk.** `disk.py` beside this page watches the build folders of both lines (`--watch`): at most 50 GB together, and
+**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 50 GB together, and
 at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
 folder: each other selection of packages makes one more variant of every crate. So use one selection for all test runs,
-`-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When line B is done, its copy goes with its build folder.
+`-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When a line is done, its copy goes with its build folder.
 
 A brief of the first machine names its folders (`<work>/.overhaul/trees/…`, a build folder, a number of jobs). When
 you use one as a pattern, take the head of a brief of the second machine (`briefs/plan-8-2-*.md`).
@@ -167,7 +168,7 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 - On the first machine (18 processors) each worker had its own copy of the tree, at most four built at once, and
   the primary merged one step at a time. On the second one (10 processors) one worker wrote in the one checkout until
-  2026-12-31, 22:35; since then there are two lines (section 4).
+  2026-12-31, 22:35; since then there are up to three lines (section 4).
 - Check a worker's result yourself: the tests, clippy, `conformance.py`, each new test some hundred times with 24 at
   once, and the whole suites a few times with many more threads than processors. Four unsteady tests and one fault of
   the graph came to light only under load.

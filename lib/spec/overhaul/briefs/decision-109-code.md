@@ -74,7 +74,10 @@ the result of order 1, and the result of order 2 waits.
 ## What is there (read, if not marked)
 
 - **Drain-then-stop** (ran). `email` got every result of a removed `big-orders`: in a best-effort change, in an
-  all-or-nothing one, and when `orders` left with it. No test holds that. These hold parts of it:
+  all-or-nothing one, and when `orders` left with it. Part 1 is done: seven tests in
+  `lib/tests/management/how_a_change_stops.rs` hold that. Two more are ignored there: a reader of two removed senders
+  loses what the one sends that finishes last. The flow core repairs it (S1 for a sender that leaves), in a step of its
+  own after the models; then the two tests run. Before part 1 no test held any of it. These hold parts of it:
   `p5_g5_t3_a_producer_goes_and_comes_back` (the removed one is a source, so only its reader has work),
   `u5_g4_a_removed_reader_gets_everything_up_to_its_removal`, `uf1_a_switch_drains_first`, and
   `g4_g6_a_drain_that_reaches_its_limit_does_not_stop_the_change` (a new object, and no removal).

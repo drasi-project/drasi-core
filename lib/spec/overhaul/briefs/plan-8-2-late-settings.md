@@ -73,6 +73,12 @@ The example: `orders` -> `big-orders` -> `email`.
 5. **One sentence.** The documentation of a commit in `lib/src/management/store.rs` (near "A `change` that changes a
    component whose earlier update is incomplete") says when an update is closed. Since 8.2-seeds a change that removes
    the component closes it too.
+6. **A word of an earlier change is forgotten** (by reading, the review of 8.2-open; U3). Change 1, best effort, removes
+   `orders`, whose `stop` fails and is tried again, and says `begin_again` for `email`. Change 2, all-or-nothing, comes
+   meanwhile and gives `email` a setting; it is applied. The planner does not take over the loss of a word without new
+   settings (`runtime/update_planning.rs`), and the end of change 2 closes it (`journal.rs`). So `email` keeps its data,
+   although an accepted change said that it throws it away. What change 1 said of `email` and is not carried out yet goes
+   with change 2, as an earlier setting does since 8.2-open; `replace` the same.
 
 You may change: files under `lib/src/graph/engine/controller/` and `lib/src/management/runtime/`,
 `lib/src/management/store.rs` (point 5), `lib/src/graph/engine/registry.rs`, `lib/src/lib_core/`, tests under

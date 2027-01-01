@@ -137,6 +137,9 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    `orders` with its fix, and when that has left, the change goes on. Its time limit and a withdrawal end it as every open
    change. Turn the test that holds today's behaviour. (An earlier form of this brief said to leave it as it is; that did
    not count against the rule.)
+   A resource is the same case (by reading, the review of 8.2-open): an earlier change gives `corp` another recipe and
+   waits for a clean-up; an all-or-nothing change of `email`, which uses `corp`, comes meanwhile and is put back at once
+   as failed (`open` in `controller/open_change.rs`). It waits until the earlier change is carried out.
    One case is different, because the component that has the name is not leaving: an all-or-nothing `apply_snapshot` of a
    snapshot in which `orders` has another ID than the `orders` of now. The old one would leave last and the new one come
    first, so two would have the name. It is accepted today and put back at once. It is refused before the acceptance, as
