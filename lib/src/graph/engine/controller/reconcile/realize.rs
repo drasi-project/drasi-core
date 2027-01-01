@@ -326,7 +326,7 @@ pub(super) async fn realize_component(
     let launched = if let Some(cause) = graph.components[index].damage() {
         Err(GraphError::Reported { cause })
     } else {
-        let waiting = creation_dependencies(graph, index);
+        let waiting = absent_for_build(graph, index);
         if !waiting.is_empty() {
             return Ok(operations.defer_creation(graph, index, Operation::Create, waiting));
         }

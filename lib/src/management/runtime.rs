@@ -232,23 +232,24 @@ impl ManagementTask {
                         self.close = CloseProgress::Joining(Some(ManagementError::Closed.into()));
                     }
                 },
-                CloseProgress::Requested(receive) => match receive.await {
-                    Ok(Ok(())) => {
-                        self.close_acknowledged = true;
-                        self.close = CloseProgress::Joining(None);
+                CloseProgress::Requested(receive) => {
+                    match crate::answer::of(commands, receive).await {
+                        Some(Ok(())) => {
+                            self.close_acknowledged = true;
+                            self.close = CloseProgress::Joining(None);
+                        }
+                        Some(Err(error)) => {
+                            // The driver still owns the store and permits another close attempt.
+                            self.close = CloseProgress::Open;
+                            return Err(error);
+                        }
+                        None => {
+                            self.close = CloseProgress::Joining(Some(anyhow::anyhow!(
+                                "management close acknowledgement interrupted"
+                            )));
+                        }
                     }
-                    Ok(Err(error)) => {
-                        // The driver still owns the store and permits another close attempt.
-                        self.close = CloseProgress::Open;
-                        return Err(error);
-                    }
-                    Err(error) => {
-                        self.close = CloseProgress::Joining(Some(
-                            anyhow::Error::new(error)
-                                .context("management close acknowledgement interrupted"),
-                        ));
-                    }
-                },
+                }
                 CloseProgress::Joining(prior) => {
                     let joined = (&mut self.driver).await.context("management driver failed");
                     let result = match (joined, prior.take()) {

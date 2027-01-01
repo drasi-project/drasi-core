@@ -430,24 +430,20 @@ impl Driver {
                     let observed = control.observed();
                     let state = observed.components.get(id);
                     let exact = || GraphSelection::Exact(vec![id.clone()]);
+                    // The graph says it: the configuration can have a sender again whose
+                    // name is still taken.
+                    let waits = control.desired_snapshot().awaiting.contains_key(id);
                     let change = match state {
-                        // A component the request leaves waiting for a part
-                        // (`ComponentRecord::awaiting`) that its drain left
-                        // Quiesced is stopped and started again: the start
-                        // waits, so it is Blocked (`graph_topology.qnt`, T3).
+                        // A component the request leaves waiting for a part that
+                        // its drain left Quiesced is stopped and started again: the
+                        // start waits, so it is Blocked (`graph_topology.qnt`, T3).
+                        // When the part is there again, the graph has restarted it.
                         Some(state)
-                            if state.realization == RealizationState::Created
+                            if waits
+                                && state.realization == RealizationState::Created
                                 && (state.lifecycle == ComponentLifecycle::Running
                                     || state.lifecycle == ComponentLifecycle::Quiesced
-                                        && state.failure.is_none()
-                                        && self
-                                            .basis
-                                            .current
-                                            .for_the_graph()
-                                            .configuration
-                                            .components
-                                            .get(id)
-                                            .is_some_and(|record| !record.awaiting.is_empty())) =>
+                                        && state.failure.is_none()) =>
                         {
                             Some(DesiredMutation::Restart(exact()))
                         }
@@ -830,19 +826,27 @@ impl Basis {
     }
 
     /// What the change to `desired` with these plans throws away (rules 12 and 14).
-    pub(super) fn losses(&self, desired: &DesiredInstance, planned: &Planned) -> Vec<PlannedLoss> {
+    pub(super) fn losses(
+        &self,
+        desired: &DesiredInstance,
+        planned: &Planned,
+        publication: &GraphRegistrySnapshot,
+    ) -> Vec<PlannedLoss> {
         let updates = planned.updates.iter();
         let updates = updates.map(|update| (update.component_id.clone(), update.plan.loses));
         let mut losses: BTreeMap<ComponentId, Loss> = updates
             .chain(planned.isolated.iter().cloned())
             .filter(|(_, loss)| *loss != Loss::None)
             .collect();
-        let after = &desired.topology;
-        let is_provider = |id: &ComponentId| {
-            let mut components = after.components.iter();
-            let component = components.find(|component| component.descriptor.id() == id);
-            component.is_some_and(|component| component.role == ComponentRole::BootstrapProvider)
-        };
+        let (now, after) = (&self.current.desired.topology, &desired.topology);
+        // One that has run begins again when a sender of it leaves, comes, or is another component
+        // under the same name (P5, B6), whatever its own plan says.
+        for component in &after.components {
+            let id = component.descriptor.id();
+            if publication.flow.has_data(id) && now.senders_of(id) != after.senders_of(id) {
+                losses.insert(id.clone(), Loss::Data);
+            }
+        }
         // A reader follows its sender in the flow (B7). A bootstrap provider is no sender (K2).
         let mut follow: Vec<ComponentId> = losses
             .iter()
@@ -850,7 +854,7 @@ impl Basis {
             .map(|(id, _)| id.clone())
             .collect();
         while let Some(sender) = follow.pop() {
-            if is_provider(&sender) {
+            if after.is_provider(&sender) {
                 continue;
             }
             let edges = after.relationships.iter().map(|edge| &edge.definition);
@@ -985,11 +989,12 @@ impl Basis {
             // The later plan replaces an earlier one that is not complete (U3). A word of the
             // request and a change of a resource that it uses do so too, and so does the first change
             // that stores the form that is used.
+            let is_stored_anew = self.stored_construction(id) != Some(&proposed.construction);
             let replaces_the_plan = pending.is_some()
                 && (by_word.is_some()
                     || restart.contains(id)
                     || resource_users.contains(id)
-                    || self.stored_construction(id) != Some(&proposed.construction));
+                    || is_stored_anew);
             if unchanged
                 && !moved.contains(id)
                 && !waits_to_be_built
@@ -1092,12 +1097,7 @@ impl Basis {
                 "changing a component implementation requires explicit removal and addition"
             );
             let begins_again = moved.contains(id) || loses_its_store(id);
-            let inputs_changed = begins_again
-                || !crate::graph::same_inputs(
-                    &self.current.desired.topology,
-                    &desired.topology,
-                    id,
-                );
+            let inputs_changed = begins_again || !crate::graph::same_inputs(before, after, id);
             let loss_from = |old: &ComponentSpecification| {
                 // A word of the request can come without a change.
                 if old == proposed && !inputs_changed {
@@ -1142,6 +1142,19 @@ impl Basis {
                 loses = loses.max(Loss::Object);
             }
             let plan = UpdatePlan::new(loses, restart.contains(id));
+            // The request only makes the component wait, and the directive says it. The earlier
+            // plan stays: it is carried out and not marked as complete yet, or its object is being
+            // built, and there is no other one for the same settings (K2).
+            let only_waits = unchanged
+                && !is_stored_anew
+                && !moved.contains(id)
+                && !waits_to_be_built
+                && !gets_its_resource
+                && by_word.is_none();
+            if only_waits && unfinished.map_or(loses == Loss::None, |pending| pending.plan == plan)
+            {
+                continue;
+            }
             if resource_users.contains(id) {
                 anyhow::ensure!(
                     loses == Loss::Object || by_word != Some(Loss::Data),

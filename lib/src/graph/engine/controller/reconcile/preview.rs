@@ -873,6 +873,10 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         let node = observed.components.get(id);
         node.is_some_and(|node| node.realization == RealizationState::Created)
     };
+    let now = crate::graph::engine::GraphOfChange {
+        topology: &desired,
+        awaiting: &desired.awaiting,
+    };
     for id in new_nodes.keys() {
         let inputs = |relationships: &[DesiredRelationship]| -> BTreeSet<EdgeDefinition> {
             let edges = relationships.iter().map(|edge| &edge.definition);
@@ -890,26 +894,24 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 continue;
             }
         }
-        // A producer has left, and the definition names it still.
-        let waits = desired
-            .awaiting
-            .get(id)
-            .is_some_and(|parts| !parts.is_empty())
-            || !inputs(&desired.boundary_relationships).is_disjoint(&before);
-        let absent = |edge: &EdgeDefinition| waits && leaves(&edge.from.component);
+        let names_it = |name: &str, port: &str| now.waits_for(id, name, Some(port));
+        let unbound = inputs(&desired.boundary_relationships);
+        // Its producer leaves, and the definition names it still.
+        let absent = |edge: &EdgeDefinition| {
+            let sender = old_nodes.get(&edge.from.component);
+            let port = edge.from.port.as_str();
+            leaves(&edge.from.component)
+                && (unbound.contains(edge)
+                    || sender.is_some_and(|sender| names_it(sender.name.as_str(), port)))
+        };
         // Its producer loses the port with this change, and the reader names it still (P7).
         let loses_its_port = |edge: &EdgeDefinition| {
-            let sender = new_nodes.get(&edge.from.component);
-            let parts = desired.awaiting.get(id).into_iter().flatten();
-            let names_it = parts.into_iter().any(|part| {
-                matches!(part, crate::graph::AwaitedPart::Port { producer, .. }
-                    if *producer == edge.from.component)
-            });
-            names_it
-                && !comes_back.contains(&edge.from.component)
+            let (sender, port) = (new_nodes.get(&edge.from.component), edge.from.port.as_str());
+            let sender = sender.filter(|sender| names_it(sender.name.as_str(), port));
+            !comes_back.contains(&edge.from.component)
                 && sender.is_some_and(|sender| {
                     let ports = ports_of(sender);
-                    ports.is_some_and(|ports| !has_out_port(&ports, edge.from.port.as_str()))
+                    ports.is_some_and(|ports| !has_out_port(&ports, port))
                 })
         };
         // The producer that left is in the graph again (P5, T4), or the bootstrap provider,
@@ -955,12 +957,29 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             loses_a_sender.insert(id.clone());
         }
         if !has_run {
+            // It waited only for what the definition does not name any more, so it can start.
+            let waited = graph.snapshot.awaiting.contains_key(id);
+            let has_object = observed.components.get(id).is_some_and(|node| {
+                matches!(
+                    node.realization,
+                    RealizationState::Created | RealizationState::Blocked
+                )
+            });
+            if waited && !desired.awaiting.contains_key(id) && has_object {
+                restart.insert(id.clone());
+            }
             continue;
         }
+        // A sender that was away already, and that the definition does not name any more.
+        let in_ports = returned.iter().map(|edge| edge.to.port.as_str()).collect();
+        let drops_one = graph
+            .data_flow
+            .drops_an_absent_sender(id, names_it, &in_ports);
         let other_set = after
             .iter()
             .any(|edge| !before.contains(edge) && !returned.contains(edge) && !provides(edge))
             || follows.contains(id)
+            || drops_one
             || before.difference(&after).any(|edge| !goes(edge));
         if other_set {
             // Another set of connections is for another object (K2), which begins again.
@@ -1004,10 +1023,14 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         .cloned()
         .collect();
     replace.retain(|id| !beside.contains(id));
-    // The accepted update of these is not carried out yet: what is built next completes it.
+    // The store does not have the accepted update of these as complete yet: what is built next
+    // completes it. So one that a person asks for has its ID too, or the graph would build
+    // another object for the update after that.
     for (id, update) in under_way {
         if beside.contains(&id) || replace.contains(&id) {
-            updates.entry(id).or_insert(update);
+            let next = updates.entry(id).or_insert_with(|| update.clone());
+            next.operation_id = update.operation_id;
+            next.require_confirmation = update.require_confirmation;
         }
     }
     for id in &beside {

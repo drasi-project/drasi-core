@@ -222,6 +222,91 @@ async fn p5_a_reader_waits_for_a_sender_that_waits_for_its_name() -> anyhow::Res
     ends(&core).await
 }
 
+const TWO_SENDERS: &str = "
+version: 1
+sources:
+  orders: { kind: test.source/scripted }
+  returns: { kind: test.source/scripted }
+continuousModels:
+  big-orders: { kind: test.continuous-model/scripted, bootstrap: none, config: { inputs: [orders, returns] }, inputs: [{ from: orders, toPort: orders }, { from: returns, toPort: returns }] }
+reactions:
+  email: { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders] }
+";
+
+/// The name of one sender of `big-orders` is taken, and the other sender is away for a while.
+/// `big-orders` reads the same two names all the time, so it has the same object in the end, and
+/// reads both (P5, K2, T4).
+async fn the_other_sender_is_away(
+    [taken, other]: [&str; 2],
+    leaves_first: bool,
+    is_back_last: bool,
+) -> anyhow::Result<()> {
+    let what = format!("{taken}, leaves first: {leaves_first}, is back last: {is_back_last}");
+    let scripts = Scripts::new();
+    let core = started(&scripts, TWO_SENDERS).await?;
+    let [model, email] = ["big-orders", "email"].map(|name| scripts.script(name));
+    let sends = async |number: usize| -> anyhow::Result<()> {
+        for name in [taken, other] {
+            push(&scripts.script(name), number).await?;
+        }
+        a_moment().await;
+        Ok(())
+    };
+    sends(1).await?;
+    // The entry of each sender alone.
+    let entry = |name: &str| {
+        merge(&format!(
+            "sources:\n  {name}: {{ kind: test.source/scripted }}\n"
+        ))
+    };
+
+    if leaves_first {
+        changes(&core, Request::removal(other), &what).await?;
+    }
+    is_kept(&core, &scripts, taken).await?;
+    changes(&core, entry(taken)?, &what).await?;
+    if !leaves_first {
+        changes(&core, Request::removal(other), &what).await?;
+    }
+    let blocked = || async {
+        let now = state(&core, "big-orders").await?;
+        assert_eq!(now, LifecycleState::Blocked, "{what}");
+        anyhow::Ok(())
+    };
+    blocked().await?;
+    assert_eq!(kept(&core).await?, [taken], "{what}");
+    if is_back_last {
+        retries(&core, taken).await?;
+        blocked().await?;
+        changes(&core, entry(other)?, &what).await?;
+    } else {
+        changes(&core, entry(other)?, &what).await?;
+        blocked().await?;
+        assert!(
+            is_a_clean_up_of(taken, &waits(&core, &what).await?),
+            "{what}"
+        );
+        retries(&core, taken).await?;
+    }
+    all_run(&core, &["orders", "returns", "big-orders", "email"], &what).await?;
+    sends(2).await?;
+    assert_eq!(email.received().len(), 4, "{what}");
+    assert_eq!(model.objects().len(), 1, "{what}: {:?}", model.hooks());
+    ends(&core).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn p5_k2_a_sender_is_away_while_the_name_of_another_one_is_taken() -> anyhow::Result<()> {
+    for senders in [["orders", "returns"], ["returns", "orders"]] {
+        for leaves_first in [false, true] {
+            for is_back_last in [false, true] {
+                the_other_sender_is_away(senders, leaves_first, is_back_last).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One definition gives the name `big-orders` to another kind, which has one more OUT port.
 /// `email` runs then. It finishes what it had got and is Blocked until the name is free, and
 /// then it begins again with another object, because the other ports are another sender (K2).

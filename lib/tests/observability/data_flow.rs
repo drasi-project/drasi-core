@@ -500,7 +500,8 @@ fn stored(config: &str) -> String {
 }
 
 /// The two objects of an update have changed places, and the store does not open for the new
-/// one yet. A newer update comes, and the graph disposes of the old one.
+/// one yet. A newer update comes. When the store is open, the graph disposes of the old object, and
+/// builds the one of the newer update.
 #[tokio::test]
 async fn a_newer_update_ends_no_metric_of_the_object_that_works() -> anyhow::Result<()> {
     let built = ("waiting: 2007", 3, 2007.0);
@@ -521,8 +522,8 @@ async fn a_newer_update_ends_no_metric_of_the_object_that_works() -> anyhow::Res
         core.apply(update).await?;
         in_time("the opening", opening.begins.notified()).await;
         core.apply(Request::merge(yaml(&stored(newer))?)).await?;
-        objects.begin(3).await;
         opening.goes_on.notify_one();
+        objects.begin(3).await;
         settle(&core).await?;
 
         let orders = core.component("orders").await?;

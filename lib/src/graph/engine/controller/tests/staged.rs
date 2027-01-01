@@ -142,6 +142,8 @@ impl Controlled {
         let work = async {
             tokio::pin!(until);
             loop {
+                operations.advance_additions(graph).unwrap();
+                operations.advance_switches(graph).unwrap();
                 operations.advance_drains(graph).unwrap();
                 operations.advance_start(graph).unwrap();
                 operations.advance_stop(graph).unwrap();
@@ -182,6 +184,15 @@ impl Controlled {
         let (index, update) = (self.big_orders(), self.update(operation));
         let staged = self.operations.stage(&self.graph, index, update.into());
         staged.expect("the build begins")
+    }
+
+    /// `big-orders` is to go on with the object of this update.
+    fn switches(&mut self, operation: &str) {
+        let (index, update) = (self.big_orders(), self.update(operation));
+        let generation = ComponentGeneration(self.graph.next_generation);
+        self.graph.next_generation += 1;
+        self.operations
+            .switch_to(&self.graph, index, update, generation);
     }
 
     async fn staged(&mut self, operation: &str) -> GraphResult<()> {
@@ -695,4 +706,68 @@ async fn u6_a_component_that_leaves_takes_its_staged_object_with_it() {
     assert_eq!(store.counts(), [1, 0, 1]);
     it.operations = Operations::default();
     it.graph.dispose().await.unwrap();
+}
+
+/// P12: the object of `big-orders` for its new settings is ready, and the one that works has
+/// still an order to end. Then the new object is gone. The graph builds another one, and does
+/// not ask again and again for an exchange without an object.
+#[tokio::test]
+async fn p12_a_ready_object_that_is_gone_is_built_again() {
+    let mut it = Controlled::running(None).await;
+    let (orders, big_orders) = (it.script("orders"), it.script("big-orders"));
+    let step = big_orders.hold_step();
+    it.drive(async {
+        let out = orders.outputs().await.unwrap();
+        out.push("out", big_order("second")).await.unwrap();
+        step.entered().await.unwrap();
+    })
+    .await;
+    let mark = it.scripts.mark();
+    it.switches("new");
+    let index = it.big_orders();
+    // The controller knows that it is ready.
+    while !it.operations.holds_starts(index) {
+        it.drive(tokio::task::yield_now()).await;
+    }
+    assert!(it.slot().is_ready_for("new"));
+    let gone = it
+        .operations
+        .discard(&it.graph, index, DisposeReason::Replacement);
+    it.drive(gone).await.unwrap().unwrap();
+    step.release();
+    it.drive(big_orders.wait_count(Hook::Dispose, 2))
+        .await
+        .unwrap();
+    it.order_reaches_email("third").await;
+    let life = it.life(mark);
+    let built = life.iter().filter(|(hook, _)| *hook == Hook::Build);
+    assert_eq!(built.count(), 2, "{life:?}");
+    it.shut_down().await;
+}
+
+/// H2: the objects of `big-orders` have changed places, and the controller has not looked at it.
+/// Then another object is in the second place, and that one is not disposed as the old one.
+#[tokio::test]
+async fn h2_only_the_object_from_before_the_exchange_is_disposed_as_the_old_one() {
+    let mut it = Controlled::running(None).await;
+    it.switches("new");
+    let exchanged = loop {
+        it.operations.advance_switches(&it.graph).unwrap();
+        it.operations.advance_drains(&it.graph).unwrap();
+        let completion = it.operations.futures.next().await.unwrap();
+        if completion.operation == Operation::Stop {
+            break completion;
+        }
+        it.operations.complete(&it.graph, completion).unwrap();
+    };
+    let index = it.big_orders();
+    let gone = it
+        .operations
+        .discard(&it.graph, index, DisposeReason::Replacement);
+    it.drive(gone).await.unwrap().unwrap();
+    it.staged("newest").await.unwrap();
+    it.operations.complete(&it.graph, exchanged).unwrap();
+    it.order_reaches_email("second").await;
+    assert!(it.slot().is_ready_for("newest"));
+    it.shut_down().await;
 }

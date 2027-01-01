@@ -309,10 +309,7 @@ impl Run<'_> {
     // -----------------------------------------------------------------
 
     pub fn after_each_rest(&mut self, seen: &Seen) -> Checked {
-        if let Some(known) = self
-            .ends_with(seen)
-            .or_else(|| self.ends_with_a_snapshot(seen))
-        {
+        if let Some(known) = self.ends_with_a_snapshot(seen) {
             return finding(known, "");
         }
         self.the_graph_has_its_components(seen)?;
@@ -492,16 +489,6 @@ impl Run<'_> {
                     self.owe_an_error.insert(component, self.since.mark);
                     self.reached.saw("a lost place behind another failure");
                 }
-                // Finding 16: the new object ends the failure. So does the one of its own setting,
-                // which begins again with a sender that came (B6).
-                let has_come = |(it, edit): &(usize, Edit)| {
-                    *edit == Edit::Add && self.graph.reads(component).contains(it)
-                };
-                let begins_again = self.since.edits.iter().any(has_come)
-                    && self.has_another_object(seen, component);
-                if self.had_not_run(component) || begins_again {
-                    self.slow.remove(&component);
-                }
                 if self.slow.contains(&component) {
                     let read = format!("`{name}` was too slow, nobody started it: {state:?}");
                     return finding("S3, S5, G9", read);
@@ -517,12 +504,6 @@ impl Run<'_> {
                 inputs.any(|it| it.from == from && it.port == from && it.buffer == buffer)
             };
             let named = self.graph.reads(component).iter().filter(|it| is_named(it));
-            // The old object was started, and its lost place is the one at the sender that left.
-            if inputs.iter().any(|it| it.port.is_empty())
-                && self.has_its_old_object(seen, component)
-            {
-                return finding("finding 21", "");
-            }
             if state != Some(LifecycleState::Failed)
                 || inputs.is_empty()
                 || named.count() != inputs.len()
@@ -610,14 +591,9 @@ impl Run<'_> {
                 // A new object that could not be built is tried again with the change.
                 && !{ self.before.iter().flat_map(|before| &before.causes) }
                     .any(|cause| cause.component == name);
-            // Finding 16: a reader gets a new object for a sender that is back.
-            let is_back = |(it, edit): &(usize, Edit)| {
-                *edit == Edit::Add && self.graph.reads(reader).contains(it)
-            };
             if was == Some(LifecycleState::Running)
                 && state == Some(LifecycleState::Blocked)
                 && is_left_alone
-                && !self.since.edits.iter().any(is_back)
                 && self.graph.is_scripted(reader)
             {
                 let hooks = self.hooks_since(seen, reader);

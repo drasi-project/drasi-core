@@ -2,11 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the random runs with snapshots, full definitions and other kinds found, on the example of
-//! the other findings. The findings 25, 26, 28, 31 and 32 are left here, each with an `ignore`.
-//!
-//! The functions `ends_…` in `run/snapshots.rs` and `checks/snapshots.rs` are where the runs leave
-//! a case out. The findings 33 and 34 have no test. A fault that a brief of plan 8.2 knows already
-//! has the name of its step there, and no test here.
+//! the other findings. The findings 26, 31 and 32 are left here, each with an `ignore`. The findings
+//! 33 and 34 have no test. A fault that a brief of plan 8.2 knows already has the name of its step
+//! where a script ends at it, and no test here.
 
 use drasi_test_graph::{prelude::Data, With};
 
@@ -57,7 +55,6 @@ async fn u25_a_snapshot_brings_back_a_component_whose_name_another_one_waits_for
 
 // Choice 37: that `orders` leaves is no change of the inputs of `big-orders`.
 #[tokio::test]
-#[ignore = "finding 25: a reader that gets a live setting in the change in which its sender leaves or comes back gets a new object"]
 async fn uf4_a_reader_keeps_its_object_when_its_setting_comes_as_its_sender_leaves() -> Result<()> {
     let graph = graph().await?;
     let change = put(&big_orders(", liveSetting: 1"))?.remove("orders");
@@ -69,7 +66,6 @@ async fn uf4_a_reader_keeps_its_object_when_its_setting_comes_as_its_sender_leav
 }
 
 #[tokio::test]
-#[ignore = "finding 25: a reader that gets a live setting in the change in which its sender leaves or comes back gets a new object"]
 async fn uf4_a_reader_keeps_its_object_when_its_setting_comes_as_its_sender_is_back() -> Result<()>
 {
     let graph = graph().await?;
@@ -151,10 +147,9 @@ async fn p8_a_stop_that_can_pass_is_tried_again_while_its_change_waits_for_a_nam
     Ok(())
 }
 
-// A reader that had read its sender before goes on with its old object and reads it (finding 21
-// has the exception). This one has never had it. It is Running, and nobody is told.
+// `email` came while `big-orders` was away, and the object for its next setting cannot be built.
+// So it reads `big-orders` with the object that it has, which has never run before.
 #[tokio::test]
-#[ignore = "finding 28: a reader that came while its sender was away, and whose next object could not be built, runs with its old object and reads nothing of the sender that comes"]
 async fn g7_a_reader_with_its_old_object_reads_a_sender_that_it_never_had() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();

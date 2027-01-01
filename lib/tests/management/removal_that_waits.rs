@@ -605,8 +605,10 @@ async fn p5_a_reader_is_blocked_when_a_put_back_takes_its_sender() -> anyhow::Re
                 "{what}: {ended:?}"
             );
             settle(&core).await?;
-            // It finishes its work and stops. The object from before is there again.
-            let more = usize::from(gets != Gets::Nothing);
+            // It finishes its work and stops. The object from before is there again, or still:
+            // that its sender comes back is no change for it, and a live setting needs no other
+            // object (P5, UF4).
+            let more = usize::from(gets == Gets::AnotherObject);
             assert_eq!(model.count(Hook::Build), built + more, "{what}");
             let now = hooks(&model).split_off(since);
             assert!(now.contains(&Hook::Start), "{what}: {now:?}");

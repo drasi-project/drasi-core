@@ -183,7 +183,8 @@ async fn u10_an_entry_with_another_id_or_kind_than_it_was_sent_is_found() {
 // The object of a reader, and the data of each object.
 // -----------------------------------------------------------------
 
-/// Also when `orders` was away at a rest.
+/// Also when `orders` was away at a rest, when `big-orders` has not run since `orders` last came,
+/// and when `orders` is away again.
 #[tokio::test]
 async fn p5_a_reader_with_a_new_object_is_found() {
     let lens = || {
@@ -197,10 +198,16 @@ async fn p5_a_reader_with_a_new_object_is_found() {
     };
     let (remove, add) = (change(ORDERS, Edit::Remove), change(ORDERS, Edit::Add));
     let at_once = [remove.clone(), add.clone()];
-    let later = [remove, Line::Rest, add];
+    let later = [remove.clone(), Line::Rest, add.clone()];
     a_rest_finds(&at_once, lens(), ITS_OBJECT).await;
     a_rest_finds(&later, lens(), ITS_OBJECT).await;
     a_rest_finds(&[another(ORDERS)], lens(), ITS_OBJECT).await;
+    let mut again = vec![Line::Stop(BIG_ORDERS)];
+    again.extend(at_once.clone());
+    again.push(Line::Rest);
+    again.extend(at_once);
+    a_rest_finds(&again, lens(), ITS_OBJECT).await;
+    a_rest_finds(&[remove.clone(), add, remove], lens(), "P5").await;
 }
 
 fn tells(calls: &mut [Call], told: Data, wrong: Data) {
@@ -473,8 +480,9 @@ async fn p3_a_component_waits_for_its_own_removal() {
 // The error of a lost place.
 // -----------------------------------------------------------------
 
-/// UF5: an entry that is there already changes nothing, and a live setting whose object cannot be
-/// built gives nothing new. So another failure takes the place of the error for nothing.
+/// UF5: an entry that is there already changes nothing, and neither does a sender that comes back
+/// (P5). A live setting whose object cannot be built gives nothing new. So another failure takes
+/// the place of the error for nothing.
 #[tokio::test]
 async fn uf5_an_error_that_is_gone_without_a_new_object_is_found() {
     let forgets = || {
@@ -492,6 +500,8 @@ async fn uf5_an_error_that_is_gone_without_a_new_object_is_found() {
     };
     let add = big_orders_is_too_slow([change(BIG_ORDERS, Edit::Add)]);
     a_rest_finds(&add, forgets(), SLOW).await;
+    let back = [change(ORDERS, Edit::Remove), change(ORDERS, Edit::Add)];
+    a_rest_finds(&big_orders_is_too_slow(back), forgets(), SLOW).await;
     let live = big_orders_is_too_slow([
         Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
         change(BIG_ORDERS, Edit::Live),
@@ -501,7 +511,7 @@ async fn uf5_an_error_that_is_gone_without_a_new_object_is_found() {
 
 /// The object for `setting: 1` could not be built, and the snapshot has the setting that its
 /// object has. Nothing begins again, so the error stays. DrasiLib differs, and without its name in
-/// `ends_with` the check finds it.
+/// `ends_with_a_snapshot` the check finds it.
 #[tokio::test]
 async fn uf5_an_error_that_is_gone_although_nothing_begins_again_is_found() {
     let mut lines = vec![Line::Save(1)];
@@ -665,12 +675,7 @@ async fn p10_an_object_that_erases_at_the_shutdown_is_found() {
     finds("P10, P14", run.end().await);
 }
 
-// -----------------------------------------------------------------
-// The known ends, each as narrow as its finding.
-// -----------------------------------------------------------------
-
-/// Unit rule 50: the next object of `big-orders` cannot be built, and the old one goes on. This is
-/// not finding 28, because it has read `orders`.
+/// Unit rule 50: the next object of `big-orders` cannot be built, and the old one goes on.
 #[tokio::test]
 async fn u50_an_old_object_that_reads_nothing_is_found() {
     let lines = [
@@ -684,41 +689,8 @@ async fn u50_an_old_object_that_reads_nothing_is_found() {
     a_rest_finds(&lines, lens, "G7, S1, G2").await;
 }
 
-/// It is finding 21 only when the reader has no place at the sender that is back.
-#[tokio::test]
-async fn g7_an_old_object_that_reads_its_sender_again_goes_on() {
-    let lines = [
-        change(ORDERS, Edit::Remove),
-        Line::Rest,
-        Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
-        change(BIG_ORDERS, Edit::Kept),
-        Line::Rest,
-        change(ORDERS, Edit::Add),
-        Line::Rest,
-    ];
-    after(&lines).await;
-}
-
-/// The new object of finding 16 cannot be built, so the old one starts, and it tells the place that
-/// it lost at the `orders` that has left.
 #[tokio::test]
 async fn s3_an_error_that_names_no_input_is_found() {
-    let lines = [
-        Line::Save(1),
-        Line::Stop(BIG_ORDERS),
-        push(0..4),
-        change(ORDERS, Edit::Remove),
-        Line::Save(2),
-        Line::Fail(BIG_ORDERS, Hook::Initialize, Fails::Panics),
-        change(ORDERS, Edit::Add),
-        Line::Apply(1),
-        Line::Apply(2),
-        change(ORDERS, Edit::Add),
-        Line::Rest,
-        Line::Start(BIG_ORDERS),
-    ];
-    finds("finding 21", after(&lines).await.line(&Line::Rest).await);
-
     let no_name = seen(|seen| {
         for cause in &mut seen.causes {
             if let Problem::TooSlow { inputs } = &mut cause.problem {
@@ -729,21 +701,9 @@ async fn s3_an_error_that_names_no_input_is_found() {
     a_rest_finds(&big_orders_is_too_slow([]), no_name, SLOW).await;
 }
 
-/// The object that finding 25 gave to `big-orders` has never run, and `Kept` hides it. So it gets one
-/// more when `orders` comes (finding 16), and the script goes on.
-#[tokio::test]
-async fn p5_the_object_of_finding_25_gets_another_one() {
-    let lines = [
-        Line::Change(vec![(ORDERS, Edit::Remove), (BIG_ORDERS, Edit::Live)]),
-        change(BIG_ORDERS, Edit::Kept),
-        Line::Rest,
-        change(ORDERS, Edit::Add),
-        Line::Rest,
-    ];
-    let run = after(&lines).await;
-    let times = run.reached.0.get("finding 16, and the script goes on");
-    assert_eq!(times, Some(&1));
-}
+// -----------------------------------------------------------------
+// The known ends, each as narrow as its finding.
+// -----------------------------------------------------------------
 
 #[tokio::test]
 async fn p12_only_its_own_error_is_finding_33() {

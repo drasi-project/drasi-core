@@ -255,6 +255,8 @@ pub mod management;
 /// and the inspection behind it.
 mod lib_core;
 
+mod answer;
+
 /// The settings of an instance, and the names and identities of its components.
 pub mod config;
 

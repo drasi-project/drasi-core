@@ -53,11 +53,11 @@ pub use specification::{
     ImplementationIdentity, PluginIdentity, ResourceCleanup, ResourceConstructor, ResourceHandle,
     ResourceOwnership, ResourcePurpose, ResourceSpecification,
 };
+pub(crate) use topology::{Awaited, ComesLater, LogOfGraph};
 pub use topology::{
     AwaitedPart, BindingToken, ComponentConstruction, ComponentTypeRegistry, DesiredComponent,
     DesiredRelationship, DesiredTopology, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
 };
-pub(crate) use topology::{ComesLater, LogOfGraph};
 pub(crate) use update_plan::{
     follows_its_provider, other_ports, plan_by_loss, ports_change, same_inputs, GraphOfChange,
 };

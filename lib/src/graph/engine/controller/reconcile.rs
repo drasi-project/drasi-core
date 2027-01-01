@@ -60,16 +60,12 @@ impl GraphControl {
         revision: GraphRevision,
         changes: Vec<DesiredMutation>,
     ) -> GraphResult<ReconciliationPreview> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::Preview {
-                revision,
-                changes,
-                reply,
-            })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let previews = |reply| Command::Preview {
+            revision,
+            changes,
+            reply,
+        };
+        self.commands.ask(previews).await?
     }
 
     pub async fn reconcile(
@@ -80,18 +76,13 @@ impl GraphControl {
         self.observe_control("reconcile")?
             .run_control(async {
                 self.require_configuration_write()?;
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(Command::Reconcile {
-                        preview,
-                        bindings,
-                        management_access: self.management_access,
-                        reply,
-                    })
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                let report = result.await.map_err(|_| GraphError::ControllerClosed)??;
-                Ok(report)
+                let reconciles = |reply| Command::Reconcile {
+                    preview,
+                    bindings,
+                    management_access: self.management_access,
+                    reply,
+                };
+                self.commands.ask(reconciles).await?
             })
             .await
     }

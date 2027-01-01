@@ -234,12 +234,10 @@ pub(super) async fn execute_reserved(
         .chain(&activate_blocked)
         .cloned()
         .collect();
-    // One that only stops holds nothing back: when its `stop` fails, the change goes on.
+    // One that only stops holds nothing back: when its `stop` fails, the change goes on. Its
+    // object gets new settings whatever that `stop` came to.
     let only_stops = |id: &ComponentId| {
-        plan.restart.contains(id)
-            && !plan.update.contains(id)
-            && !plan.replace.contains(id)
-            && !plan.remove.contains(id)
+        plan.restart.contains(id) && !plan.replace.contains(id) && !plan.remove.contains(id)
     };
     let mut still_stopping = Vec::new();
     // Subscribers are stopped and disposed before their producers (7.7).
@@ -504,6 +502,8 @@ pub(super) async fn execute_reserved(
         .chain(&plan.restart)
         .chain(&activate_blocked)
         .filter_map(|id| graph.ids.get(id).copied())
+        // Its exchange comes after this change, and the new object starts then.
+        .filter(|index| !operations.holds_starts(*index))
         .collect();
     let settled = settle(graph, operations, cancel, &affected, commands).await;
     let settled = record_committed(&mut report, FailurePhase::Activation, settled)?.is_some();
@@ -536,10 +536,11 @@ pub(super) async fn execute_reserved(
             defer_startup(graph, operations, later);
         }
         // An update is confirmed after this change, so its start comes later too, also
-        // when the new object is not built yet.
-        let (later, now): (BTreeSet<_>, BTreeSet<_>) = start
-            .into_iter()
-            .partition(|index| graph.components[*index].awaiting_update_confirmation());
+        // when the new object is not built yet. So does the start after an exchange.
+        let (later, now): (BTreeSet<_>, BTreeSet<_>) = start.into_iter().partition(|index| {
+            graph.components[*index].awaiting_update_confirmation()
+                || operations.holds_starts(*index)
+        });
         start = now;
         for index in later {
             let id = graph.nodes[index].descriptor.id();

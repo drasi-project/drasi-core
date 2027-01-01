@@ -68,11 +68,6 @@ pub struct Snapshots {
     /// The readers that have run since one of their senders last came. Another one begins again with
     /// all its inputs, and has no place at any (B6, P5).
     pub have_run: BTreeSet<usize>,
-    /// Each reader and sender that came when the reader had not run since another one came, until
-    /// it reads that one, and the number of calls then (finding 16).
-    came_too_early: BTreeMap<(usize, usize), usize>,
-    /// The senders that were away when a reader came, and that it has not read since.
-    never_read: BTreeMap<usize, BTreeSet<usize>>,
 }
 
 impl Run<'_> {
@@ -356,23 +351,14 @@ impl Run<'_> {
             let is_kept = !self.there[left.component] && seen.infos[left.component].is_some();
             left.is_settled |= !is_kept;
         }
-        // Finding 25 gave these another object, and no rest has seen it run.
-        for (reader, _) in &self.since.live_with_a_sender {
-            self.snapshots.have_run.remove(reader);
-        }
         for reader in self.graph.all().filter(|it| self.there[*it]) {
-            let senders = self.graph.reads(reader).iter().copied();
-            let senders = senders.filter(|it| self.there[*it]);
-            let (reads, not): (Vec<_>, Vec<_>) =
-                senders.partition(|it| seen.has_a_place(self.graph, reader, *it));
-            if !reads.is_empty() && not.is_empty() {
+            let senders = self.graph.reads(reader).iter();
+            let mut places = senders
+                .filter(|it| self.there[**it])
+                .map(|it| seen.has_a_place(self.graph, reader, *it))
+                .peekable();
+            if places.peek().is_some() && places.all(|has_one| has_one) {
                 self.snapshots.have_run.insert(reader);
-            }
-            for sender in reads {
-                self.snapshots.came_too_early.remove(&(reader, sender));
-                if let Some(never) = self.snapshots.never_read.get_mut(&reader) {
-                    never.remove(&sender);
-                }
             }
         }
     }
@@ -385,38 +371,10 @@ impl Run<'_> {
             if let Some(id) = self.snapshots.ids[*component].clone() {
                 self.snapshots.came_first.entry(id).or_insert(mark);
             }
-            for reader in self.graph.readers(*component) {
-                if !self.snapshots.have_run.contains(&reader) {
-                    let early = (reader, *component);
-                    self.snapshots.came_too_early.insert(early, mark);
-                }
-                again.insert(reader);
-            }
+            again.extend(self.graph.readers(*component));
             again.insert(*component);
-            let senders = self.graph.reads(*component).iter().copied();
-            let away = senders.filter(|it| !self.there[*it]).collect();
-            self.snapshots.never_read.insert(*component, away);
         }
         self.snapshots.have_run.retain(|it| !again.contains(it));
-    }
-
-    /// Whether a sender came since the last rest when the reader had not run since another one
-    /// came. Finding 16 gives it a new object then.
-    pub fn had_not_run(&self, reader: usize) -> bool {
-        let mut early = self.snapshots.came_too_early.iter();
-        early.any(|((it, _), mark)| *it == reader && *mark >= self.since.mark)
-    }
-
-    /// Whether such a sender came, and the reader has not read it since.
-    pub fn has_not_read(&self, reader: usize, sender: usize) -> bool {
-        let early = &self.snapshots.came_too_early;
-        early.contains_key(&(reader, sender)) && !self.has_never_read(reader, sender)
-    }
-
-    /// Whether the reader came while this sender was away, and has never read it.
-    pub fn has_never_read(&self, reader: usize, sender: usize) -> bool {
-        let never = self.snapshots.never_read.get(&reader);
-        never.is_some_and(|never| never.contains(&sender))
     }
 
     /// Whether the component is back with its ID, and its creation failed since.

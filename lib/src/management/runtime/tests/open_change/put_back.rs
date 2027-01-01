@@ -160,7 +160,8 @@ async fn u5_a_put_back_loses_no_data() {
         let stored = shop.store.stored().load().unwrap();
         assert_eq!(stored.pending_updates[0].plan.loses, Loss::Data);
         if is_cut {
-            shop.store.refuse_completions(1);
+            // The graph tries again by itself, and the process ends before that succeeds.
+            shop.store.refuse_completions(usize::MAX);
             shop.withdraw(revision).await.unwrap_err();
         } else {
             shop.withdraw(revision).await.unwrap();

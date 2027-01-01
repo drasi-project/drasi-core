@@ -140,7 +140,7 @@ impl HandleRequest {
                 continue;
             }
             let id = graph.nodes[index].descriptor.id();
-            let waiting = creation_dependencies(graph, index);
+            let waiting = absent_for_build(graph, index);
             if operations.active.get(&index).is_some_and(|active| {
                 matches!(active.operation, Operation::Create | Operation::Reconfigure)
             }) || operations.pending_creation.contains_key(&index) && waiting.is_empty()
@@ -151,12 +151,8 @@ impl HandleRequest {
                 continue;
             }
             for wait in waiting {
-                match wait {
-                    crate::graph::DependencyWait::Component { id } => {
-                        pending.extend(graph.ids.get(&id).copied());
-                    }
-                    crate::graph::DependencyWait::Resource { id } => resources.push(id),
-                    _ => {}
+                if let crate::graph::DependencyWait::Resource { id } = wait {
+                    resources.push(id);
                 }
             }
             let edges = graph

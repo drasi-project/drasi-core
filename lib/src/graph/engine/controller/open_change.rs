@@ -1025,6 +1025,7 @@ impl Operations {
             if matches!(it.build, Build::Due)
                 && !self.switch_goes_on(graph, index)
                 && !self.old_objects.contains_key(&index)
+                && !slot.is_exchanging()
             {
                 self.prepare(graph, index, open.configurations.target(), &mut it);
             }

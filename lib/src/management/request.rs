@@ -449,8 +449,10 @@ pub struct PlannedLoss {
     /// The name of the component, which the change can remove.
     pub component: String,
     /// [`Loss::Object`]: it gets a new object, which goes on with the data. [`Loss::Data`]:
-    /// it is removed, or it begins again. A reader of a component that begins again does so
-    /// too, on the object that it has. Never [`Loss::None`].
+    /// it is removed, or it begins again. It begins again for its own change, and also when a
+    /// component that it reads leaves, comes back or is another one under the same name. A
+    /// reader of a component that begins again does so too, on the object that it has. Never
+    /// [`Loss::None`].
     pub loss: Loss,
 }
 

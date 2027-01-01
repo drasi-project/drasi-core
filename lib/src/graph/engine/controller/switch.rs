@@ -200,9 +200,7 @@ fn rests(node: &ObservedComponent) -> bool {
 fn gives_place(graph: &Graph, index: usize, update: &ComponentUpdateExecution) -> GraphResult<()> {
     let slot = &graph.components[index];
     let had = slot.place_before(&update.operation_id);
-    let place = graph
-        .data_flow
-        .new_place(&slot.id, update.loses_data(), had)?;
+    let place = graph.data_flow.new_place(&slot.id, had)?;
     let side = match &place {
         Some(place) => place.graph_side(),
         None => {
@@ -583,13 +581,21 @@ impl Operations {
                 component_log::not_built(graph, &slot.id, &failure.cause);
             }
         }
+        // The object is gone without an exchange, which an operation makes. An open change can
+        // have taken its place while a `stop` that failed holds the exchange up.
+        if matches!(switch.build, Build::Ready)
+            && !self.active.contains_key(&index)
+            && !self.stop_failed.contains(&index)
+            && !slot.is_ready_for(&switch.update.operation_id)
+        {
+            switch.build = Build::Due;
+        }
         // The definition gave the component another place since the build.
         if matches!(switch.build, Build::Ready) {
             let settings = slot.ready_settings(&switch.update.operation_id);
             let is_stale = settings.is_some_and(|settings| {
-                let (loses_data, place) = (switch.update.loses_data(), settings.place);
                 let flow = &graph.data_flow;
-                !flow.is_desired(&slot.id, loses_data, place.as_deref())
+                !flow.is_desired(&slot.id, settings.place.as_deref())
             });
             if is_stale {
                 switch.build = Build::Due;
@@ -610,6 +616,7 @@ impl Operations {
         if !matches!(switch.build, Build::Due)
             || self.reconciliation.is_some()
             || self.old_objects.contains_key(&index)
+            || slot.is_exchanging()
             || !producer_is_built
             || first
                 .iter()
@@ -834,10 +841,7 @@ impl Operations {
         } = exchanged;
         let switch = self.switches.get_mut(&index);
         let has_its_place = not_placed.is_none();
-        let is_to_move = has_its_place && {
-            let loses_data = switch.as_ref().is_some_and(|it| it.update.loses_data());
-            graph.data_flow.has_switched(id, loses_data)
-        };
+        let is_to_move = has_its_place && graph.data_flow.has_switched(id);
         match switch {
             // A newer definition came after the exchange and before this look at it.
             Some(switch) if switch.update.operation_id != applied || is_to_move => {
@@ -855,6 +859,7 @@ impl Operations {
         let comes_back = self.comes_back(id);
         let (kept, damaged) = self.is_exchanged_in_the_change(graph, index, &applied);
         let at_once = kept.is_none() && slot.damage().is_some();
+        let is_there = slot.has_the_old_object();
         slot.has_another_object(generation);
         slot.takes(applied);
         for facts in [
@@ -892,7 +897,9 @@ impl Operations {
             retries: 0,
             next_try: None,
         };
-        self.old_objects.insert(index, old);
+        if is_there {
+            self.old_objects.insert(index, old);
+        }
         self.follows_the_exchange(graph, index);
         let waiting = binding_waits(graph, id);
         update(graph, |state| {

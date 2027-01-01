@@ -12,7 +12,7 @@ use super::{ComponentSpecification, DesiredTopology};
 use crate::graph::component_type::{PlannedChange, TypeDescription};
 use crate::graph::{
     AwaitedPart, ComponentConstruction, ComponentDescriptor, ComponentId, ComponentName,
-    DesiredComponent,
+    DesiredComponent, PortId,
 };
 
 /// What a change of a component loses (G6): with nothing lost the object that it has gets
@@ -73,9 +73,23 @@ impl GraphOfChange<'_> {
         components.find(|node| node.descriptor.id() == id)
     }
 
-    fn awaits(&self, id: &ComponentId, name: &ComponentName) -> bool {
+    /// Whether the component waits for this OUT port of the component of this name, or without a
+    /// port for its bootstrap provider of this name ([`super::Awaited`]).
+    pub(crate) fn waits_for(&self, id: &ComponentId, name: &str, port: Option<&str>) -> bool {
+        let name_of = |id: &ComponentId| self.component(id).map(|it| &it.name);
         let mut parts = self.awaiting.get(id).into_iter().flatten();
-        parts.any(|part| matches!(part, AwaitedPart::Component(awaited) if awaited == name))
+        parts.any(|part| part.by_name(name_of).is_some_and(|it| it.is(name, port)))
+    }
+
+    /// The IN ports of the component that have a sender, each with the name of that and with its
+    /// OUT port; None while such a port has no declared stream.
+    fn inputs_of(&self, id: &ComponentId) -> Option<BTreeSet<(&PortId, &ComponentName, &PortId)>> {
+        let inputs = self.topology.inputs_of(id)?.into_iter();
+        let named = inputs.filter_map(|(port, from, _)| {
+            let sender = self.component(&from.component)?;
+            Some((port, &sender.name, &from.port))
+        });
+        Some(named.collect())
     }
 }
 
@@ -100,11 +114,11 @@ pub(crate) fn follows_its_provider(
             after.component(gone).is_none()
                 && name.is_some_and(|name| match now {
                     Some(back) => named(after, back).as_ref() == Some(&name),
-                    None => after.awaits(id, &name),
+                    None => after.waits_for(id, name.as_str(), None),
                 })
         }
         (StartsFrom::Provider(None), StartsFrom::Provider(Some(back))) => {
-            named(after, back).is_some_and(|name| before.awaits(id, &name))
+            named(after, back).is_some_and(|name| before.waits_for(id, name.as_str(), None))
         }
         _ => false,
     };
@@ -129,16 +143,23 @@ pub(crate) fn follows_its_provider(
         && same.streams == new.streams
 }
 
-/// Whether `component` reads the same outputs, with the same streams, at the same ports in
-/// both topologies. A side with a producer whose output has no declared stream counts as the
-/// other side: to connect an input that waits is no change of the component.
+/// Whether the component reads the same senders before and after the change: each by its name, at
+/// the same two ports. One that the component names and that is not there is the same as one that
+/// is (P5, T4). A sender of other ports is another one, and only the graph knows that.
 pub(crate) fn same_inputs(
-    current: &DesiredTopology,
-    proposed: &DesiredTopology,
+    before: GraphOfChange<'_>,
+    after: GraphOfChange<'_>,
     component: &ComponentId,
 ) -> bool {
-    match (current.inputs_of(component), proposed.inputs_of(component)) {
-        (Some(current), Some(proposed)) => current == proposed,
-        _ => true,
-    }
+    let (Some(was), Some(is)) = (before.inputs_of(component), after.inputs_of(component)) else {
+        // To connect an input that waits is no change of the component.
+        return true;
+    };
+    let mut gone = was.difference(&is);
+    let mut new = is.difference(&was);
+    let waits = |side: GraphOfChange<'_>, sender: &ComponentName, port: &PortId| {
+        side.waits_for(component, sender.as_str(), Some(port.as_str()))
+    };
+    gone.all(|(_, sender, port)| waits(after, sender, port))
+        && new.all(|(_, sender, port)| waits(before, sender, port))
 }

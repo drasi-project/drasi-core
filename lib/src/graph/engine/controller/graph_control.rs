@@ -51,19 +51,16 @@ impl GraphControl {
     ) -> GraphResult<T> {
         self.observe_control(deadline.operation())?
             .run_control(async {
-                let (reply, result) = oneshot::channel();
-                deadline
+                let answer = deadline
                     .wait(
                         "queueing the lifecycle request",
                         false,
-                        self.commands.send(command(reply)),
+                        self.commands.asks(command),
                     )
-                    .await?
-                    .map_err(|_| GraphError::ControllerClosed)?;
+                    .await??;
                 deadline
-                    .wait("awaiting component outcomes", true, result)
-                    .await?
-                    .map_err(|_| GraphError::ControllerClosed)?
+                    .wait("awaiting component outcomes", true, answer.comes())
+                    .await??
             })
             .await
     }
@@ -87,10 +84,8 @@ impl GraphControl {
     /// The instance starts: from here on the graph starts by itself what is to run, and that
     /// is what the definitions say.
     pub(crate) async fn instance_starts(&self) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        let sent = self.commands.send(Command::InstanceStarts { reply }).await;
-        sent.map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)
+        let starts = |reply| Command::InstanceStarts { reply };
+        self.commands.ask(starts).await
     }
 
     /// The instance stops with these components. Which of them are to run stays, for its
@@ -180,14 +175,7 @@ impl GraphControl {
         pass: impl FnOnce(oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>) -> Command,
     ) -> GraphResult<reconcile::ReconciliationReport> {
         self.observe_control("reconcile_components")?
-            .run_control(async {
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(pass(reply))
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                result.await.map_err(|_| GraphError::ControllerClosed)?
-            })
+            .run_control(async { self.commands.ask(pass).await? })
             .await
     }
 
@@ -261,22 +249,15 @@ impl GraphControl {
         &self,
         command: impl FnOnce(oneshot::Sender<GraphResult<()>>) -> Command,
     ) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        let sent = self.commands.send(command(reply)).await;
-        sent.map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        self.commands.ask(command).await?
     }
 
     pub(crate) async fn completed_updates(
         &self,
         expected: Vec<crate::management::ComponentUpdateCompletion>,
     ) -> GraphResult<Vec<crate::management::ComponentUpdateCompletion>> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::CompletedUpdates { expected, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let asks = |reply| Command::CompletedUpdates { expected, reply };
+        self.commands.ask(asks).await?
     }
 
     /// Builds the new object of the component again, or disposes the old one again, and waits
@@ -287,14 +268,11 @@ impl GraphControl {
     /// Returns the failure when it fails again, or the new object does.
     pub(crate) async fn retry_new_object(&self, component: &ComponentId) -> GraphResult<()> {
         let before = self.object_of(component);
-        let (reply, result) = oneshot::channel();
-        let retry = Command::RetryNewObject {
+        let retry = |reply| Command::RetryNewObject {
             component: component.clone(),
             reply,
         };
-        let sent = self.commands.send(retry).await;
-        sent.map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?;
+        self.commands.ask(retry).await?;
         self.new_object_settles(component, before).await
     }
 
@@ -365,23 +343,14 @@ impl GraphControl {
         &self,
         completed: Vec<crate::management::ComponentUpdateCompletion>,
     ) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::ConfirmUpdates { completed, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let confirms = |reply| Command::ConfirmUpdates { completed, reply };
+        self.commands.ask(confirms).await?
     }
 
     /// Waits until the controller has handled every request before this one,
     /// so that what it publishes shows them.
     pub(crate) async fn caught_up(&self) -> GraphResult<()> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::CaughtUp(reply))
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)
+        self.commands.ask(Command::CaughtUp).await
     }
 
     /// Park selected processing at safe boundaries without stopping instances.
@@ -511,12 +480,8 @@ impl GraphControl {
         &self,
         revision: GraphRevision,
     ) -> GraphResult<StopReport> {
-        let (reply, result) = oneshot::channel();
-        self.commands
-            .send(Command::StopForShutdown { revision, reply })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let stops = |reply| Command::StopForShutdown { revision, reply };
+        self.commands.ask(stops).await?
     }
 
     pub async fn set_lifecycle_policy(
@@ -528,18 +493,14 @@ impl GraphControl {
         self.observe_control("set_lifecycle_policy")?
             .run_control(async {
                 self.require_configuration_write()?;
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(Command::Policy {
-                        revision,
-                        component,
-                        policy,
-                        management_access: self.management_access,
-                        reply,
-                    })
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                result.await.map_err(|_| GraphError::ControllerClosed)?
+                let sets = |reply| Command::Policy {
+                    revision,
+                    component,
+                    policy,
+                    management_access: self.management_access,
+                    reply,
+                };
+                self.commands.ask(sets).await?
             })
             .await
     }

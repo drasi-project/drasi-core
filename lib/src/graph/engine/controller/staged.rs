@@ -187,6 +187,22 @@ impl InstanceSlot {
         }
     }
 
+    /// Whether the two objects have changed places, and the operation that did it has not ended.
+    /// The second place has the old object then, which the graph does not know of before the end.
+    pub(super) fn is_exchanging(&self) -> bool {
+        self.exchanged.lock_recover().is_some()
+    }
+
+    /// Whether the second place still has the object that another one has replaced, or an
+    /// operation has it from there.
+    pub(super) fn has_the_old_object(&self) -> bool {
+        match &*self.staged.held.lock_recover() {
+            Held::Nothing => false,
+            Held::Object(staged) => staged.settings.is_none(),
+            Held::WithAnOperation => true,
+        }
+    }
+
     /// The object that waits for its `dispose` had this place, and the one that replaced it has
     /// another.
     pub(super) fn has_replaced(&self, place: OldPlace) {
@@ -647,7 +663,7 @@ impl Operations {
                 no_place = Some(WithoutPlace::New(side.clone()));
             }
             None => {
-                place = flow.new_place(&slot.id, update.loses_data(), None)?;
+                place = flow.new_place(&slot.id, None)?;
                 // It takes the place of the active object, which has the index until then.
                 if let Some(link) = flow.link(&slot.id).filter(|_| place.is_none()) {
                     later.insert(later_side()).is(link.graph_side()?);

@@ -175,10 +175,11 @@ impl DrasiLib {
     }
 
     /// What [`Self::apply`] would do with the request, with the same
-    /// options: the change it would make, what a removal would throw away
-    /// that its subscribers have not read, and the normal form of a whole
-    /// definition. Nothing is stored, and an all-or-nothing request opens
-    /// nothing: the preview says what such a request is refused for.
+    /// options: the change it would make, which components would lose their
+    /// data ([`Preview::loses`]), what a removal would throw away that its
+    /// subscribers have not read, and the normal form of a whole definition.
+    /// Nothing is stored, and an all-or-nothing request opens nothing: the
+    /// preview says what such a request is refused for.
     ///
     /// A mistake that only the plugin finds when it builds the object is not
     /// in the answer: the component fails when it is built.

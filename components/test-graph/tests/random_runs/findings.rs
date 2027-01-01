@@ -4,12 +4,9 @@
 //! What the random runs found, each as the smallest test that shows it, without a seed.
 //! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
 //!
-//! The findings 16, 21 and 36 are left here, and five more in `findings/snapshots.rs`. Each of
-//! their tests has an `ignore` with the number. A test without one shows what holds.
-//!
-//! [`Run::ends_with`] is where the random runs leave finding 21 out, and with finding 16 a script
-//! goes on. No run leaves finding 36 out. A repair takes the `ignore` of its test and its part of
-//! these functions away.
+//! A test without an `ignore` shows what holds. The findings 26, 31, 32, 33 and 34 are left. The
+//! first three have a test in `findings/snapshots.rs`, with the number in its `ignore`, and a script
+//! ends where a check returns one of the five ([`Finding::known`]). A repair takes both away.
 
 mod snapshots;
 
@@ -28,34 +25,11 @@ use drasi_test_graph::{
 
 use crate::{
     graphs::{Graph, BUILDING_COMFORT},
-    run::{Checked, Finding, Run, Seen},
+    run::{Checked, Finding, Run},
     script::{Edit, Fails, Line},
 };
 
 impl Run<'_> {
-    /// The finding that ends the script here, because what the graph does next is wrong.
-    pub fn ends_with(&self, seen: &Seen) -> Option<&'static str> {
-        let runs = |it: &usize| seen.state(*it) == Some(LifecycleState::Running);
-        let mut running = self.graph.all().filter(runs);
-        let has_it = running.any(|it| self.has_its_old_object(seen, it));
-        has_it.then_some("finding 21")
-    }
-
-    /// Finding 21: a reader that had not run since a sender last came gets a new object for the next
-    /// one. That object could not be built, and the old one has no place at that sender.
-    pub fn has_its_old_object(&self, seen: &Seen, reader: usize) -> bool {
-        let is_old = seen.causes.iter().any(|cause| {
-            let is_old = matches!(cause.problem, Problem::UpdateNotBuilt { .. });
-            is_old && cause.component == self.graph.name_of(reader)
-        });
-        is_old
-            && self.graph.reads(reader).iter().any(|sender| {
-                self.there[*sender]
-                    && self.has_not_read(reader, *sender)
-                    && !seen.has_a_place(self.graph, reader, *sender)
-            })
-    }
-
     /// The graph is Changing while it has a step of its own to take (P12), and a `run` that goes
     /// on is none: it can fail at any time. The kit armed the end of a `run`, so it waits here
     /// until the graph has seen it.
@@ -498,9 +472,8 @@ async fn orders_leaves_two_times(graph: &TestGraph, no: Option<Error>) -> Result
     Ok(())
 }
 
-// Choice 37: a reader whose sender comes back is the same object. The first time it does.
+// Choice 37: a reader whose sender comes back is the same object.
 #[tokio::test]
-#[ignore = "finding 16: a stopped reader gets a new object when its sender comes back for the second time"]
 async fn p5_a_stopped_reader_keeps_its_object_each_time() -> Result<()> {
     let graph = graph().await?;
     graph.core().stop_component("big-orders").await?;
@@ -509,9 +482,8 @@ async fn p5_a_stopped_reader_keeps_its_object_each_time() -> Result<()> {
     Ok(())
 }
 
-// The new object ends the failure, and the graph starts it.
+// Only a start of a person ends the failure (G9).
 #[tokio::test]
-#[ignore = "finding 16: a failed reader gets a new object, and runs, when its sender comes back for the second time"]
 async fn p5_a_failed_reader_keeps_its_failure_each_time() -> Result<()> {
     let graph = graph().await?;
     big_orders_is_too_slow(&graph).await?;
@@ -653,9 +625,8 @@ async fn p12_a_graph_that_has_seen_a_run_fail_is_settled_and_says_so() -> Result
 }
 
 // The switch is off, so `big-orders` has not begun to read the `orders` that is back when that
-// one leaves too. Then it gets a new object for the next one, which cannot be built.
+// one leaves too. It reads the next one all the same.
 #[tokio::test]
-#[ignore = "finding 21: a reader whose new object for a sender that is back cannot be built runs on with its old object, and reads nothing of that sender"]
 async fn g7_a_reader_with_its_old_object_reads_a_sender_that_is_back() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
@@ -703,10 +674,9 @@ async fn p12_a_component_begins_again_while_its_new_reader_is_built() -> Result<
     Ok(())
 }
 
-// The first start of the second object fails, and the graph is to try it again (P8). It does not,
-// because the third object is to come, and that one waits for the first one as above.
+// The first start of the second object fails, and the graph tries it again (P8). The third object is
+// to come, and it waits for the first one to go, as above.
 #[tokio::test(start_paused = true)]
-#[ignore = "8.2-quick-updates, B: finding 36, a component whose new object waits for a second try of its start gets a change with another object, and the graph never settles"]
 async fn p8_p12_a_change_comes_while_a_new_object_waits_for_a_retry() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();

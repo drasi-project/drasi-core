@@ -356,8 +356,7 @@ random_runs! { OLD:
     /// C5: at each rest the Graph Time goes over the window, and then nothing is held back.
     c5_random_runs_with_a_window: WITH_A_WINDOW from 1;
     /// Every run above checks it too. These are other seeds.
-    b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000
-        known { "25": 1 };
+    b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000;
 }
 
 // Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
@@ -369,7 +368,7 @@ random_runs! {
     u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1
         known { "31": 1, "8.2-name task 6": 3 };
     u8_p5_random_runs_with_snapshots_of_building_comfort: BUILDING_COMFORT from 1
-        known { "8.2-engine-3b task 3": 1, "8.2-name task 6": 3 };
+        known { "32": 1, "8.2-name task 6": 3 };
     u8_p5_random_runs_with_snapshots_of_curbside_pickup: CURBSIDE_PICKUP from 1
         known { "31": 2, "32": 1, "34": 1, "8.2-name task 6": 2 };
     u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1

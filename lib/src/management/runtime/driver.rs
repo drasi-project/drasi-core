@@ -20,10 +20,13 @@ const OWN_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 /// the retries the graph made and the time of its failure. So is each whose object is still to
 /// get one of `updates`: its change has ended before that, at a time limit. One that works and
 /// was given the update is still to answer, and no pass helps it.
+///
+/// The third value is the update for which the component is to get another object. A pass leaves
+/// the retry out for the exchange with that one, and it is due again when that does not come.
 fn own_retries_due(
     publication: &crate::graph::GraphRegistrySnapshot,
     updates: &[AcceptedComponentUpdate],
-) -> BTreeMap<ComponentId, (u32, chrono::DateTime<chrono::Utc>)> {
+) -> BTreeMap<ComponentId, (u32, chrono::DateTime<chrono::Utc>, Option<Arc<str>>)> {
     use crate::graph::LifecycleState::{Blocked, Failed, Running, Stopped, Stopping};
     let observed = &publication.observed;
     let is_left = |update: &&AcceptedComponentUpdate| {
@@ -50,7 +53,12 @@ fn own_retries_due(
         .map(|(id, component)| {
             let failure = component.failure.as_ref();
             let since = failure.map_or(component.transition_time, |failure| failure.timestamp);
-            (id.clone(), (component.retries, since))
+            let object = publication
+                .new_objects
+                .get(id)
+                .filter(|object| object.under_way);
+            let comes = object.and_then(|object| object.switches_to.clone());
+            (id.clone(), (component.retries, since, comes))
         })
         .collect()
 }
@@ -1457,7 +1465,8 @@ impl Driver {
         // the driver reconciles again after a delay, and the controller
         // retries it. Each failure is retried once: a reconciliation that
         // did not retry it leaves the same failure, which is not retried
-        // again.
+        // again. One that waited for a new object is due again when that
+        // does not come ([`own_retries_due`]).
         let mut own_retries = publications.clone();
         let mut own_retry: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
         let mut own_retries_made = BTreeMap::new();
@@ -1541,7 +1550,7 @@ impl Driver {
                                     .map(|own_retries| own_retries_due(&own_retries.borrow(), pending))
                                     .unwrap_or_default();
                                 if !due.is_empty() && due != own_retries_made {
-                                    let attempt = due.values().map(|(retries, _)| *retries).min().unwrap_or(0);
+                                    let attempt = due.values().map(|(retries, ..)| *retries).min().unwrap_or(0);
                                     own_retry = Some(Box::pin(tokio::time::sleep(
                                         drasi_contracts::runtime::reconnect::delay(
                                             OWN_RETRY_INITIAL,

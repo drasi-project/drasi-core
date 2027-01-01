@@ -120,9 +120,6 @@ pub struct Since {
     pub edits: Vec<(usize, Edit)>,
     /// Those of a change that found the graph at rest.
     pub planned: Vec<(usize, Edit)>,
-    /// The readers that got a live setting in the change in which a sender of them left or came,
-    /// with the edit of the sender.
-    pub live_with_a_sender: Vec<(usize, Edit)>,
     /// The components that got back, with an edit, the settings that their object has.
     pub brought_back: Vec<usize>,
 }
@@ -1022,15 +1019,6 @@ impl<'a> Run<'a> {
         };
         let came: Vec<_> = edits.iter().filter(comes).copied().collect();
         self.settings = settings;
-        for (reader, _) in edits.iter().filter(|(_, edit)| *edit == Edit::Live) {
-            let senders = self.graph.reads(*reader);
-            let gone = edits.iter().find(|(it, edit)| {
-                let is_live = matches!(edit, Edit::Setting | Edit::Kept | Edit::Live);
-                senders.contains(it) && !is_live
-            });
-            let gone = gone.map(|(_, edit)| (*reader, *edit));
-            self.since.live_with_a_sender.extend(gone);
-        }
         for (component, edit) in edits {
             match edit {
                 // The one leaves, and the other comes.

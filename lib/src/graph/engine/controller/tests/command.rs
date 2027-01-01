@@ -20,15 +20,12 @@ async fn ready_command_queues_alternate_without_starvation() {
     let (sender, mut receiver) = command_channel();
     for _ in 0..COMMAND_CAPACITY {
         sender.try_send(Command::AutoStart).unwrap();
-        let (reply, _response) = oneshot::channel();
-        sender
-            .send(Command::HandleStop {
-                component: crate::test_fixtures::component_id(753),
-                generation: ComponentGeneration(1),
-                reply,
-            })
-            .await
-            .unwrap();
+        let stops = |reply| Command::HandleStop {
+            component: crate::test_fixtures::component_id(753),
+            generation: ComponentGeneration(1),
+            reply,
+        };
+        let _answer = sender.asks(stops).await.unwrap();
     }
     for _ in 0..COMMAND_CAPACITY {
         assert!(matches!(receiver.recv().await, Some(Command::AutoStart)));
@@ -105,19 +102,16 @@ async fn construction_does_not_remove_backpressure_or_block_handle_stop() {
         sender.try_send(Command::AutoStart),
         Err(mpsc::error::TrySendError::Full(_))
     ));
-    let send = sender.send(Command::AutoStart);
+    let send = sender.asks::<()>(|_| Command::AutoStart);
     tokio::pin!(send);
     assert!(futures::poll!(&mut send).is_pending());
     assert!(receiver.recv_during_construction().now_or_never().is_none());
-    let (reply, _response) = oneshot::channel();
-    sender
-        .send(Command::HandleStop {
-            component: crate::test_fixtures::component_id(753),
-            generation: ComponentGeneration(1),
-            reply,
-        })
-        .await
-        .unwrap();
+    let stops = |reply| Command::HandleStop {
+        component: crate::test_fixtures::component_id(753),
+        generation: ComponentGeneration(1),
+        reply,
+    };
+    let _answer = sender.asks(stops).await.unwrap();
     assert!(matches!(
         receiver.recv_during_construction().await,
         Some(Command::HandleStop { .. })

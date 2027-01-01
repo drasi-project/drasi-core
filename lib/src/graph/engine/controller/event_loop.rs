@@ -342,15 +342,25 @@ pub(super) fn handle_command<'a>(
                         let requested = graph.retry_requests.lock_recover().clone();
                         let mut retry_counts = BTreeMap::new();
                         for node in &known.components {
-                            // The new object of the component is the retry. A request
-                            // also builds one again that could not be built.
+                            // The exchange that comes next or goes on is the retry, and so is
+                            // the new object when the one that is there is not started again: it
+                            // is damaged, or has refused its settings. Until then any other one
+                            // goes on with the object that it has (`canStart`). A request also
+                            // builds one again that could not be built.
                             let switching = graph.ids.get(node.descriptor.id()).copied()
                                 .filter(|index| graph.components[*index].is_switching());
                             if let Some(index) = switching {
                                 if requested.contains(node.descriptor.id()) {
                                     operations.retry_new_object(graph, index);
                                 }
-                                if operations.switch_goes_on(graph, index) { continue; }
+                                let needs_another = observed.components.get(node.descriptor.id())
+                                    .is_some_and(|it| it.is_damaged() || it.update_failed());
+                                if operations.holds_starts(index)
+                                    || graph.components[index].is_exchanging()
+                                    || needs_another && operations.switch_goes_on(graph, index)
+                                {
+                                    continue;
+                                }
                             }
                             // A panic damaged the object, so a start that a person
                             // asks for takes a new one. The graph cannot build an
@@ -401,11 +411,40 @@ pub(super) fn handle_command<'a>(
                                 if !reconcile::settle_operations(graph, operations, cancel, commands, &preview).await? {
                                     break preview;
                                 }
+                                // A component can have got its new object meanwhile. That one
+                                // did not fail, or has a failure of its own.
+                                let now = graph.observed();
+                                let since = |it: &ObservedGraph, id: &ComponentId| {
+                                    let node = it.components.get(id);
+                                    node.and_then(|node| node.failure.as_ref()).map(|failure| failure.timestamp)
+                                };
+                                changes.retain(|change| {
+                                    let reconcile::DesiredMutation::Retry(GraphSelection::Exact(ids)) = change else { return true };
+                                    let stays = ids.iter().all(|id| since(&now, id) == since(&observed, id));
+                                    retry_counts.retain(|id, _| stays || !ids.contains(id));
+                                    stays
+                                });
+                                if changes.is_empty() {
+                                    return Ok(Next::Nothing);
+                                }
                             };
                             if !delete_owned_resources.is_subset(preview.removed()) {
                                 return Err(topology("state removal requires an explicitly removed member"));
                             }
                             preview.delete_owned_resources = delete_owned_resources;
+                            // One that gets a new object is not started here, so this is no try.
+                            // But when it has refused its settings, that object is the try, unless
+                            // it is for newer ones.
+                            let is_a_try = |id: &ComponentId| {
+                                let slot = graph.ids.get(id).map(|index| &graph.components[*index]);
+                                let has_refused = observed.components.get(id).is_some_and(ObservedComponent::update_failed);
+                                has_refused && updates.get(id).is_none_or(|update| {
+                                    slot.is_some_and(|slot| slot.has_refused(&update.operation_id))
+                                })
+                            };
+                            for (id, count) in &mut retry_counts {
+                                if preview.beside().contains(id) && !is_a_try(id) { *count = count.saturating_sub(1); }
+                            }
                             preview.retried.extend(retry_counts);
                             Ok(Next::Change(Box::new(preview)))
                         }
@@ -537,39 +576,19 @@ pub(super) fn handle_command<'a>(
                     let _ = reply.send(retried);
                 }
                 Some(Command::ConfirmUpdates { completed, reply }) => {
-                    let result = (|| {
-                        let mut resume = BTreeSet::new();
-                        for completed in completed {
-                            let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
-                            let slot = &graph.components[index];
-                            if slot.has_taken(&completed.operation_id)
-                                || slot.has_refused(&completed.operation_id)
-                            {
-                                continue;
-                            }
-                            let mut lease = graph.components[index].take()?;
-                            if let Some(update) = &lease.pending_update {
-                                let built = lease.component.is_constructed()
-                                    && !lease.disposed
-                                    && graph.observed().components[&completed.component_id].realization
-                                        != RealizationState::CreationFailed;
-                                if update.operation_id.as_ref() != completed.operation_id
-                                    || built
-                                        && lease.applied_update.as_deref() != Some(completed.operation_id.as_str())
-                                {
-                                    return Err(topology("update completion does not match the retained execution"));
-                                }
-                                lease.pending_update = None;
-                                if lease.attempted && lease.processing_paused {
-                                    resume.insert(completed.component_id);
-                                }
-                            }
+                    let mut resume = BTreeSet::new();
+                    for completed in completed {
+                        let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
+                        if graph.components[index].confirms(&completed.operation_id) {
+                            resume.insert(completed.component_id);
                         }
-                        reconcile::resume(graph, operations, &resume)?;
-                        operations.dependencies_changed();
-                        Ok(())
-                    })();
-                    let _ = reply.send(result);
+                    }
+                    if let Err(error) = reconcile::resume(graph, operations, &resume) {
+                        // The component has the failure. It is no answer to this.
+                        log::error!("A component does not go on after its update: {error}");
+                    }
+                    operations.dependencies_changed();
+                    let _ = reply.send(Ok(()));
                 }
                 Some(Command::InstanceStarts { reply }) => {
                     instance_starts(graph);

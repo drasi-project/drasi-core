@@ -444,7 +444,7 @@ impl Basis {
         let planned = self
             .plan_updates(&desired, request_id, &prepared.directives)
             .await?;
-        let loses = self.losses(&desired, &planned);
+        let loses = self.losses(&desired, &planned, &control.registry_snapshot());
         let change = self.change_to(&desired, request_id, &planned.updates, prepared.directives)?;
         let mut change =
             change.unwrap_or_else(|| requests::empty_change(self.current.revision, request_id));

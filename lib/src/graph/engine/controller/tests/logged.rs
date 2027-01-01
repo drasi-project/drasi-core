@@ -6,7 +6,7 @@
 //! permission of `HostFacts::runs_a_logged_graph`.
 
 use std::{
-    future::Future,
+    future::{Future, IntoFuture as _},
     path::Path,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -914,6 +914,24 @@ async fn lg4_a_start_with_data_goes_on() {
         }
         shut_down(core).await;
     }
+}
+
+/// The log has the data of `big-orders` before anything runs in the next process, so a preview says
+/// there too that the data goes with `orders`.
+#[tokio::test]
+async fn b6_lg4_a_preview_knows_the_data_that_an_earlier_process_left() {
+    let shop = Shop::that_counts();
+    shop.counts_the_first().await;
+    let core = shop.builds(builder(&shop.scripts, shop.store.clone(), &shop.text));
+    let core = core.await;
+    all_are(&core, LifecycleState::Stopped).await;
+    let orders = "orders: { kind: test.source/scripted }";
+    let preview = core.preview(yaml(&shop.text.replace(orders, "")));
+    let preview = in_time(preview.into_future()).await.unwrap();
+    let loses = preview.loses.iter().map(|it| (&*it.component, it.loss));
+    let all = ["big-orders", "email", "orders"].map(|name| (name, Loss::Data));
+    assert_eq!(loses.collect::<Vec<_>>(), all);
+    shut_down(core).await;
 }
 
 /// `big-orders` starts from the present state of `orders`, and the process ends at the write

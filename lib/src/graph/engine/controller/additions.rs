@@ -122,7 +122,7 @@ impl Operations {
                 creating.insert(id.clone());
                 continue;
             }
-            let waiting = creation_dependencies(graph, index);
+            let waiting = absent_for_build(graph, index);
             if !waiting.is_empty() {
                 self.defer_creation(graph, index, operation, waiting);
                 continue;

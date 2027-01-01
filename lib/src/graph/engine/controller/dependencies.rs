@@ -81,40 +81,8 @@ pub(super) fn resources_of_settings(
     named_in(specification).chain(its_own).cloned().collect()
 }
 
-pub(super) fn creation_dependencies(
-    graph: &Graph,
-    index: usize,
-) -> Vec<crate::graph::DependencyWait> {
-    use crate::graph::DependencyWait;
-    let id = graph.nodes[index].descriptor.id();
-    let observed = graph.observed();
-    // A subscriber of a producer whose own inputs failed to bind is not
-    // built until they bind.
-    let dependencies: BTreeSet<_> = graph
-        .snapshot
-        .edges
-        .iter()
-        .filter(|edge| &edge.definition.to.component == id)
-        .map(|edge| &edge.definition.from.component)
-        .filter(|producer| {
-            *producer != id
-                && observed.components.get(*producer).is_some_and(|node| {
-                    node.failure
-                        .as_ref()
-                        .is_some_and(|failure| failure.phase == FailurePhase::Binding)
-                })
-        })
-        .cloned()
-        .collect();
-    let dependencies = dependencies.into_iter();
-    dependencies
-        .map(|id| DependencyWait::Component { id })
-        .chain(absent_for_build(graph, index))
-        .collect()
-}
-
 /// What the accepted settings of the component need for a build and the graph does not
-/// have.
+/// have. No component that it reads is among that (P4).
 pub(super) fn absent_for_build(graph: &Graph, index: usize) -> Vec<crate::graph::DependencyWait> {
     let id = graph.nodes[index].descriptor.id();
     let node = graph.snapshot.component_by_id(id);

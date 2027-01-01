@@ -17,7 +17,6 @@ use crate::graph::{
     ComponentLifecycle, FailurePhase, ObservedComponent, RealizationState, ResourceSpecification,
     StartOutcome,
 };
-use tokio::sync::oneshot;
 
 pub(crate) struct RejectedResources {
     specifications: Vec<ResourceSpecification>,
@@ -183,19 +182,14 @@ impl ComponentHandle {
             return editor(self.id.clone(), self.generation, name).await;
         }
         self.control.require_configuration_write()?;
-        let (reply, result) = oneshot::channel();
-        self.control
-            .commands
-            .send(controller::Command::Rename {
-                component: self.id.clone(),
-                generation: self.generation,
-                name,
-                management_access: self.control.management_access,
-                reply,
-            })
-            .await
-            .map_err(|_| GraphError::ControllerClosed)?;
-        result.await.map_err(|_| GraphError::ControllerClosed)?
+        let renames = |reply| controller::Command::Rename {
+            component: self.id.clone(),
+            generation: self.generation,
+            name,
+            management_access: self.control.management_access,
+            reply,
+        };
+        self.control.commands.ask(renames).await?
     }
 
     /// The component with the object of this handle.

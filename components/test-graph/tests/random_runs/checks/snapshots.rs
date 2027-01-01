@@ -168,11 +168,10 @@ impl Run<'_> {
 
     /// P5, UF4, choice 37: a reader is the same object when its sender leaves, when it comes,
     /// and when another one takes its name.
-    pub(super) fn a_reader_keeps_its_object(&mut self, seen: &Seen) -> Checked {
+    pub(super) fn a_reader_keeps_its_object(&self, seen: &Seen) -> Checked {
         let Some(before) = &self.before else {
             return Ok(());
         };
-        let mut knows = 0;
         for reader in self.since.near.iter().copied() {
             let name = self.graph.name_of(reader);
             let calls = || self.calls_since(seen, reader);
@@ -190,21 +189,6 @@ impl Run<'_> {
             if is_named || has_a_cause {
                 continue;
             }
-            // Finding 16: a reader that has not run since a sender last came has no place at any,
-            // and it gets a new object when the next one comes.
-            if self.had_not_run(reader) {
-                knows += 1;
-                continue;
-            }
-            // Its setting came in the change in which a sender left or came.
-            let live = self.since.live_with_a_sender.iter();
-            if let Some((_, edit)) = live.rev().find(|(it, _)| *it == reader) {
-                let known = match edit {
-                    Edit::Another => "finding 8.2-engine-3b task 3",
-                    _ => "finding 25",
-                };
-                return finding(known, "");
-            }
             let hooks = calls().filter(|call| call.hook.is_life());
             let read = format!(
                 "`{name}` was {:?} and is {:?}, the edits were {:?}, and it got a new object: {:?}",
@@ -214,9 +198,6 @@ impl Run<'_> {
                 hooks.map(ToString::to_string).collect::<Vec<_>>()
             );
             return finding("P5, UF4, choice 37", read);
-        }
-        for _ in 0..knows {
-            self.reached.saw("finding 16, and the script goes on");
         }
         Ok(())
     }
@@ -303,21 +284,6 @@ impl Run<'_> {
         if self.since.brought_back.iter().any(is_built_for_nothing) {
             return Some("finding u4_a_change_back_leaves_a_failed_component_as_it_is");
         }
-        // It came while this sender was away and has never read it, and its next object could not
-        // be built.
-        let reads_nothing = |reader: usize| {
-            let name = self.graph.name_of(reader);
-            let is_old = has_problem(&seen.causes, name, |problem| {
-                matches!(problem, Problem::UpdateNotBuilt { .. })
-            });
-            let has_no_place = self.graph.reads(reader).iter().any(|sender| {
-                self.has_never_read(reader, *sender)
-                    && seen.processes(*sender)
-                    && !seen.has_a_place(self.graph, reader, *sender)
-            });
-            is_old && has_no_place && seen.processes(reader)
-        };
-        let has_it = self.graph.all().any(reads_nothing);
-        has_it.then_some("finding 28")
+        None
     }
 }

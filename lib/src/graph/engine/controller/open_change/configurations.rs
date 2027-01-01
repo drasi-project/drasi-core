@@ -374,10 +374,11 @@ fn with_what_leaves(current: &DesiredTopology, mut whole: DesiredTopology) -> De
             }
         }
     }
-    let waits_for = |reader: &ComponentId, sender: &ComponentId| {
-        let name = leaves.get(sender).map(|node| &node.name);
-        let mut parts = after.awaiting.get(reader).into_iter().flatten();
-        parts.any(|part| matches!(part, AwaitedPart::Component(it) if Some(it) == name))
+    let waits = |edge: &EdgeDefinition| {
+        let (sender, port) = (leaves.get(&edge.from.component), edge.from.port.as_str());
+        sender.is_some_and(|sender| {
+            now.waits_for(&edge.to.component, sender.name.as_str(), Some(port))
+        })
     };
     for edge in &current.relationships {
         let (from, to) = (
@@ -386,7 +387,7 @@ fn with_what_leaves(current: &DesiredTopology, mut whole: DesiredTopology) -> De
         );
         let goes_on = leaves.contains_key(to)
             || leaves.contains_key(from)
-                && (waits_for(to, from)
+                && (waits(&edge.definition)
                     || after
                         .boundary_relationships
                         .iter()
@@ -396,7 +397,12 @@ fn with_what_leaves(current: &DesiredTopology, mut whole: DesiredTopology) -> De
             let unbound = &mut whole.boundary_relationships;
             unbound.retain(|it| it.definition != edge.definition);
             if let (Some(sender), Some(parts)) = (leaves.get(from), whole.awaiting.get_mut(to)) {
-                parts.retain(|part| *part != AwaitedPart::Component(sender.name.clone()));
+                let port = Some(edge.definition.from.port.as_str());
+                parts.retain(|part| {
+                    let name_of = |id: &ComponentId| component(&after, id).map(|node| &node.name);
+                    let awaited = part.by_name(name_of);
+                    awaited.is_none_or(|it| !it.is(sender.name.as_str(), port))
+                });
             }
         }
     }

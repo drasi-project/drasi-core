@@ -48,6 +48,9 @@ pub(in crate::graph::engine) struct InstanceSlot {
     refused_update: Mutex<Option<(Arc<str>, ComponentFailure)>>,
     /// The update that the object took while it worked, when nobody can take the lease.
     pub(super) taken_update: Mutex<Option<Arc<str>>>,
+    /// The last update that the store has as complete. It is a fact of the component and not of
+    /// an object, so it stays when there is another one.
+    confirmed_update: Mutex<Option<Arc<str>>>,
     pub(in crate::graph::engine) processing_ready: std::sync::atomic::AtomicBool,
 }
 
@@ -113,6 +116,13 @@ impl Instance {
     /// Whether the data of the component is still to be emptied for this object.
     pub(super) fn is_to_begin_again(&self) -> bool {
         self.unplaced.as_ref().is_some_and(|it| !it.keeps_data)
+    }
+
+    /// Whether nothing is left to do for this update: the object has the settings, or there is
+    /// none and the next one is built with them.
+    fn has_got(&self, update: &str) -> bool {
+        let has_object = self.initialized && !self.disposed;
+        !has_object || self.applied_update.as_deref() == Some(update)
     }
 
     pub(super) fn new(component: NodeObject) -> Self {
@@ -255,6 +265,39 @@ impl InstanceSlot {
         self.taken_update.lock_recover().as_deref() == Some(update)
     }
 
+    /// The store has this update as complete, so the object does not wait for that any more. One
+    /// that an operation has hears of it when the operation gives it back.
+    ///
+    /// Returns whether the object was paused until now.
+    pub(super) fn confirms(self: &Arc<Self>, update: &str) -> bool {
+        *self.confirmed_update.lock_recover() = Some(update.into());
+        let Ok(lease) = self.take() else {
+            return false;
+        };
+        let waits = lease.pending_update.as_ref();
+        if waits.is_none_or(|it| &*it.operation_id != update) {
+            return false;
+        }
+        if !lease.has_got(update) {
+            log::error!(
+                "{} did not get an update that the store has as complete",
+                self.id
+            );
+            return false;
+        }
+        lease.attempted && lease.processing_paused
+    }
+
+    /// The object does not wait for an update that the store has as complete.
+    fn forgets_what_is_confirmed(&self, instance: &mut Instance) {
+        let confirmed = self.confirmed_update.lock_recover();
+        let waits = instance.pending_update.as_ref().map(|it| &it.operation_id);
+        let is_confirmed = waits.is_some() && waits == confirmed.as_ref();
+        if is_confirmed && waits.is_some_and(|update| instance.has_got(update)) {
+            instance.pending_update = None;
+        }
+    }
+
     /// Whether the object is still to get the settings of an accepted update, or gets them
     /// now.
     pub(super) fn is_to_take_an_update(self: &Arc<Self>) -> bool {
@@ -313,6 +356,7 @@ impl InstanceSlot {
             stop_aborts: std::sync::atomic::AtomicBool::new(false),
             refused_update: Mutex::new(None),
             taken_update: Mutex::new(None),
+            confirmed_update: Mutex::new(None),
             processing_ready: std::sync::atomic::AtomicBool::new(true),
             value: Mutex::new(Some(Instance::new(component))),
         });
@@ -428,7 +472,11 @@ impl Drop for InstanceLease {
                 .built
                 .store(false, std::sync::atomic::Ordering::Release);
         }
+        // Who confirms an update says so before it looks here, so this look does not miss it.
         let mut slot = self.slot.value.lock_recover();
+        if let Some(instance) = &mut self.value {
+            self.slot.forgets_what_is_confirmed(instance);
+        }
         *slot = self.value.take();
     }
 }

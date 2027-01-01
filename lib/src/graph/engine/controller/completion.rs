@@ -234,6 +234,7 @@ impl Operations {
                         node.waiting_for = waiting;
                         node.transition_time = Utc::now();
                     });
+                    record_what_does_not_fit(graph, id);
                     if connected {
                         CreationOutcome::Created
                     } else {

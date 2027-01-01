@@ -170,6 +170,40 @@ pub enum AwaitedPart {
     },
 }
 
+impl AwaitedPart {
+    /// The same as the definition names it. `name_of` says the name of a component of the graph.
+    pub(crate) fn by_name<'a>(
+        &self,
+        name_of: impl FnOnce(&ComponentId) -> Option<&'a ComponentName>,
+    ) -> Option<Awaited> {
+        let (name, port) = match self {
+            Self::Component(name) => (name, None),
+            Self::Port { producer, port, .. } => (name_of(producer)?, port.clone()),
+        };
+        let name = name.clone();
+        Some(Awaited { name, port })
+    }
+}
+
+/// What a component waits for, as its definition names it: the graph has no component of this name,
+/// or it has one without the OUT port (T2, P7). Each question whether a reader waits for a sender
+/// goes through [`Self::is`]: a sender without the port is as absent as one that is not there, and
+/// the inputs of the reader are the same when it is back (P5, K2).
+#[derive(Debug)]
+pub(crate) struct Awaited {
+    name: ComponentName,
+    /// The port that is missing. None when the component is, and for an input that names no port.
+    port: Option<String>,
+}
+
+impl Awaited {
+    /// Whether it is this OUT port of the component of this name. A bootstrap provider has no port.
+    pub(crate) fn is(&self, name: &str, port: Option<&str>) -> bool {
+        let missing = self.port.as_deref();
+        self.name.as_str() == name && (missing.is_none() || missing == port)
+    }
+}
+
 fn instance_graph_id() -> String {
     crate::graph::instance::components::INSTANCE_GRAPH_ID.into()
 }
@@ -306,6 +340,20 @@ pub struct TopologyBindings {
 }
 
 impl DesiredTopology {
+    pub(crate) fn is_provider(&self, id: &ComponentId) -> bool {
+        let mut components = self.components.iter();
+        let component = components.find(|node| node.descriptor.id() == id);
+        component.is_some_and(|node| node.role == ComponentRole::BootstrapProvider)
+    }
+
+    /// The components that `component` reads now. A bootstrap provider is no sender (K2).
+    pub(crate) fn senders_of(&self, component: &ComponentId) -> BTreeSet<&ComponentId> {
+        let edges = self.relationships.iter().map(|edge| &edge.definition);
+        let its = edges.filter(|edge| edge.to.component == *component);
+        let senders = its.map(|edge| &edge.from.component);
+        senders.filter(|id| !self.is_provider(id)).collect()
+    }
+
     /// The outputs that `component` reads, each with the port that reads it and its stream;
     /// `None` while an output has no declared stream. A bootstrap provider is no producer.
     pub(super) fn inputs_of(

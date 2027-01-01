@@ -325,7 +325,7 @@ pub(super) fn commit_desired(
     follow_graph(graph);
     for id in plan.stay() {
         // What it was to get with the change is no more.
-        graph.data_flow.has_switched(id, true);
+        graph.data_flow.has_switched(id);
     }
     graph.publish_desired();
     // A retry the graph made by itself is timed, so that a failure long

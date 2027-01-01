@@ -238,6 +238,24 @@ pub(in crate::graph::engine) fn command_channel() -> (CommandSender, CommandRece
     )
 }
 
+/// The answer of the controller to a command that was sent.
+pub(in crate::graph::engine) struct Answer<'a, T> {
+    channel: &'a mpsc::Sender<ContextualCommand>,
+    answer: oneshot::Receiver<T>,
+}
+
+impl<T> Answer<'_, T> {
+    /// Waits for it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::ControllerClosed`] when the controller has ended without one.
+    pub(in crate::graph::engine) async fn comes(mut self) -> GraphResult<T> {
+        let answer = crate::answer::of(self.channel, &mut self.answer).await;
+        answer.ok_or(GraphError::ControllerClosed)
+    }
+}
+
 impl CommandSender {
     pub(super) fn channel(&self, command: &Command) -> &mpsc::Sender<ContextualCommand> {
         match command {
@@ -246,19 +264,38 @@ impl CommandSender {
         }
     }
 
-    pub(in crate::graph::engine) async fn send(
+    /// Sends the command that `command` makes of a reply. Nothing else sends a command that has
+    /// an answer, so nobody can wait for one that never comes ([`crate::answer::of`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::ControllerClosed`] when the controller has ended.
+    pub(in crate::graph::engine) async fn asks<T>(
         &self,
-        command: Command,
-    ) -> Result<(), mpsc::error::SendError<Command>> {
-        self.channel(&command)
-            .send(ContextualCommand {
-                command,
-                context: crate::observability::ExecutionContext::current(),
-            })
-            .await
-            .map_err(|error| mpsc::error::SendError(error.0.command))
+        command: impl FnOnce(oneshot::Sender<T>) -> Command,
+    ) -> GraphResult<Answer<'_, T>> {
+        let (reply, answer) = oneshot::channel();
+        let command = command(reply);
+        let channel = self.channel(&command);
+        let context = crate::observability::ExecutionContext::current();
+        let sent = channel.send(ContextualCommand { command, context }).await;
+        sent.map_err(|_| GraphError::ControllerClosed)?;
+        Ok(Answer { channel, answer })
     }
 
+    /// Asks the controller, and waits for its answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::ControllerClosed`] when the controller has ended.
+    pub(in crate::graph::engine) async fn ask<T>(
+        &self,
+        command: impl FnOnce(oneshot::Sender<T>) -> Command,
+    ) -> GraphResult<T> {
+        self.asks(command).await?.comes().await
+    }
+
+    /// Sends a command that has no answer, if there is room for it.
     pub(in crate::graph::engine) fn try_send(
         &self,
         command: Command,

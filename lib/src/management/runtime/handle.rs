@@ -195,12 +195,12 @@ impl Management {
         &self,
         command: impl FnOnce(oneshot::Sender<Result<T>>) -> Command,
     ) -> Result<T> {
-        let (send, receive) = oneshot::channel();
+        let (send, mut receive) = oneshot::channel();
         self.commands
             .send(command(send))
             .await
             .map_err(|_| ManagementError::Closed)?;
-        receive
+        crate::answer::of(&self.commands, &mut receive)
             .await
             .context("management operation interrupted; resolve request ID before retrying")?
     }

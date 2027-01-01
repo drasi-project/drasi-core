@@ -63,7 +63,7 @@ use crate::graph::{
     component_type::hook_error,
     engine::{
         node::NodeObject, registry::MetadataChanges, specification::ComponentUpdateExecution,
-        ComponentSpecification, GraphResult,
+        Awaited, ComponentSpecification, GraphResult,
     },
     ComponentConstruction, ComponentLifecycle, DesiredRelationship, EdgeDefinition, GraphError,
     LifecycleError, LogOfGraph, ObservedComponent, ObservedGraph, ResourcePurpose,
@@ -160,10 +160,8 @@ struct Mailbox {
     arrived: Notify,
     /// The runner was told that the component is Running, and its work has not ended.
     works: AtomicBool,
-    /// The object that the runner knows has run, so its connections cannot change (K2).
+    /// The component has run with the data that it has, so its connections cannot change (K2).
     has_run: AtomicBool,
-    /// The component has run in this flow, with whatever object.
-    ever_ran: AtomicBool,
     /// The next object begins again: a change has lost the data (G6). The log of a logged graph
     /// has it until that object is built.
     begins_again: AtomicBool,
@@ -179,7 +177,6 @@ impl<'a> Works<'a> {
     fn begins(mailbox: &'a Mailbox, changes: &MetadataChanges) -> Self {
         mailbox.works.store(true, Ordering::Release);
         mailbox.has_run.store(true, Ordering::Release);
-        mailbox.ever_ran.store(true, Ordering::Release);
         // The status of the graph changes with it (P12).
         changes.notify();
         Self(mailbox)
@@ -541,7 +538,7 @@ impl Member {
         self.place_holder.is_some() && !self.has_left
     }
 
-    /// The object that the runner knows has run.
+    /// It has run with the data that it has.
     fn has_run(&self) -> bool {
         self.mailbox.has_run.load(Ordering::Acquire)
     }
@@ -555,7 +552,6 @@ impl Member {
         } == self.flow;
         !self.has_left
             && self.is_taken
-            && (!self.mailbox.ever_ran.load(Ordering::Acquire) || self.has_run())
             && of_a_provider(flow)
             && of_a_provider(&self.flow)
             && same_but_for_it
@@ -604,7 +600,11 @@ struct Unconnected {
 #[derive(Default)]
 struct Places {
     members: BTreeMap<ComponentId, Member>,
+    /// The connections that the runner has. One whose sender is away stays while its reader waits
+    /// for that sender: it is the same input when the sender is back (P5, K2).
     inputs: Vec<Input>,
+    /// What each component waits for (T2, P7).
+    awaited: BTreeMap<ComponentId, Vec<Awaited>>,
     unconnected: Vec<Unconnected>,
     /// The connections that waited for a switch and whose wait is over, for the controller
     /// to publish.
@@ -656,6 +656,8 @@ pub(super) fn follow_graph(graph: &mut Graph) {
     let with_objects = with_objects.collect();
     graph.data_flow.changes = graph.metadata_changes.clone();
     graph.data_flow.in_memory = without_a_store(graph);
+    let awaited = what_is_awaited(graph);
+    graph.data_flow.places().awaited = awaited;
     if graph.data_flow.running.is_none() {
         graph.data_flow.log.clone_from(&graph.snapshot.log);
     }
@@ -694,6 +696,17 @@ fn without_a_store(graph: &Graph) -> BTreeSet<ComponentId> {
     let components = graph.snapshot.specifications.iter();
     let without = components.filter(|(_, specification)| !names_one(specification));
     without.map(|(id, _)| id.clone()).collect()
+}
+
+/// What each component of the graph waits for.
+fn what_is_awaited(graph: &Graph) -> BTreeMap<ComponentId, Vec<Awaited>> {
+    let name_of = |id: &ComponentId| graph.snapshot.component_by_id(id).map(|node| &node.name);
+    let waits = graph.snapshot.awaiting.iter();
+    let waits = waits.map(|(id, parts)| {
+        let awaited = parts.iter().filter_map(|part| part.by_name(name_of));
+        (id.clone(), awaited.collect())
+    });
+    waits.collect()
 }
 
 /// The desired graph, with all that it says without the plugins.
@@ -951,11 +964,19 @@ impl Places {
             .collect();
         let changes = |input: &Input| goes.contains(&input.reader) || goes.contains(&input.sender);
         let returns = self.returns(&inputs, &goes, (&wanted, waiting));
+        // The runner would take the input away from a reader that holds no place there: one that
+        // has not begun to read since its sender was away before.
+        let waits = self
+            .inputs
+            .iter()
+            .filter(|input| !goes.contains(&input.reader) && self.waits_for_its_sender(input));
+        let waits: Vec<_> = waits.cloned().collect();
         self.inputs.retain(|input| {
             // An object that works reads what it read until the new one is there.
             let goes_on = inputs.contains(input) || waiting.contains(&input.reader);
             goes_on && !changes(input)
                 || returns.iter().any(|(old, _)| old == input)
+                || waits.contains(input)
                 || runner.disconnect(input).is_err()
         });
         for id in goes {
@@ -1076,14 +1097,13 @@ impl Places {
 
         // So are the senders that came back.
         for (old, new) in returns {
-            match runner.sender_is_back(&old, &new) {
-                Ok(()) => {
-                    self.inputs.retain(|input| *input != old);
-                    if running.forgets(&old.sender).is_ok() {
-                        self.members.remove(&old.sender);
-                    }
-                    self.inputs.push(new);
-                }
+            if self.is_of_a_new_port(&new) {
+                // The runner would refuse it. It is made when the sender has the port
+                // ([`Self::moves`]).
+                continue;
+            }
+            match self.is_back(running, &old, new) {
+                Ok(()) => {}
                 // The object that works goes on without it, and the new one has it.
                 Err(error) if waiting.contains(&old.reader) => {
                     log::debug!("{} goes on without the input: {error}", old.reader);
@@ -1101,7 +1121,11 @@ impl Places {
                 continue;
             }
             if waiting.contains(&input.reader) {
-                self.waits_for_a_switch(input.reader.clone(), input);
+                // An object that has never run can get it still (K2), and goes on with it when the
+                // next one cannot be built.
+                if self.connects(runner, &input).is_err() {
+                    self.waits_for_a_switch(input.reader.clone(), input);
+                }
             } else if self.is_of_a_new_port(&input) {
                 self.waits_for_a_switch(input.sender.clone(), input);
             } else {
@@ -1252,25 +1276,63 @@ impl Places {
                     self.waits_for_a_switch(id.clone(), input);
                     continue;
                 }
-                self.connects_or_says_why(&running.runner, input.clone());
+                let old = self.of_a_sender_that_left(&input);
+                let is_back =
+                    old.is_some_and(|old| self.is_back(running, &old, input.clone()).is_ok());
+                if !is_back {
+                    self.connects_or_says_why(&running.runner, input.clone());
+                }
             }
             self.decided.push(input);
         }
     }
 
+    /// The sender of the input `old` has left, and that of `new` came in its place: the reader has
+    /// its input again, with the object that it has (P5).
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner. The reader keeps the input `old` then.
+    fn is_back(&mut self, running: &Running, old: &Input, new: Input) -> Result<(), RunnerError> {
+        running.runner.sender_is_back(old, &new)?;
+        self.inputs.retain(|input| input != old);
+        if running.forgets(&old.sender).is_ok() {
+            self.members.remove(&old.sender);
+        }
+        self.inputs.push(new);
+        Ok(())
+    }
+
+    /// The input that the flow has still at the IN port of `new`, from a sender that has left.
+    fn of_a_sender_that_left(&self, new: &Input) -> Option<Input> {
+        let mut inputs = self.inputs.iter();
+        let old = inputs.find(|old| {
+            let sender = self.members.get(&old.sender);
+            old.reader == new.reader
+                && old.in_port == new.in_port
+                && sender.is_some_and(|sender| sender.has_left)
+        });
+        old.cloned()
+    }
+
+    /// Whether the reader of this input waits for its sender, or for that OUT port of it.
+    fn waits_for_its_sender(&self, input: &Input) -> bool {
+        let awaited = self.awaited.get(&input.reader);
+        let of_its = awaited.zip(self.members.get(&input.sender));
+        of_its.is_some_and(|(awaited, sender)| {
+            let mut awaited = awaited.iter();
+            awaited.any(|it| it.is(&sender.name, Some(&input.out_port)))
+        })
+    }
+
     /// What the new object of the component needs of the flow. None when it takes the place
-    /// of the one that works as that is. An object that goes on with the data (`loses_data`
-    /// is false) keeps the inputs of a producer that has left and is still named: it is at
-    /// rest until that is back (P5).
-    fn asks_for(&self, id: &ComponentId, loses_data: bool) -> Option<(&Member, &Desired)> {
+    /// of the one that works as that is. It has the inputs of a producer that is absent and
+    /// still named, and is at rest until that is back (P5, K2).
+    fn asks_for(&self, id: &ComponentId) -> Option<(&Member, &Desired)> {
         let member = self.members.get(id)?;
         let desired = member.desired.as_ref()?;
-        let has_left = |input: &&Input| {
-            let sender = self.members.get(&input.sender);
-            sender.is_some_and(|sender| sender.has_left)
-        };
         let its = self.inputs.iter().filter(|input| input.reader == *id);
-        let its = its.filter(|input| loses_data || !has_left(input));
+        let its = its.filter(|input| !self.waits_for_its_sender(input));
         let is_the_same = desired.ports.as_ref() == Ok(&member.ports)
             && desired.flow == member.flow
             && are_the_same(its, &desired.inputs);
@@ -1439,8 +1501,8 @@ impl Places {
 
 impl DataFlow {
     /// The place of a new object with the desired settings of the component, checked by the
-    /// runner, or None for the place that the component has. `loses_data`: the new object
-    /// begins again. `had` is what an object that comes back had before.
+    /// runner, or None for the place that the component has. `had` is what an object that comes
+    /// back had before.
     ///
     /// # Errors
     ///
@@ -1448,11 +1510,10 @@ impl DataFlow {
     pub(super) fn new_place(
         &self,
         id: &ComponentId,
-        loses_data: bool,
         had: Option<OldPlace>,
     ) -> GraphResult<Option<Arc<NewPlace>>> {
         let places = self.places();
-        let asks = places.asks_for(id, loses_data);
+        let asks = places.asks_for(id);
         let Some(((member, desired), running)) = asks.zip(self.running.as_ref()) else {
             return Ok(None);
         };
@@ -1543,14 +1604,9 @@ impl DataFlow {
 
     /// Whether an object that was built for `place` still has the place that the desired
     /// graph gives the component.
-    pub(super) fn is_desired(
-        &self,
-        id: &ComponentId,
-        loses_data: bool,
-        place: Option<&NewPlace>,
-    ) -> bool {
+    pub(super) fn is_desired(&self, id: &ComponentId, place: Option<&NewPlace>) -> bool {
         let places = self.places();
-        match (places.asks_for(id, loses_data), place) {
+        match (places.asks_for(id), place) {
             (None, None) => true,
             (Some((_, desired)), Some(place)) => place.is_the_one_of(desired),
             _ => false,
@@ -1559,9 +1615,9 @@ impl DataFlow {
 
     /// The component has its new object, and that has its place. Returns whether a definition
     /// came meanwhile that gives it another place still.
-    pub(super) fn has_switched(&self, id: &ComponentId, loses_data: bool) -> bool {
+    pub(super) fn has_switched(&self, id: &ComponentId) -> bool {
         let mut places = self.places();
-        let is_to_move = places.asks_for(id, loses_data).is_some();
+        let is_to_move = places.asks_for(id).is_some();
         if let Some(member) = places.members.get_mut(id).filter(|_| !is_to_move) {
             member.desired = None;
         }
@@ -1654,8 +1710,28 @@ impl DataFlow {
         })
     }
 
+    /// Whether a change takes a sender out of the inputs of the component that was away before it.
+    /// `names_it` says whether the new definition still waits for this OUT port of a sender of this
+    /// name, and at these `in_ports` it has one again.
+    pub(super) fn drops_an_absent_sender(
+        &self,
+        id: &ComponentId,
+        names_it: impl Fn(&str, &str) -> bool,
+        in_ports: &BTreeSet<&str>,
+    ) -> bool {
+        let places = self.places();
+        let its = places.inputs.iter().filter(|input| input.reader == *id);
+        let mut away = its.filter(|input| places.waits_for_its_sender(input));
+        away.any(|input| {
+            let sender = places.members.get(&input.sender);
+            let is_named = sender.is_some_and(|sender| names_it(&sender.name, &input.out_port));
+            !is_named && !in_ports.contains(&*input.in_port)
+        })
+    }
+
     /// Whether the new settings of the flow of a component change nothing but which
-    /// bootstrap provider it names, before it has ever run. Its readers do not see that.
+    /// bootstrap provider it names, before it has run with the data that it has. Its readers do
+    /// not see that.
     pub(super) fn only_renames_provider(&self, id: &ComponentId, flow: &FlowSettings) -> bool {
         let places = self.places();
         let member = places.members.get(id);
@@ -1715,8 +1791,8 @@ impl DataFlow {
         self.places().members.contains_key(id)
     }
 
-    /// Whether other connections of the component need a new object: the one that it has
-    /// has run (K2, choice 27).
+    /// Whether other connections of the component need a new object: it has run with the data
+    /// that it has (K2, choice 27).
     pub(super) fn has_run(&self, id: &ComponentId) -> bool {
         let places = self.places();
         places.members.get(id).is_some_and(Member::has_run)
@@ -1869,6 +1945,20 @@ impl FlowView {
             Err(RunnerError::UnknownComponent(_)) => None,
             done => Some(done),
         }
+    }
+
+    /// Whether the component has data to lose: it has run since it last began with none. In a
+    /// logged graph that can have been in another process, so there each component counts as one
+    /// that has.
+    pub(crate) fn has_data(&self, id: &ComponentId) -> bool {
+        let Some(running) = self.0.upgrade() else {
+            return false;
+        };
+        let mailbox = running.mailboxes.lock_recover().get(id).cloned();
+        mailbox.is_some_and(|mailbox| {
+            let is_logged = || running.runner.line().is_ok_and(|line| line.is_some());
+            mailbox.has_run.load(Ordering::Acquire) || is_logged()
+        })
     }
 
     /// S7: what the component does; None for one that is not in the flow.
@@ -2224,8 +2314,9 @@ impl Wired<'_> {
             };
             let refused = match running.runner.built(&self.link.id, object, goes_on) {
                 Ok(object) => {
-                    let has_run = keeps_data && mailbox.ever_ran.load(Ordering::Acquire);
-                    mailbox.has_run.store(has_run, Ordering::Release);
+                    if !keeps_data {
+                        mailbox.has_run.store(false, Ordering::Release);
+                    }
                     mailbox.begins_again.store(false, Ordering::Release);
                     *self.held = HeldObject::Back {
                         object: Returned::Whole(object),

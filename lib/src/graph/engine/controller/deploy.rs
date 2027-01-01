@@ -63,7 +63,7 @@ pub(super) async fn deploy(
             creation_failures.insert(index, failure.clone());
             continue;
         }
-        let waiting = creation_dependencies(graph, index);
+        let waiting = absent_for_build(graph, index);
         if !waiting.is_empty() {
             unavailable.insert(index);
             let blocked = operations.defer_creation(graph, index, Operation::Create, waiting);
@@ -230,6 +230,26 @@ pub(super) fn bind(graph: &Graph, edge: &DesiredRelationship) -> GraphResult<()>
         observed.transition_time = Utc::now();
     });
     Ok(())
+}
+
+/// The component is built now, so each of its connections that the data flow does not take is
+/// recorded at it (T2, P7).
+pub(super) fn record_what_does_not_fit(graph: &Graph, id: &ComponentId) {
+    let observed = graph.observed();
+    for edge in graph.snapshot.edges.iter() {
+        let definition = &edge.definition;
+        if definition.to.component != *id
+            || observed.relationships[definition].binding != BindingState::Declared
+            // It is made after the switch.
+            || graph.data_flow.waits_for_the_switch_of(definition).is_some()
+        {
+            continue;
+        }
+        if let Err(error) = check_connection(graph, edge) {
+            let failed = failure(error, FailurePhase::Binding);
+            record_refused_connection(graph, definition, &failed);
+        }
+    }
 }
 
 /// Records a connection that the data flow does not take: it is failed and unbound, and its
