@@ -6,8 +6,8 @@ nothing else of the change. A component that comes back before it could leave ha
 It has three parts. Do only the part that you are given:
 - **part 1**: the tasks 1 to 5, best effort: only the component whose name is taken waits, and the kit. Done;
 - **part 2a**: the task 6: a component that comes back with its own ID, and an accepted change that is lost;
-- **part 2b**: the tasks 7 to 9: a fix that the graph refuses, the same name in an all-or-nothing change, and a snapshot
-  that nobody tied to a revision. The same engineer does `decision-107-code.md` after it, because both change the same
+- **part 2b**: the tasks 7 to 11: a fix that the graph refuses, the same name in an all-or-nothing change, a snapshot
+  that nobody tied to a revision, a graph that says too early that it is at rest, and a start that waits without a cause. The same engineer does `decision-107-code.md` after it, because both change the same
   functions.
 
 The parts 2a and 2b run beside each other, each in a copy of its own, on top of part 1. The texts are merged later. 2a
@@ -204,6 +204,16 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    configuration, so it needs none: without `.expected_revision(..)` nothing is compared. An update of one entry
    (`update_component`) is another case, because the program edits what it has read: leave it, and say in the report what its
    documentation says.
+
+10. **The graph says that it is at rest while a bootstrap provider still starts** (found in the corrections of 8.2-engine-3b,
+   2027-01-01, ran; P12). `graph_state` in `lib/src/lib_core/api/state.rs` looks at the public names only, and a provider has
+   none. So `settled()` and `core.idle()` come back while `history`, from which `big-orders` loads, is in its `start`, and a
+   test that goes on at that moment meets a graph that still works. The graph is at rest when nothing in it has a step of
+   its own left, and a provider and a resource count as every other component. Look for each other place that leaves them
+   out.
+11. **A start that waits says for what** (found in 8.2-quick-updates, ran; P13). While the store of a new object opens slowly,
+   `start_component("big-orders")` answers `Waiting([])`: it waits, and names nothing. It names the store, as it names a
+   sender that is absent.
 
 You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/src/graph/runtime.rs`,
 `lib/src/management/runtime/`, `lib/src/lib_core/api.rs` and `api/`, `lib/src/management.rs`, tests under `lib/tests/management/`, the three files `run.rs`,

@@ -91,6 +91,12 @@ The example: `orders` -> `big-orders` -> `email`.
    whole change is put back for a hook that it did not need. The object takes the setting while it runs, as in a best-effort
    change.
 
+9. **A call of `settings_changed` that never returns** (found in 8.6, ran). On an object at rest the call ends at the limit of a
+   hook, and the component fails. On one that works it has no limit: `big-orders` processes nothing meanwhile, because no
+   step runs beside it, and the graph says Changing until a person stops the component (the stop cuts the call after 10 s).
+   The same limit holds in both: after it the call is cut, the object counts as damaged, and the component is Failed with
+   the hook as its cause.
+
 You may change: files under `lib/src/graph/engine/controller/` and `lib/src/management/runtime/`,
 `lib/src/management/store.rs` (point 5), `lib/src/graph/engine/registry.rs`, `lib/src/lib_core/`, tests under
 `lib/tests/management/`, `components/scripted/` if the kit has no way to hold the answer of a secret store, a line of `lib/AGENTS.md` that your change makes untrue, and
