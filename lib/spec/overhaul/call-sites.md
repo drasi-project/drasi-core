@@ -657,7 +657,7 @@ impl ContinuousModel for Unpaid {
 | `initialize` | once for each object, before its first start |
 | `start` | at each start, before `run` and the first step |
 | `pause`, `resume` | around a change that the graph makes to a running component |
-| `stop` | after the drain: the component is Stopping, the flow drains, `stop` is called, the component is Stopped. After a failure there is no drain. |
+| `stop` | after the drain: the component is Stopping, the flow drains, `stop` is called, the component is Stopped. After a failure, and when a change says `.stop_at_once()`, there is no drain. |
 | `dispose` | once, at the end. `Data::Erase` says that the component leaves the graph, so its outside data goes too. |
 
 - Before a hook is called, `run`, the step and each call of `present_state` have ended. So `run` begins again after a pause.
@@ -1143,6 +1143,15 @@ match core.settled(change.revision).await?.ended {
 
 `core.withdraw(change.revision).await?` puts an open change back, and returns the revision that did it.
 
+Say how a change stops what it stops. `big-orders` works on order 3, the orders 4 and 5 wait for it, and `email` reads it:
+
+```rust
+core.remove_component("big-orders").await?;                 // it finishes 3, 4 and 5, and `email` gets every result
+core.remove_component("big-orders").stop_at_once().await?;  // both stop now: 3, 4 and 5 are lost, and the results on the way
+```
+
+With a new object for `big-orders` nothing is lost either way: with `.stop_at_once()` the step on order 3 is cut, and the new object does it again.
+
 Read results:
 
 ```rust
@@ -1313,6 +1322,8 @@ The options of a change are words in the call. Any request takes them:
 |---|---|
 | `.best_effort()` | Each component on its own. This is the default. |
 | `.all_or_nothing(limit)`, `.all_or_nothing_default()` | All of it or none, within the limit, or within the limit of the instance. |
+| `.drain_then_stop()` | What the change stops first finishes the records that wait for it. This is the default. |
+| `.stop_at_once()` | What the change stops ends its work at once. What waits for a removed component is lost, and so is what its readers had not processed of its output. A component that keeps its data loses nothing. |
 | `.expected_revision(n)` | Refuse if someone else changed the graph. |
 | `.request_id(id)` | The same request twice is accepted once. |
 | `.replace(name)` | Build a new object for this component. It keeps its data. |
@@ -2446,3 +2457,13 @@ DrasiLib::builder()
 - A. The build refuses it and says why: a logged graph needs an instance that keeps its configuration. This is what stage 7, step 16 builds.
 - B. The build takes it, and the IDs of the components are made from their names. Then a component that is removed and added again under its name gets its old data back.
 - C. The build takes it and only says in `seed_outcome()` that the data does not outlive the process.
+
+**40. A request can say how its change stops components (your decision 109). Are these the right names?** You said "drain then stop" and "stop".
+
+```rust
+core.remove_component("big-orders").drain_then_stop().await?;  // the same as without a word
+core.remove_component("big-orders").stop_at_once().await?;     // what waits is lost
+```
+
+- A. `drain_then_stop` and `stop_at_once`, and in data `changeStop: drainThenStop` or `stopAtOnce`. The longer name keeps the second one apart from `core.stop()` and `stop_component`, which both drain.
+- B. `drain_then_stop` and `stop`. Shorter, and your own words; then `stop` has two meanings in one program.

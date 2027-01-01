@@ -980,7 +980,7 @@ Each brief is the same: move the plugin to the contract; delete what the contrac
 - **12.2** The examples under `examples/`, the benchmarks, `lib-integration-tests`, the reports of `xtask`.
 - **12.3 The sweep of stage 8.3, over the whole workspace.**
 - **12.4** `components/legacy/` (89 crates, 195,954 lines, outside the workspace, not built) stays unless the owner says that it goes.
-- **12.5 For the owner:** the list of what is no longer true in the documents written for people, by document and section.
+- **12.5 For the owner:** the list of what is no longer true in the documents written for people, by document and section. The first part is there: what step 6-C1 changes in `lib/docs/`, as a patch (`reports/6c1-documents.patch`; not applied, because those documents wait for stage 12).
 - **12.6** Every `AGENTS.md` and `lib/spec/README.md`. This folder is deleted, apart from what the owner wants kept.
 
 **Gate:** section 1.2.

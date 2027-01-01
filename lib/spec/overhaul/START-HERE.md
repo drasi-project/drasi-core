@@ -140,8 +140,8 @@ fast. `timed.py`, `repeat.py` and `stress.py` start their commands so, and the c
 loop and every model check with one of them, and use no `nice`. Measured on 2027-01-01: with 24 computing programs more,
 44 to 100 of 100 renames took longer than half a second, and 0 to 10 of 100 with the same programs in that class.
 
-**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 60 GB together, and
-at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
+**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 80 GB together with seven
+copies, and at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
 folder: each other selection of packages makes one more variant of every crate. So use one selection for all test runs,
 `-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When a line is done, its copy goes with its build folder.
 
@@ -166,11 +166,15 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
    (`briefs/model-headers.md`).
 2. **8.2-name, part 2a** (`briefs/plan-8-2-name-waits.md`, task 6), four points: an accepted change is never lost, and a
    component that comes back under its ID has the accepted settings, its switch, and a way on when its `dispose` has begun.
-3. **The logged graph, stage 7**, one step after the other, because they change the same three files: 16b in six parts
-   (`briefs/drafts/stage-7-step-16b-1.md` and after it), 16c, 18, 19, 20. Part 1 needs the points 1 (8.2-engine-3b) and 2.
-   Part 2 and part 5 need answers of the owner (`status.md`, "What waits for the owner"). Before part 3b comes the next point.
-4. **The put-back, one step:** the tasks 1, 2, 3 and 7 of `briefs/plan-8-2-late-settings.md` and the tasks 1, 2, 7, 8 and 10
-   of `briefs/plan-8-2-repairs-engine-4b.md`. They hold the owner's decisions 110 and 111 and what part 3b builds on.
+3. **The logged graph, stage 7**: 16b in five parts, then 16c, 18, 19, 20. Of 16b, part 1 is in work; part 3
+   (`briefs/stage-7-step-16b-3.md`, with the older 3b in it) follows it in the same copy and needs 6-C1; part 2
+   (`briefs/stage-7-step-16b-2.md`) follows 8.2-name, part 2a, in the copy of that step. The parts 4 and 5 are drafts
+   (`briefs/drafts/stage-7-step-16b-4.md`, `-5.md`) from before 6-C1: bring each to the code of the day before it starts,
+   and look first whether the record of 6-C1 makes it smaller, as it did with part 3.
+   16c is cut in two: what a host declares (`briefs/stage-7-step-16c-1.md`), and with it step 18, the test kit, run beside
+   16b in a copy of their own; the door for hosts opens after the last part of 16b.
+4. **The put-back, one step** (`briefs/plan-8-2-put-back.md`): what the plan needs from two older briefs. It holds the
+   owner's decisions 110 and 111.
 5. **Beside it, where the files allow it:**
    - decision 107 in the code (`briefs/decision-107-code.md`), with task 8 of `briefs/plan-8-2-name-waits.md`;
    - decision 109 in the code, parts 2 to 4 (`briefs/decision-109-code.md`). The page `call-sites.md` gets the words first;
@@ -202,10 +206,13 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
   once whether a correction is complete. Ask for such a test when a step is about what happens one after the other. In
   the models the same holds: short guided runs of a graph that no instance has found eight losses that every rule held for.
 - **Let each engineer keep a note of his state on the disk**, 20 lines, written anew after each task: what is done, what
-  comes next, what is decided, which commands have passed on which text. On 2027-01-01 at 09:24 the Mac crashed (a fault
-  in the macOS kernel: its memory check hit a wrong pointer in a system call of the GitHub Copilot app). No file was
-  damaged, but all checks that ran were gone, and six workers did not know their last hour any more. After a crash look
-  first at `git fsck --connectivity-only`, at changed files that are empty, and at empty files in the build folders.
+  comes next, what is decided, which commands have passed on which text. On 2027-01-01 the Mac crashed twice (`status.md`, the
+  last section). No file was damaged, but all checks that ran were gone, and six workers did not know their last hour.
+- **After a crash, in this order** (20 minutes the second time): `git fsck --connectivity-only`, changed files that are
+  empty, and empty files in the build folders; the notes of the workers and the times of their newest files. Everybody
+  stands still, so commit what is accepted and bring it into all copies now (`advance_copy.py`). Then a full order for each
+  worker, as if he knew nothing of his last turn: where he stands, what is new in his copy, what comes next. Last the
+  checks and the model checker, from where they were cut.
 - **The long random runs are the primary's.** They were the largest load of the machine, and each engineer and the primary
   had run them on nearly the same text. Now they run once for each step, on the merged text in line V.
 - Run every build and test through `python3 lib/spec/overhaul/timed.py --label <label> -- <command>`

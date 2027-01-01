@@ -3,6 +3,9 @@
 STEP 7-16b-3: when a best-effort change loses the data of a component, that data does not come back, also when the
 process ends at any moment after the change was accepted.
 
+**Replaced on 2027-01-01 by `../stage-7-step-16b-3.md`.** Step 6-C1 has brought a record of whose data a store has, and with
+it one comparison does what this page does with marks and open updates.
+
 DRAFT of 2026-12-31. The order of the parts and the map of the plan's points are in `drafts/stage-7-step-16b-1.md`. This
 part comes after part 1 and not beside part 2. It comes after the engine steps of plan 8.2 that run now: `CompletedUpdates`
 (`ctl/event_loop.rs`) and `own_retries_due` (`driver.rs`) had changes in them that were not committed. And it comes after

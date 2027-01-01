@@ -3,6 +3,8 @@
 STEP 7-16b-2: `set_flow` works in every state of a component, and after a restart or a crash each switch is as the user
 left it, in a memory graph and in a logged graph.
 
+**Replaced on 2027-01-01 by `../stage-7-step-16b-2.md`.**
+
 DRAFT of 2026-12-31. The order of the six parts and the map of the plan's points are in
 `drafts/stage-7-step-16b-1.md`. This part comes after part 1, because a command that has no room is made later in the
 way of part 1. The code was read while another engineer changed it: look for each name again. "Read" means read in the

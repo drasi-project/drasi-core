@@ -1,0 +1,183 @@
+diff --git a/lib/docs/computation-graph-maintainers-guide.md b/lib/docs/computation-graph-maintainers-guide.md
+--- a/lib/docs/computation-graph-maintainers-guide.md
++++ b/lib/docs/computation-graph-maintainers-guide.md
+@@ -3931,6 +3931,59 @@
+ pending for a component it never built first builds it, unstarted, from the
+ journaled change that deleted it (`Driver::unbuilt_erasures`).
+ 
++### Data on disk is of the configuration of now
++
++A store on disk outlives the process, and the next process can have another
++configuration than the one that made the data: the change was only in memory,
++or the process ended before the change was carried out. So each store says with
++what the data of a component was made, and whoever opens it for an object
++compares ([`graph/component_stores/made_with.rs`](../src/graph/component_stores/made_with.rs)).
++
++The **record** has the entry of the component as the configuration store writes
++it, its inputs, and its **beginning**. The configuration has the same beginning
++for the component ([`management/beginnings.rs`](../src/management/beginnings.rs)).
++A new one comes with the change that adds the component, names it in
++`begin_again`, or has it leave its store: in these cases the settings can be
++the same, and the data goes all the same.
++
++`component_type::open_store` is the one place where an object gets its store.
++It reads the record and asks the question of the planner (`plan_by_loss`) for
++the change from the record to the configuration of now:
++
++| The answer | The data |
++|---|---|
++| Nothing is lost, or only the object | stays, and the record gets what is new |
++| The data is lost | is emptied |
++| There is no record, or one of another version | is emptied |
++| The type is not installed, or it fails | is emptied |
++| The beginnings differ | is emptied |
++| A part that the component reads is missing | its settings are compared now, and its inputs when it starts |
++
++The order is what keeps it right when the process ends in between:
++
++1. The record goes.
++2. The data goes (`StateStore::erase_owner`).
++3. The new record is written.
++4. The data opens.
++
++After step 1 and after step 2 there is no record, so the next process empties
++the data again. After step 3 the record is right. An object that keeps its data
++and gets new settings in its place gets them after its store has them
++(`component_type::tell_store`), at rest and while it works: the other way round,
++the data could be of settings that no record has.
++
++The records of an instance are together in one partition of each store, with a
++key for each component. A partition for each component would be one more RocksDB
++to open for each of them: the start of 100 components then took about twice as
++long. Only what a child instance of an isolation group runs has a partition for
++each record, because RocksDB gives a partition to one process, and the child is
++another process than its parent. A record in the partition of the data would be
++wrong after a crash: when RocksDB is stopped while it deletes a database, that
++can open again with what it had before, and its old record with it.
++
++A store that does not take the record does not open for the component: it is
++not built, its cause names the store, and the graph tries it again.
++
+ ### Orphaned data is pruned at start
+ 
+ Data can outlive its component when an erase never ran, for example after a
+@@ -3945,12 +3998,11 @@
+   configuration store is not persistent and whose builder had no definition
+   skips it (`PruningPhase::Skipped`); an isolation child is such an instance,
+   and its parent prunes.
+-- Each persistent declared store keeps this instance's **owner record**
+-  (scope `owner-record`): every component ID, generated-resource owner and
+-  query helper the configuration has had, with the external-state kind of
+-  components whose factory offers `ComponentFactory::owned_state`. Only an
+-  owner the record names and the configuration no longer has is an orphan,
+-  so another instance's data in a shared store is never touched.
++- The scope of each partition names the instance, and the isolation group
++  for what a child instance runs (`made_with::Part`). A partition of this
++  instance that is not the one of a component of its configuration is an
++  orphan, so another instance's data in a shared store is never touched. Two
++  instances with one ID are one instance for this.
+ - Stores list their partitions (`StateStore::inventory`; a store that
+   cannot is reported `Unlisted` and nothing in it is pruned) and erase them
+   (`StateStore::erase_owner`). External state is listed and erased through
+@@ -3959,11 +4011,15 @@
+ - A journal holding admitted writes its subscriber has not completed, and
+   delivery progress with an unconfirmed delivery, are kept and reported at
+   every start, never erased; an operator removes them with `retire`.
+-- One erase at a time. An owner leaves the record only when nothing of it is
+-  left in any store, so a crash part-way through resumes at the next start.
+-- Shutdown stops the run and the owner-record task and waits until both have
+-  ended (`Pruner::halt`), so no pruning or owner-record work touches a store
+-  after `shutdown()` returns; the next start resumes.
++- The configuration can have less than the instance has. So both sides of an
++  open all-or-nothing change count, and the configuration is asked again
++  before each erase. What a configuration in memory does not have when the
++  program starts it has left the instance.
++- One erase at a time, the record of the data first ([Data on disk is of the
++  configuration of now](#data-on-disk-is-of-the-configuration-of-now)). What a
++  crash leaves is listed again at the next start.
++- Shutdown stops the run and waits until it has ended (`Pruner::halt`), so no
++  pruning touches a store after `shutdown()` returns; the next start resumes.
+ 
+ ### Isolation groups run in child instances
+ 
+diff --git a/lib/docs/computation-graph-remaining-work.md b/lib/docs/computation-graph-remaining-work.md
+--- a/lib/docs/computation-graph-remaining-work.md
++++ b/lib/docs/computation-graph-remaining-work.md
+@@ -1237,9 +1237,9 @@
+ - `delivery` and `input_progress` require only `keyValueState`, so that
+   interface must carry the delivery ledger and the saved input positions,
+   with an all-or-nothing commit of several keys.
+-- DrasiLib keeps an owner record in every persistent declared store for
+-  orphan pruning. It is key-value state, and no slot carries it, so no
+-  requirement covers it.
++- DrasiLib keeps a record for each component with data in a store on disk:
++  with which settings and inputs the data was made. It is key-value state,
++  and no slot carries it, so no requirement covers it.
+ 
+ **Done when:** a key-value-only store serves a source and a delivery
+ reaction, and a continuous model bound to it is refused when the definition
+diff --git a/lib/docs/developer-guide/README.md b/lib/docs/developer-guide/README.md
+--- a/lib/docs/developer-guide/README.md
++++ b/lib/docs/developer-guide/README.md
+@@ -7794,6 +7794,26 @@
+ owner. A cancelled storage waiter does not release an exclusive configuration
+ lease while its real operation is still running.
+ 
++#### Know whose data a component finds
++
++A component finds data on a disk only when its settings and inputs of now made
++it. Each store that outlives the process keeps, beside the data of a component,
++with which settings and inputs it was made. The next process compares that with
++its configuration before the component gets the data. When the change from the
++one to the other loses the data, by the same answer of the component type that a
++change in a running instance gets, the component begins again with an empty
++store. So these programs are safe:
++
++- a change that is only in memory, and a next process with the older
++  configuration;
++- a process that ends after a change is accepted, and before the component has
++  its new object;
++- a component that is removed and comes back with the same ID, from a snapshot
++  for example: it begins again.
++
++A store that cannot be read at that moment does not open for the component. The
++graph tries it again, and `DrasiLib::needs_fixing` names the store meanwhile.
++
+ #### Prune data no component owns
+ 
+ Deleting a component erases what it holds (Chapter 7). Data can still be left
+@@ -7809,10 +7829,11 @@
+ unreachable ([Chapter 20](#implement-the-lifecycle-and-erasure) shows the
+ plugin side). Startup never waits for it.
+ 
+-Each persistent store keeps this instance's owner record: every component and
+-generated resource the instance has had there. Only an owner that the record
+-names and the configuration no longer has is an orphan, so another instance's
+-data in a shared store is never touched. Data that still owes work is kept and
++The name under which a store keeps data has the ID of the instance in it. Only
++data of this instance, with an owner that the configuration no longer has, is an
++orphan, so another instance's data in a shared store is never touched. Give two
++instances that share a store two IDs: with one ID, each erases what only the
++other has. Data that still owes work is kept and
+ reported at every start rather than erased: an admission journal with writes
+ its subscriber has not completed, and delivery progress with a delivery not
+ yet confirmed. To give up such work deliberately, remove the component with a
+@@ -7824,11 +7845,14 @@
+ 
+ `DrasiLib::pruning_status` reports what the latest run found and did: what each
+ store could list, and each orphan with what happened to it.
+-`pruning_updates` follows the run as it advances. An owner leaves the record
+-only when nothing of it is left, so a run interrupted by a crash resumes at the
+-next start. Shutdown stops an unfinished run, and waits until it and the task
+-that keeps the owner record have ended, so nothing touches a store once
++`pruning_updates` follows the run as it advances. What a run that a crash
++interrupted has left is found again at the next start. Shutdown stops an
++unfinished run, and waits until it has ended, so nothing touches a store once
+ `shutdown` returns; the next start resumes the run.
++
++With a configuration in memory, add what has data on a disk before you start the
++instance: what the configuration does not have at the start has left it, and its
++data is erased.
+ 
+ #### Keep configuration history intentional
+ 

@@ -46,6 +46,8 @@ The example: `orders` -> `big-orders` -> `email`.
    and 52). When the component fails first, it has none of the change yet: it gets a new object with the setting
    (`needsNew`), and only a failure of that one puts the change back (rule 55; point 3b). A test for each of the
    three, and each fails before your change or the report says why it passes.
+   One more way to the same untruth (the review of 8.2-quick-updates, ran): a live setting whose `settings_changed` is cut by a
+   stop counts as applied, although the object never took it.
 2. **A setting whose values come late.** `give_settings` in
    `lib/src/graph/engine/controller/reconcile/realize.rs` resolves the values of a setting (a secret, for example)
    within a limit. When they come later, the error is recorded and the component goes on with its old setting. By

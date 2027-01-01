@@ -3,6 +3,9 @@
 STEP 7-16b-3b: what an all-or-nothing change loses is on disk before the change ends, and a removed component that is
 back under its ID begins again once, also when the process ends at any moment.
 
+**Replaced on 2027-01-01 by `../stage-7-step-16b-3.md`.** Step 6-C1 has brought a record of whose data a store has, and with
+it one comparison does what this page does with marks and open updates.
+
 DRAFT of 2026-12-31. The order of the parts and the map of the plan's points are in `drafts/stage-7-step-16b-1.md`. This
 part comes after part 3: it uses the places on the line, the open erases and the rule "a loss is complete when the store has
 the new beginning" from there. It comes after `plan-8-2-late-settings.md` and `plan-8-2-repairs-engine-4b.md` (they change

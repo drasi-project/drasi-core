@@ -78,6 +78,11 @@ keeps it for ever, and it grows.
   store), the one of the configuration opens first, and the erase stays open.
 - **When an erase is done:** an object was told `Erase` and answered `Ok`, or no program can have built the component. In
   every other case it is open, the next program tries again, and the log says once which component it is and why.
+- **The smaller form counts** (2027-01-01, 13:10). A first form had a state machine of its own in the driver, 445 lines more
+  in `lib/src`, so that no pass waits for the `dispose` of an erase and every old form of a resource gets a name of its own.
+  It passed and was not taken. Now an ordinary pass takes `orders-<ID>` out, and that removal tells it `Erase`, with the
+  cause and the retry that every removal has. A resource that has left the configuration too comes with it under its old
+  name. When the configuration has that name in another form, the erase stays open, and the log says so.
 - **What a host reads meanwhile:** `applied_revision` is the accepted one, because the configuration is in the graph, and
   the status is Changing until the erase is done or left open.
 - **One way for every erase without an object** (the engineer's plan, 2027-01-01). A removal waits for no build: the build is

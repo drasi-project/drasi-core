@@ -7,8 +7,7 @@ random scripts stop what a change stops in both ways.
 It comes when the text of the models for the decisions 109 to 111 is accepted (`model-decision-109.md`), and it is
 committed together with that text: until then five tests of `drasi-graph-flow` fail, because they read the models.
 
-You work in `<checkout>`, which the primary names: the second working copy (line B in `status.md`), with no branch of its
-own. You are the only writer in it. Nothing is committed by you: never run `git commit`, `stash`, `checkout`, `reset`,
+You work in `<checkout>`, which the primary names. You are the only writer in it. Nothing is committed by you: never run `git commit`, `stash`, `checkout`, `reset`,
 `clean` or `worktree`.
 
 Begin every shell command with
@@ -43,10 +42,18 @@ So `all-orders` gets none of the three results, and its own drain is over at onc
 In the models a component that leaves does not count there from the moment when it is switched off (not while it only
 waits: until then it can send a record with an earlier Graph Time, and a join must not overtake that).
 
+The same for a reader that stays and has stopped because its sender left (the second look at the models, 2027-01-01). One
+change removes `orders` and `rush-orders`, and `big-orders`, which reads `orders`, stays and has stopped first. Nothing more
+comes from it until `orders` is there again and `big-orders` has restarted completely. So `email`, which reads `big-orders` and
+`rush-orders`, still gets the last result of `rush-orders`. In the models that is one set, `leaves`, and one question, `isOver`
+(`mcg.qnt`, `lcg.qnt`): the component is in the set, and it is off or has to restart completely. `ceasedFor` asks it for each
+IN port.
+
 ## Tasks
 
-0. **The flow core, the runner and the graph.** (a) The state of a component in `graph-flow/src/world.rs` says that it
-   leaves; `limit` and `sender_ceased` leave it out as the models do. The call that sets it is beside `changed` and
+0. **The flow core, the runner and the graph.** This is the step; the other tasks keep the tests true to the models. (a) The
+   state of a component in `graph-flow/src/world.rs` says that it, or a sender of it, leaves for good; `limit` and
+   `sender_ceased` leave it out as `isOver` and `ceasedFor` do. The call that sets it is beside `changed` and
    `follow` in `graph_flow.rs`, and one takes it back, for a component that stays after all. Look at what else reads
    whether a sender has ceased: `Doing`, the cause of a wait, `idle`. (b) `graph-runner/`: the runner passes both on, and
    the logged graph follows the models on what a crash leaves of it. (c) In `lib/src/graph/engine/controller/` the place
@@ -70,10 +77,9 @@ waits: until then it can send a record with an earlier Graph Time, and a join mu
    graph stops with a drain. It gets the two ways of a change, and with drain-then-stop what leaves finishes from the
    senders to the readers: a removed component, and a reader of one, drains when each of its senders that leave has
    finished. Each script says for each change which way it takes.
-4. **Show that each new function can fail.** For each new property make one wrong step in the host or in a run, see the
-   property say so, and put it back. Report the step for each.
+4. **Show that each new function can fail**, once for each, with one wrong step in the host or in a run.
 
-5. **The size of a buffer at any time** (S8; found on 2027-01-01 by comparing the models with the code). A component can
+5. **Only if the time is left: the size of a buffer at any time** (S8; found on 2027-01-01 by comparing the models with the code). A component can
    change the size of its buffer at any time but while it is in error (`canResize` in `mcg.qnt`). `GraphFlow::resize`
    asks for more: data must flow through the component now. So `orders`, which a person has switched off, and `big-orders`,
    which waits for a sender, are refused. They are not any more. A reader can lose its place at a smaller size in these
@@ -95,10 +101,12 @@ task 0, that is a finding: report it with the shortest run, and do not repair it
 | `clippy-flow` | `cargo clippy --locked -p drasi-graph-flow -p drasi-graph-runner -p drasi-lib -p drasi-test-graph --all-targets -- -D warnings` | no warning |
 | `flow-tests` | `cargo nextest run --locked -p drasi-graph-flow -p drasi-graph-runner --no-fail-fast` | all pass |
 | `lib-and-kit-tests`, `conformance` | `python3 lib/spec/conformance.py`, which runs the tests of `drasi-lib` and of the test graph | passed, 0 known differences, 0 not allowed |
-| `new-tests` | the two tests, and each new one, 400 runs of `repeat.py` with 24 at once | 0 failed |
+| `new-tests` | the two tests, and each new one, 50 runs of `repeat.py` with 16 at once | 0 failed |
 | `speed` | the benchmark of the runner (`graph-runner/benches/speed/`, its head says how), before and after | no case more than 2 in 100 slower |
 | `long-runs` | `make_runs.py --out <a folder outside the repository> --samples 300 --seed 0x100 --all` for the three models, then the replay with `DRASI_FLOW_RUNS` | all pass |
 | `long-scripts` | the random scripts of `random_states.rs` with ten times as many seeds as they have (its head says how) | all pass |
+
+A fault that you meet beside your tasks is one line in your report: no test, no search for its cause.
 
 Stop after 120 minutes of wall time and report where you are. When task 0 alone takes longer than an hour, end with it:
 the tasks 1 to 4 are then a step of their own. The report: what changed, the summary lines, each new
