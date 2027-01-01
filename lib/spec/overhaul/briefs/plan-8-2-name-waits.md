@@ -3,10 +3,17 @@
 STEP 8.2-name: a removal whose clean-up failed for good holds back the new component that wants its name, and
 nothing else of the change. A component that comes back before it could leave has a way on.
 
-It has two parts, one after the other. Do only the part that you are given:
-- **part 1**: the tasks 1 to 5, best effort: only the component whose name is taken waits, and the kit;
-- **part 2**: the tasks 6 to 9: a component that comes back with its own ID, a fix that the graph refuses, the same name
-  in an all-or-nothing change, and a snapshot that nobody tied to a revision.
+It has three parts. Do only the part that you are given:
+- **part 1**: the tasks 1 to 5, best effort: only the component whose name is taken waits, and the kit. Done;
+- **part 2a**: the task 6: a component that comes back with its own ID, and an accepted change that is lost;
+- **part 2b**: the tasks 7 to 9: a fix that the graph refuses, the same name in an all-or-nothing change, and a snapshot
+  that nobody tied to a revision. The same engineer does `decision-107-code.md` after it, because both change the same
+  functions.
+
+The parts 2a and 2b run beside each other, each in a copy of its own, on top of part 1. The texts are merged later. 2a
+has `controller/{launch, data_flow}.rs`, `reconcile/realize.rs` and, in the management, `driver.rs` and
+`update_planning.rs`. 2b has `lib/src/graph/runtime.rs`, `lib/src/lib_core/`, `controller/{handle_requests, open_change}.rs`
+and `prepare.rs`. In the files of the other part change only the lines that your tasks need, and move and rename nothing.
 
 It comes after the steps 8.2-answers and 8.2-open (`plan-8-2-answers.md`, `plan-8-2-open-change-and-removal.md`) and
 after part 1 of `decision-109-code.md`, whose tests hold what a removal does today.
@@ -141,14 +148,17 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
      their switch, because a reader holds their place, and `email`, which nobody reads, comes back with it on (finding 31,
      16 of 16 tries; also when another component had the name meanwhile). That is the line in `Places::has_again`
      (`controller/data_flow.rs`): it goes. The test: `g3_a_component_that_nobody_reads_is_back_with_its_switch`.
-   - *An accepted change is lost* (finding 33, rare: once in 5,600 scripts, seed 3235 of Building Comfort; no test yet).
-     "revision 3 could not be applied: observation or command targets an obsolete component generation or operation". The
-     script: the switch of `building-alert` is off; save a snapshot; the next `stop` of `building-alert` fails so that it
-     can pass; remove `building-alert`; push twice; apply the snapshot, which brings it back with its ID; push twice. By
-     reading the error: the pass looks at the component, its `stop` ends or is called again meanwhile, and the command
-     that the pass then sends is for the operation from before. That is no failure of the change: the pass looks again and
-     goes on (rule 19, P12). Find each place where such an answer can end a pass or a change, and make the order of events
-     in a test with the gates of the scripts, so that it fails each time.
+   - *An accepted change is lost* (finding 33, the gravest of the random runs). "revision 3 could not be applied:
+     observation or command targets an obsolete component generation or operation". The error stays and the change is never
+     carried out. It needs a `stop` that fails so that it can pass, the removal of that component, a push, the snapshot that
+     brings it back with its ID, and another push. By reading: the pass looks at the component, its `stop` ends or is called
+     again meanwhile, and the command that the pass then sends is for the operation from before; `not_followed`
+     (`driver.rs`, about 1194) only notes the error, and nobody plans again. In an all-or-nothing change the same errors
+     count as too early (`is_only_early`). The seed 3601 showed `StalePreview` once, which is the same kind. That is no
+     failure of the change: the pass looks again and goes on (rule 19, P12). To see it:
+     `stress.py <out> 120 16 3235 u8_p5_random_runs_with_snapshots_of_building_comfort 9 1` says `33: n` (13 of 120).
+     Find each place where such an answer can end a pass or a change, and make the order of events in a test with the gates
+     of the scripts, so that it fails each time. Take care that a pass that looks again cannot do so for ever.
    - *26: `set_flow` says "has left the graph"* for a component that a snapshot brought back and whose creation then
      failed (G3). The switch is the user's and can be set in every state.
    When these are repaired, the seven random runs with snapshots lose their `#[ignore]` (`random_runs/main.rs`), and no
@@ -205,6 +215,6 @@ You may change: `lib/src/graph/engine/` (the controller, `topology.rs`), `lib/sr
 
 `stress.py` is in `lib/spec/overhaul/`; its first lines say how it is called.
 
-Stop and report when you meet a choice that the rules do not settle, a test that you would have to weaken, or a
-warning of `timed.py`. Stop after 90 minutes of wall time and report where you are. The form of the report is in
-`plan-8-2-seeds-231-252.md`.
+Stop and report when you meet a choice that the rules do not settle or a test that you would have to weaken. Stop after
+120 minutes of wall time and report where you are. The report: what changed, each command with the runner's summary line,
+each new test with what it said before, your decisions, what no test sees, and what you found and did not repair.

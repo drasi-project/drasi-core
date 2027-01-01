@@ -108,6 +108,12 @@ The example: `orders` -> `big-orders` -> `email`. Short: `ctl/` is `lib/src/grap
    replaced is told `Keep`. The test: `p10_the_last_object_of_a_component_that_leaves_erases_its_data` in the findings of the
    random runs. Look too at an all-or-nothing change that is applied and then removes the component, and at a shutdown.
 
+11. **Nothing is read of an object after its `dispose`** (finding 34, P3; once in 229 runs of `curbside_pickup` with
+   snapshots, seed 17; no test yet). An object has given its starting data as a stream, and the graph reads that stream to
+   its end after the `dispose` of the object has begun. By rule P3 the object is asked for nothing after that. Look at who
+   holds the stream of a load when its component stops, is replaced or leaves, and make the order with the gates of the
+   scripts.
+
 One difference stays as it is and is listed (`choices.md`, "The put-back and the guard for Failed at rest", pick 3): an
 update that was not built before the change, when the change is switched and put back.
 

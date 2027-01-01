@@ -68,9 +68,8 @@ Each was found in the steps before, and each needs a test that fails first.
    `Internal(… obsolete component generation …)`. And a panic damaged `big-orders`, so its start builds a new object
    first; a change removes `big-orders` during that build, and the start answers `Internal(… unknown component …)`.
    Both are `NotFound`.
-2. **`apply_snapshot` without a revision.** The host names no revision. `DrasiLib::carry_out` (`lib/src/lib_core/api.rs`)
-   reads the revision of now and sends it as the expected one, so a change that comes in between gives this host a
-   `RevisionConflict` that he did not ask for. A request that names no revision is never refused for one.
+2. **`apply_snapshot` without a revision** is task 9 of `plan-8-2-name-waits.md`, which the same engineer does before this
+   step. Nothing is left of it here.
 3. **`apply_snapshot` and a store that fails.** The same function answers `NotFound` for every error of reading the
    snapshot. It is `NotFound` only when there is no such snapshot, and the error of the store otherwise.
 
