@@ -33,12 +33,16 @@ fn name_of_sender(component: &str) -> String {
 }
 
 impl World {
-    /// The component has another name, and so has the sender of its notices.
+    /// The component has another name, and so have the sender of its notices and a plan that waits.
     pub(crate) fn renamed(&mut self, at: Place, name: Arc<str>) -> Result<(), RunnerError> {
         if let Some(sender) = self.node(at)?.notice_sender {
             self.node_mut(sender)?.name = name_of_sender(&name).into();
         }
-        self.node_mut(at)?.name = name;
+        if let Some(plan) = self.plan_that_waits(at) {
+            plan.name = name.to_string();
+        }
+        let node = self.node_mut(at)?;
+        (node.name, node.renames) = (name, node.renames + 1);
         Ok(())
     }
 

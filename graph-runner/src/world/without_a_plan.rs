@@ -50,8 +50,8 @@ struct Connected {
 /// The plan of a place holder that begins again with it. The flow keeps nothing for the
 /// component any more, nor for its readers.
 pub(super) struct BeginsWith {
-    at: Place,
-    plan: ComponentPlan,
+    pub(super) at: Place,
+    pub(super) plan: ComponentPlan,
     inputs: Vec<(Connection, Input)>,
     /// The readers that had something, each with what it begins again with (B7).
     readers: Vec<(Place, Again)>,

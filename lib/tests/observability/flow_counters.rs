@@ -8,7 +8,7 @@
 //! `email`. The reaction `audit` reads `orders` too.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         atomic::{AtomicUsize, Ordering::SeqCst},
         Arc, Mutex,
@@ -259,6 +259,42 @@ async fn a_counter_goes_on_with_an_object_that_has_other_ports() -> anyhow::Resu
     assert_eq!(added("out"), (2, 2));
     assert_eq!(added("small"), (1, 3));
     assert_eq!(shop.count("big-orders", INPUTS, &[IN]), 2);
+    shop.ends().await
+}
+
+/// `big-orders` gets the name `large` while its next object is in `initialize`. The place of that
+/// object was prepared with the name of before.
+#[tokio::test]
+async fn g6_a_name_that_comes_before_the_next_object_stays() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    let next = shop.script("big-orders").hold(Hook::Initialize);
+    let model = "big-orders: { kind: test.continuous-model/scripted,";
+    let two = format!("{model} config: {{ outputs: [out, small] }},");
+    let named = SHOP.replace(model, &two).replace(
+        "inputs: [big-orders]",
+        "inputs: [{ from: big-orders, port: out }]",
+    );
+    shop.core.apply(yaml(&named)?).await?;
+    entered(&next).await?;
+    let id = shop.id("big-orders");
+    let renamed = named
+        .replace("big-orders: {", &format!("large: {{ id: {id},"))
+        .replace("from: big-orders", "from: large");
+    shop.core.apply(yaml(&renamed)?).await?;
+    wait_status(&shop.core, "large", LifecycleState::Running).await;
+    next.release();
+    settle(&shop.core).await?;
+    shop.idle().await?;
+    let orders = shop.core.component_metrics("orders").await?;
+    let readers = orders.outputs[0].readers.iter();
+    let names: BTreeSet<_> = readers.map(|reader| reader.name.as_str()).collect();
+    assert_eq!(names, BTreeSet::from(["audit", "large"]));
+    assert_eq!(shop.script("big-orders").objects().len(), 2);
+    for (name, is_it) in [("big-orders", 0.0), ("large", 1.0)] {
+        let labels = [("component_id", id.as_str()), ("component_name", name)];
+        let values = shop.metrics.gauge_samples("drasi.component.info", &labels);
+        assert_eq!(values.last(), Some(&is_it), "{name}");
+    }
     shop.ends().await
 }
 

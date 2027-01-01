@@ -25,14 +25,16 @@ use drasi_graph_runner::{
     Options, Runner, RunnerError, Start, StartedBy, Switch, Watched, Watcher, WholeGraph,
     WithoutAPlan,
 };
-use drasi_scripted_components::{ScriptedModel, ScriptedReaction, ScriptedSource};
+use drasi_scripted_components::{
+    ScriptedBootstrapProvider, ScriptedModel, ScriptedReaction, ScriptedSource,
+};
 use serde_json::json;
 use tokio::{runtime::Handle, time::sleep};
 
 use crate::{
     host::{id, orders, quiet, Host, BEGIN},
     loads_logged::{erases, has_error, has_nothing, lost, rows_of, sender_is_replaced, swap},
-    logged::Logged,
+    logged::{waits, Logged},
     observed::replays,
     one_write::{kept, stock_alone, Kept, Stock},
     transforms::transform,
@@ -2384,6 +2386,161 @@ async fn lg3_the_answer_for_an_erased_component_with_notices_goes_without_the_lo
         assert_eq!(*asks.answered.lock_recover(), [true], "{removes}");
         done.expect("another plan, or none");
     }
+}
+
+// ---- L2: a call that is answered with `Ok` is carried out, also beside one that waits
+
+/// `big-orders` had an object that never ran, and has none now. So the log has its beginning, and
+/// another plan waits for the erase of that.
+async fn with_one_that_never_ran(start: Start) -> Logged {
+    let mut graph = Logged::new(0).await;
+    graph.source("orders", 100).await;
+    let starts = |plan: &mut ComponentPlan| plan.start = start;
+    graph
+        .host
+        .add_with::<ScriptedModel>("big-orders", 100, json!({}), starts);
+    graph.is_stored().await;
+    graph.host.connect("big-orders", "orders");
+    graph.is_stored().await;
+    graph.host.build("big-orders", false);
+    graph.is_stored().await;
+    graph.host.object_gone("big-orders").expect("gone");
+    graph.is_stored().await;
+    graph
+}
+
+/// It gets a smaller buffer and this way to start.
+fn replans(graph: &mut Logged, start: Start) {
+    let plan = graph.host.plan_of("big-orders");
+    plan.start = start;
+    plan.buffers.clear();
+    let size = NonZeroUsize::new(7).expect("a size");
+    plan.buffers.insert("out".to_owned(), size);
+    let plan = plan.clone();
+    graph.host.runner.replan(plan).expect("another plan");
+    assert!(graph.now().call_waits);
+}
+
+#[tokio::test(start_paused = true)]
+async fn l2_a_name_that_comes_while_a_plan_waits_for_the_store_stays() {
+    // `orders` shows the names of its readers.
+    let name = |graph: &Logged| {
+        let readers = graph.host.runner.readers(&id("orders"), "out");
+        readers.expect("a port")[0].name.to_string()
+    };
+    for has_no_plan in [true, false] {
+        let mut graph = match has_no_plan {
+            true => with_another_port_to_come(0).await,
+            false => with_one_that_never_ran(Start::Empty).await,
+        };
+        let held = graph.disk.hold_write();
+        if has_no_plan {
+            let plan = graph.host.plan_of("big-orders").clone();
+            graph.host.runner.gets_its_plan(plan).expect("its plan");
+            assert!(graph.now().call_waits);
+        } else {
+            replans(&mut graph, Start::Empty);
+        }
+        for new in ["large", "huge"] {
+            let renamed = graph.host.runner.renamed(&id("big-orders"), new);
+            renamed.expect("a name");
+            assert_eq!(name(&graph), new);
+        }
+        held.release();
+        graph.is_stored().await;
+        assert_eq!(name(&graph), "huge", "{has_no_plan}");
+        let ports = graph.host.runner.ports_of(&id("big-orders"));
+        let outputs = ports.expect("the ports").outputs;
+        let came = (outputs.len(), outputs[0].size);
+        assert_eq!(came, if has_no_plan { (2, 100) } else { (1, 7) });
+    }
+}
+
+/// `big-orders` names `away` and then `history` while its other plan waits. So `history` cannot be
+/// removed, also by a call that came in that time.
+#[tokio::test(start_paused = true)]
+async fn l2_b3_a_provider_that_is_named_while_a_plan_waits_for_the_store_stays() {
+    for before in [Start::FromMissingProvider, Start::Empty] {
+        let mut graph = with_one_that_never_ran(before.clone()).await;
+        graph.host.script("history").provide(orders(["h1"]));
+        for provider in ["away", "history"] {
+            graph.host.add::<ScriptedBootstrapProvider>(provider, 1);
+            graph.is_stored().await;
+        }
+        let runner = graph.host.runner.clone();
+        let held = graph.disk.hold_write();
+        replans(&mut graph, Start::FromMissingProvider);
+        for provider in ["away", "history"] {
+            let named = runner.names_provider(&id("big-orders"), Some(id(provider)));
+            assert!(named.is_ok(), "{before:?}: {named:?}");
+        }
+        let removes = runner.with_room((), |runner, ()| runner.remove(&id("history")));
+        let mut removes = Box::pin(removes);
+        assert!(waits(&mut removes).await);
+        held.release();
+        let refused = removes.await;
+        let is_named = matches!(refused, Err(RunnerError::GivesStartingData { .. }));
+        assert!(is_named, "{before:?}: {refused:?}");
+        graph.is_stored().await;
+        runner.remove(&id("away")).expect("nobody names it");
+        for name in ["history", "big-orders"] {
+            graph.begins(name).await;
+        }
+        graph.host.push("o1").await.expect("a push");
+        graph.is_stored().await;
+        assert_eq!(graph.host.received("big-orders"), ["h1", "o1"]);
+    }
+}
+
+/// B3: the plan that waits starts empty, so it names no provider.
+#[tokio::test(start_paused = true)]
+async fn l2_b3_no_provider_is_named_for_a_plan_that_waits_and_starts_empty() {
+    let mut graph = with_one_that_never_ran(Start::FromMissingProvider).await;
+    graph.host.add::<ScriptedBootstrapProvider>("history", 1);
+    graph.is_stored().await;
+    let held = graph.disk.hold_write();
+    replans(&mut graph, Start::Empty);
+    let refused = graph
+        .host
+        .runner
+        .names_provider(&id("big-orders"), Some(id("history")));
+    assert!(
+        matches!(refused, Err(RunnerError::StartsWithoutProvider(_))),
+        "{refused:?}"
+    );
+    held.release();
+    graph.is_stored().await;
+    graph.begins("big-orders").await;
+}
+
+/// `history` has no plan. Its removal was taken, and waits for the erase of it.
+#[tokio::test(start_paused = true)]
+async fn l2_b3_a_provider_whose_removal_waits_for_the_store_is_gone_already() {
+    let mut graph = with_one_that_never_ran(Start::FromMissingProvider).await;
+    graph.provider(orders(["h1"])).await;
+    graph.crashes_without(&["history"], 0).await;
+    graph.goes_on("orders").await;
+    graph.is_built_again("big-orders").await;
+    let runner = graph.host.runner.clone();
+    let history = id("history");
+    let held = graph.disk.hold_write();
+    runner.remove(&history).expect("removed");
+    assert!(runner.flow_of(&history).is_ok(), "it does not wait");
+    for is_gone in [false, true] {
+        if is_gone {
+            held.release();
+            graph.is_stored().await;
+            assert!(runner.flow_of(&history).is_err());
+        }
+        let refused = runner.names_provider(&id("big-orders"), Some(history.clone()));
+        assert!(
+            matches!(&refused, Err(RunnerError::UnknownComponent(it)) if *it == history),
+            "{is_gone}: {refused:?}"
+        );
+    }
+    let waits = graph.host.try_start("big-orders", StartedBy::Person).await;
+    assert!(matches!(waits, Err(RunnerError::WaitsForProvider(_))));
+    graph.host.push("o1").await.expect("the graph works");
 }
 
 /// S8: another plan is compared with the plan that the component has, and not with the sizes of

@@ -50,6 +50,8 @@ use crate::{
 pub(crate) struct Staged {
     /// The component of the graph that it was checked for.
     number: u64,
+    /// How many names the component had got by then. One that comes later stays.
+    renames: u64,
     plan: ComponentPlan,
     inputs: Vec<Input>,
     index: Option<commit::Index>,
@@ -123,6 +125,7 @@ impl World {
                 let index = self.index_of_a_plan(at, &plan.ports, plan.index.clone())?;
                 let staged = Staged {
                     number,
+                    renames: self.node(at)?.renames,
                     plan,
                     inputs,
                     index,
@@ -443,7 +446,9 @@ impl World {
             node.knows(&old);
         }
         let plan = &staged.plan;
-        node.name = plan.name.as_str().into();
+        if node.renames == staged.renames {
+            node.name = plan.name.as_str().into();
+        }
         node.start = plan.start.clone();
         node.logs = vec![load::PortLog::default(); form.out_ports().len()];
         node.ports = Arc::new(form);

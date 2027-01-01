@@ -28,8 +28,8 @@ use crate::{
 
 /// Another plan for a component that holds nothing.
 pub(super) struct Replan {
-    at: Place,
-    plan: ComponentPlan,
+    pub(super) at: Place,
+    pub(super) plan: ComponentPlan,
     /// Its connections, which are the same after it.
     inputs: Vec<Input>,
     hears: Option<Arc<Hears>>,

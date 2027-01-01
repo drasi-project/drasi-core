@@ -102,6 +102,8 @@ struct Node {
     /// C9: its epochs count after this one.
     epochs_after: u64,
     name: Arc<str>,
+    /// How many times a call gave it another name.
+    renames: u64,
     /// The one that the flow was told (L3).
     role: Role,
     ports: Arc<Form>,
@@ -201,6 +203,7 @@ impl Node {
             number: 0,
             epochs_after: 0,
             name: name.into(),
+            renames: 0,
             role,
             start: Start::default(),
             readers: Vec::new(),

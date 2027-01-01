@@ -220,22 +220,25 @@ impl World {
 
     /// B3, P5: the component names this bootstrap provider from now on, or none while its
     /// provider is not in the graph. The flow knows nothing of a provider (A10), so the
-    /// component keeps its object, its state and its place.
+    /// component keeps its object, its state and its place. When another plan waits for the store,
+    /// that is the plan of the component.
     pub(crate) fn names_provider(&mut self, at: Place, start: Start) -> Result<(), RunnerError> {
         self.require_no_work(at)?;
         if let Start::FromProvider(provider) = &start {
-            if self.place(provider)? == at {
+            let place = self.place(provider)?;
+            if place == at || self.is_on_its_way_out(place) {
                 return Err(RunnerError::UnknownComponent(provider.clone()));
             }
         }
-        let node = self.node_mut(at)?;
-        if !matches!(
-            node.start,
-            Start::FromProvider(_) | Start::FromMissingProvider
-        ) {
-            return Err(RunnerError::StartsWithoutProvider(node.name.to_string()));
+        let name = self.name(at)?;
+        let its = match self.plan_that_waits(at) {
+            Some(plan) => &mut plan.start,
+            None => &mut self.node_mut(at)?.start,
+        };
+        if !matches!(its, Start::FromProvider(_) | Start::FromMissingProvider) {
+            return Err(RunnerError::StartsWithoutProvider(name));
         }
-        node.start = start;
+        *its = start;
         Ok(())
     }
 }

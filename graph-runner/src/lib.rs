@@ -196,7 +196,7 @@
 //! | [`Runner::connect`] | a port that is not there; an IN port that has a sender; a second connection of one OUT port to one reader ([`RunnerError::ConnectedTwice`]); a cycle ([`RunnerError::Cycle`]); a reader that has run and has its object or, in a logged graph, its data ([`RunnerError::ReaderHasRun`]) | |
 //! | [`Runner::disconnect`] | a connection that is not there ([`RunnerError::NotConnected`]); a reader that has run, as for `connect` | |
 //! | [`Runner::sender_is_back`] | an input that is not there; another IN port ([`RunnerError::OtherInput`]); a sender that has not left ([`RunnerError::SenderIsThere`]); a reader that works, or without `rests` after a stop; what `connect` refuses for ports, repeats and cycles; a state store that cannot be emptied. A refusal has changed nothing | |
-//! | [`Runner::names_provider`] | a component that works; one that starts from its inputs or empty ([`RunnerError::StartsWithoutProvider`]); a provider that is not there | |
+//! | [`Runner::names_provider`] | a component that works; one that starts from its inputs or empty ([`RunnerError::StartsWithoutProvider`]); a provider that is not there, or whose removal waits for the store | |
 //! | [`Runner::graph_side`] | | |
 //! | [`Runner::built`] | an object of another role than its plan says ([`RunnerError::OtherRole`]); work that has not ended; inputs that the ports do not allow; `true` without an object, and without data that waits for one, in a memory graph ([`RunnerError::NoDataToKeep`]; in a logged one the component goes on from the data of the graph, and begins when there is none), or `true` for a state that is not known ([`RunnerError::Torn`]); with `false`, a state store that cannot be emptied | |
 //! | [`Runner::prepares`] | a component without an object ([`RunnerError::NotBuilt`]); another role; what `add` refuses in a plan; for each input what `connect` refuses, but not that its reader has run; an input of another component ([`RunnerError::NotItsInput`]); inputs that the ports do not allow; a logged graph ([`RunnerError::NotInALoggedGraph`]). It changes nothing | |
@@ -275,6 +275,8 @@
 //!   waits for the store (L6). It is no wait for a reader (S3).
 //! - A call that was taken is done to its end before anything else happens, also when it needs
 //!   more than one write. Only a reaction that waits for its place can begin in between.
+//!   [`Runner::renamed`] and [`Runner::names_provider`] never wait: they change the plan that
+//!   such a call still has to bring.
 //! - When the store fails, the graph ends: every call gets [`RunnerError::StoreFailed`], every
 //!   object comes back with [`EndedBy::StoreFailed`], and no component fails for it.
 //!

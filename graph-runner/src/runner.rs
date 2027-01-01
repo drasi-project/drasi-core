@@ -479,10 +479,13 @@ impl Runner {
     /// provider is not in the graph. Nothing else changes: it keeps its object and its data,
     /// also when it has run, and with no provider it does not start (T2).
     ///
+    /// It never waits for the store of a logged graph. When another plan of the component does,
+    /// the component comes back with this provider.
+    ///
     /// # Errors
     ///
     /// Refuses a component that works, one whose plan starts from its inputs or empty, and
-    /// a provider that is not there.
+    /// a provider that is not there, or whose removal was taken and waits for the store.
     pub fn names_provider(
         &self,
         id: &ComponentId,
@@ -507,14 +510,18 @@ impl Runner {
     /// [`Self::prepares`] and [`Self::built_with`]. What [`Self::graph_side`] gave before is
     /// refused then.
     ///
-    /// In a logged graph the log can have something of the component: of an object that has gone,
-    /// of an erase that was open when the last process ended, or of a first beginning that its end
-    /// cut. That is erased first (LG3), also when [`WholeGraph::open_erases`] did not name it.
+    /// In a logged graph the log can have something of a component that has never run: of an object
+    /// that has gone, or of its ports for notices, which no host can name. That is erased first
+    /// (LG3).
     ///
     /// # Errors
     ///
     /// Refuses a component that has run, that has left the graph or that has an object or a
     /// reader as said above; another role; other ports; and what [`Self::add`] refuses in a plan.
+    /// In a logged graph a component that goes on from the log in a new process counts as one that
+    /// has run. So does a source, or a reader that never had its starting data, whose erase was open
+    /// when the last process ended: the log does not show that, and only
+    /// [`WholeGraph::open_erases`] can say it.
     pub fn replan(&self, plan: ComponentPlan) -> Result<(), RunnerError> {
         self.with_its_watcher(plan, World::ports_to_replan, World::replan)
     }
@@ -522,6 +529,9 @@ impl Runner {
     /// The component has another name, in every message and answer from now on. This is
     /// for a component in any state, and nothing changes in the flow. An object keeps the
     /// name that its `Build` gave it.
+    ///
+    /// It never waits for the store of a logged graph. When another plan of the component does,
+    /// the component comes back with this name.
     ///
     /// # Errors
     ///
@@ -538,8 +548,9 @@ impl Runner {
     /// # Errors
     ///
     /// Refuses a component that has an object or a reader and, in a logged graph, one that has a
-    /// plan and its data. A source whose erase was open when the last process ended is such a one,
-    /// unless [`WholeGraph::open_erases`] named it.
+    /// plan and its data. That is also a source, or a reader that never had its starting data,
+    /// whose erase was open when the last process ended and which [`WholeGraph::open_erases`] does
+    /// not name.
     pub fn remove(&self, id: &ComponentId) -> Result<(), RunnerError> {
         self.at(id, |world, at| world.remove(at))?;
         self.tasks.lock_recover().remove(id);
@@ -601,7 +612,8 @@ impl Runner {
     /// in the graph here, and nothing is reserved: `built_with` checks everything again.
     ///
     /// `inputs` are all inputs that the component has from the exchange on.
-    /// [`ComponentPlan::switched_on`] says nothing: the switch is the user's (G3).
+    /// [`ComponentPlan::switched_on`] says nothing: the switch is the user's (G3). A name that
+    /// [`Self::renamed`] gives after this call is later than the one of the plan, and stays.
     ///
     /// ```ignore
     /// let prepared = runner.prepares(plan, inputs)?;
@@ -633,7 +645,8 @@ impl Runner {
 
     /// The component has a new object, and with it the plan and the inputs of `prepared`, in
     /// one step. It begins again (G6): its state is empty, and it takes its places only when
-    /// it starts. Its id, its switch (G3) and what names it as a bootstrap provider stay.
+    /// it starts. Its id, its switch (G3), what names it as a bootstrap provider, and a name that
+    /// it got after `prepared` was made stay.
     ///
     /// Its readers keep their objects, and those that run go on. They restart completely when it
     /// begins (B7), and the controller does nothing for them. P7: a reader of an OUT port that

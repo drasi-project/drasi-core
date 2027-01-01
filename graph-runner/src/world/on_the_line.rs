@@ -47,7 +47,7 @@ use crate::{
     index::Indexes,
     session::{Erasure, Session},
     stored_form::{ComponentData, FlowWrite, Member, Names},
-    LineNow, Observed, RunnerError,
+    ComponentPlan, LineNow, Observed, RunnerError,
 };
 
 /// A part of a call that was taken. The line had no room for it.
@@ -252,6 +252,22 @@ impl World {
         if !again {
             self.rest.push_back(what);
         }
+    }
+
+    /// The plan that a call was taken with and that the component does not have yet. A call that
+    /// waits for nothing changes that one: the component comes back with it.
+    pub(super) fn plan_that_waits(&mut self, at: Place) -> Option<&mut ComponentPlan> {
+        self.rest.iter_mut().find_map(|rest| match rest {
+            Rest::Replan(replan) if replan.at == at => Some(&mut replan.plan),
+            Rest::BeginsWith(begins) if begins.at == at => Some(&mut begins.plan),
+            _ => None,
+        })
+    }
+
+    /// The removal of the component was taken, and waits for the store.
+    pub(super) fn is_on_its_way_out(&self, at: Place) -> bool {
+        let mut rest = self.rest.iter();
+        rest.any(|rest| matches!(rest, Rest::Removes(it) if *it == at))
     }
 
     fn does(&mut self, what: Rest) -> Result<(), RunnerError> {

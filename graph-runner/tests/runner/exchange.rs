@@ -847,6 +847,45 @@ async fn u6_the_exchange_gives_back_the_old_object_with_its_plan_and_inputs() {
     host.no_event().await;
 }
 
+/// A call that is answered with `Ok` is carried out: the name came after the plan. The plan of the
+/// second exchange was prepared after the last name, so it brings its own.
+#[tokio::test(start_paused = true)]
+async fn g6_a_name_that_comes_between_the_plan_and_the_exchange_stays() {
+    let mut host = line().await;
+    let name = |host: &Host| {
+        let readers = host.runner.readers(&id("orders"), "out");
+        readers.expect("a port")[0].name.to_string()
+    };
+    let settings = json!({});
+    let inputs = [input("big-orders", "in", "orders", "out")];
+    let prepares = |host: &Host, name: &str| {
+        let named = |plan: &mut ComponentPlan| plan.name = name.to_owned();
+        let prepared = host.prepares::<ScriptedModel>("big-orders", &settings, &inputs, named);
+        let prepared = prepared.expect("prepared");
+        let object = host.staged_for::<ScriptedModel>(&prepared, &settings);
+        (prepared, object.expect("an object"))
+    };
+    let first = prepares(&host, "big-orders");
+    for new in ["large", "huge"] {
+        let renamed = host.runner.renamed(&id("big-orders"), new);
+        renamed.expect("a name");
+        assert_eq!(name(&host), new);
+    }
+    let second = prepares(&host, "Big Orders");
+    for ((prepared, object), expected) in [(first, "huge"), (second, "Big Orders")] {
+        pauses(&mut host, "big-orders").await;
+        let exchanged = host.exchanges("big-orders", &prepared, object);
+        exchanged.expect("exchanged");
+        assert_eq!(name(&host), expected);
+        host.start("big-orders").await;
+    }
+    host.push_at("orders", "2", 2).await;
+    quiet().await;
+    assert_eq!(host.received("email").last().map(String::as_str), Some("2"));
+    replays(&mut host, &NAMES);
+    host.no_event().await;
+}
+
 /// Counts in its index, and does not say when that fails.
 struct Careless {
     index: IndexHandle,
