@@ -947,7 +947,7 @@ The plugin SDK (50,193 lines), the plugin ABI (3,343), the Host SDK (51,458) and
 - **9.2** What the old model needed and the new does not goes: the handler traits, the alternatives beside them, the 37 fields of `Capabilities` that no rule asks for.
 - **9.3** The conformance kits of the plugin SDK (`components/plugin-sdk/src/testing*`, 6,235 lines) are built on the kit of stage 5.
 
-- **9.4** The Host SDK, the instance host and the bridge come back into the build.
+- **9.4** The Host SDK, the instance host and the bridge come back into the build. What changed while they were out and has to be made good there: the state of a plugin is in the scope `component-state.<graph>`, which does not name the instance, and the clean-up of a store finds only what has the instance in its scope (step 6-C1); and a child instance of an isolation group gets the beginning of each component with its share and sets none itself.
 
 **Gate:** each kit component and the query component, built as a plugin and loaded through the Host SDK, passes the same rule tests as inside the process. The rule tests of stage 5 run twice, once each way.
 

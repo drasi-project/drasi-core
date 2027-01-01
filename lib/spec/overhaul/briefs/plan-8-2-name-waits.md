@@ -161,6 +161,11 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
      of the scripts, so that it fails each time. Take care that a pass that looks again cannot do so for ever.
    - *26: `set_flow` says "has left the graph"* for a component that a snapshot brought back and whose creation then
      failed (G3). The switch is the user's and can be set in every state.
+   - *The error of an earlier pass answers a new request* (by reading, 2027-01-01). A pass was interrupted and ended with an
+     error. The next request begins with `settle_realization` (`driver.rs`), which gives it that error; `commit_prepared`,
+     `preview` and `resolve_for_start` call it. By T1 a request is refused only for what it says itself. The error belongs to
+     the pass: the log and the status have it, and the graph looks again. The step before found the same with the
+     confirmation of an update (`refresh_committed`, the seed 1577), and repaired it.
    When these are repaired, the seven random runs with snapshots lose their `#[ignore]` (`random_runs/main.rs`), and no
    script of them ends at this task.
 

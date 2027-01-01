@@ -48,18 +48,26 @@ minutes.**
    - Only what has changed is set again: a graph at rest costs the reads and nothing else.
 4. **What leaves.** A component, a port or a connection that is not there any more has 0 in all its gauges, once. A
    reader that lost its place has 0 in 15: the loss is in 17, and 12 says `failed`.
-5. **Two small things that `counters` left** (read).
-   - A panic in `settings_changed` is counted as an error `processing` of a step while the component works, and at rest only
-     as a cancelled call. It is one fault: a panic of the hook `reconfigure`, in both states.
-   - The recorder is called under the lock of the component names (`sync_component_names`). No code of a host runs under a
-     lock of the graph: collect first, and call after the lock is open.
 5. **`DrasiLib::progress_metrics`** and `component_metrics` go through every connection of the graph for each component
    (read: `metrics` in `lib/src/lib_core/api.rs` and what it calls). That is slow in a large graph. They use the call of
    task 1, and their answer stays what it is.
+6. **Small things that `counters` left** (read, by its engineer and its reviewer).
+   - *A hook that is cut or that panics* counts the same whether the component works or rests. A `settings_changed` that a
+     stop cuts gives no call at all while `email` works, and one call `cancelled` at rest: it is `cancelled` in both, with
+     its time. One that panics is an error `processing` of a step at work, and at rest only a cancelled call, and 7 gets
+     nothing although the component fails: it is an error of the hook `reconfigure` in both (`OperationObservation` can look
+     at `std::thread::panicking()` in its `Drop`). The same for a panic of `start` and of `stop`.
+   - *A recorder that panics at a count* reaches only the panic hook of the process, each time. Nothing in the log of Drasi
+     says that the numbers stand still. One line in the log at the first one.
+   - That a component which has left is forgotten by the counters (`Running::forgets` calls `FlowCounters::forgets`) has no
+     test.
+   - The recorder is called under the lock of the component names (`sync_component_names`). No code of a host runs under a
+     lock of the graph: collect first, and call after the lock is open.
 
 You may change: `lib/src/observability/flow.rs`, `controller/data_flow.rs` (the start of the task in `Running::over`,
 its end in `close` and in the `Drop` of `Running`), `graph-runner/src/runner.rs` and `world.rs` (task 1 only),
-`graph-runner/tests/runner/`, `lib/tests/observability/data_flow.rs`, and for task 5 `lib/src/lib_core/api.rs`. Nothing
+`graph-runner/tests/runner/`, `lib/tests/observability/data_flow.rs`, for task 5 `lib/src/lib_core/api.rs`, and for task 6
+`lib/src/observability/`, `controller/data_flow.rs` and the place of `sync_component_names`. Nothing
 else, no model and no rules page.
 
 ## Tests

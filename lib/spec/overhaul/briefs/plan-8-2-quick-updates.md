@@ -43,11 +43,23 @@ object.
 2. Before the graph tries again, `setting: 3` comes.
 3. Now three things wait for each other. The newest object waits for the second place, where the first object still is.
    The first object waits until the component is settled (`is_settled`), and that is only after the next try of the start.
-   The next try waits for the newest object (`starts_with_its_new_object`).
+   The next try waits for the newest object: the pass leaves out each component whose exchange goes on (`event_loop.rs`,
+   about 341, `if switch_goes_on { continue; }`).
 4. `orders` stays Failed. The retry of a person gets no answer. Only a shutdown ends it. With one update alone the graph
    comes out of it by itself.
 
+**C. A try that is used up** (by reading, the plan of the engineer). The driver makes its own try once for each failure, and
+the same line of the pass uses it up. `orders` has failed with an error that can pass, and its new object takes longer than
+about 200 ms and then cannot be built. Nobody tries again, and the graph stays Changing for ever.
+
 After each of them `settled` does not answer for a later change either, although the other components go on.
+
+B was found a second time on the same day, by the strict random runs (finding 36): the first start of the new object fails so
+that it can pass, and then a change comes. The ignored test `p8_p12_a_change_comes_while_a_new_object_waits_for_a_retry` holds
+it. Its sister (finding 35: the new object has not started yet, and then a change comes with which the component begins
+again) is repaired in the joint step of 8.2-open and 8.2-name, with one condition in `has_a_new_object_to_start`: a start
+waits for no other object while an old one is still in the second place. Look first whether the same condition is the
+repair here.
 
 ## The rule
 
@@ -57,9 +69,10 @@ After each of them `settled` does not answer for a later change either, although
   that the component has (`setting: 2`). When it runs, or when the tries are used up, the exchange is settled
   (`switchSettled`), the old object is disposed (`discardDue`), the newest one is built in the free place (`stageDue`), and the
   component gets it.
-- The code lets a start wait earlier, while the newest object is still being built, to save a start with settings that are
-  old already (`starts_with_its_new_object`). That may stay where the newest object can be built. Where its place is not
-  free, the start does not wait.
+- So only an exchange that is next or has begun holds the graph's own next try back (`holds_starts`), or a damaged object,
+  which cannot start again. The line of the pass saves a start with settings that are old already, and nothing needs it.
+- While an exchange has not ended, nothing is built in the second place: from the exchange on it holds the old object, and the
+  controller notes that only when the store is open.
 - The old object is not disposed before the exchange is settled: it would be quicker here, and the model does not do it.
 
 If the model says something else than this page, the model is right: then stop and report.
@@ -71,12 +84,13 @@ If the model says something else than this page, the model is right: then stop a
    switched off, that is Failed, and that is Blocked because its sender is away; with three updates in a row; with a second
    update that only needs a live setting; and with a removal in place of the second update. In each: the change ends,
    `settled` answers, the newest settings are there, each object is disposed once, and only objects that were built.
-2. **A**, and **B**.
+2. **A**, and **B** with **C**.
 3. **The same place from the other side:** look through each other path on which an object comes into the second place or
    leaves it while an exchange has not ended (a put-back, a stop and a shutdown in the middle, a failed creation of the
    newest object, a damaged old object). Name each one with what you read. Repair only what a test shows.
-4. **The busy loop.** In A the controller runs without a pause while nothing can go on. Find which wake-up does that. If it
-   can happen in another state too, it is a fault by itself: a graph that waits uses no processor.
+4. **The busy loop.** In A the controller runs without a pause while nothing can go on. By reading it is no wake-up: the
+   switch says `Ready` and its object is gone, so `advance_exchange` launches a stop that exchanges nothing, and its end
+   starts the next one. A graph that waits uses no processor, whatever brought it there: repair it too, with a test.
 5. **A shutdown in an exchange** (seen, not explained): 4 of 1,528 shutdowns during an exchange failed after 60 s, while the
    configuration store was closing. Look for the cause with the tests of task 1, for at most 30 minutes, and report what you
    find. Do not repair it here.

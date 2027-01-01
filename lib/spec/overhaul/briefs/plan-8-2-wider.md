@@ -150,6 +150,11 @@ These stay as they are, for every word: `no_buffer_is_over_its_size`, `no_reader
 | 3 | `no_other_component_got_a_hook`, `a_reader_without_its_sender_is_blocked` | At a stop or a start of the instance check 10 takes the place of the first, and no reader is "left alone" for the second |
 | 3 | `a_slow_reader_stays_failed` | As it is: a stop and a start of the instance end no error (G9) |
 
+- **With part 2, a repair of the kit** (found on 2027-01-01 with strict checks; both seeds fail without any new step too).
+  A component whose `stop` panicked is damaged, and after its retry it says so. The kit expects "too slow" then, when the
+  component had also lost its place (S3, S5, G9; `fix` in `run.rs`). The seeds 1422 of `g7_s3_c2_random_runs_of_getting_started`
+  and 1733 of `g7_s3_c2_random_runs_of_high_risk_containers`.
+
 ## The new checks
 
 **A test for each of them, and for each stricter check above, shows that it can fail.** It makes a `Run` on a small new

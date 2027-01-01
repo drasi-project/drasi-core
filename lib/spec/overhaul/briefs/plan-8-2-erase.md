@@ -56,6 +56,10 @@ keeps it for ever, and it grows.
 4. **Causes are missing or wrong** (P13). The kept `email` holds the identity provider `corp` in its old form, and a new
    `audit` waits for the new form: `needs_fixing` names `audit` nowhere. A reader of a component that waits for its name is
    told to add that component, and it is accepted already. The same with the bootstrap provider `history`.
+5. **A component that waits for its name at the start goes on with old rows** (ran once on 2027-01-01, no test kept). A logged
+   graph; an update of `email` that loses its data is open, and `email` waits for its name when the program starts. Later it
+   runs with the rows of before: it counts `[1, 2, 3]` and not `[1, 1, 2]`. When nobody waits at the opening any more
+   (point 3), this should be gone: show it with a test.
 
 ## The rule
 

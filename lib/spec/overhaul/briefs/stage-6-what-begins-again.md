@@ -65,14 +65,16 @@ not change, or changed in a way that keeps its data, goes on with it. An emptyin
   version, or no answer from the type: the data of the component in this store is emptied.
 - *The order.* The record goes first, then the data, then the new record is written, and then the store opens. So there is
   never a record beside data that other settings made. A crash at any point leaves no record, or a right one.
-- *When the running object takes new settings* and keeps its data, the record gets them after it has taken them.
+- *When the running object takes new settings* and keeps its data, the record gets them before it takes them (the model of the
+  engineer has a wrong read with "after", when the configuration is not kept).
 - *The store cannot read or write the record:* then the object is not built, as when the store does not open today, and the
   cause names the store.
-- *Two cases where the settings are the same and the data must go all the same.* (a) The word `begin_again`, for a component
-  that waits and has no object. (b) A component comes back to a place that it had left: to a store that it used before
-  another one, or to the graph, when its removal could not erase (a snapshot brings it back with its ID). The record must be
-  gone then. Say in the plan for each who takes it away, and what holds when the store is not there at that moment: the
-  journal has the change as open until the record is gone, or the opening knows it from there.
+- *One fact on both sides: the beginning.* In three cases the settings are the same and the data must go all the same: the
+  word `begin_again`, a component that comes back to a store that it had left, and one that comes back to the graph with
+  its ID. So the configuration keeps for each component its beginning: the request that added it, moved it to another store,
+  or named it in `begin_again`. The record in the store has the same fact, and when the two differ, the store is emptied.
+  Nothing stays open in the journal for it, and an update of a component that waits is complete at once. The configuration
+  store writes the beginning with the change; no definition, no snapshot and no export has it.
 
 An earlier form was built and not accepted (2027-01-01). It kept the revision of the last change in the owner record, with a
 mark for who has to begin again. Its review found five ways in which a component still read wrong data or lost good data,
@@ -82,16 +84,15 @@ and the change back emptied good data. In a model with up to eight events that f
 
 ## Tasks
 
-1. **First a plan** (at most 30 minutes, reading only), with your questions, each with your pick:
-   - the record, its key and its place; what of the present code goes;
-   - *can the owner record go too?* When each component has a record of its own, the clean-up of orphans can read from these
-     who has data in the store. Then nothing has to be written before a change (`have_the_owners`), and no pass waits 5
-     seconds for a store that hangs. Say what is left of it (the owners that are no components), and whether both forms
-     together are simpler than one;
-   - the two cases above;
-   - what a child instance of an isolation group does, and a configuration in memory;
-   - what the logged graph will need: there one store has the data of all components (L1), and stage 7, step 16b asks the same
-     question at its start.
+1. **The plan** is made and agreed (2027-01-01):
+   - the owner record goes, with `have_the_owners` and its 5 seconds for each pass: the scope of the data names the instance,
+     and the clean-up erases what has this instance in its scope and an owner that the configuration does not have;
+   - the place of the record is measured: a partition for each component, or one for each store with a key for each
+     component;
+   - a child instance of an isolation group gets the beginnings with its share and sets none, and its parent does the
+     clean-up; with a configuration in memory, the first one of a process has no beginning, and only settings and inputs are
+     compared;
+   - the logged graph will ask the same question for all components before its runner is made (stage 7, step 16b).
 2. **Tests first**, those below. Then the form.
 3. **No answer counts as lost.** Where the planner gets no answer, because the plugin is not installed, it says "loses
    nothing" today (`update_planning.rs`, about 1090). By G6 a new object begins again in every case in which the component
