@@ -10,7 +10,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         atomic::{AtomicU64, Ordering::SeqCst},
-        Arc, Mutex,
+        mpsc, Arc, Mutex, OnceLock, Weak,
     },
     time::Duration,
 };
@@ -21,8 +21,9 @@ use drasi_core_types::interface::{
     GraphLog, GraphLogError, GraphWrite, IndexSet, LogChange, LogPart, StorageDurability,
 };
 use drasi_graph_runner::{
-    Command, ComponentPlan, Doing, Failure, Input, LogOptions, Observed, Options, Runner,
-    RunnerError, Start, StartedBy, Switch, WholeGraph, WithoutAPlan,
+    Command, ComponentPlan, ComponentWatcher, Doing, Failure, Input, LogOptions, Moment, Observed,
+    Options, Runner, RunnerError, Start, StartedBy, Switch, Watched, Watcher, WholeGraph,
+    WithoutAPlan,
 };
 use drasi_scripted_components::{ScriptedModel, ScriptedReaction, ScriptedSource};
 use serde_json::json;
@@ -1732,6 +1733,124 @@ async fn g6_a_plan_with_other_ports_waits_for_a_reader_that_works() {
     }
 }
 
+/// What `audit` has of `big-orders`, which has no plan. `email` has its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Audit {
+    WasErased,
+    IsNew,
+    HasData,
+}
+
+/// As [`with_another_port_to_come`], and `audit` reads `big-orders` too, after `email`.
+async fn with_two_readers_and_another_port_to_come(steps_behind: usize, audit: Audit) -> Logged {
+    let mut graph = Logged::line(steps_behind).await;
+    if audit != Audit::IsNew {
+        graph.reads::<ScriptedReaction>("audit", "big-orders").await;
+        graph.host.stop("audit").await;
+        graph.is_stored().await;
+    }
+    graph.host.stop("email").await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+    graph.crashes_without(&["big-orders"], steps_behind).await;
+    with_outputs(&mut graph, &["out", "more"]);
+    match audit {
+        Audit::WasErased => graph.host.leaves_without_an_object("audit"),
+        Audit::IsNew => {
+            graph.host.add::<ScriptedReaction>("audit", 1);
+            graph.is_stored().await;
+            graph.host.connect("audit", "big-orders");
+        }
+        Audit::HasData => {}
+    }
+    graph.is_stored().await;
+    graph
+}
+
+/// `email` gives up what it has before `audit` is looked at, which can have nothing.
+#[tokio::test(start_paused = true)]
+async fn g6_a_plan_with_other_ports_comes_to_an_end_for_each_of_two_readers() {
+    let names = ["orders", "big-orders", "email", "audit"];
+    for steps_behind in [0, 1, 3] {
+        for audit in [Audit::WasErased, Audit::IsNew, Audit::HasData] {
+            let mut graph = with_two_readers_and_another_port_to_come(steps_behind, audit).await;
+            graph.goes_on("orders").await;
+            graph.is_built_again("email").await;
+            let has = |graph: &Logged, name: &str| {
+                let (mut flow, ports) = graph.seen(&[name]).remove(0);
+                // `big-orders` begins again, so each reader waits for its object.
+                flow.senders_without_an_object.clear();
+                (flow, ports)
+            };
+            let of_audit = has(&graph, "audit");
+            let done = graph.plan_comes("big-orders").await;
+            assert!(done.is_ok(), "{steps_behind} {audit:?}: {done:?}");
+            match audit {
+                Audit::HasData => assert_eq!(has(&graph, "audit").1.inputs[0].position, None),
+                _ => assert_eq!(has(&graph, "audit"), of_audit, "{audit:?}"),
+            }
+            assert_eq!(has(&graph, "email").1.inputs[0].position, None);
+            graph.goes_on("big-orders").await;
+            graph.host.start("email").await;
+            graph.host.push("o2").await.expect("a push");
+            graph.is_stored().await;
+            // B7: `o1` was of the life before.
+            assert_eq!(graph.host.received("email"), ["o2"], "{audit:?}");
+            graph.goes_on("audit").await;
+            graph.host.push("o3").await.expect("a push");
+            graph.is_stored().await;
+            assert_eq!(graph.host.received("email"), ["o2", "o3"]);
+            assert_eq!(graph.host.received("audit"), ["o3"], "{audit:?}");
+            graph.crashes(steps_behind).await;
+            graph.all_go_on(&names).await;
+            graph.host.push("o4").await.expect("a push");
+            graph.is_stored().await;
+            assert_eq!(graph.host.received("email"), ["o2", "o3", "o4"]);
+            assert_eq!(graph.host.received("audit"), ["o3", "o4"]);
+            replays(&mut graph.host, &names);
+        }
+    }
+}
+
+/// `audit` works on what `big-orders` left. `email` is looked at before it, and has its data still.
+#[tokio::test(start_paused = true)]
+async fn g6_a_plan_that_one_reader_refuses_takes_nothing_from_another() {
+    for steps_behind in [0, 1, 3] {
+        let audit = Audit::HasData;
+        let mut graph = with_two_readers_and_another_port_to_come(steps_behind, audit).await;
+        graph.all_go_on(&["orders", "audit"]).await;
+        let of_email = graph.all_rows("email").await;
+        let before = (graph.disk.writes(), graph.seen(&["email", "audit"]));
+        let refused = graph.plan_comes("big-orders").await;
+        assert!(
+            matches!(&refused, Err(RunnerError::ReaderHasRun(it)) if it.reader == id("audit")),
+            "{refused:?}"
+        );
+        let after = (graph.disk.writes(), graph.seen(&["email", "audit"]));
+        assert_eq!(after, before);
+        assert_eq!(graph.all_rows("email").await, of_email);
+        graph.all_go_on(&["email"]).await;
+        assert_eq!(graph.host.received("email"), ["o1"]);
+
+        for reader in ["email", "audit"] {
+            graph.host.stop(reader).await;
+            graph.is_stored().await;
+        }
+        graph.plan_comes("big-orders").await.expect("its plan");
+        graph.goes_on("big-orders").await;
+        for reader in ["email", "audit"] {
+            graph.host.start(reader).await;
+        }
+        graph.host.push("o2").await.expect("a push");
+        graph.is_stored().await;
+        for reader in ["email", "audit"] {
+            assert_eq!(graph.host.received(reader), ["o1", "o2"], "{reader}");
+        }
+        let names = ["orders", "big-orders", "email", "audit"];
+        replays(&mut graph.host, &names);
+    }
+}
+
 /// LG3: the erasure and the new beginning are one call, and a crash can come between them.
 #[tokio::test(start_paused = true)]
 async fn l4_a_crash_while_a_place_holder_begins_again_leaves_a_graph_that_goes_on() {
@@ -2041,6 +2160,229 @@ async fn lg3_a_port_is_at_its_place_after_another_plan() {
             assert_eq!(graph.host.received("email"), ["o1", "o2", "o3"]);
             replays(&mut graph.host, &["orders", "big-orders", "email", "audit"]);
         }
+    }
+}
+
+/// `big-orders` is in the graph and reads `orders`. It has a port for notices, and no object yet.
+async fn adds_one_with_notices(graph: &mut Logged) {
+    let settings = json!({ "notices": ["due"] });
+    let empty = |plan: &mut ComponentPlan| plan.start = Start::Empty;
+    graph
+        .host
+        .add_with::<ScriptedModel>("big-orders", 100, settings, empty);
+    graph.is_stored().await;
+    graph.host.connect("big-orders", "orders");
+    graph.is_stored().await;
+}
+
+/// `big-orders` has a port for notices. It and `email` were erased, and the process ended before
+/// another one of them began. With `is_cut` the store has the erase of `big-orders`, and not that
+/// of the sender of its notices, which no host knows of.
+async fn erased_with_notices(
+    steps_behind: usize,
+    is_cut: bool,
+    options: Options,
+    open: &[&str],
+) -> Logged {
+    let mut graph = Logged::new(steps_behind).await;
+    graph.source("orders", 100).await;
+    adds_one_with_notices(&mut graph).await;
+    graph.begins("big-orders").await;
+    graph.reads::<ScriptedReaction>("email", "big-orders").await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+    for name in ["email", "big-orders"] {
+        graph.host.stop(name).await;
+        graph.is_stored().await;
+    }
+    graph.host.leaves("email").await;
+    graph.is_stored().await;
+    if is_cut {
+        graph.disk.crash_at_write(2);
+    }
+    graph.host.leaves("big-orders").await;
+    match is_cut {
+        true => quiet().await,
+        false => graph.is_stored().await,
+    }
+    assert_eq!(graph.disk.crashed(), is_cut);
+    graph.ends().await;
+    let begun = graph.tries_next(steps_behind, options, open).await;
+    begun.expect("the graph begins");
+    graph.is_stored().await;
+    graph
+}
+
+/// How far the store may be behind, whether the erase was cut, and the erases that the host names.
+fn all_erases() -> impl Iterator<Item = (usize, bool, &'static [&'static str])> {
+    let named: [&[&str]; 2] = [&[], &["big-orders"]];
+    let steps = [0, 1, 3].into_iter();
+    let cuts = steps.flat_map(|steps| [false, true].map(|is_cut| (steps, is_cut)));
+    cuts.flat_map(move |(steps, is_cut)| named.map(|open| (steps, is_cut, open)))
+}
+
+#[tokio::test(start_paused = true)]
+async fn lg3_a_component_with_notices_that_was_erased_gets_another_plan() {
+    let names = ["orders", "big-orders", "email"];
+    for (steps_behind, is_cut, open) in all_erases() {
+        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin(), open).await;
+        let mut plan = graph.host.plan_of("big-orders").clone();
+        let size = NonZeroUsize::new(7).expect("a size");
+        plan.buffers.insert("out".to_owned(), size);
+        *graph.host.plan_of("big-orders") = plan.clone();
+        let done = graph.host.runner.replan(plan);
+        assert!(done.is_ok(), "{steps_behind} {is_cut} {open:?}: {done:?}");
+        graph.is_stored().await;
+        graph.all_go_on(&names).await;
+        let ports = graph.host.runner.ports_of(&id("big-orders"));
+        assert_eq!(ports.expect("the ports").outputs[0].size, 7);
+        let model = graph.host.script("big-orders");
+        model.notify("due", "look", MINUTE);
+        graph.host.push("o2").await.expect("a push");
+        sleep(MINUTE).await;
+        graph.is_stored().await;
+        assert_eq!(graph.host.received("email"), ["o1", "o2", "look"]);
+        graph.crashes(steps_behind).await;
+        graph.all_go_on(&names).await;
+        graph.host.push("o3").await.expect("a push");
+        graph.is_stored().await;
+        assert_eq!(graph.host.received("email"), ["o1", "o2", "look", "o3"]);
+        replays(&mut graph.host, &names);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn lg3_a_component_with_notices_that_was_erased_is_removed() {
+    for (steps_behind, is_cut, open) in all_erases() {
+        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin(), open).await;
+        let big_orders = id("big-orders");
+        let refused = graph.host.runner.remove(&big_orders);
+        assert!(matches!(refused, Err(RunnerError::HasAReader { .. })));
+        let input = graph.host.input("email", "big-orders");
+        let gone = graph.host.runner.disconnect(&input);
+        gone.expect("`email` has nothing");
+        let done = graph.host.runner.remove(&big_orders);
+        assert!(done.is_ok(), "{steps_behind} {is_cut} {open:?}: {done:?}");
+        graph.is_stored().await;
+        let gone = graph.host.runner.flow_of(&big_orders);
+        assert!(matches!(gone, Err(RunnerError::UnknownComponent(_))));
+        graph.all_go_on(&["orders"]).await;
+        graph.host.push("o2").await.expect("a push");
+        graph.is_stored().await;
+        let log = graph.written.log.clone();
+        has_nothing(&*log, "big-orders").await;
+        for kind in [COMPONENT, BUFFER, RECORD, READING] {
+            assert_eq!(of_the_flow(&*log, kind, "big-orders").await, 0, "{kind}");
+        }
+
+        // Another one can come under its id.
+        graph.forgets("big-orders");
+        adds_one_with_notices(&mut graph).await;
+        graph.host.connect("email", "big-orders");
+        graph.begins("big-orders").await;
+        graph.all_go_on(&["email"]).await;
+        graph.host.push("o3").await.expect("a push");
+        graph.is_stored().await;
+        assert_eq!(graph.host.received("email"), ["o1", "o3"]);
+        replays(&mut graph.host, &["orders", "big-orders", "email"]);
+    }
+}
+
+/// The process ended in the first beginning of `big-orders`. The store has that of the sender of its
+/// notices alone. Nothing was erased, so no host can name an open erase.
+#[tokio::test(start_paused = true)]
+async fn lg3_a_component_whose_first_beginning_was_cut_gets_another_plan_or_goes() {
+    for steps_behind in [0, 1, 3] {
+        for removes in [false, true] {
+            let mut graph = Logged::new(steps_behind).await;
+            graph.source("orders", 100).await;
+            adds_one_with_notices(&mut graph).await;
+            graph.disk.crash_at_write(2);
+            graph.host.build("big-orders", false);
+            quiet().await;
+            assert!(graph.disk.crashed());
+            graph.crashes(steps_behind).await;
+            let runner = graph.host.runner.clone();
+            if removes {
+                let done = runner.remove(&id("big-orders"));
+                assert!(done.is_ok(), "{steps_behind}: {done:?}");
+                graph.forgets("big-orders");
+                graph.is_stored().await;
+                graph.all_go_on(&["orders"]).await;
+                has_nothing(&*graph.written.log.clone(), "big-orders").await;
+                continue;
+            }
+            let plan = graph.host.plan_of("big-orders");
+            plan.buffers.clear();
+            let plan = plan.clone();
+            let done = runner.replan(plan);
+            assert!(done.is_ok(), "{steps_behind}: {done:?}");
+            graph.is_stored().await;
+            graph.all_go_on(&["orders", "big-orders"]).await;
+            graph.host.push("o1").await.expect("a push");
+            graph.is_stored().await;
+            assert_eq!(graph.host.received("big-orders"), ["o1"]);
+            replays(&mut graph.host, &["orders", "big-orders"]);
+        }
+    }
+}
+
+/// Each answer of this watcher asks the runner when it goes.
+#[derive(Clone, Default)]
+struct AsksAtItsEnd {
+    runner: Arc<OnceLock<Weak<Runner>>>,
+    /// Whether the runner answered, for each one that went.
+    answered: Arc<Mutex<Vec<bool>>>,
+}
+
+struct OfOne(AsksAtItsEnd);
+
+impl Watcher for AsksAtItsEnd {
+    fn watches(&self, _: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        Some(Arc::new(OfOne(self.clone())))
+    }
+}
+
+impl ComponentWatcher for OfOne {
+    fn sees(&self, _: Moment<'_>) {}
+}
+
+impl Drop for OfOne {
+    /// It asks on another thread, so that a lock that is held here is seen, and not waited for.
+    fn drop(&mut self) {
+        let Some(runner) = self.0.runner.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        let (answers, answer) = mpsc::channel();
+        std::thread::spawn(move || answers.send(runner.flow_of(&id("orders")).is_ok()));
+        let answer = answer.recv_timeout(Duration::from_secs(1));
+        self.0.answered.lock_recover().push(answer == Ok(true));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn lg3_the_answer_for_an_erased_component_with_notices_goes_without_the_lock() {
+    for removes in [false, true] {
+        let asks = AsksAtItsEnd::default();
+        let options = Options {
+            watcher: Some(Arc::new(asks.clone())),
+            ..at_begin()
+        };
+        let mut graph = erased_with_notices(0, false, options, &[]).await;
+        let runner = graph.host.runner.clone();
+        asks.runner.set(Arc::downgrade(&runner)).expect("once");
+        let done = if removes {
+            let input = graph.host.input("email", "big-orders");
+            runner.disconnect(&input).expect("`email` has nothing");
+            runner.remove(&id("big-orders"))
+        } else {
+            let mut plan = graph.host.plan_of("big-orders").clone();
+            plan.buffers.clear();
+            runner.replan(plan)
+        };
+        graph.is_stored().await;
+        assert_eq!(*asks.answered.lock_recover(), [true], "{removes}");
+        done.expect("another plan, or none");
     }
 }
 

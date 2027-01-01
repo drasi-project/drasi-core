@@ -929,8 +929,10 @@ impl World {
         self.require_no_start_from(at)?;
         let node = self.node(at)?;
         let id = node.id.clone();
-        if node.has_no_plan {
-            self.removes_a_place_holder(at)?;
+        // The log can have something of the sender of its notices alone.
+        let of_its_sender_alone = self.log_has_something_of(at) && !self.has_data(at)?;
+        if node.has_no_plan || of_its_sender_alone {
+            self.erases_and_removes(at)?;
         } else {
             self.removes(at)?;
             self.settle()?;
@@ -961,8 +963,11 @@ impl World {
         self.epochs.left(epoch);
         if let Some(node) = self.nodes.get_mut(at.0).and_then(Option::take) {
             self.places.remove(&node.id);
+            let sender = node.notice_sender;
+            // It has code of the host, which goes after the lock is open, also after an error.
+            self.thrown_away.push(Box::new(node));
             // It has no reader any more, and no object since its component has none.
-            if let Some(sender) = node.notice_sender {
+            if let Some(sender) = sender {
                 let epoch = self.epoch(sender);
                 self.flow.remove_component(sender)?;
                 self.epochs.left(epoch);
@@ -970,7 +975,6 @@ impl World {
                 let sender = self.nodes[sender.0].take();
                 self.thrown_away.push(Box::new(sender));
             }
-            self.thrown_away.push(Box::new(node));
         }
         self.in_ports
             .retain(|connection, _| connection.reader != at);

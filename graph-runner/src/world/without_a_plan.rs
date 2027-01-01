@@ -35,9 +35,16 @@ use crate::{
 enum Comes {
     /// It has the ports that the log has: the component goes on from its data.
     GoesOn(Form),
-    /// G6: it has others, or another role. These are all inputs of the component and of its
-    /// readers.
-    BeginsAgain(Vec<(Connection, Input)>),
+    /// G6: it has others, or another role.
+    BeginsAgain(Connected),
+}
+
+/// What is connected to a place holder that begins again.
+struct Connected {
+    /// All inputs of the component and of its readers.
+    inputs: Vec<(Connection, Input)>,
+    /// The readers that hold something. They begin again too.
+    readers: Vec<Place>,
 }
 
 /// The plan of a place holder that begins again with it. The flow keeps nothing for the
@@ -159,7 +166,7 @@ impl World {
     ) -> Result<(), RunnerError> {
         match self.may_get(&plan) {
             Ok((at, Comes::GoesOn(form))) => self.goes_on_with(at, (plan, form), hears),
-            Ok((at, Comes::BeginsAgain(inputs))) => self.gives_all_up(at, plan, inputs, hears),
+            Ok((at, Comes::BeginsAgain(its))) => self.gives_all_up(at, plan, its, hears),
             Err(error) => {
                 // A plan can have code of the host.
                 self.thrown_away.push(Box::new(plan));
@@ -224,17 +231,15 @@ impl World {
         })
     }
 
-    /// The inputs of the component and of its readers, when each reader can give up what it
-    /// holds and reads a port that the plan has.
-    fn may_begin_again(
-        &self,
-        at: Place,
-        plan: &ComponentPlan,
-    ) -> Result<Vec<(Connection, Input)>, RunnerError> {
+    /// What is connected to the component, when each reader can give up what it holds and reads a
+    /// port that the plan has. All of them are asked about here, before the first one gives
+    /// something up: after that the flow can be in the middle of an action, and it says nothing
+    /// about the next one.
+    fn may_begin_again(&self, at: Place, plan: &ComponentPlan) -> Result<Connected, RunnerError> {
         let its = self.in_ports.keys().copied();
         let its = its.filter(|k| k.reader == at || k.from.component == at);
         let its = its.filter(|k| !self.is_for_notices(*k));
-        let mut inputs = Vec::new();
+        let (mut inputs, mut readers) = (Vec::new(), Vec::new());
         for connection in its {
             let input = self.input(connection)?;
             if connection.from.component == at {
@@ -243,15 +248,17 @@ impl World {
                     return Err(no_such_port(plan, &input.out_port));
                 }
                 let reader = connection.reader;
-                let stops = matches!(self.lifecycle(reader)?, Lifecycle::Stopping { .. });
-                let is_at_rest = self.node(reader)?.work.is_none() && !stops;
-                if !is_at_rest && self.holds_something(connection)? {
-                    return Err(RunnerError::ReaderHasRun(input));
+                if !readers.contains(&reader) && self.holds_something(connection)? {
+                    let stops = matches!(self.lifecycle(reader)?, Lifecycle::Stopping { .. });
+                    if stops || self.node(reader)?.work.is_some() {
+                        return Err(RunnerError::ReaderHasRun(input));
+                    }
+                    readers.push(reader);
                 }
             }
             inputs.push((connection, input));
         }
-        Ok(inputs)
+        Ok(Connected { inputs, readers })
     }
 
     /// The reader of the connection has run: it cannot lose the connection as it is.
@@ -324,18 +331,14 @@ impl World {
         &mut self,
         at: Place,
         plan: ComponentPlan,
-        inputs: Vec<(Connection, Input)>,
+        Connected { inputs, readers }: Connected,
         hears: Option<Arc<Hears>>,
     ) -> Result<(), RunnerError> {
-        let mut readers: Vec<(Place, Again)> = Vec::new();
-        for (connection, _) in &inputs {
-            let reader = connection.reader;
-            let is_done = reader == at || readers.iter().any(|(done, _)| *done == reader);
-            if !is_done && self.holds_something(*connection)? {
-                self.must_empty(reader)?;
-                readers.push((reader, self.gives_up(reader)?));
-            }
-        }
+        let gives_up = readers.into_iter().map(|reader| {
+            self.must_empty(reader)?;
+            Ok((reader, self.gives_up(reader)?))
+        });
+        let readers = gives_up.collect::<Result<Vec<_>, RunnerError>>()?;
         self.is_erased_whole(at)?;
         let begins = BeginsWith {
             at,
@@ -395,8 +398,10 @@ impl World {
 
     // ---- The removal
 
-    /// LG3: a removal erases a place holder through the line, and then the flow forgets it.
-    pub(super) fn removes_a_place_holder(&mut self, at: Place) -> Result<(), RunnerError> {
+    /// LG3: a removal erases through the line what the log has of the component, and then the flow
+    /// forgets it. So goes a place holder, and a component that has no data and whose sender of
+    /// notices has some ([`Self::log_has_something_of`]).
+    pub(super) fn erases_and_removes(&mut self, at: Place) -> Result<(), RunnerError> {
         if let Some(read) = self.in_ports.keys().find(|k| k.from.component == at) {
             return Err(RunnerError::HasAReader {
                 component: self.name(at)?,

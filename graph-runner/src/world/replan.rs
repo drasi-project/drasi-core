@@ -9,8 +9,9 @@
 //! that the flow has for it, and it follows their guards. A plan that only names the
 //! bootstrap provider or brings other stores is no change of the flow (A10).
 //!
-//! In a logged graph something can be kept of a component that has never run, when it had an
-//! object that has gone (LG2). Then it is erased first, through the line (LG3).
+//! In a logged graph something can be kept of a component that has never run: when it had an
+//! object that has gone (LG2), or when the last process ended in its erase or in its first
+//! beginning. Then it is erased first, through the line (LG3).
 
 use std::sync::Arc;
 
@@ -71,8 +72,7 @@ impl World {
             }
         };
         // Nothing after this is refused.
-        let logged = self.flow.as_logged();
-        if logged.is_some_and(|flow| flow.born(at) != Ok(0)) {
+        if self.log_has_something_of(at) {
             // The log gets the erasure of all that it has of the component.
             self.moves(at, Lifecycle::NotInGraph, false)?;
         }
@@ -83,6 +83,19 @@ impl World {
             hears,
         };
         self.follows(Rest::Replan(Box::new(replan)))
+    }
+
+    /// LG3: there can be something to erase of the component, or of the sender of its notices
+    /// alone. So it is in a new process when the last one ended between the two, and also after a
+    /// whole erase: the log does not show it of a source. No host knows of that sender, so none can
+    /// name it in [`WholeGraph::open_erases`](crate::WholeGraph::open_erases).
+    pub(super) fn log_has_something_of(&self, at: Place) -> bool {
+        let sender = self.node(at).ok().and_then(|node| node.notice_sender);
+        let logged = self.flow.as_logged();
+        logged.is_some_and(|flow| {
+            let mut both = [Some(at), sender].into_iter().flatten();
+            both.any(|at| flow.born(at) != Ok(0))
+        })
     }
 
     /// The component holds nothing, and comes back with its other plan.

@@ -504,9 +504,12 @@ impl Runner {
     /// In the flow another kind of start, another size or another window is a component
     /// that goes and comes back. So it needs a component without an object
     /// whose readers have never run. For a component that has an object, or has run, the way is
-    /// [`Self::prepares`] and [`Self::built_with`]. In a logged graph the log can
-    /// have something of that object, and it is erased first (LG3). What [`Self::graph_side`]
-    /// gave before is refused then.
+    /// [`Self::prepares`] and [`Self::built_with`]. What [`Self::graph_side`] gave before is
+    /// refused then.
+    ///
+    /// In a logged graph the log can have something of the component: of an object that has gone,
+    /// of an erase that was open when the last process ended, or of a first beginning that its end
+    /// cut. That is erased first (LG3), also when [`WholeGraph::open_erases`] did not name it.
     ///
     /// # Errors
     ///
@@ -528,12 +531,15 @@ impl Runner {
         self.at(id, |world, at| world.renamed(at, name.into()))
     }
 
-    /// Forgets a component that has no object and no reader, with its inputs. The data of a
-    /// place holder ([`WholeGraph::without_a_plan`]) is erased with it (LG3).
+    /// Forgets a component that has no object and no reader, with its inputs. In a logged graph
+    /// its data is erased before that, with [`Self::leaves`] (LG3). Only the data of a place holder
+    /// ([`WholeGraph::without_a_plan`]) is erased here.
     ///
     /// # Errors
     ///
-    /// Refuses a component that has an object or a reader.
+    /// Refuses a component that has an object or a reader and, in a logged graph, one that has a
+    /// plan and its data. A source whose erase was open when the last process ended is such a one,
+    /// unless [`WholeGraph::open_erases`] named it.
     pub fn remove(&self, id: &ComponentId) -> Result<(), RunnerError> {
         self.at(id, |world, at| world.remove(at))?;
         self.tasks.lock_recover().remove(id);

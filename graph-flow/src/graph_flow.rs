@@ -307,6 +307,8 @@ impl<P: Clone, T> GraphFlow<P, Logged<P, T>> {
     /// keeps the open erases too (LG5). In a new process it reports each such
     /// component as [`Lifecycle::NotInGraph`] ([`changed`](Self::changed))
     /// before it reports anything else of it. The component then begins again.
+    /// That holds too for a source that only the caller knows, such as the one that
+    /// sends a component its notices: nobody else can name it.
     pub fn logged(
         graph: Graph,
         logging: Logging,
