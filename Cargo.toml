@@ -244,6 +244,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# RocksDB is C++, and its static start-up code alone took 40 ms in every test
+# process that links it when it was built without optimisation. Optimised, the
+# 1,616 tests of DrasiLib take 20 s instead of 48 s (Apple M5, 10 processors).
+[profile.dev.package.librocksdb-sys]
+opt-level = 2
+
 # Test-build profiles (dev settings in their own output folders). A plugin
 # crate is also a cdylib, so its outputs have no hash in their file names and
 # Cargo keeps one build of it per profile: two package or feature selections
