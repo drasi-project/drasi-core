@@ -15,7 +15,10 @@
 //! Launching one member's lifecycle operation, including live component updates.
 
 use super::*;
-use crate::graph::component_type::open_store;
+use crate::graph::{
+    component_stores::{made_with::Configured, ComponentStore},
+    component_type::{names_its_store, open_store},
+};
 
 pub(super) async fn apply_component_update(
     lease: &mut InstanceLease,
@@ -40,36 +43,31 @@ pub(super) async fn apply_component_update(
 
 /// What a new object needs in the place of the active one, beside its [`Link`].
 struct ItsPlace {
-    graph_id: Arc<str>,
+    configured: Configured,
     resources: BTreeMap<crate::graph::ResourceId, super::super::ResourceHandle>,
     limit: std::time::Duration,
 }
 
+/// Opens the store, and says whether the data has stayed ([`open_store`]).
 async fn opens_a_store(
-    store: Option<&crate::graph::component_stores::ComponentStore>,
+    store: Option<&ComponentStore>,
     place: &ItsPlace,
-    specification: &super::super::ComponentSpecification,
     node: &NodeSnapshot,
-) -> GraphResult<()> {
-    let Some(store) = store else { return Ok(()) };
-    let opened = open_store(store, &place.graph_id, specification, &place.resources).await;
-    opened.map_err(|error| {
-        let cause = match error.disposition {
-            FailureDisposition::Retryable => crate::graph::LifecycleError::retryable(error.source),
-            FailureDisposition::Terminal => crate::graph::LifecycleError::terminal(error.source),
-        };
-        component_error(node, "open the store", cause.into())
-    })
+) -> GraphResult<bool> {
+    let Some(store) = store else { return Ok(true) };
+    let opened = open_store(store, &place.configured, &place.resources).await;
+    opened.map_err(|error| super::build::of_its_store(node, error))
 }
 
-async fn in_its_time(
+async fn in_its_time<T>(
     place: &ItsPlace,
-    opens: impl std::future::Future<Output = GraphResult<()>>,
+    opens: impl std::future::Future<Output = GraphResult<T>>,
     node: &NodeSnapshot,
-) -> GraphResult<()> {
+) -> GraphResult<T> {
     let opened = tokio::time::timeout(place.limit, opens).await;
     opened.map_err(|_| {
-        let late = anyhow::anyhow!("the store did not open within {:?}", place.limit);
+        let its = names_its_store(&place.configured.entry);
+        let late = anyhow::anyhow!("{its} did not open within {:?}", place.limit);
         let late = crate::graph::LifecycleError::retryable(late);
         component_error(node, "open the store", late.into())
     })?
@@ -87,7 +85,7 @@ async fn in_its_time(
 async fn take_place(
     lease: &mut Instance,
     link: Option<&Link>,
-    place: ItsPlace,
+    mut place: ItsPlace,
     node: &NodeSnapshot,
 ) -> GraphResult<()> {
     let Some(Unplaced {
@@ -98,12 +96,18 @@ async fn take_place(
         return Ok(());
     };
     let link = link.ok_or_else(|| topology("a new object is not in the data flow"))?;
+    place.configured.entry = (*settings.specification).clone();
     let opens = async {
         link.closes_the_store(keeps_data).await?;
         let store = link.store_for(settings.place.as_deref());
-        opens_a_store(store.as_deref(), &place, &settings.specification, node).await
+        opens_a_store(store.as_deref(), &place, node).await
     };
-    in_its_time(&place, opens, node).await?;
+    let stays = in_its_time(&place, opens, node).await?;
+    let keeps_data = keeps_data && stays;
+    // The store knows it no more at the next call.
+    if let Some(unplaced) = &mut lease.unplaced {
+        unplaced.keeps_data = keeps_data;
+    }
     if let Some(mut wired) = wired(Some(link), &mut lease.component)? {
         match &settings.place {
             Some(place) => wired.built_with(place)?,
@@ -215,11 +219,20 @@ impl Operations {
             && !lease.component.is_constructed()
             && slot.has_an_object_without_a_place();
         let needs_its_place = exchange.is_some() || lease.unplaced.is_some() || is_prepared;
-        let its_place = needs_its_place.then(|| ItsPlace {
-            graph_id: graph.snapshot.id.clone(),
+        let has_a_use_for_its_store = matches!(
+            operation,
+            Operation::Create | Operation::Reconfigure | Operation::Start
+        );
+        let configured = (needs_its_place || has_a_use_for_its_store)
+            .then(|| super::build::configured(graph, index))
+            .flatten();
+        let its_place = { configured.clone().filter(|_| needs_its_place) };
+        let its_place = its_place.map(|configured| ItsPlace {
+            configured,
             resources: graph.resource_handles.clone(),
             limit: graph.activation_timeout,
         });
+        let has_run = graph.data_flow.has_run(&slot.id);
         let reconfiguration = if operation == Operation::Reconfigure {
             let specification = graph
                 .snapshot
@@ -238,7 +251,6 @@ impl Operations {
         } else {
             None
         };
-        let its_settings = graph.snapshot.specifications.get(&slot.id).cloned();
         let resolved_type = graph
             .snapshot
             .specifications
@@ -360,6 +372,14 @@ impl Operations {
                         if let Some(error) = late {
                             lease.late_failure = Some(lease.slot.preserve_failure(error));
                         }
+                        // An object at rest writes no data, and its start tells the store.
+                        let has_started = lease.attempted;
+                        if let Some((store, configured)) = { component_store.as_deref() }
+                            .zip(configured.as_ref())
+                            .filter(|_| has_started)
+                        {
+                            context.starts_with(store, configured, true).await?;
+                        }
                         super::super::observe(
                             &node,
                             crate::observability::ObservedOperation::Reconfigure,
@@ -387,15 +407,13 @@ impl Operations {
                         .map_err(|error| {
                             super::super::addition::validation_failure(node.descriptor.id(), error)
                         })?;
-                    if let Some(place) = its_place.filter(|_| is_prepared) {
-                        // It was built while its change was prepared, and it is kept when
-                        // its store does not open.
-                        let store = component_store.as_deref();
-                        let settings = its_settings.as_ref();
-                        let settings = settings.ok_or_else(|| {
+                    if is_prepared {
+                        let place = its_place.ok_or_else(|| {
                             topology("a prepared component requires a specification")
                         })?;
-                        let opens = opens_a_store(store, &place, settings, &node);
+                        // It was built while its change was prepared, and it is kept when
+                        // its store does not open.
+                        let opens = opens_a_store(component_store.as_deref(), &place, &node);
                         in_its_time(&place, opens, &node).await?;
                         if let Some((object, side)) = lease.slot.takes_the_prepared() {
                             if let Some(graph_side) = graph_side.clone() {
@@ -449,16 +467,24 @@ impl Operations {
                                 &work_identity,
                             )
                             .await?;
-                        let object = context
+                        let configured = configured.map(|configured| Configured {
+                            entry: (*specification).clone(),
+                            ..configured
+                        });
+                        let (object, stays) = context
                             .build(
                                 component_type.as_ref(),
                                 &specification,
                                 settings,
                                 graph_side,
-                                component_store.as_deref(),
+                                component_store.as_deref().zip(configured.as_ref()),
                                 (construction_deadline, construction_timeout),
                             )
                             .await?;
+                        if !stays {
+                            // What the runner kept goes with it.
+                            lease.kept = None;
+                        }
                         lease.component = NodeObject::Component {
                             descriptor: specification.descriptor.clone(),
                             role: component_type.descriptor().role,
@@ -543,6 +569,8 @@ impl Operations {
                             component: node.descriptor.id().clone(),
                         });
                     }
+                    // A place that it takes now opens its store with this configuration.
+                    let has_told_its_store = its_place.is_some();
                     if let Some(its_place) = its_place {
                         take_place(&mut lease, link.as_ref(), its_place, &node).await?;
                     }
@@ -555,6 +583,12 @@ impl Operations {
                         check_descriptor(&lease.component, &node)
                     };
                     of_the_change(&lease)?;
+                    if let Some((store, configured)) = { component_store.as_deref() }
+                        .zip(configured.as_ref())
+                        .filter(|_| !has_told_its_store && !lease.slot.is_switching())
+                    {
+                        context.starts_with(store, configured, has_run).await?;
+                    }
                     if lease.attempted {
                         return Err(topology(
                             "unfinished activation must be stopped before reactivation",

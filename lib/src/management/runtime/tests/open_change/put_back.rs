@@ -7,7 +7,6 @@
 use drasi_core::graph::{StateStore, StoreInventory};
 
 use super::*;
-use crate::graph::StateMutation;
 use crate::management::pruning::PruningPhase;
 
 /// Rules 22 and 52: a withdrawal is answered with the revision that put the change back.
@@ -86,11 +85,12 @@ async fn u5_the_longest_limit_can_be_given() {
 }
 
 /// `putBackErasesNoData`: the change removes `email`, and `disk` too in the second case, and
-/// the instance is started while the change is open.
+/// the instance is started while the change is open. In the third case it is started once more
+/// while the store does not take the put-back.
 #[tokio::test]
 async fn u5_a_put_back_keeps_the_data_of_what_was_to_be_removed() {
     const DISK: &str = "stateStores: { disk: { kind: drasi.state-store/application } }\n";
-    for removes_the_store in [false, true] {
+    for (removes_the_store, is_owed) in [(false, false), (true, false), (false, true)] {
         let folder = tempfile::tempdir().unwrap();
         let disk = crate::test_fixtures::rocks_provider(folder.path());
         let scripts = Scripts::new();
@@ -114,17 +114,8 @@ async fn u5_a_put_back_keeps_the_data_of_what_was_to_be_removed() {
         in_time("the start", shop.core.start()).await.unwrap();
         pruned(1).await;
         let email = scripted::handle(&shop.core, "email").id().clone();
-        let graph = crate::graph::instance::components::INSTANCE_GRAPH_ID;
-        let state = crate::graph::ComponentState::open_scope(
-            disk.as_ref(),
-            "component-state",
-            graph,
-            &email,
-        );
-        let state = state.await.unwrap();
-        let cursor = StateMutation::put("cursor", b"7".to_vec());
-        state.commit(vec![cursor]).await.unwrap();
-        state.shutdown().await.unwrap();
+        let instance = shop.scripts.instance().as_str();
+        crate::test_fixtures::give_data(disk.as_ref(), instance, &email).await;
 
         let text = match removes_the_store {
             true => waiting(),
@@ -138,7 +129,19 @@ async fn u5_a_put_back_keeps_the_data_of_what_was_to_be_removed() {
         assert_eq!(status.phase, PruningPhase::Finished);
         assert_eq!(status.orphans, [], "{removes_the_store}");
         assert_eq!(status.stores.len(), 1, "`disk` is looked at");
-        shop.withdraw(revision).await.unwrap();
+        if is_owed {
+            shop.store.refuse_commits(usize::MAX);
+            shop.withdraw(revision).await.unwrap_err();
+            in_time("the stop", shop.core.stop()).await.unwrap();
+            in_time("the start", shop.core.start()).await.unwrap();
+            assert_eq!(pruned(3).await.orphans, []);
+            shop.store.refuse_commits(0);
+            let mut committed = shop.management().committed_updates();
+            let ended = committed.wait_for(|committed| committed.open_change().is_none());
+            in_time("the put-back", ended).await.unwrap();
+        } else {
+            shop.withdraw(revision).await.unwrap();
+        }
         shop.settle().await;
         let StoreInventory::Listed { owners, .. } = disk.inventory().await.unwrap() else {
             panic!("RocksDB lists its owners");

@@ -46,6 +46,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         origin: None,
         isolation: None,
         owner: None,
+        beginning: None,
         input_order: Vec::new(),
         references: Vec::new(),
         authored_ids: BTreeSet::from([id(LATE)]),

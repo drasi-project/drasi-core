@@ -702,7 +702,7 @@ impl Operations {
                 let settings = context
                     .settings(&specification, component_type.as_ref(), deadline, &identity)
                     .await?;
-                let object = context
+                let (object, _) = context
                     .build(
                         component_type.as_ref(),
                         &specification,

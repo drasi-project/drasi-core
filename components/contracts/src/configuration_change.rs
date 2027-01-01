@@ -476,6 +476,13 @@ pub struct ComponentRecord {
     /// component of the author's configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// The beginning of its data: an ID that is new with each request that adds the component,
+    /// gives it another state store or names it in `begin_again`. A store on disk has it beside
+    /// the data, and data with another beginning is not read. It is stored with the change that
+    /// it belongs to, and no definition, no snapshot and no export has it. The child instance
+    /// that runs an isolation group has the name of the group and a `/` before the ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beginning: Option<String>,
     /// Its input connections in the order its `inputs` are written, when
     /// nothing else keeps that order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

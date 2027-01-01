@@ -577,7 +577,7 @@ impl StateStore for Counted {
         scope: &str,
         owner: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
-        if scope.starts_with("owner-record") {
+        if scope.starts_with("made-with/") {
             return self.disk.create_indexes(scope, owner).await;
         }
         let opening = self.openings.fetch_add(1, Ordering::SeqCst) + 1;

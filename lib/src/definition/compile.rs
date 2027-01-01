@@ -1978,6 +1978,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         .cloned(),
                 );
             }
+            // The owner of the configuration decides whether it goes on with it.
+            let beginning = self
+                .context
+                .current
+                .and_then(|current| current.configuration.components.get(&id))
+                .and_then(|before| before.beginning.clone());
             let Some(specification) = member.specification else {
                 continue;
             };
@@ -2033,6 +2039,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 origin: None,
                 isolation: entry.isolation.clone(),
                 owner: self.context.owner.map(str::to_owned),
+                beginning,
                 inputs: member.order.clone(),
                 authored_ids,
                 authored_fields: authored_fields(entry),

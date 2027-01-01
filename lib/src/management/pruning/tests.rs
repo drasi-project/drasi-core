@@ -10,7 +10,6 @@ use std::{
     time::Duration,
 };
 
-use crate::test_fixtures::creation::CoreFixtures as _;
 use async_trait::async_trait;
 use drasi_core::{
     graph::{IndexBundle, StateStore, StorageOwner, StoreInventory},
@@ -21,8 +20,7 @@ use tokio::sync::{watch, Mutex};
 use super::*;
 use crate::{
     definition::{GraphDefinition, GraphDefinitionExt as _},
-    graph::StateMutation,
-    test_fixtures::scripted,
+    test_fixtures::{give_data, scripted},
     DrasiLib,
 };
 use drasi_scripted_components::{Hook, Scripts, WAIT};
@@ -30,7 +28,18 @@ use drasi_scripted_components::{Hook, Scripts, WAIT};
 const GRAPH: &str = crate::graph::instance::components::INSTANCE_GRAPH_ID;
 /// The time limit of a change that no test waits for.
 const HOUR: Duration = Duration::from_secs(3600);
-const STATE_SCOPE: &str = "component-state.__drasi_lib_runtime__";
+/// The scope of the data of the instance `pruned`.
+const DATA: &str = "data/6/pruned/__drasi_lib_runtime__";
+
+/// The part of the stores of the instance `pruned`, or of its isolation group `edge`.
+fn part(group: Option<&str>) -> Part {
+    Part::new("pruned", GRAPH, group)
+}
+
+/// Whether DrasiLib opens its records, and not the data of a component.
+fn is_of_the_records(scope: &str) -> bool {
+    scope.starts_with("made-with/")
+}
 
 /// A RocksDB store whose listing and erasing a test can break.
 struct Faulty {
@@ -41,12 +50,12 @@ struct Faulty {
     hang_erase: AtomicBool,
     erase_entered: tokio::sync::Notify,
     fail_erases: AtomicUsize,
-    /// Opening the owner record blocks its thread for a while, as a
+    /// Opening the records blocks its thread for a while, as a
     /// synchronous store open does, after telling `record_entered`.
     stall_record: AtomicBool,
-    /// Opening an owner record fails.
+    /// Opening the records fails.
     refuses_records: AtomicBool,
-    /// Opening an owner record waits until the test lets it.
+    /// Opening the records waits until the test lets it.
     holds_records: AtomicBool,
     record_released: tokio::sync::Notify,
     record_entered: tokio::sync::Notify,
@@ -84,16 +93,15 @@ impl StateStore for Faulty {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
-        if *component_id == record_owner("pruned").unwrap()
-            && self.stall_record.swap(false, Ordering::SeqCst)
-        {
+        let is_record = is_of_the_records(graph_id);
+        if is_record && self.stall_record.swap(false, Ordering::SeqCst) {
             self.record_entered.notify_one();
             std::thread::sleep(Duration::from_millis(1500));
         }
-        if graph_id.starts_with(RECORD_SCOPE) && self.holds_records.load(Ordering::SeqCst) {
+        if is_record && self.holds_records.load(Ordering::SeqCst) {
             self.record_released.notified().await;
         }
-        if graph_id.starts_with(RECORD_SCOPE) && self.refuses_records.load(Ordering::SeqCst) {
+        if is_record && self.refuses_records.load(Ordering::SeqCst) {
             let error = std::io::Error::other("the disk is full");
             return Err(IndexError::other(error));
         }
@@ -168,23 +176,16 @@ fn id_of(core: &DrasiLib, name: &str) -> ComponentId {
         .unwrap()
 }
 
-/// Gives `owner` component state in `store`, as a stateful component would.
-async fn give_state(store: &dyn StateStore, owner: &ComponentId) {
-    let state = ComponentState::open_scope(store, "component-state", GRAPH, owner)
-        .await
-        .unwrap();
-    state
-        .commit(vec![StateMutation::put("cursor", b"7".to_vec())])
-        .await
-        .unwrap();
-    state.shutdown().await.unwrap();
+/// Whose data the store has.
+async fn owners(store: &Faulty) -> BTreeSet<ComponentId> {
+    let listed = partitions(store).await.into_iter();
+    let data = listed.filter(|entry| !is_of_the_records(&entry.scope));
+    data.map(|entry| entry.owner).collect()
 }
 
-async fn owners(store: &Faulty) -> BTreeSet<ComponentId> {
+async fn partitions(store: &Faulty) -> Vec<StorageOwner> {
     match store.inner.inventory().await.unwrap() {
-        StoreInventory::Listed { owners, .. } => {
-            owners.into_iter().map(|entry| entry.owner).collect()
-        }
+        StoreInventory::Listed { owners, .. } => owners,
         StoreInventory::Unlisted => panic!("RocksDB lists its owners"),
     }
 }
@@ -203,10 +204,19 @@ async fn finished(core: &DrasiLib, run: u64) -> PruningStatus {
 }
 
 fn store_orphan(owner: &ComponentId, scope: &str, outcome: OrphanOutcome) -> Orphan {
+    store_orphan_of("state-store/data", owner, scope, outcome)
+}
+
+fn store_orphan_of(
+    store: &str,
+    owner: &ComponentId,
+    scope: &str,
+    outcome: OrphanOutcome,
+) -> Orphan {
     Orphan {
         owner: owner.clone(),
         location: OrphanLocation::Store {
-            store: ResourceId::try_new("state-store/data").unwrap(),
+            store: ResourceId::try_new(store).unwrap(),
             scope: scope.into(),
         },
         outcome,
@@ -229,22 +239,22 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
     let yaml = definition(&["app"]);
     let first = start(&store, &yaml).await;
     let previous = id_of(&first, "app");
-    give_state(store.as_ref(), &previous).await;
+    give_data(store.as_ref(), "pruned", &previous).await;
     // Data another instance keeps in the same store is not this instance's.
     let foreign = ComponentId::generate();
-    give_state(store.as_ref(), &foreign).await;
+    give_data(store.as_ref(), "another", &foreign).await;
     first.shutdown().await.result.unwrap();
 
     let second = instance(&store, &yaml).await;
     let current = id_of(&second, "app");
     assert_ne!(current, previous, "a memory store seeds new random IDs");
-    give_state(store.as_ref(), &current).await;
+    give_data(store.as_ref(), "pruned", &current).await;
     second.start().await.unwrap();
     let status = finished(&second, 1).await;
     assert_eq!(status.phase, PruningPhase::Finished);
     assert_eq!(
         status.orphans,
-        [store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)]
+        [store_orphan(&previous, DATA, OrphanOutcome::Pruned)]
     );
     assert!(matches!(
         status.stores.get(&ResourceId::try_new("state-store/data").unwrap()),
@@ -254,7 +264,6 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
     assert!(!left.contains(&previous));
     assert!(left.contains(&current), "a live owner is never touched");
     assert!(left.contains(&foreign));
-    assert!(left.contains(&record_owner("pruned").unwrap()));
     second.shutdown().await.result.unwrap();
 
     // The second run's ID is the third run's orphan.
@@ -263,7 +272,7 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
     let status = finished(&third, 1).await;
     assert_eq!(
         status.orphans,
-        [store_orphan(&current, STATE_SCOPE, OrphanOutcome::Pruned)]
+        [store_orphan(&current, DATA, OrphanOutcome::Pruned)]
     );
     assert!(owners(&store).await.contains(&foreign));
     third.shutdown().await.result.unwrap();
@@ -279,7 +288,7 @@ async fn authored_ids_keep_every_partition_of_a_kept_component() {
     );
     let first = start(&store, &yaml).await;
     assert_eq!(id_of(&first, "app"), id);
-    give_state(store.as_ref(), &id).await;
+    give_data(store.as_ref(), "pruned", &id).await;
     first.shutdown().await.result.unwrap();
     let second = instance(&store, &yaml).await;
     second.start().await.unwrap();
@@ -296,7 +305,7 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
     let yaml = definition(&["app"]);
     let first = start(&store, &yaml).await;
     let previous = id_of(&first, "app");
-    give_state(store.as_ref(), &previous).await;
+    give_data(store.as_ref(), "pruned", &previous).await;
     first.shutdown().await.result.unwrap();
 
     store.unlisted.store(true, Ordering::SeqCst);
@@ -312,14 +321,14 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
     assert!(owners(&store).await.contains(&previous));
     second.shutdown().await.result.unwrap();
 
-    // Once it lists them, the owner the record kept is pruned.
+    // Once it lists them, the owner is pruned.
     store.unlisted.store(false, Ordering::SeqCst);
     let third = start(&store, &yaml).await;
     let status = finished(&third, 1).await;
     assert!(
         status
             .orphans
-            .contains(&store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)),
+            .contains(&store_orphan(&previous, DATA, OrphanOutcome::Pruned)),
         "{status:?}"
     );
     third.shutdown().await.result.unwrap();
@@ -332,10 +341,10 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
     let yaml = definition(&["app"]);
     let first = start(&store, &yaml).await;
     let previous = id_of(&first, "app");
-    give_state(store.as_ref(), &previous).await;
+    give_data(store.as_ref(), "pruned", &previous).await;
     first.shutdown().await.result.unwrap();
 
-    // A failed erase is reported, and the record keeps the owner.
+    // A failed erase is reported, and the data is found again.
     store.fail_erases.store(1, Ordering::SeqCst);
     let second = start(&store, &yaml).await;
     let status = finished(&second, 1).await;
@@ -369,7 +378,7 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
     let status = finished(&fourth, 1).await;
     assert!(status
         .orphans
-        .contains(&store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)));
+        .contains(&store_orphan(&previous, DATA, OrphanOutcome::Pruned)));
     assert!(!owners(&store).await.contains(&previous));
     fourth.shutdown().await.result.unwrap();
 }
@@ -430,46 +439,47 @@ async fn an_instance_without_its_own_configuration_does_not_prune() {
     core.shutdown().await.result.unwrap();
 }
 
+/// Whoever had data while the instance ran is found by the next start, also one that nothing
+/// wrote down.
 #[tokio::test(flavor = "multi_thread")]
-async fn owners_added_while_running_are_recorded_and_deleted_ones_leave_the_record() {
+async fn owners_added_while_running_are_found_by_the_next_start() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
-    let core = start(&store, &definition(&["app", "kept"])).await;
-    let app = id_of(&core, "app");
-    let kept = id_of(&core, "kept");
-    let lock = core.management().unwrap().pruner().records();
-    let record = || async {
-        let _recording = lock.lock().await;
-        let (state, record) = open_record(store.as_ref(), "pruned", GRAPH).await.unwrap();
-        state.shutdown().await.unwrap();
-        record
-    };
-    assert!(record().await.owners.contains(&app));
-    core.remove_settled("app").await.unwrap();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while record().await.owners.contains(&app) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("a deleted owner leaves the record once its erasure completed");
-    assert!(record().await.owners.contains(&kept));
-    core.shutdown().await.result.unwrap();
+    let first = start(&store, &definition(&["kept"])).await;
+    let kept = id_of(&first, "kept");
+    let change = first.apply(whole_definition(&definition(&["app", "kept"])));
+    change.await.unwrap();
+    let app = id_of(&first, "app");
+    for id in [&app, &kept] {
+        give_data(store.as_ref(), "pruned", id).await;
+    }
+    first.shutdown().await.result.unwrap();
+
+    let yaml = definition(&[]).replace("sources:\n", "")
+        + &format!("instance: {{allowExternalComponentIds: true}}\nsources:\n  kept: {{kind: drasi.source/application, id: {kept}}}\n");
+    let second = start(&store, &yaml).await;
+    let status = finished(&second, 1).await;
+    assert_eq!(
+        status.orphans,
+        [store_orphan(&app, DATA, OrphanOutcome::Pruned)]
+    );
+    assert_eq!(owners(&store).await, BTreeSet::from([kept]));
+    second.shutdown().await.result.unwrap();
 }
 
+/// An orphan whose record is opened when the shutdown begins.
 #[tokio::test(flavor = "multi_thread")]
-async fn shutdown_waits_for_the_owner_record_task_and_no_store_opens_after_it() {
+async fn shutdown_waits_for_the_work_in_a_store_and_no_store_opens_after_it() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
-    let core = start(&store, &definition(&["app", "kept"])).await;
-    // The removal makes the owner-record task open the record, which then
-    // blocks its thread while shutdown begins.
+    give_data(store.as_ref(), "pruned", &ComponentId::generate()).await;
+    let core = instance(&store, &definition(&["app"])).await;
     store.stall_record.store(true, Ordering::SeqCst);
     let entered = store.record_entered.notified();
-    core.remove_settled("app").await.unwrap();
+    core.start().await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), entered)
         .await
-        .expect("the owner-record task opens the record");
+        .expect("the clean-up opens the records");
     core.shutdown().await.result.unwrap();
     store.closed.store(true, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(2500)).await;
@@ -479,72 +489,46 @@ async fn shutdown_waits_for_the_owner_record_task_and_no_store_opens_after_it() 
     );
 }
 
-/// Changes the records of `stores` as one task does.
-async fn update(
-    records: &Arc<Mutex<Records>>,
-    stores: &[Store],
-    change: impl FnMut(usize, &mut OwnerRecord),
-) -> Vec<anyhow::Result<OwnerRecord>> {
-    let lock = records.clone().lock_owned().await;
-    let updated = update_records("pruned", records, lock, stores, GRAPH, change);
-    updated.await.0
-}
-
 type Owners<'a> = &'a [ComponentId];
 
-/// One run over `stores` with `live` owners, after the stores'
-/// records were given `recorded`; returns the status and the records after.
-async fn run_once(
-    stores: Vec<Store>,
-    live: Owners<'_>,
-    recorded: Owners<'_>,
-) -> (PruningStatus, Vec<OwnerRecord>) {
-    run_erasing(stores, live, recorded, BTreeSet::new()).await
+/// One run over `stores` with `live` owners; returns the status after.
+async fn run_once(stores: Vec<Store>, live: Owners<'_>) -> PruningStatus {
+    run_erasing(stores, live, BTreeSet::new()).await
 }
 
 /// [`run_once`] while the deletion of `erasing` still erases them.
 async fn run_erasing(
     stores: Vec<Store>,
     live: Owners<'_>,
-    recorded: Owners<'_>,
     erasing: BTreeSet<ComponentId>,
-) -> (PruningStatus, Vec<OwnerRecord>) {
-    let records = Arc::<Mutex<Records>>::default();
-    for result in update(&records, &stores, |_, record| {
-        record.owners.extend(recorded.iter().cloned())
+) -> PruningStatus {
+    let live: BTreeSet<_> = live.iter().map(|id| part(None).data_of(id)).collect();
+    run_with(stores, move || Now {
+        live: Live(live.clone()),
+        erasing: erasing.clone(),
     })
     .await
-    {
-        result.unwrap();
-    }
-    let mut owners: BTreeSet<_> = live.iter().cloned().collect();
-    owners.insert(record_owner("pruned").unwrap());
+}
+
+async fn run_with(
+    open: Vec<Store>,
+    now: impl Fn() -> Now + Send + Sync + 'static,
+) -> PruningStatus {
     let inputs = Inputs {
         instance_id: "pruned".into(),
         graph_id: GRAPH.into(),
-        now: Box::new(move || {
-            let live = LiveOwners {
-                owners: owners.clone(),
-            };
-            let erasing = erasing.clone();
-            Ok(Now { live, erasing })
-        }),
-        stores,
-        unavailable: BTreeMap::new(),
+        now: Box::new(move || Ok(now())),
+        stores: Stores {
+            open,
+            unavailable: Vec::new(),
+        },
+        opened: Opened::default(),
         running: Arc::new(tokio::sync::RwLock::new(true)),
     };
     let (status, _) = watch::channel(PruningStatus::default());
-    run(&inputs, &status, &records).await.unwrap();
-    let mut after = Vec::new();
-    for store in &inputs.stores {
-        let (state, record) = open_record(store.provider.as_ref(), "pruned", GRAPH)
-            .await
-            .unwrap();
-        state.shutdown().await.unwrap();
-        after.push(record);
-    }
-    let result = status.borrow().clone();
-    (result, after)
+    run(&inputs, &status).await.unwrap();
+    let after = status.borrow().clone();
+    after
 }
 
 fn data_store(store: &Arc<Faulty>) -> Store {
@@ -567,19 +551,13 @@ fn data_store(store: &Arc<Faulty>) -> Store {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_owner_leaves_the_record_only_when_nothing_of_it_is_left() {
+async fn an_orphan_whose_erase_failed_is_found_again() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
-    let gone = ComponentId::generate();
     let failing = ComponentId::generate();
-    give_state(store.as_ref(), &failing).await;
+    give_data(store.as_ref(), "pruned", &failing).await;
     store.fail_erases.store(1, Ordering::SeqCst);
-    let (status, records) = run_once(
-        vec![data_store(&store)],
-        &[],
-        &[gone.clone(), failing.clone()],
-    )
-    .await;
+    let status = run_once(vec![data_store(&store)], &[]).await;
     assert!(matches!(
         &status.orphans[..],
         [Orphan {
@@ -587,8 +565,13 @@ async fn an_owner_leaves_the_record_only_when_nothing_of_it_is_left() {
             ..
         }]
     ));
-    assert!(!records[0].owners.contains(&gone), "it held nothing");
-    assert!(records[0].owners.contains(&failing));
+    assert!(owners(&store).await.contains(&failing));
+    let status = run_once(vec![data_store(&store)], &[]).await;
+    assert_eq!(
+        status.orphans,
+        [store_orphan_of("data", &failing, DATA, OrphanOutcome::Pruned)]
+    );
+    assert!(owners(&store).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -596,54 +579,60 @@ async fn a_component_its_deletion_still_erases_is_left_to_the_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
     let deleting = ComponentId::generate();
-    give_state(store.as_ref(), &deleting).await;
-    let (status, records) = run_erasing(
-        vec![data_store(&store)],
-        &[],
-        std::slice::from_ref(&deleting),
-        BTreeSet::from([deleting.clone()]),
-    )
-    .await;
+    give_data(store.as_ref(), "pruned", &deleting).await;
+    let erasing = BTreeSet::from([deleting.clone()]);
+    let status = run_erasing(vec![data_store(&store)], &[], erasing).await;
     assert!(status.orphans.is_empty(), "{:?}", status.orphans);
     assert!(owners(&store).await.contains(&deleting));
-    assert!(records[0].owners.contains(&deleting));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_owner_record_keeps_more_owners_than_one_stored_value_holds() {
+/// P10: a component has its data in the part of the process that runs it. What it has left in
+/// the part of another process is an orphan, and a partition for its record alone too, also
+/// when a crash has left nothing else.
+#[tokio::test]
+async fn p10_what_a_component_left_in_another_process_is_erased() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
-    let stores = [data_store(&store)];
-    let records = Arc::<Mutex<Records>>::default();
-    let many: Vec<ComponentId> = (0..RECORD_CHUNK * 2 + 3)
-        .map(|_| ComponentId::generate())
+    let edge = part(Some("edge"));
+    let [stays, moved, cut] = [(); 3].map(|()| ComponentId::generate());
+    for (id, has_data) in [(&stays, true), (&moved, true), (&cut, false)] {
+        let provider: Arc<dyn StateStore> = store.clone();
+        let mut record = Record::of(provider, &edge, id).unwrap();
+        record.goes().await.unwrap();
+        record.close().await.unwrap();
+        if has_data {
+            let data = edge.data_of(id);
+            let data = store
+                .create_indexes(&data.scope, &data.owner)
+                .await
+                .unwrap();
+            data.cleanup().unwrap().shutdown().await.unwrap();
+        }
+    }
+    let live = BTreeSet::from([edge.data_of(&stays), part(None).data_of(&moved)]);
+    let now = move || Now {
+        live: Live(live.clone()),
+        erasing: BTreeSet::new(),
+    };
+    let status = run_with(vec![data_store(&store)], now).await;
+    let orphans: BTreeSet<_> = { status.orphans.iter() }
+        .map(|orphan| {
+            assert_eq!(orphan.outcome, OrphanOutcome::Pruned);
+            &orphan.owner
+        })
         .collect();
-    for result in update(&records, &stores, |_, record| {
-        record.owners.extend(many.iter().cloned());
-    })
-    .await
-    {
-        assert_eq!(result.unwrap().owners.len(), many.len());
-    }
-    for result in update(&records, &stores, |_, record| {
-        record.owners.retain(|owner| owner == &many[0]);
-    })
-    .await
-    {
-        result.unwrap();
-    }
-    let (state, record) = open_record(store.as_ref(), "pruned", GRAPH).await.unwrap();
-    assert_eq!(
-        state.keys().await.unwrap(),
-        ["owners.000000"],
-        "stale chunks are removed"
-    );
-    state.shutdown().await.unwrap();
-    assert_eq!(record.owners.iter().collect::<Vec<_>>(), [&many[0]]);
+    assert_eq!(orphans, BTreeSet::from([&moved, &cut]));
+    let all = store.inner.inventory().await.unwrap();
+    let StoreInventory::Listed { owners, .. } = all else {
+        panic!("RocksDB lists its owners");
+    };
+    let is_of_it = |it: &StorageOwner| it.owner == stays;
+    assert_eq!(owners.iter().filter(|it| is_of_it(it)).count(), 2);
+    assert!(owners.iter().all(|it| it.owner != moved && it.owner != cut));
 }
 
 #[test]
-fn live_owners_include_helpers_resources_and_the_record() {
+fn live_owners_include_the_resources_of_this_instance() {
     let mut desired = DesiredInstance::default();
     let journal = ResourceId::try_new("journal").unwrap();
     desired
@@ -655,15 +644,16 @@ fn live_owners_include_helpers_resources_and_the_record() {
             ownership: crate::graph::ResourceOwnership::Graph,
             binding: "journal".into(),
         });
-    let live = LiveOwners::of("pruned", &desired).unwrap();
-    assert!(live.contains(&record_owner("pruned").unwrap()));
-    assert!(
-        live.contains(&resource_owner_id("pruned", &desired.topology.graph_id, &journal).unwrap())
-    );
-    assert_ne!(
-        record_owner("pruned").unwrap(),
-        record_owner("other").unwrap()
-    );
+    desired.topology.graph_id = GRAPH.into();
+    let live = Live::of("pruned", &desired).unwrap();
+    let scopes = scopes_of_the_host("pruned", GRAPH);
+    assert_eq!(scopes[0], "qos/6/pruned/__drasi_lib_runtime__");
+    let owner = resource_owner_id("pruned", GRAPH, &journal).unwrap();
+    let its = scopes.map(|scope| StorageOwner {
+        scope,
+        owner: owner.clone(),
+    });
+    assert_eq!(live.0, BTreeSet::from(its));
     assert_ne!(
         resource_owner_id("pruned", GRAPH, &journal).unwrap(),
         resource_owner_id("other", GRAPH, &journal).unwrap()
@@ -734,21 +724,12 @@ async fn settle(core: &DrasiLib) {
     settled.unwrap();
 }
 
-/// The owners in the record that the instance of `scripts` has in `store`. No write of a
-/// record goes on when the test has the store to itself.
-async fn recorded(scripts: &Scripts, store: &Faulty) -> BTreeSet<ComponentId> {
-    let instance = scripts.instance().as_str();
-    let opened = open_record(store.inner.as_ref(), instance, GRAPH).await;
-    let (state, record) = opened.unwrap();
-    state.shutdown().await.unwrap();
-    record.owners
-}
-
-/// The same while the instance is there.
-async fn recorded_by(core: &DrasiLib, scripts: &Scripts, store: &Faulty) -> BTreeSet<ComponentId> {
-    let lock = core.management().unwrap().pruner().records();
-    let _held = lock.lock().await;
-    recorded(scripts, store).await
+/// The data that the store has of the instance of `scripts`.
+async fn of_the_instance(scripts: &Scripts, store: &Faulty) -> BTreeSet<ComponentId> {
+    let its = Part::new(scripts.instance().as_str(), GRAPH, None);
+    let listed = partitions(store).await.into_iter();
+    let own = listed.filter(|entry| *entry == its.data_of(&entry.owner));
+    own.map(|entry| entry.owner).collect()
 }
 
 fn listing(status: &PruningStatus) -> Option<&StoreListing> {
@@ -756,22 +737,23 @@ fn listing(status: &PruningStatus) -> Option<&StoreListing> {
     status.stores.get(&data)
 }
 
-/// Rules 46 and 49. `email` is held in the first hook that can write.
+/// Rules 46 and 49: a program that ends leaves no data that nobody finds. What `email` can
+/// write is in the listing of the store before `email` can write, with the instance in its scope.
 #[tokio::test]
-async fn u7_the_owner_is_recorded_before_the_component_can_write() {
+async fn u7_the_data_of_a_component_is_listed_before_it_can_write() {
     // The first start.
     let directory = tempfile::tempdir().unwrap();
     let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
     let held = scripts.script("email").hold(Hook::Initialize);
     let program = tokio::spawn(shop(&scripts, &store, SHOP).build());
     in_time("the build", held.entered()).await.unwrap();
-    let owners = recorded(&scripts, &store).await;
+    let listed = of_the_instance(&scripts, &store).await;
     held.release();
     let core = in_time("the program", program).await.unwrap().unwrap();
-    assert!(owners.contains(&id_of(&core, "email")));
+    assert!(listed.contains(&id_of(&core, "email")));
     core.shutdown().await.result.unwrap();
 
-    // An addition.
+    // An addition. An object that is built before the apply of its change has no store yet.
     for (runs, is_whole) in [(true, false), (false, false), (true, true), (false, true)] {
         let directory = tempfile::tempdir().unwrap();
         let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
@@ -782,26 +764,33 @@ async fn u7_the_owner_is_recorded_before_the_component_can_write() {
         if !runs {
             in_time("the stop", core.stop()).await.unwrap();
         }
-        let held = scripts.script("email").hold(Hook::Initialize);
+        let hook = if is_whole {
+            Hook::Start
+        } else {
+            Hook::Initialize
+        };
+        let held = scripts.script("email").hold(hook);
         let change = core.apply(whole_definition(SHOP));
         match is_whole {
             true => change.all_or_nothing(HOUR).await.unwrap(),
             false => change.await.unwrap(),
         };
-        in_time("the build", held.entered()).await.unwrap();
-        let owners = recorded_by(&core, &scripts, &store).await;
-        let email = id_of(&core, "email");
-        assert!(owners.contains(&email), "{runs} {is_whole}");
+        if runs || !is_whole {
+            in_time("the hook", held.entered()).await.unwrap();
+        } else {
+            settle(&core).await;
+        }
+        let listed = of_the_instance(&scripts, &store).await;
+        assert!(listed.contains(&id_of(&core, "email")), "{runs} {is_whole}");
         held.release();
         settle(&core).await;
         core.shutdown().await.result.unwrap();
     }
 }
 
-/// `putBack`: `email` came with the change, so its owner is an orphan after it. The record
-/// keeps it while the store has something of it.
+/// `putBack`: `email` came with the change, so what it has in the store is an orphan after it.
 #[tokio::test]
-async fn u7_a_change_that_is_put_back_leaves_no_owner_behind() {
+async fn u7_a_change_that_is_put_back_leaves_no_data_behind() {
     for has_data in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
@@ -815,8 +804,9 @@ async fn u7_a_change_that_is_put_back_leaves_no_owner_behind() {
         let revision = change.await.unwrap().revision;
         in_time("the build", held.entered()).await.unwrap();
         let email = id_of(&core, "email");
+        let instance = scripts.instance().as_str();
         if has_data {
-            give_state(store.as_ref(), &email).await;
+            give_data(store.as_ref(), instance, &email).await;
         }
         let withdrawal = core.withdraw(revision);
         let (put_back, ()) = tokio::join!(withdrawal, async { held.release() });
@@ -827,77 +817,67 @@ async fn u7_a_change_that_is_put_back_leaves_no_owner_behind() {
         in_time("the start", core.start()).await.unwrap();
         let status = finished(&core, 2).await;
         assert_eq!(status.phase, PruningPhase::Finished);
-        let orphan = store_orphan(&email, STATE_SCOPE, OrphanOutcome::Pruned);
+        let scope = Part::new(instance, GRAPH, None).data_of(&email).scope;
+        let orphan = store_orphan(&email, &scope, OrphanOutcome::Pruned);
         assert_eq!(status.orphans.contains(&orphan), has_data, "{status:?}");
-        assert!(!recorded_by(&core, &scripts, &store).await.contains(&email));
         assert!(!owners(&store).await.contains(&email), "{has_data}");
         core.shutdown().await.result.unwrap();
     }
 }
 
-/// The change is carried out all the same, the status tells it, and the next change writes
-/// the record.
-#[tokio::test]
-async fn u7_a_store_that_does_not_take_the_record_holds_nothing_back() {
-    let directory = tempfile::tempdir().unwrap();
-    let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
-    let program = shop(&scripts, &store, without_email());
-    let core = program.build().await.unwrap();
-    in_time("the start", core.start()).await.unwrap();
-    settle(&core).await;
-    let status = finished(&core, 1).await;
-    assert!(matches!(
-        listing(&status),
-        Some(StoreListing::Listed { .. })
-    ));
-
-    store.refuses_records.store(true, Ordering::SeqCst);
-    core.apply(whole_definition(SHOP)).await.unwrap();
-    settle(&core).await;
-    let email = core.component("email").await.unwrap();
-    assert_eq!(email.state, crate::graph::LifecycleState::Running);
-    let email = id_of(&core, "email");
-    assert!(!recorded_by(&core, &scripts, &store).await.contains(&email));
-    let status = core.status().await.unwrap().orphan_cleanup;
-    let Some(StoreListing::Unavailable { error }) = listing(&status) else {
-        panic!("{status:?}");
-    };
-    assert!(error.contains("the disk is full"), "{error}");
-
-    store.refuses_records.store(false, Ordering::SeqCst);
-    let audit = "  audit: { kind: test.reaction/scripted, bootstrap: none, inputs: [orders] }\n";
-    let next = whole_definition(&format!("{SHOP}{audit}"));
-    core.apply(next).await.unwrap();
-    settle(&core).await;
-    let owners = recorded_by(&core, &scripts, &store).await;
-    assert!(owners.contains(&email));
-    assert!(owners.contains(&id_of(&core, "audit")));
-    let status = core.status().await.unwrap().orphan_cleanup;
-    assert_eq!(listing(&status), None, "the next start lists it");
-    core.shutdown().await.result.unwrap();
-}
-
-/// A store that does not answer is one that does not take the record.
+/// The graph tries it again by itself when the store takes the record, and nothing that does
+/// not use the store waits for it.
 #[tokio::test(start_paused = true)]
-async fn u7_a_store_that_does_not_answer_holds_nothing_back() {
-    let directory = tempfile::tempdir().unwrap();
-    let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
-    let program = shop(&scripts, &store, without_email());
-    let core = program.build().await.unwrap();
-    in_time("the start", core.start()).await.unwrap();
-    settle(&core).await;
-    finished(&core, 1).await;
-    store.holds_records.store(true, Ordering::SeqCst);
-    core.apply(whole_definition(SHOP)).await.unwrap();
-    settle(&core).await;
-    let email = core.component("email").await.unwrap();
-    assert_eq!(email.state, crate::graph::LifecycleState::Running);
-    // The write goes on, and ends when the store answers.
-    store.holds_records.store(false, Ordering::SeqCst);
-    store.record_released.notify_one();
-    let owners = recorded_by(&core, &scripts, &store).await;
-    assert!(owners.contains(&id_of(&core, "email")));
-    core.shutdown().await.result.unwrap();
+async fn u7_a_store_that_takes_no_record_holds_only_its_user() {
+    for is_held in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
+        let program = shop(&scripts, &store, without_email());
+        let core = program.build().await.unwrap();
+        in_time("the start", core.start()).await.unwrap();
+        settle(&core).await;
+        let status = finished(&core, 1).await;
+        assert!(matches!(
+            listing(&status),
+            Some(StoreListing::Listed { .. })
+        ));
+
+        store.refuses_records.store(!is_held, Ordering::SeqCst);
+        store.holds_records.store(is_held, Ordering::SeqCst);
+        let audit =
+            "  audit: { kind: test.reaction/scripted, bootstrap: none, inputs: [orders] }\n";
+        let text = format!("{SHOP}{audit}");
+        core.apply(whole_definition(&text)).await.unwrap();
+        let causes = async {
+            loop {
+                let causes = core.needs_fixing().await.unwrap();
+                if !causes.is_empty() {
+                    break causes;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        let causes = in_time("the cause", causes).await;
+        assert_eq!(causes.len(), 1, "{causes:?}");
+        assert_eq!(causes[0].component, "email");
+        assert!(format!("{:?}", causes[0]).contains("`data`"), "{causes:?}");
+        let audit = core.component("audit").await.unwrap();
+        assert_eq!(audit.state, crate::graph::LifecycleState::Running);
+        assert!(of_the_instance(&scripts, &store).await.is_empty());
+
+        store.refuses_records.store(false, Ordering::SeqCst);
+        store.holds_records.store(false, Ordering::SeqCst);
+        store.record_released.notify_waiters();
+        let runs = async {
+            while core.component("email").await.unwrap().state
+                != crate::graph::LifecycleState::Running
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        in_time("the next try", runs).await;
+        core.shutdown().await.result.unwrap();
+    }
 }
 
 /// A host whose store can be open once at a time, and reads a setting from the environment.
@@ -986,10 +966,9 @@ impl crate::management::ManagementResourceResolver for OneAtATime {
     }
 }
 
-/// Before the first build the graph has bound nothing: neither the store nor the values that
-/// its settings come from. The record opens both, and closes them before the graph opens them.
+/// The clean-up uses a store that the graph has bound as it is.
 #[tokio::test]
-async fn u7_a_store_that_the_graph_has_not_bound_takes_the_record_first() {
+async fn u7_a_store_is_opened_once_for_the_graph_and_the_clean_up() {
     let directory = tempfile::tempdir().unwrap();
     let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
     let host = OneAtATime {
@@ -999,31 +978,27 @@ async fn u7_a_store_that_the_graph_has_not_bound_takes_the_record_first() {
     };
     let kind = format!("{ONE}, config: {{ folder: '${{env:PATH}}' }}");
     let text = SHOP.replace("drasi.state-store/application", &kind);
-    let held = scripts.script("email").hold(Hook::Initialize);
     let program = scripted::builder(&scripts)
         .with_plugins(&host)
         .with_definition_yaml(&text);
-    let program = tokio::spawn(program.build());
-    in_time("the build", held.entered()).await.unwrap();
-    let recorded = recorded(&scripts, &store).await;
-    held.release();
-    let core = in_time("the program", program).await.unwrap().unwrap();
-    assert!(recorded.contains(&id_of(&core, "email")));
+    let core = in_time("the program", program.build()).await.unwrap();
     in_time("the start", core.start()).await.unwrap();
     settle(&core).await;
     let status = finished(&core, 1).await;
     assert_eq!(status.phase, PruningPhase::Finished);
-    // Once for the record and once by the graph: a configuration without a new owner opens
-    // no store.
-    assert_eq!(host.opened.load(Ordering::SeqCst), 2);
+    assert!(matches!(
+        listing(&status),
+        Some(StoreListing::Listed { .. })
+    ));
+    assert_eq!(host.opened.load(Ordering::SeqCst), 1);
     core.shutdown().await.result.unwrap();
     assert!(!host.is_open.load(Ordering::SeqCst));
 }
 
 /// The run of a start has a store open that nothing uses, for as long as its work takes. A
-/// change meanwhile records its owners in the store that is open.
+/// change meanwhile does not wait for it, and the shutdown closes the store.
 #[tokio::test]
-async fn u7_the_owner_is_recorded_while_the_clean_up_has_the_store_open() {
+async fn u7_a_change_goes_on_while_the_clean_up_has_the_store_open() {
     let directory = tempfile::tempdir().unwrap();
     let (scripts, store) = (Scripts::new(), Faulty::new(directory.path()));
     let host = OneAtATime {
@@ -1046,8 +1021,8 @@ async fn u7_the_owner_is_recorded_while_the_clean_up_has_the_store_open() {
         .await
         .unwrap();
     settle(&core).await;
-    let owners = recorded_by(&core, &scripts, &store).await;
-    assert!(owners.contains(&id_of(&core, "audit")));
+    let audit = core.component("audit").await.unwrap();
+    assert_eq!(audit.state, crate::graph::LifecycleState::Running);
     assert!(host.is_open.load(Ordering::SeqCst));
     in_time("the shutdown", core.shutdown())
         .await
@@ -1062,36 +1037,23 @@ async fn u7_an_orphan_whose_id_a_component_has_again_is_not_erased() {
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
     let back = ComponentId::generate();
-    give_state(store.as_ref(), &back).await;
-    let stores = vec![data_store(&store)];
-    let records = Arc::<Mutex<Records>>::default();
-    let results = update(&records, &stores, |_, record| {
-        record.owners.insert(back.clone());
-    });
-    assert!(results.await.iter().all(Result::is_ok));
+    give_data(store.as_ref(), "pruned", &back).await;
     let (asked, id) = (AtomicUsize::new(0), back.clone());
-    let inputs = Inputs {
-        instance_id: "pruned".into(),
-        graph_id: GRAPH.into(),
-        now: Box::new(move || {
-            let mut owners = BTreeSet::from([record_owner("pruned")?]);
-            if asked.fetch_add(1, Ordering::SeqCst) > 0 {
-                owners.insert(id.clone());
-            }
-            Ok(Now {
-                live: LiveOwners { owners },
-                erasing: BTreeSet::new(),
-            })
-        }),
-        stores,
-        unavailable: BTreeMap::new(),
-        running: Arc::new(tokio::sync::RwLock::new(true)),
-    };
-    let (status, _) = watch::channel(PruningStatus::default());
-    run(&inputs, &status, &records).await.unwrap();
+    let status = run_with(vec![data_store(&store)], move || {
+        let is_back = asked.fetch_add(1, Ordering::SeqCst) > 0;
+        let its = is_back.then(|| part(None).data_of(&id));
+        Now {
+            live: Live(its.into_iter().collect()),
+            erasing: BTreeSet::new(),
+        }
+    })
+    .await;
+    assert!(matches!(
+        &status.orphans[..],
+        [Orphan {
+            outcome: OrphanOutcome::Failed { .. },
+            ..
+        }]
+    ));
     assert!(owners(&store).await.contains(&back));
-    let opened = open_record(store.as_ref(), "pruned", GRAPH).await;
-    let (state, record) = opened.unwrap();
-    state.shutdown().await.unwrap();
-    assert!(record.owners.contains(&back));
 }

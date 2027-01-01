@@ -243,6 +243,15 @@ pub struct ComponentRecord {
     /// author's configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// The beginning of its data: an ID that is new with each request that adds the component,
+    /// gives it another state store or names it in `begin_again`. A store on disk has it beside
+    /// the data, and data with another beginning is not read. The owner of the configuration
+    /// stores it with the change that it belongs to. No definition, no snapshot and no export has
+    /// it. None when the configuration is in memory and the component is the first one with its
+    /// ID in this process. The child instance that runs an isolation group has the name of the
+    /// group and a `/` before the ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beginning: Option<String>,
     /// The connections into the component in the order its `inputs` are
     /// written, their rank (3.4). Kept for a component with more than one
     /// input; the connections themselves are stored

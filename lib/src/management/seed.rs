@@ -107,7 +107,12 @@ async fn seeded(
                         seed.host,
                     ),
                 )?;
-                let desired = super::runtime::normalize_for_store(desired, persistent)?;
+                let mut desired = super::runtime::normalize_for_store(desired, persistent)?;
+                let request_digest = digest(&desired)?;
+                if persistent {
+                    super::beginnings::Request::after(&DesiredInstance::default())
+                        .gives(&mut desired, &super::beginnings::new());
+                }
                 let creation = AcceptedComponentCreation {
                     components: super::declarations::identities(&desired)
                         .into_iter()
@@ -117,7 +122,7 @@ async fn seeded(
                         })
                         .collect(),
                     allocations: ids.finish()?,
-                    request_digest: digest(&desired)?,
+                    request_digest,
                 };
                 InitialConfiguration::new(&request, desired, Some(creation))
             };

@@ -187,22 +187,28 @@ async fn give_settings(
     let component_type = component_type
         .ok_or_else(|| topology("the component type of an update is not registered"))?;
     let resources = graph.resource_handles.clone();
+    let id = graph.nodes[index].descriptor.id();
+    let store = { graph.data_flow.link(id) }.and_then(|link| link.store());
+    let store = store.zip(super::super::build::configured(graph, index));
     let limit = graph.construction_timeout;
-    let settings = drive_reconciliation(graph, operations, cancel, commands, limit, async {
+    let settings = async {
         let schema = &component_type.descriptor().configuration;
         let settings = schema.resolve_values(&update.proposed.configuration, &resources);
-        Ok(settings.await)
-    })
-    .await?;
+        let settings = settings.await.map_err(|error| error.source)?;
+        if let Some((store, configured)) = &store {
+            crate::graph::component_type::tell_store(store, configured, true).await?;
+        }
+        anyhow::Ok(crate::graph::engine::specification::settings_value(
+            &settings,
+        ))
+    };
+    let settings = async { Ok(settings.await) };
+    let settings =
+        drive_reconciliation(graph, operations, cancel, commands, limit, settings).await?;
     let (reply, answered) = oneshot::channel();
     let request = NewSettings {
         update: update.clone(),
-        settings: match settings {
-            Ok(settings) => Ok(crate::graph::engine::specification::settings_value(
-                &settings,
-            )),
-            Err(error) => Err(error.source),
-        },
+        settings,
         goes_on: operations.goes_on_after_a_refusal(&graph.nodes[index].descriptor.id().clone()),
         reply,
     };

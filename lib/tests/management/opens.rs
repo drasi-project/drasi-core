@@ -21,7 +21,7 @@ use drasi_lib::{
     definition::{ExportOptions, GraphDefinition},
     graph::LifecycleState,
     management::{
-        apply_change, configuration_records, diff, InitialConfiguration, Request,
+        apply_change, configuration_records, diff, DesiredInstance, InitialConfiguration, Request,
         StoredConfiguration,
     },
     DrasiLib, DrasiLibBuilder, Entry,
@@ -313,8 +313,16 @@ async fn u2_a_return_to_the_stored_form_is_a_change() -> anyhow::Result<()> {
         .apply_operations(stored.revision, "back", &back, Vec::new())
         .await?;
     assert_eq!(receipt.revision, stored.revision + 1);
-    assert_eq!(core.configuration()?.desired, stored.desired);
-    assert_eq!(kept.stored().load()?.desired, stored.desired);
+    // `audit` gets another store with it, so its data begins anew there.
+    let mut expected = stored.desired.clone();
+    let now = core.configuration()?.desired;
+    let audit = core.component("audit").await?.id;
+    let begins = |it: &DesiredInstance| it.configuration.components[&audit].beginning.clone();
+    assert!(begins(&now).is_some() && begins(&now) != begins(&expected));
+    let record = expected.configuration.components.get_mut(&audit);
+    record.expect("the record of `audit`").beginning = begins(&now);
+    assert_eq!(now, expected);
+    assert_eq!(kept.stored().load()?.desired, expected);
     close(core).await
 }
 

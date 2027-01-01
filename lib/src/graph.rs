@@ -175,9 +175,8 @@ pub(crate) use component::lifecycle::{
     DEFAULT_RETRY_RESET_AFTER, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT,
 };
 
-pub(crate) use component::state::{ComponentState, StateMutation};
 pub use component_stores::QueryStateStoreResource;
-pub(crate) use component_stores::StoreInMemory;
+pub(crate) use component_stores::{made_with, StoreInMemory};
 pub use drasi_contracts::component::lifecycle::StopMode;
 pub(crate) use drasi_contracts::component::lifecycle::{
     DisposeReason, LifecycleError, StateIntent,

@@ -9,7 +9,10 @@ use super::*;
 use crate::application::supplied::SuppliedObject;
 use crate::definition::losing_a_store_in_memory;
 use crate::graph::component_type::Given;
-use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
+use drasi_contracts::{
+    configuration_change::{ChangeRecord, ConfigurationOperation},
+    contract::Loss,
+};
 
 /// The configuration that is used, with what this process gives.
 #[derive(Clone)]
@@ -48,6 +51,8 @@ pub(super) struct Basis {
     /// The hosts the builder declared that add components of their own
     /// (4.7).
     pub(super) host_owners: BTreeSet<String>,
+    /// The components that have left a configuration in memory in this process.
+    pub(super) left: BTreeSet<ComponentId>,
     /// The components of an accepted update whose store in memory the same change takes
     /// away ([`losing_a_store_in_memory`]).
     pub(super) losing_their_store: BTreeSet<ComponentId>,
@@ -283,6 +288,59 @@ impl Basis {
             host.runs_a_logged_graph = self.runtime.runs_a_logged_graph();
         }
         host
+    }
+
+    /// Gives the components of `desired` their beginnings: those that they have, and a new one
+    /// to each whose data has to go with the request. One that was accepted already makes
+    /// no new ones.
+    pub(super) fn gives_the_beginnings(
+        &mut self,
+        desired: &mut DesiredInstance,
+        directives: &[ChangeDirective],
+        is_accepted: bool,
+    ) {
+        let current = self.current.clone();
+        let (before, after) = (&current.desired.topology, &desired.topology);
+        let stays = |id: &ComponentId| after.components.iter().any(|it| it.descriptor.id() == id);
+        let ids = before.components.iter().map(|it| it.descriptor.id());
+        self.left.extend(ids.filter(|id| !stays(id)).cloned());
+        let is_in_memory = self.persistence == Persistence::Memory;
+        let was_here = |id: &ComponentId| !is_in_memory || self.left.contains(id);
+        let begin_again = directives.iter().filter_map(|directive| match directive {
+            ChangeDirective::BeginAgain(components) => Some(components),
+            _ => None,
+        });
+        let mut request = beginnings::Request {
+            was_here: &|_| false,
+            ..beginnings::Request::after(&current.desired)
+        };
+        if !is_accepted {
+            request.begin_again = begin_again.flatten().collect();
+            request.moved = self.moved_stores(after);
+            request.was_here = &was_here;
+        }
+        request.gives(desired, &beginnings::new());
+    }
+
+    /// The stores that the components do not find again in `after` with what they have there:
+    /// each that is not in it, and each whose settings name another place.
+    fn moved_stores(&self, after: &DesiredTopology) -> BTreeSet<ResourceId> {
+        let before = &self.current.desired.topology;
+        let changed = update_planning::changed_resource_recipes(before, after);
+        let stays = |id: &ResourceId| {
+            after.resources.iter().any(|resource| resource.id == *id)
+                && (!changed.contains(id)
+                    || matches!(
+                        self.resolver.plan_update(id, before, after),
+                        Ok(Loss::None | Loss::Object)
+                    ))
+        };
+        let stores = before.resources.iter();
+        let stores = stores.filter(|it| it.purpose == crate::graph::ResourcePurpose::StateStore);
+        stores
+            .map(|it| it.id.clone())
+            .filter(|id| !stays(id))
+            .collect()
     }
 
     /// The change that a request makes when the configuration becomes `desired`; None when

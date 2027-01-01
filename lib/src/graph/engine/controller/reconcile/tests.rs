@@ -87,6 +87,10 @@ impl StateStore for CountedStore {
         owner: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         use std::sync::atomic::Ordering;
+        // The records of an instance are not the data of a component.
+        if scope.starts_with("made-with/") && !self.hangs {
+            return self.disk.create_indexes(scope, owner).await;
+        }
         self.openings.fetch_add(1, Ordering::SeqCst);
         self.acquired.store(true, Ordering::SeqCst);
         self.active.fetch_add(1, Ordering::SeqCst);

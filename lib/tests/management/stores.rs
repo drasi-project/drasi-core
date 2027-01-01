@@ -104,7 +104,7 @@ pub async fn owners(store: &dyn StateStore) -> anyhow::Result<usize> {
         StoreInventory::Listed { owners, .. } => {
             let components = owners
                 .iter()
-                .filter(|owner| !owner.scope.starts_with("owner-record"));
+                .filter(|owner| !owner.scope.starts_with("made-with/"));
             Ok(components.count())
         }
         StoreInventory::Unlisted => anyhow::bail!("the store lists nothing"),
@@ -204,7 +204,7 @@ impl StateStore for ClosesAtTheSecondCall {
         owner: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         let bundle = self.disk.create_indexes(scope, owner).await?;
-        if scope.starts_with("owner-record") {
+        if scope.starts_with("made-with/") {
             return Ok(bundle);
         }
         let disk = bundle.cleanup().cloned().ok_or(IndexError::NotSupported)?;

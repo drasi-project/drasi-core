@@ -16,6 +16,7 @@ use super::*;
 use crate::{
     graph::{
         engine::{ComponentConstruction, ComponentSpecification, PortKind},
+        made_with::Beginning,
         ConfigurationValue, Endpoint, GraphSelection, PortId, RelationshipPolicy,
         ResourceOwnership, ResourcePurpose, ResourceSpecification, StreamId,
     },
@@ -459,6 +460,9 @@ impl Kit {
                 }
             }
             topology.components.push(node);
+            topology
+                .beginnings
+                .insert(id(name), beginning(entry.setting));
         }
         if let Some(setting) = definition.corp {
             let corp = (ResourcePurpose::Identity, format!("corp-{setting}"));
@@ -470,6 +474,14 @@ impl Kit {
             all.insert(resource("corp"), needs.into());
         }
         topology
+    }
+}
+
+/// The beginning of the data of a component with this setting.
+fn beginning(setting: u32) -> Beginning {
+    Beginning {
+        group: None,
+        id: Some(setting.to_string().into()),
     }
 }
 
@@ -596,6 +608,8 @@ impl<'a> Graph<'a> {
             ..State::default()
         };
         let resources: BTreeSet<_> = self.has.resources.iter().map(|it| &it.id).collect();
+        let mut beginnings = self.has.beginnings.keys();
+        assert!(beginnings.all(|it| self.has.has_component(it)));
         let names = |it: &ComponentId| {
             let mut names = COMPONENTS.iter().map(|(name, _)| *name);
             names.find(|name| id(name) == *it)
@@ -622,6 +636,10 @@ impl<'a> Graph<'a> {
                 unreachable!("the setting is there");
             };
             let setting = setting.as_u64().expect("a number");
+            let setting = u32::try_from(setting).expect("a small one");
+            // The beginning goes where the component goes.
+            let its = self.has.beginnings.get(id);
+            assert_eq!(its, Some(&beginning(setting)), "{}", node.name);
             let waits = self.has.awaiting.get(id).into_iter().flatten();
             let waits = waits.filter_map(|part| match part {
                 AwaitedPart::Component(name) => {
@@ -631,7 +649,7 @@ impl<'a> Graph<'a> {
                 AwaitedPart::Port { .. } => None,
             });
             let entry = Entry {
-                setting: u32::try_from(setting).expect("a small one"),
+                setting,
                 reads: waits.collect(),
                 uses_corp: !specification.dependencies.is_empty(),
             };
@@ -819,13 +837,16 @@ fn t3_a_component_that_waits_for_a_name_keeps_its_own() {
         node.name = ComponentName::try_new(name).expect("a name");
         node
     };
-    let with = |nodes: &[(&str, &str)]| DesiredTopology {
+    let with = |nodes: &[(&str, &str)], life| DesiredTopology {
         components: nodes.iter().map(|(of, name)| named(of, name)).collect(),
+        beginnings: { nodes.iter() }
+            .map(|(of, _)| (id(of), beginning(life)))
+            .collect(),
         ..kit.empty.clone()
     };
-    let current = with(&[("email", "email"), ("big-orders", "big-orders")]);
-    let desired =
-        with(&[("orders", "orders"), ("rush-orders", "big-orders"), ("big-orders", "email")]);
+    let current = with(&[("email", "email"), ("big-orders", "big-orders")], 1);
+    let desired = [("orders", "orders"), ("rush-orders", "big-orders"), ("big-orders", "email")];
+    let desired = with(&desired, 2);
     let kept = [id("email")].into();
     let mut target = desired.clone();
     target.keeps(&current, &kept);
@@ -839,6 +860,10 @@ fn t3_a_component_that_waits_for_a_name_keeps_its_own() {
     names.sort_unstable();
     assert_eq!(names, ["big-orders", "email", "orders"]);
     assert!(target.has_component(&id("big-orders")));
+    // Its data is of the life that it has, whatever the change says of it.
+    let lives = [("big-orders", 1), ("email", 1), ("orders", 2)];
+    let lives = lives.map(|(of, life)| (id(of), beginning(life)));
+    assert_eq!(target.beginnings, lives.into());
 }
 
 /// `email` comes only to be erased, with `corp`, which reads the old `vault`. `audit` uses another

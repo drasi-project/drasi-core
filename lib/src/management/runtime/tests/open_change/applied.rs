@@ -8,7 +8,7 @@ use drasi_scripted_components::{Gate, Keep};
 
 use super::host::{Host, AWAY};
 use super::*;
-use crate::graph::StateMutation;
+use crate::test_fixtures::marked_store::MarkedStore;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -501,18 +501,17 @@ async fn u5_a_new_process_puts_a_half_applied_change_back() {
 /// Rule 56: the component whose data the change loses begins again in the next program, also
 /// when its data is on a disk. One that keeps its data goes on.
 #[tokio::test]
-#[ignore = "a new process does not empty the store of a component whose pending update loses its data"]
 async fn u5_a_new_process_empties_the_store_of_a_component_that_begins_again() {
     const DISK: &str = "stateStores: { disk: { kind: drasi.state-store/application } }\n";
     for (setting, is_there) in [("setting: 1, keptSetting: 2", true), ("setting: 2", false)] {
-        let folder = tempfile::tempdir().unwrap();
+        let (folder, scripts) = (tempfile::tempdir().unwrap(), Scripts::new());
         let on_disk = SHOP
             .replace("inputs: [orders],", "inputs: [orders], stateStore: disk,")
             .replace("setting: 1", "setting: 1, needs: [indexStore]");
         let text = format!("{on_disk}{DISK}");
         let open = async |store: Kept| {
-            let disk = crate::test_fixtures::rocks_provider(folder.path());
-            let scripts = Scripts::new();
+            let disk = MarkedStore::new(crate::test_fixtures::rocks_provider(folder.path()));
+            let scripts = scripts.clone();
             let core = scripted::builder(&scripts)
                 .with_configuration_store(Arc::new(store.clone()))
                 .with_state_store("disk", disk.clone())
@@ -525,21 +524,11 @@ async fn u5_a_new_process_empties_the_store_of_a_component_that_begins_again() {
             };
             in_time("the start", shop.core.start()).await.unwrap();
             shop.settle().await;
-            let big_orders = scripted::handle(&shop.core, "big-orders").id().clone();
-            let graph = crate::graph::instance::components::INSTANCE_GRAPH_ID;
-            let state = crate::graph::ComponentState::open_scope(
-                disk.as_ref(),
-                "component-state",
-                graph,
-                &big_orders,
-            );
-            (shop, state.await.unwrap())
+            (shop, disk)
         };
-        let (shop, state) = open(Kept::new()).await;
-        let cursor = StateMutation::put("cursor", b"7".to_vec());
-        state.commit(vec![cursor]).await.unwrap();
-        state.shutdown().await.unwrap();
-        drop(state);
+        let (shop, disk) = open(Kept::new()).await;
+        let big_orders = scripted::handle(&shop.core, "big-orders").id().clone();
+        disk.marks(&big_orders, "cursor").await.unwrap();
         let gate = shop.script("big-orders").hold(Hook::Stop);
         let change = text.replace("setting: 1", setting);
         shop.send(&change, all_or_nothing(HOUR)).await.unwrap();
@@ -552,11 +541,10 @@ async fn u5_a_new_process_empties_the_store_of_a_component_that_begins_again() {
         in_time("the shutdown", ends).await.result.unwrap();
         drop(shop);
 
-        let (next, state) = open(Kept::with(kept)).await;
+        let (next, disk) = open(Kept::with(kept)).await;
         assert_eq!(next.put_back_for(), Some(PutBackReason::NewInstance));
-        let cursor = state.get("cursor").await.unwrap();
-        assert_eq!(cursor.is_some(), is_there, "{setting}");
-        state.shutdown().await.unwrap();
+        let found = disk.found(&big_orders);
+        assert_eq!(found, [is_there.then(|| "cursor".to_owned())], "{setting}");
         next.shut_down().await;
     }
 }

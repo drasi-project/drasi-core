@@ -193,7 +193,7 @@
 //! [`error::PartialStartError`] or [`error::OperationFailures`]. Graph control
 //! and construction ([`graph::GraphControl`], [`graph::Graph`]) return
 //! [`graph::GraphError`]. Component traits, the graph services components are
-//! written with (such as `ComponentState`) and the in-process application components return
+//! written with and the in-process application components return
 //! `anyhow::Result`, like the plugin and provider traits, so a component's
 //! own cause passes through unchanged. At the public boundary,
 //! [`DrasiError::Internal`] (`#[from] anyhow::Error`) carries such a cause.

@@ -106,6 +106,7 @@ impl Management {
             application_stores: options.application_stores,
             isolation: options.isolation,
             host_owners: options.host_owners,
+            left: BTreeSet::new(),
             losing_their_store: BTreeSet::new(),
             has_values_to_store: false,
             value_updates: BTreeMap::new(),
@@ -115,7 +116,6 @@ impl Management {
                 instance_id: basis.instance_id.clone(),
                 graph: graph.clone(),
                 desired: desired_rx.clone(),
-                management: status_rx.clone(),
                 running: running.clone(),
                 resolver: pruning_resolver,
                 application_stores: pruning_stores,
@@ -124,7 +124,6 @@ impl Management {
             },
         ));
         let driver = Box::new(Driver {
-            owner_records: pruner.owner_records(),
             published: watch::Sender::new(Arc::new(basis.clone())),
             component_types: types,
             basis,
@@ -629,11 +628,6 @@ impl Management {
     /// Starts this start's orphan inventory and pruning in the background.
     pub(crate) fn start_pruning(&self) {
         self.pruner.start();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn pruner(&self) -> &Arc<super::super::pruning::Pruner> {
-        &self.pruner
     }
 
     /// The orphan pruning of the latest start.

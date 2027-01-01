@@ -48,6 +48,7 @@ mod keeping;
 pub(crate) mod memory;
 
 pub(crate) use authoring::{ConfigurationRequest, NewComponentDefinition};
+pub(crate) mod beginnings;
 mod pruning;
 pub use pruning::{
     Orphan, OrphanLocation, OrphanOutcome, PruningPhase, PruningStatus, StoreListing,

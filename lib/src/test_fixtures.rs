@@ -42,6 +42,24 @@ pub(crate) fn rocks_provider(
     std::sync::Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 
+#[allow(dead_code)]
+#[path = "../tests/support/marked_store.rs"]
+pub(crate) mod marked_store;
+
+/// Gives the component `owner` of `instance` data in `store`.
+pub(crate) async fn give_data(
+    store: &dyn drasi_core::graph::StateStore,
+    instance: &str,
+    owner: &crate::graph::ComponentId,
+) {
+    let graph = crate::graph::instance::components::INSTANCE_GRAPH_ID;
+    let its = crate::graph::made_with::Part::new(instance, graph, None).data_of(owner);
+    let data = store.create_indexes(&its.scope, owner).await;
+    let data = data.expect("the data of the component");
+    let closed = data.cleanup().expect("a store on disk").shutdown();
+    closed.await.expect("the store closes");
+}
+
 /// Stable fixture UUID selected independently of the component's name.
 pub(crate) fn component_id(value: u128) -> crate::config::ComponentId {
     crate::config::ComponentId::from_uuid(uuid::Uuid::from_u128(value))

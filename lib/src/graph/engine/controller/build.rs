@@ -22,8 +22,11 @@ use drasi_contracts::{
 
 use super::*;
 use crate::graph::{
-    component_stores::ComponentStore,
-    component_type::{open_store, ToBuild, TypeDescription},
+    component_stores::{
+        made_with::{Configured, Part},
+        ComponentStore,
+    },
+    component_type::{names_its_store, open_store, tell_store, ToBuild, TypeDescription},
     engine::{specification, ComponentSpecification, CreationCheck, ResourceHandle},
     ComponentCreationError, ResourceId, ResourceSpecification,
 };
@@ -56,7 +59,6 @@ impl OperationScope {
 pub(super) struct BuildContext {
     node: NodeSnapshot,
     instance_id: Arc<str>,
-    graph_id: Arc<str>,
     declarations: BTreeMap<ResourceId, ResourceSpecification>,
     resources: BTreeMap<ResourceId, ResourceHandle>,
     creation_check: Result<Option<Arc<dyn CreationCheck>>, Poisoned>,
@@ -65,12 +67,44 @@ pub(super) struct BuildContext {
 
 type Settings = BTreeMap<Arc<str>, serde_json::Value>;
 
+/// The component at `index` with the configuration that the graph has for it now, for its
+/// store. None for a component that the graph does not build.
+pub(super) fn configured(graph: &Graph, index: usize) -> Option<Configured> {
+    let node = &graph.nodes[index];
+    let id = node.descriptor.id();
+    let snapshot = &graph.snapshot;
+    let entry = snapshot.specifications.get(id)?;
+    let edges = snapshot.edges.iter().map(|edge| &edge.definition);
+    let inputs =
+        edges.filter(|edge| edge.to.component == *id && !snapshot.is_bootstrap_relationship(edge));
+    let provider = match &entry.descriptor.flow().starts_from {
+        drasi_contracts::StartsFrom::Provider(Some(provider)) => {
+            let mut nodes = graph.nodes.iter();
+            nodes.find(|node| node.descriptor.id() == provider)
+        }
+        _ => None,
+    };
+    let mut unbound = snapshot.unbound_relationships.iter();
+    let beginning = snapshot.beginnings.get(id).cloned().unwrap_or_default();
+    let group = beginning.group.as_deref();
+    Some(Configured {
+        part: Part::new(&graph.execution_scope, &snapshot.id, group),
+        name: node.name.clone(),
+        component_type: graph.component_types.get(&entry.implementation).cloned(),
+        entry: entry.clone(),
+        beginning: beginning.id,
+        inputs: inputs.cloned().collect(),
+        provider: provider.map(|node| node.name.clone()),
+        waits: snapshot.awaiting.contains_key(id)
+            || unbound.any(|edge| edge.definition.to.component == *id),
+    })
+}
+
 impl BuildContext {
     pub(super) fn new(graph: &Graph, index: usize) -> Self {
         Self {
             node: graph.nodes[index].clone(),
             instance_id: graph.execution_scope.clone(),
-            graph_id: graph.snapshot.id.clone(),
             declarations: graph.snapshot.resources.clone(),
             resources: graph.resource_handles.clone(),
             creation_check: graph
@@ -148,7 +182,8 @@ impl BuildContext {
         Ok(settings)
     }
 
-    /// Builds an object, and with `opens` opens the store of the component for it first.
+    /// Builds an object, and with `opens` opens the store of the component for it first. Says
+    /// beside the object whether the data has stayed ([`open_store`]).
     ///
     /// # Errors
     ///
@@ -160,12 +195,16 @@ impl BuildContext {
         specification: &Arc<ComponentSpecification>,
         settings: Settings,
         graph_side: Option<Arc<dyn GraphSide>>,
-        opens: Option<&ComponentStore>,
+        opens: Option<(&ComponentStore, &Configured)>,
         (deadline, limit): (tokio::time::Instant, std::time::Duration),
-    ) -> GraphResult<ComponentObject> {
+    ) -> GraphResult<(ComponentObject, bool)> {
+        let mut waits_for_the_store = false;
         let built = async {
-            if let Some(store) = opens {
-                open_store(store, &self.graph_id, specification, &self.resources).await?;
+            let mut stays = true;
+            if let Some((store, configured)) = opens {
+                waits_for_the_store = true;
+                stays = open_store(store, configured, &self.resources).await?;
+                waits_for_the_store = false;
             }
             let built = component_type.build(ToBuild {
                 instance_id: self.instance_id.clone(),
@@ -176,21 +215,29 @@ impl BuildContext {
             });
             let built = built.await;
             // Without an object no `dispose` closes it.
-            if let (Err(_), Some(store)) = (&built, opens) {
+            if let (Err(_), Some((store, _))) = (&built, opens) {
                 if let Err(error) = store.close(false).await {
                     let id = self.node.descriptor.id();
                     log::error!("The store of {id} did not close: {error}");
                 }
             }
-            built
+            built.map(|object| (object, stays))
         };
-        tokio::time::timeout_at(deadline, built)
-            .await
-            .map_err(|error| GraphError::Creation {
-                component: self.node.descriptor.id().clone(),
-                disposition: FailureDisposition::Retryable,
-                source: anyhow::Error::new(error)
-                    .context(format!("component construction exceeded {limit:?}")),
+        let built = tokio::time::timeout_at(deadline, built).await;
+        built
+            .map_err(|error| {
+                let late = match waits_for_the_store {
+                    true => format!(
+                        "{} did not open within {limit:?}",
+                        names_its_store(specification)
+                    ),
+                    false => format!("component construction exceeded {limit:?}"),
+                };
+                GraphError::Creation {
+                    component: self.node.descriptor.id().clone(),
+                    disposition: FailureDisposition::Retryable,
+                    source: anyhow::Error::new(error).context(late),
+                }
             })?
             .map_err(|error| self.failed(error))
     }
@@ -214,6 +261,41 @@ fn as_one_word(kind: Option<&str>) -> String {
     } else {
         "component".to_owned()
     }
+}
+
+impl BuildContext {
+    /// The data of a component that starts is of what the graph has for it now. A part that it
+    /// reads can have come since the store was opened. Its object goes on with its data when
+    /// it `has_run` in this process: the graph has decided that. It begins again with no data
+    /// when a sender of it is another component (B6).
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the store.
+    pub(super) async fn starts_with(
+        &self,
+        store: &ComponentStore,
+        configured: &Configured,
+        has_run: bool,
+    ) -> GraphResult<()> {
+        let starts = async {
+            if !tell_store(store, configured, has_run).await? {
+                open_store(store, configured, &self.resources).await?;
+            }
+            Ok(())
+        };
+        let starts: Result<(), ComponentCreationError> = starts.await;
+        starts.map_err(|error| of_its_store(&self.node, error))
+    }
+}
+
+/// The error of the store of a component that has an object.
+pub(super) fn of_its_store(node: &NodeSnapshot, error: ComponentCreationError) -> GraphError {
+    let cause = match error.disposition {
+        FailureDisposition::Retryable => crate::graph::LifecycleError::retryable(error.source),
+        FailureDisposition::Terminal => crate::graph::LifecycleError::terminal(error.source),
+    };
+    component_error(node, "open the store", cause.into())
 }
 
 impl Operations {

@@ -504,6 +504,7 @@ impl GraphBuilder {
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
             awaiting: BTreeMap::new(),
+            beginnings: BTreeMap::new(),
             log: None,
         };
         let observed = controller::initial_observations(&snapshot, self.retry_limit);

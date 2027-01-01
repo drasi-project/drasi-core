@@ -13,7 +13,7 @@ use std::{
 use async_trait::async_trait;
 use drasi_contracts::contract::{Change, ComponentObject, Loss, Node, Ports};
 use drasi_core::{
-    graph::{BundleCleanup, IndexBundle, StateStore, StorageOwner},
+    graph::{BundleCleanup, IndexBundle, StateStore, StorageOwner, StoreInventory},
     interface::{IndexError, StorageDurability},
 };
 use drasi_scripted_components::{Call, Hook, Script, ScriptedModel, Scripts, With};
@@ -442,6 +442,10 @@ impl StateStore for Counted {
         owner: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         let bundle = self.disk.create_indexes(scope, owner).await?;
+        // The records of an instance are not the data of a component.
+        if scope.starts_with("made-with/") {
+            return Ok(bundle);
+        }
         self.openings.fetch_add(1, Ordering::SeqCst);
         self.open.fetch_add(1, Ordering::SeqCst);
         let disk = bundle.cleanup().cloned().ok_or(IndexError::NotSupported)?;
@@ -454,7 +458,10 @@ impl StateStore for Counted {
     }
 
     async fn erase_owner(&self, owner: &StorageOwner) -> Result<(), IndexError> {
-        self.erased.fetch_add(1, Ordering::SeqCst);
+        if let StoreInventory::Listed { owners, .. } = self.disk.inventory().await? {
+            let has_data = owners.contains(owner);
+            self.erased.fetch_add(has_data.into(), Ordering::SeqCst);
+        }
         self.disk.erase_owner(owner).await
     }
 }

@@ -4,6 +4,7 @@
 use super::*;
 use crate::application::supplied::ADD_AGAIN;
 use crate::definition::{CompileContext, DefinitionError};
+use crate::graph::component_type::{store_of, PlannedChange, TypeDescription};
 use crate::management::{
     AcceptedComponentUpdate, ComponentUpdateDefinition, PlannedLoss, UpdatePlan,
 };
@@ -93,8 +94,10 @@ fn gets_its_object(control: &GraphControl, id: &ComponentId) -> bool {
 pub(super) struct Planned {
     /// The updates that the graph of this instance carries out.
     pub(super) updates: Vec<AcceptedComponentUpdate>,
-    /// What each isolated component loses. The child instance that runs it plans its update.
-    pub(super) isolated: Vec<(ComponentId, Loss)>,
+    /// What each component loses for which the graph of this instance has no update: an
+    /// isolated one, whose child instance plans it, and one without an object, whose store
+    /// says it when the component is built.
+    pub(super) told: Vec<(ComponentId, Loss)>,
 }
 
 /// The components that the words of a request name.
@@ -253,11 +256,10 @@ impl Driver {
             return Ok(executions);
         }
         let types = self.effective_types().await?;
+        // A component whose plugin is not installed has no object to update. It waits, and what
+        // does not need it is built (rule 19).
+        executions.retain(|_, it| types.get(&it.proposed.implementation).is_some());
         for execution in executions.values_mut() {
-            anyhow::ensure!(
-                types.get(&execution.proposed.implementation).is_some(),
-                "the component type of an accepted update is not registered"
-            );
             execution.require_confirmation = true;
         }
         Ok(executions)
@@ -835,7 +837,7 @@ impl Basis {
         let updates = planned.updates.iter();
         let updates = updates.map(|update| (update.component_id.clone(), update.plan.loses));
         let mut losses: BTreeMap<ComponentId, Loss> = updates
-            .chain(planned.isolated.iter().cloned())
+            .chain(planned.told.iter().cloned())
             .filter(|(_, loss)| *loss != Loss::None)
             .collect();
         let (now, after) = (&self.current.desired.topology, &desired.topology);
@@ -946,8 +948,9 @@ impl Basis {
             let its = unmet.get(id);
             its.is_some_and(|its| stores.any(|store| its.contains(&store)))
         };
+        let has_the_same_inputs = |id: &ComponentId| crate::graph::same_inputs(before, after, id);
         let mut updates = Vec::new();
-        let mut isolated = Vec::new();
+        let mut told = Vec::new();
         for proposed in &desired.topology.components {
             let id = proposed.descriptor.id();
             // A child instance plans and carries out the updates of what it runs. The type
@@ -955,7 +958,7 @@ impl Basis {
             // accepted (4.6).
             if crate::management::isolation::group_of(desired, id).is_some() {
                 let loss = self.isolated_loss(id, desired, named.loss_of(id))?;
-                isolated.push((id.clone(), loss));
+                told.push((id.clone(), loss));
                 continue;
             }
             let Some(current) = self
@@ -1034,6 +1037,14 @@ impl Basis {
             // An unfinished update can have data to lose without an object, and so can a
             // component that is to begin again.
             if is_not_built && unfinished.is_none() && by_word.is_none() {
+                let is_kept =
+                    has_the_same_inputs(id) && !moved.contains(id) && !loses_its_store(id);
+                let answer = |change: &PlannedChange<'_>, component_type: &dyn TypeDescription| {
+                    let plans = || crate::graph::plan_by_loss(component_type, change);
+                    control.assess_component_update(id, plans).ok()
+                };
+                let loss = self.loss_on_disk((current, proposed), is_kept, answer);
+                told.extend(loss.map(|loss| (id.clone(), loss)));
                 continue;
             }
             // The one object that it has goes on, whatever changes around it (rule 47). When its
@@ -1081,12 +1092,7 @@ impl Basis {
             else {
                 anyhow::bail!("external objects require explicit removal and addition, not managed replacement");
             };
-            let component_type = self
-                .component_types
-                .get(&current.implementation)
-                .ok_or_else(|| {
-                    anyhow::anyhow!("the component type of an update is not registered")
-                })?;
+            let component_type = self.component_types.get(&current.implementation);
             let before_it = unfinished.map(|pending| {
                 let ComponentUpdateDefinition::Component(before) = &pending.current;
                 before
@@ -1097,16 +1103,20 @@ impl Basis {
                 "changing a component implementation requires explicit removal and addition"
             );
             let begins_again = moved.contains(id) || loses_its_store(id);
-            let inputs_changed = begins_again || !crate::graph::same_inputs(before, after, id);
+            let inputs_changed = begins_again || !has_the_same_inputs(id);
             let loss_from = |old: &ComponentSpecification| {
                 // A word of the request can come without a change.
                 if old == proposed && !inputs_changed {
                     return Ok(Loss::None);
                 }
+                // Without its plugin nobody says that it keeps its data (G6).
+                let Some(component_type) = component_type else {
+                    return Ok(Loss::Data);
+                };
                 control.assess_component_update(id, || {
                     crate::graph::plan_by_loss(
                         component_type.as_ref(),
-                        &crate::graph::component_type::PlannedChange {
+                        &PlannedChange {
                             instance_id: &self.instance_id,
                             name: name.as_str(),
                             old,
@@ -1174,7 +1184,44 @@ impl Basis {
             });
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));
-        Ok(Planned { updates, isolated })
+        Ok(Planned { updates, told })
+    }
+
+    /// What a change loses of the data that a component without an object can have in a store
+    /// that outlives the process. When nobody answers for the type it is lost (G6). None
+    /// without such a store.
+    fn loss_on_disk(
+        &self,
+        (before, after): (&DesiredComponent, &DesiredComponent),
+        has_the_same_inputs: bool,
+        answer: impl FnOnce(&PlannedChange<'_>, &dyn TypeDescription) -> Option<Loss>,
+    ) -> Option<Loss> {
+        let (ComponentConstruction::Factory(old), ComponentConstruction::Factory(new)) =
+            (&before.construction, &after.construction)
+        else {
+            return None;
+        };
+        let stores = &self.current.desired.topology.resource_configurations;
+        let is_on_disk = matches!(
+            stores.get(store_of(old)?),
+            Some(crate::graph::ResourceEntry::StateStore {
+                temporary: false,
+                ..
+            })
+        );
+        let change = PlannedChange {
+            instance_id: &self.instance_id,
+            name: after.name.as_str(),
+            old,
+            new,
+            inputs_changed: !has_the_same_inputs,
+        };
+        let component_type = self.component_types.get(&new.implementation);
+        let component_type = component_type.filter(|_| old.implementation == new.implementation);
+        let loss = component_type.and_then(|it| answer(&change, it.as_ref()));
+        // It has no object to lose.
+        let is_lost = loss.is_none_or(|loss| loss == Loss::Data);
+        (is_on_disk && is_lost).then_some(Loss::Data)
     }
 
     /// What the isolated component `id` loses, as its type and the word of the request say.
@@ -1213,7 +1260,7 @@ impl Basis {
             .component_types
             .get(&current.implementation)
             .ok_or_else(|| anyhow::anyhow!("the component type of an update is not registered"))?;
-        let change = crate::graph::component_type::PlannedChange {
+        let change = PlannedChange {
             instance_id: &self.instance_id,
             name: after.name.as_str(),
             old: current,

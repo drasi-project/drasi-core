@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! What the graph knows of a component: its lifecycle states and reports, and the
-//! key-value state that DrasiLib keeps in a store.
+//! What the graph knows of a component: its lifecycle states and reports.
 
 pub(in crate::graph) mod lifecycle;
-pub(in crate::graph) mod state;

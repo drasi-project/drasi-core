@@ -250,6 +250,7 @@ pub(super) fn commit_desired(
         .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
         .map(|(id, parts)| (id.clone(), parts.clone()))
         .collect();
+    graph.snapshot.beginnings = plan.desired.beginnings.clone();
     graph.snapshot.component_plugins = plan
         .desired
         .component_plugins

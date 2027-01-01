@@ -20,7 +20,6 @@ use drasi_contracts::{
     },
     ConfigurationConstraint, BOOTSTRAP_INPUT_PORT, BOOTSTRAP_OUTPUT_PORT,
 };
-use drasi_core::graph::StorageOwner;
 use serde_json::{Map, Value};
 
 use crate::{
@@ -28,7 +27,7 @@ use crate::{
     definition::{for_check, DefinitionError, DefinitionIssue, MEMORY_STORE},
 };
 
-use super::component_stores::ComponentStore;
+use super::component_stores::{made_with::Configured, ComponentStore};
 use super::engine::configuration_settings;
 use super::{
     ComponentCreationError, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
@@ -81,21 +80,35 @@ pub(crate) struct ToBuild {
     pub(crate) graph_side: Option<Arc<dyn graph_side::GraphSide>>,
 }
 
+/// The store that `stateStore` names.
+pub(crate) fn store_of(specification: &ComponentSpecification) -> Option<&ResourceId> {
+    in_slot(specification, STORE)
+}
+
+/// What a cause says of the store of a component with this entry.
+pub(crate) fn names_its_store(specification: &ComponentSpecification) -> String {
+    match store_of(specification) {
+        Some(id) => format!("the store `{}` of the component", declared_name(id)),
+        None => "the store of the component".to_owned(),
+    }
+}
+
 /// Opens the store of a component for its object: the one that `stateStore` names, or
 /// one in memory. A build opens nothing, because an object can be built beside the one
-/// that has the store open (rule 40).
+/// that has the store open (rule 40). Every object gets its store here, and with it only data
+/// that the component has made with this configuration. Says false when the data that was
+/// there was emptied for that ([`ComponentStore::open`]).
 ///
 /// # Errors
 ///
 /// Returns an error for a resource that is absent or no store, and the error of the store.
 pub(crate) async fn open_store(
     component_store: &ComponentStore,
-    graph_id: &str,
-    specification: &ComponentSpecification,
+    configured: &Configured,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
-) -> Result<(), ComponentCreationError> {
+) -> Result<bool, ComponentCreationError> {
     let mut store = None;
-    if let Some(id) = in_slot(specification, STORE) {
+    if let Some(id) = store_of(&configured.entry) {
         let given = resources.get(id).ok_or_else(|| {
             let absent = GraphError::topology(format!("resource {id} is not realized"));
             ComponentCreationError::terminal(absent)
@@ -105,14 +118,31 @@ pub(crate) async fn open_store(
         })?;
         store = Some(given.0.clone());
     }
-    let owner = StorageOwner {
-        scope: graph_id.to_owned(),
-        owner: specification.descriptor.id().clone(),
-    };
-    let opened = component_store.open(store, owner).await;
+    let opened = component_store.open(store, configured).await;
     opened.map_err(|error| {
+        let its = names_its_store(&configured.entry);
         ComponentCreationError::retryable(
-            anyhow::Error::from(error).context("the store of the component did not open"),
+            anyhow::Error::from(error).context(format!("{its} did not open")),
+        )
+    })
+}
+
+/// The store of a component has this configuration before the object of the component gets
+/// its new settings, or starts ([`ComponentStore::follows`]).
+///
+/// # Errors
+///
+/// Returns the error of the store.
+pub(crate) async fn tell_store(
+    component_store: &ComponentStore,
+    configured: &Configured,
+    is_decided: bool,
+) -> Result<bool, ComponentCreationError> {
+    let told = component_store.follows(configured, is_decided).await;
+    told.map_err(|error| {
+        let its = names_its_store(&configured.entry);
+        ComponentCreationError::retryable(
+            anyhow::Error::from(error).context(format!("{its} takes no record")),
         )
     })
 }

@@ -128,6 +128,11 @@ pub struct DesiredTopology {
     /// it is never stored here.
     #[serde(skip)]
     pub awaiting: BTreeMap<ComponentId, BTreeSet<AwaitedPart>>,
+    /// The beginning of the data of each component, when its record has one. A store on disk
+    /// has it beside the data, and data with another beginning is not read (G6, P10).
+    /// Configuration management derives it from its record; it is never stored here.
+    #[serde(skip)]
+    pub(crate) beginnings: BTreeMap<ComponentId, crate::graph::made_with::Beginning>,
     /// The log of a logged graph; none for a memory graph (M1). Configuration management
     /// derives it from the `graph` of its definition; it is never stored here.
     #[serde(skip)]
@@ -487,6 +492,7 @@ impl DesiredTopology {
             self.component_resources.remove(id);
             self.component_plugins.remove(id);
             self.awaiting.remove(id);
+            self.beginnings.remove(id);
         }
         self.starts_without(ids);
         let mut waits_for = |reader: &ComponentId, name: &ComponentName| {
@@ -623,6 +629,10 @@ impl DesiredTopology {
             if let Some(plugin) = from.component_plugins.get(id) {
                 self.component_plugins.insert(id.clone(), plugin.clone());
             }
+            // The data is of the life that the object has.
+            if let Some(beginning) = from.beginnings.get(id) {
+                self.beginnings.insert(id.clone(), beginning.clone());
+            }
         }
         from.include_resource_dependencies(&mut used);
         for resource in from.resources.iter().filter(|it| used.contains(&it.id)) {
@@ -649,6 +659,7 @@ impl DesiredTopology {
         self.component_resources.retain(|id, _| !ids.contains(id));
         self.component_plugins.retain(|id, _| !ids.contains(id));
         self.awaiting.retain(|id, _| !ids.contains(id));
+        self.beginnings.retain(|id, _| !ids.contains(id));
         self.keeps(from, ids);
         let waits = from.awaiting.iter().filter(|(id, _)| ids.contains(*id));
         let waits = waits.map(|(id, parts)| (id.clone(), parts.clone()));
@@ -691,6 +702,7 @@ impl DesiredTopology {
         self.component_resources.remove(id);
         self.component_plugins.remove(id);
         self.awaiting.remove(id);
+        self.beginnings.remove(id);
         let mut still_used = BTreeSet::new();
         for resource in &self.resources {
             let is_used = !used.contains(&resource.id)
@@ -839,6 +851,7 @@ impl DesiredTopology {
         graph.snapshot.component_resources = self.component_resources.clone();
         graph.snapshot.component_plugins = self.component_plugins.clone();
         graph.snapshot.log = self.log.clone();
+        graph.snapshot.beginnings = self.beginnings.clone();
         graph.snapshot.awaiting = self
             .awaiting
             .iter()
@@ -1018,6 +1031,12 @@ impl GraphSnapshot {
                 .iter()
                 .filter(|(id, _)| selected.contains(*id))
                 .map(|(id, parts)| (id.clone(), parts.clone()))
+                .collect(),
+            beginnings: self
+                .beginnings
+                .iter()
+                .filter(|(id, _)| selected.contains(*id))
+                .map(|(id, beginning)| (id.clone(), beginning.clone()))
                 .collect(),
             log: self.log.clone(),
         })

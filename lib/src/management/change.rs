@@ -315,6 +315,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         });
         record.isolation = facts.isolation.clone();
         record.owner = facts.owner.clone();
+        record.beginning = facts.beginning.clone();
         record.input_order = facts.inputs.iter().map(connection_key).collect();
         record.authored_ids = facts.authored_ids.clone();
         record.authored_fields = facts.authored_fields.clone();
@@ -488,6 +489,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         origin: None,
         isolation: None,
         owner: None,
+        beginning: None,
         input_order: Vec::new(),
         references: Vec::new(),
         authored_ids: BTreeSet::new(),
@@ -545,6 +547,7 @@ fn compose(
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
             awaiting: BTreeMap::new(),
+            beginnings: BTreeMap::new(),
             log: None,
         },
         providers: Vec::new(),
@@ -742,6 +745,7 @@ fn compose_component(
         }),
         isolation: record.isolation,
         owner: record.owner,
+        beginning: record.beginning,
         inputs: record.input_order.iter().map(edge).collect(),
         authored_ids: record.authored_ids,
         authored_fields: record.authored_fields,

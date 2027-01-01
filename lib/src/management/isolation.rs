@@ -120,7 +120,9 @@ fn used_resources(desired: &DesiredInstance) -> BTreeSet<ResourceId> {
 /// the stores and providers its components use, and every secret store and
 /// identity provider of the group's scope
 /// (`definition::scope_resources`), and its components are its own:
-/// their records name no group.
+/// their records name no group. The child has their data in a place of its own, so the
+/// beginning of each has the name of the group in it
+/// ([`ComponentRecord::beginning`](super::ComponentRecord::beginning)).
 pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance {
     let members: BTreeSet<&ComponentId> = desired
         .topology
@@ -190,9 +192,11 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         .resource_dependencies
         .retain(|id, _| used.contains(id));
     share.configuration.retain_known(&share.topology);
-    if group.is_some() {
+    if let Some(group) = group {
         for record in share.configuration.components.values_mut() {
             record.isolation = None;
+            let beginning = super::beginnings::in_a_group(group, record.beginning.as_deref());
+            record.beginning = Some(beginning);
         }
         share.configuration.canonicalize();
     }

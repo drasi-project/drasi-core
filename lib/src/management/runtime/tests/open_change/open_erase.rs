@@ -51,7 +51,9 @@ impl Programs {
             .with_state_store("disk", self.disk.clone())
             .with_definition_yaml(LOGGED);
         builder.runs_a_logged_graph = true;
-        in_time("the build", builder.build()).await.unwrap()
+        // In a box: each helper around this one has its own copy on the stack of the test.
+        let built = Box::pin(builder.build());
+        in_time("the build", built).await.unwrap()
     }
 
     /// `orders` sends an order.

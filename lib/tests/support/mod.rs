@@ -10,6 +10,7 @@ pub mod definition;
 pub mod flowing;
 pub mod graph_fixtures;
 pub mod kept_store;
+pub mod marked_store;
 pub mod metrics;
 pub mod query;
 pub mod scripted_instance;

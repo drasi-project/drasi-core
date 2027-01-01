@@ -348,6 +348,11 @@ fn with_the_difference(
         &desired.component_plugins,
     );
     lays_over(&mut current.awaiting, &previous.awaiting, &desired.awaiting);
+    lays_over(
+        &mut current.beginnings,
+        &previous.beginnings,
+        &desired.beginnings,
+    );
     current
 }
 
@@ -418,6 +423,9 @@ fn with_what_leaves(current: &DesiredTopology, mut whole: DesiredTopology) -> De
         let parts = current.awaiting.get(id);
         let parts = parts.map(|parts| (id.clone(), parts.clone()));
         whole.awaiting.extend(parts);
+        let beginning = current.beginnings.get(id);
+        let beginning = beginning.map(|beginning| (id.clone(), beginning.clone()));
+        whole.beginnings.extend(beginning);
     }
     for resource in &current.resources {
         if !has_resource(&whole, &resource.id) {
@@ -456,6 +464,9 @@ pub(super) fn with_the_parts(
         if let Some(resources) = target.component_resources.get(id) {
             let its = &mut with.component_resources;
             its.insert(id.clone(), resources.clone());
+        }
+        if let Some(beginning) = target.beginnings.get(id) {
+            with.beginnings.insert(id.clone(), beginning.clone());
         }
     }
     with

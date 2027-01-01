@@ -787,7 +787,7 @@ impl StateStore for Counted {
         component_id: &drasi_lib::ComponentId,
     ) -> std::result::Result<IndexBundle, IndexError> {
         // DrasiLib keeps a record of the owners in the store too.
-        if !graph_id.starts_with("owner-record.") {
+        if !graph_id.starts_with("made-with/") {
             self.opened.fetch_add(1, Ordering::SeqCst);
         }
         self.store.create_indexes(graph_id, component_id).await

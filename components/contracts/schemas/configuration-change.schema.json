@@ -363,6 +363,13 @@
               ],
               "description": "What its entry names that the graph does not have yet, kept as\nwritten until a request resolves it."
             },
+            "beginning": {
+              "description": "The beginning of its data: an ID that is new with each request that adds the component,\ngives it another state store or names it in `begin_again`. A store on disk has it beside\nthe data, and data with another beginning is not read. It is stored with the change that\nit belongs to, and no definition, no snapshot and no export has it. The child instance\nthat runs an isolation group has the name of the group and a `/` before the ID.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "binding": {
               "description": "The binding of an object the program built, in place of a factory.",
               "type": [

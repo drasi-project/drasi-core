@@ -396,7 +396,8 @@ pub trait ConfigurationSession: Send + Sync {
 
     /// Store an immutable snapshot of the current committed revision atomically
     /// with reading it. Snapshots are privileged configuration, not data backups.
-    /// A snapshot has no open change ([`super::StoredConfiguration::snapshot`]).
+    /// A snapshot has no open change, and no beginning of the data of a component
+    /// ([`super::StoredConfiguration::snapshot`]).
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration>;
     /// Read a named configuration snapshot without changing live desired state.
     async fn load_snapshot(&self, name: &str) -> anyhow::Result<Option<CommittedConfiguration>>;

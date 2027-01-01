@@ -733,15 +733,18 @@ impl StoredConfiguration {
     }
 
     /// The committed configuration as a snapshot keeps it: without the open
-    /// change, which belongs to the present and not to a saved configuration.
+    /// change, which belongs to the present and not to a saved configuration, and without
+    /// the beginnings of the components, which say what data is there now.
     ///
     /// # Errors
     ///
     /// As for [`Self::load`].
     pub fn snapshot(&self) -> anyhow::Result<CommittedConfiguration> {
+        let committed = self.load()?;
         Ok(CommittedConfiguration {
             open: None,
-            ..self.load()?
+            desired: super::beginnings::without(committed.desired),
+            ..committed
         })
     }
 

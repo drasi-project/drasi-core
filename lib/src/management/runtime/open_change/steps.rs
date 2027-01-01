@@ -267,8 +267,6 @@ impl Driver {
             return Ok(());
         };
         let revision = open.revision;
-        let records = &self.owner_records;
-        records.have_the_owners(&current.desired, &current).await;
         self.in_the_graph = Some(InTheGraph {
             revision,
             topology: Arc::new(current.desired.topology.clone()),

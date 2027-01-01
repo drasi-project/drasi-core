@@ -93,6 +93,9 @@ pub struct GraphSnapshot {
     /// What each component's entry names that the graph does not have yet:
     /// the component does not start until a request resolves it.
     pub awaiting: BTreeMap<ComponentId, BTreeSet<super::topology::AwaitedPart>>,
+    /// The beginning of the data of each component that has one
+    /// ([`DesiredTopology::beginnings`](super::DesiredTopology)).
+    pub(crate) beginnings: BTreeMap<ComponentId, crate::graph::made_with::Beginning>,
     /// The log of a logged graph; none for a memory graph.
     pub(crate) log: Option<super::topology::LogOfGraph>,
 }

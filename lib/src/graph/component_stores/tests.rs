@@ -28,12 +28,9 @@ where
             was_cut: AtomicBool::default(),
             opened: tokio::sync::Mutex::default(),
         });
-        let owner = StorageOwner {
-            scope: "graph".into(),
-            owner: ComponentId::generate(),
-        };
         let disk: Arc<dyn StateStore> = crate::test_fixtures::rocks_provider(folder.path());
-        store.open(Some(disk), owner).await.unwrap();
+        let big_orders = made_with::tests::big_orders(serde_json::json!({}));
+        store.open(Some(disk), &big_orders).await.unwrap();
         store.begin().await.unwrap();
         let (goes_on, waits) = mpsc::channel::<()>();
         tokio::task::spawn_blocking(move || waits.recv());

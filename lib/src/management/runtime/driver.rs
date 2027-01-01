@@ -70,9 +70,6 @@ pub(super) struct Driver {
     pub(super) published: watch::Sender<Arc<Basis>>,
     /// The component types of the basis, for who must not hold the graph.
     pub(super) component_types: watch::Sender<ComponentTypeRegistry>,
-    /// Who has data in the stores. An owner is in there before the graph or an isolation
-    /// group gets a configuration that has it.
-    pub(super) owner_records: crate::management::pruning::OwnerRecords,
     pub(super) running: Arc<RwLock<bool>>,
     pub(super) shutdown: Arc<AtomicBool>,
     /// The store of the host until the keeping ends, and then the configuration in memory. Each
@@ -150,6 +147,7 @@ pub(super) fn compiled(
 ) -> (DesiredTopology, TopologyBindings) {
     let mut topology = configuration.topology.clone();
     topology.awaiting = crate::management::awaited_parts(configuration);
+    topology.beginnings = crate::management::beginnings::of(configuration);
     topology.log = crate::management::log_of(configuration.graph.as_ref());
     topology.resolve_required_relationships();
     let bindings = TopologyBindings {
@@ -507,7 +505,7 @@ impl Driver {
         proposal: Proposal,
     ) -> Result<AcceptanceReceipt> {
         let Proposal {
-            desired,
+            mut desired,
             creation,
             directives,
             owner,
@@ -549,6 +547,8 @@ impl Driver {
                 );
             }
         }
+        self.basis
+            .gives_the_beginnings(&mut desired, &directives, retry);
         let change = match &prior_receipt {
             Some(receipt) => receipt.change.clone(),
             None => {
@@ -833,8 +833,6 @@ impl Driver {
             resource_errors: BTreeMap::new(),
         };
         let full = configuration;
-        let current = &self.basis.current;
-        self.owner_records.have_the_owners(full, current).await;
         let result: Result<()> = async {
             // The graph runs the instance's own share; each isolation group
             // runs its share in its child instance (4.6). The children go

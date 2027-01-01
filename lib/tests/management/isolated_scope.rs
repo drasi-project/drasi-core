@@ -25,6 +25,7 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::configuration_change::ConfigurationOperation;
 use drasi_contracts::contract::{prelude::*, ComponentType, Loss};
+use drasi_core::graph::{StateStore as _, StoreInventory};
 use drasi_lib::definition::{
     GraphDefinition, GraphDefinitionExt, ProviderDescriptor, ProviderRegistry, ResourceRole,
 };
@@ -39,7 +40,11 @@ use drasi_lib::{DrasiLib, DrasiLibBuilder};
 use drasi_scripted_components::WAIT;
 use tokio::sync::Mutex;
 
-use crate::support::{definition::host_resources, query, wait_status, REACTION, SOURCE};
+use super::stores::{on_disk, STORE};
+use crate::support::{
+    definition::host_resources, kept_store::KeptStore, marked_store::MarkedStore, query,
+    wait_status, MODEL, REACTION, SOURCE,
+};
 
 /// An identity provider kind the hosts of these tests offer.
 const IDENTITY_PROVIDER: &str = "drasi.identity-provider/scripted";
@@ -131,6 +136,8 @@ fn builder() -> anyhow::Result<DrasiLibBuilder> {
 struct Children {
     children: Arc<Mutex<BTreeMap<String, Arc<DrasiLib>>>>,
     requests: AtomicU64,
+    /// The store `disk` of the parent, which each child has too.
+    disk: Option<Arc<MarkedStore>>,
 }
 
 impl Children {
@@ -138,6 +145,7 @@ impl Children {
         Self {
             children: Arc::new(Mutex::new(BTreeMap::new())),
             requests: AtomicU64::new(0),
+            disk: None,
         }
     }
 
@@ -167,13 +175,18 @@ async fn apply_share(
     children: Arc<Mutex<BTreeMap<String, Arc<DrasiLib>>>>,
     share: IsolatedShare,
     request: u64,
+    disk: Option<Arc<MarkedStore>>,
 ) -> anyhow::Result<()> {
     let mut running = children.lock().await;
     let child = match running.get(&share.group) {
         Some(child) => child.clone(),
         None => {
+            let mut program = builder()?;
+            if let Some(disk) = disk {
+                program = program.with_state_store("disk", disk);
+            }
             let child = Arc::new(
-                builder()?
+                program
                     .with_id(&share.instance_id)
                     .with_external_component_ids()
                     .with_parameters(share.parameters.clone())
@@ -214,7 +227,8 @@ impl IsolationHost for Children {
     /// own: its work is not polled inside the parent's driver.
     async fn apply(&self, share: IsolatedShare) -> anyhow::Result<()> {
         let request = self.requests.fetch_add(1, Ordering::Relaxed);
-        tokio::spawn(apply_share(self.children.clone(), share, request)).await?
+        let disk = self.disk.clone();
+        tokio::spawn(apply_share(self.children.clone(), share, request, disk)).await?
     }
 
     async fn retain(&self, groups: &BTreeSet<String>) -> anyhow::Result<()> {
@@ -504,4 +518,81 @@ async fn a_word_for_an_isolated_member_reaches_its_child() -> anyhow::Result<()>
     }
     lib.shutdown().await.result?;
     children.shutdown().await
+}
+
+/// The instance `shop` with its own model `all-orders`, and the model `big-orders`. Both have
+/// data on `disk`. `big-orders` and its source have `group`.
+fn two_processes(group: &str) -> String {
+    let model = |sender: &str| {
+        format!("kind: {MODEL}, inputs: [{sender}], bootstrap: none, stateStore: disk, config: {{needs: [indexStore]}}")
+    };
+    let (all, big) = (model("orders"), model("returns"));
+    format!(
+        "version: 1\nisolation:\n  edge: {{}}\nsources:\n  orders: {{kind: {SOURCE}}}\n  returns: {{kind: {SOURCE}{group}}}\ncontinuousModels:\n  all-orders: {{{all}}}\n  big-orders: {{{big}{group}}}\n{STORE}\n"
+    )
+}
+
+/// P10: a child instance is another process, and RocksDB gives a partition to one. Both
+/// processes have data in the store at the same time, and each finds its own again in the
+/// next one. The clean-up of the parent leaves what the child has. A component that leaves its
+/// group is another one (4.6), and nothing of the first stays behind.
+#[tokio::test]
+async fn p10_a_child_instance_has_its_data_beside_that_of_its_parent() -> anyhow::Result<()> {
+    let (folder, temporary) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let store = KeptStore::default();
+    let mut text = Some(two_processes(", isolation: edge"));
+    for mark in [None, Some("of the first process")] {
+        let disk = MarkedStore::new(on_disk(folder.path(), false)?);
+        let of_the_child = disk.in_process(1);
+        let children = Arc::new(Children {
+            disk: Some(of_the_child.clone()),
+            ..Children::new()
+        });
+        let program = builder()?
+            .with_id("shop")
+            .with_state_store("disk", disk.clone())
+            .with_configuration_store(Arc::new(store.clone()))
+            .with_temporary_directory(temporary.path())
+            .with_isolation_host(children.clone());
+        let program = match text.take() {
+            Some(text) => program.with_definition_yaml(text),
+            None => program,
+        };
+        let lib = program.build().await?;
+        lib.start().await?;
+        let child = children.child("edge").await?;
+        wait_status(&lib, "all-orders", LifecycleState::Running).await;
+        wait_status(&child, "big-orders", LifecycleState::Running).await;
+        let all_orders = lib.component("all-orders").await?.id;
+        let big_orders = child.component("big-orders").await?.id;
+        tokio::time::timeout(WAIT, async {
+            while !lib.status().await?.orphan_cleanup.is_done() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            anyhow::Ok(())
+        })
+        .await??;
+        assert_eq!(lib.status().await?.orphan_cleanup.orphans, []);
+        for (disk, id) in [(&disk, &all_orders), (&of_the_child, &big_orders)] {
+            assert_eq!(disk.found(id), [mark.map(str::to_owned)]);
+            disk.marks(id, "of the first process").await?;
+        }
+
+        if mark.is_some() {
+            lib.apply(GraphDefinition::from_yaml(&two_processes(""))?)
+                .await?;
+            settled(&lib).await?;
+            wait_status(&lib, "big-orders", LifecycleState::Running).await;
+            let moved = lib.component("big-orders").await?.id;
+            assert_eq!(disk.found(&moved), [None]);
+            assert_eq!(disk.found(&all_orders), [mark.map(str::to_owned)]);
+            let StoreInventory::Listed { owners, .. } = disk.inventory().await? else {
+                anyhow::bail!("RocksDB lists its owners");
+            };
+            assert!(owners.iter().all(|it| it.owner != big_orders), "{owners:?}");
+        }
+        lib.shutdown().await.result?;
+        children.shutdown().await?;
+    }
+    Ok(())
 }

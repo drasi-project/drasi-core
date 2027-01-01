@@ -14,9 +14,15 @@
 //! For a time, until slice 5c: the state of a component on disk, in one transaction with
 //! its indexes.
 //!
+//! A store that outlives the process says of the data of a component with which settings and
+//! inputs it was made, and what is not of the configuration of now is emptied before it opens
+//! ([`made_with`]).
+//!
 //! No component of a logged graph has a store of its own (M1, L1): its state, its indexes
 //! and its archive are in the log of the graph, which the runner has
 //! (`engine/controller/data_flow/logged.rs`).
+
+pub(crate) mod made_with;
 
 use std::{
     sync::{
@@ -45,6 +51,8 @@ use drasi_core::{
 };
 use drasi_graph_runner::{ComponentPlan, IndexStore, Start, WithoutAPlan};
 use ordered_float::OrderedFloat;
+
+use made_with::{Configured, Record};
 
 /// The resource that is a state store, for the slot of a component that names it.
 pub struct QueryStateStoreResource(pub Arc<dyn StateStore>);
@@ -183,11 +191,14 @@ struct Opened {
     owner: StorageOwner,
     /// None when it is closed and its data is not erased yet.
     bundle: Option<IndexBundle>,
+    /// Of the data. None in a store that does not outlive the process.
+    record: Option<Record>,
 }
 
 impl ComponentStore {
-    /// Opens the indexes for a new object: in `store`, or in memory without one. What
-    /// was open is closed first.
+    /// Opens the indexes for an object of the component with this configuration: in `store`, or
+    /// in memory without one. What was open is closed first, and data on disk that is not of
+    /// this configuration is emptied. Says false when it was.
     ///
     /// # Errors
     ///
@@ -195,17 +206,33 @@ impl ComponentStore {
     pub(crate) async fn open(
         &self,
         store: Option<Arc<dyn StateStore>>,
-        owner: StorageOwner,
-    ) -> Result<(), IndexError> {
+        configured: &Configured,
+    ) -> Result<bool, IndexError> {
         if !self.is_used {
-            return Ok(());
+            return Ok(true);
         }
         self.close(false).await?;
         let Some(store) = store else {
             self.put(Some(in_memory_index_set(self.has_archive)));
-            return Ok(());
+            return Ok(true);
         };
-        let bundle = store.create_indexes(&owner.scope, &owner.owner).await?;
+        let (record, stays) = match store.durability().is_volatile() {
+            true => (None, true),
+            false => {
+                let (record, stays) = Record::open(&store, configured).await?;
+                (Some(record), stays)
+            }
+        };
+        let owner = configured.data();
+        let bundle = match store.create_indexes(&owner.scope, &owner.owner).await {
+            Ok(bundle) => bundle,
+            Err(error) => {
+                if let Some(mut record) = record {
+                    record.is_given_up().await;
+                }
+                return Err(error);
+            }
+        };
         let undoes = bundle.atomic_result_transaction().is_ok();
         let set = bundle.indexes();
         let set = IndexSet {
@@ -219,6 +246,7 @@ impl ComponentStore {
             store,
             owner,
             bundle: Some(bundle),
+            record,
         });
         if !undoes {
             self.close(false).await?;
@@ -227,7 +255,36 @@ impl ComponentStore {
             ));
         }
         self.put(Some(set));
-        Ok(())
+        Ok(stays)
+    }
+
+    /// The component goes on with its data and has this configuration from now on: its object
+    /// gets new settings, or something that it reads is there again. The store knows it
+    /// first, so the data is never of a configuration that the record does not have.
+    ///
+    /// Says false, and changes nothing, when no data is open, or what is open is not of this
+    /// configuration: a component can get its object and its store before all that it reads is
+    /// known, and its object goes on when a sender of it is another component (P5). When the graph
+    /// has decided that its settings keep the data (`is_decided`), only the inputs are compared.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the store.
+    pub(crate) async fn follows(
+        &self,
+        configured: &Configured,
+        is_decided: bool,
+    ) -> Result<bool, IndexError> {
+        // An opening that failed has closed it.
+        if self.is_used && self.now().is_err() {
+            return Ok(false);
+        }
+        let mut opened = self.opened.lock().await;
+        let record = opened.as_mut().and_then(|open| open.record.as_mut());
+        match record {
+            Some(record) => record.follows(configured, is_decided).await,
+            None => Ok(true),
+        }
     }
 
     /// The component has no object any more. The store is free after it (P6), and with
@@ -244,6 +301,9 @@ impl ComponentStore {
             return Ok(());
         };
         self.forgets_the_cut_step(open).await;
+        if let Some(record) = open.record.as_mut().filter(|_| erases) {
+            record.goes().await?;
+        }
         if let Some(cleanup) = open.bundle.as_ref().and_then(IndexBundle::cleanup) {
             cleanup.cancel();
             cleanup.shutdown().await?;
@@ -251,6 +311,12 @@ impl ComponentStore {
         open.bundle = None;
         if erases {
             open.store.erase_owner(&open.owner).await?;
+        }
+        if let Some(record) = &mut open.record {
+            match erases {
+                true => record.ends().await?,
+                false => record.close().await?,
+            }
         }
         *opened = None;
         Ok(())

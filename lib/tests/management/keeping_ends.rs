@@ -456,7 +456,7 @@ async fn u7_a_reader_of_the_configuration_gets_every_change() -> anyhow::Result<
     Ok(())
 }
 
-/// A store on disk that knows whose data it was told to erase.
+/// A store on disk that knows whose data it was told to erase, when it had data of them.
 struct Told {
     disk: Arc<dyn StateStore>,
     erased: Mutex<BTreeSet<String>>,
@@ -481,6 +481,9 @@ impl StateStore for Told {
     }
 
     async fn erase_owner(&self, owner: &StorageOwner) -> Result<(), IndexError> {
+        if owners(&*self.disk)
+            .await
+            .is_ok_and(|it| it.contains(owner.owner.as_str()))
         {
             let mut erased = self.erased.lock().expect("whose data was erased");
             erased.insert(owner.owner.to_string());
@@ -502,7 +505,7 @@ async fn owners(store: &dyn StateStore) -> anyhow::Result<BTreeSet<String>> {
         anyhow::bail!("the store lists nothing");
     };
     let components = owners.into_iter();
-    let components = components.filter(|owner| !owner.scope.starts_with("owner-record"));
+    let components = components.filter(|owner| !owner.scope.starts_with("made-with/"));
     Ok(components.map(|owner| owner.owner.to_string()).collect())
 }
 

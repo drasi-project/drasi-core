@@ -388,6 +388,8 @@ pub(crate) fn compose_definition(
     // it (`graph_topology.qnt`, T2).
     current.awaiting.retain(|id, _| !old_nodes.contains(id));
     current.awaiting.extend(desired.awaiting.clone());
+    current.beginnings.retain(|id, _| !old_nodes.contains(id));
+    current.beginnings.extend(desired.beginnings.clone());
     current.log.clone_from(&desired.log);
     current
         .component_resources
