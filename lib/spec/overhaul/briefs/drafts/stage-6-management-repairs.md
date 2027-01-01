@@ -143,6 +143,8 @@ The example: an instance has the source `orders` and the reaction `email` (compo
     that the apply began (`rt/open_change.rs`, near 107), so the new process puts the change back and erases nothing,
     although `audit` has written. (b) In an isolation group the erase is written (`rt/driver.rs`, near 915) before the
     answer of the child is looked at (near 921).
+15c. When the graph refuses the pass that brings a removed component back for its erase, the error is only in the log,
+    and the erase stays open for the next program (8.2-open). `orphan_cleanup` of the status says it.
 16. D7: a change back to the settings of a component that failed in its start or its work makes no update and
     no new object. "The new object cannot be built" goes from the list, the old failure stays. After a refused
     update it is built anew, as today. `lib/AGENTS.md` says both.

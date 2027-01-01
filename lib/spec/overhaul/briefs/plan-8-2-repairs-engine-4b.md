@@ -95,6 +95,12 @@ The example: `orders` -> `big-orders` -> `email`. Short: `ctl/` is `lib/src/grap
    removal was accepted is told `Erase` at a shutdown, whichever part of its clean-up had failed, also when no pass has begun
    the removal yet. A removal that an open all-or-nothing change holds back is none: that component keeps its data.
 
+9. **A component that failed in an open change and then gets another sender** (found in 8.2-open, ran). `big-orders` is
+   Blocked. An earlier change that gives it another sender waits for a clean-up. An all-or-nothing change comes meanwhile,
+   the first start of `big-orders` fails in it, and it is put back: `big-orders` stays Failed, which is right. Then the
+   earlier change is carried out, and `big-orders` stays Failed with the new sender. Another set of connections is another
+   definition for it (K2), so it gets a new object and begins again without the old failure (`needsNew`, U4).
+
 One difference stays as it is and is listed (`choices.md`, "The put-back and the guard for Failed at rest", pick 3): an
 update that was not built before the change, when the change is switched and put back.
 

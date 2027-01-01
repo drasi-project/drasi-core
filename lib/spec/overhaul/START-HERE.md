@@ -112,6 +112,8 @@ So there are more working copies, worktrees with no branch of their own, and eac
   other, because they change the same files.
 - *Line B*, in the second copy: the random runs, the flow core and its tests, the replay of the unit model.
 - *Line C*, in the third copy: what an operator sees of the data (step 8.6, `briefs/stage-8-step-6-*.md`).
+- *Line D*, in a copy of its own for one step: a grave fault that need not wait for its turn in line A.
+- A copy that only the primary uses, for his checks of a snapshot, so that the engineer goes on meanwhile.
 The primary checks a step of line B or C in its copy, takes a snapshot of its files for the reviewer, and commits the
 snapshot with `commit_step.py`, which touches no working file. `advance_copy.py` then brings the commit into the checkout
 and into the other copies: it keeps what is changed there, merges what both changed, and changes nothing at a conflict. Measured on that evening: two engineers and the model checker kept the 10 processors about half busy, because a
