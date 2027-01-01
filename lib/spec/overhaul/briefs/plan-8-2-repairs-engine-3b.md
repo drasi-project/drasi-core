@@ -3,8 +3,14 @@
 STEP 8.2-engine-3b: a stopped, a Failed and a running reader keep their object each time their sender leaves the graph
 and comes back (findings 16 and 21), and two checks of the random runs are strict again.
 
-It comes after the step 8.2-engine-4b (`plan-8-2-repairs-engine-4b.md`). Its draft is task 8 and 9 of
-`drafts/plan-8-2-repairs-engine-3.md`; part 1 of that draft is done.
+It comes after the step 8.2-open (`plan-8-2-open-change-and-removal.md`), in a working copy of its own. Its draft is task
+8 and 9 of `drafts/plan-8-2-repairs-engine-3.md`; part 1 of that draft is done.
+
+**Other steps run at the same time in other copies, and the texts are merged later.** 8.2-name, 8.2-late and
+8.2-engine-4b change `controller/event_loop.rs`, `open_change.rs`, `switch.rs`, `shutdown.rs`, `launch.rs`,
+`reconcile/kept.rs`, `reconcile/realize.rs`, `lib/src/graph/engine/topology.rs`, and `driver.rs` and `update_planning.rs`
+of the management. In these files change only the lines that your tasks need, move nothing and rename nothing. Put new
+tests into files of their own. `data_flow.rs`, `deploy.rs`, `reconcile/preview.rs` and `update_plan.rs` are yours.
 
 You work in the one checkout, `<checkout>`, branch
 `main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`,
@@ -79,9 +85,16 @@ begins again, against K2.
 4. **The two checks of the kit are strict again** (`checks.rs`, both marked "Finding 16"): a reader that was too slow
    stays Failed also when a sender of it comes back, and a reader that is left alone gets no new object for a sender that
    is back, also when that one was added in the same window.
+5. **A reader is built whatever its sender does** (P4; found on 2027-01-01 by comparing the models with the code). The
+   connection `orders` -> `big-orders` does not fit, so `big-orders` waits with that cause. `email`, which reads
+   `big-orders`, is not built before that is repaired: `creation_dependencies` (`controller/dependencies.rs`) waits for a
+   sender "whose own inputs failed to bind". By P4 nothing that a sender does holds a reader back: `email` is built and
+   started, and waits for data. What needs fixing names only `orders` -> `big-orders`. Look at what the wait protected (a
+   place in the flow for a connection to a component that has no place yet), and at a reader that is there already when
+   the connection of its sender stops fitting. The test: `p4_a_reader_is_built_while_a_connection_of_its_sender_does_not_fit`.
 
 You may change: `lib/src/graph/engine/controller/data_flow.rs`, `controller/reconcile/`, `controller/deploy.rs`,
-`lib/src/graph/engine/update_plan.rs`, `lib/src/management/runtime/`, one line
+`lib/src/graph/engine/update_plan.rs`, `controller/dependencies.rs` (task 5), `lib/src/management/runtime/`, one line
 of another file of the controller that your work forces (name it), tests under `controller/tests/` and
 `lib/tests/management/`, the files of the random runs, a line of `lib/AGENTS.md` that your change makes untrue, and
 `lib/spec/overhaul/deleted-tests.tsv`. `controller/data_flow/logged.rs` by reading needs no change: say so if it does.

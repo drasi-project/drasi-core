@@ -6,6 +6,8 @@ first three failures of each kind, in files whose names begin with that path.
 """
 import collections, concurrent.futures, os, pathlib, re, subprocess, sys, time
 
+os.nice(10)  # a long loop gives way to the builds and tests that somebody waits for
+
 deps = pathlib.Path(sys.argv[1]).resolve() / "debug" / "deps"
 name, test, runs, at_once = sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
 cwd = pathlib.Path(sys.argv[6] if len(sys.argv) > 6 else "lib").resolve()

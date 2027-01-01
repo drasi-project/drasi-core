@@ -73,6 +73,15 @@ waits: until then it can send a record with an earlier Graph Time, and a join mu
 4. **Show that each new function can fail.** For each new property make one wrong step in the host or in a run, see the
    property say so, and put it back. Report the step for each.
 
+5. **The size of a buffer at any time** (S8; found on 2027-01-01 by comparing the models with the code). A component can
+   change the size of its buffer at any time but while it is in error (`canResize` in `mcg.qnt`). `GraphFlow::resize`
+   asks for more: data must flow through the component now. So `orders`, which a person has switched off, and `big-orders`,
+   which waits for a sender, are refused. They are not any more. A reader can lose its place at a smaller size in these
+   states too (S3). The end of `s8_a_component_makes_its_buffer_larger_and_smaller` (`graph-runner/tests/runner/sender.rs`)
+   asks for the refusal: turn it, and add the waiting component. Correct the sentences that say it (the head of
+   `graph-flow/src/lib.rs`, the documentation of `OutPort::resize`). Look at a logged graph, where the size is a part of
+   what the log has.
+
 You may change: `graph-flow/`, `graph-runner/`, in `lib/src/graph/engine/controller/` the lines that task 0 names,
 `lib/tests/management/how_a_change_stops.rs` (the two `#[ignore]`), and a line of `lib/AGENTS.md` that your change makes
 untrue. Never a model or a rules page. When a run does not replay, or a property fails on the code for another reason than

@@ -5,6 +5,8 @@ Keeps the output of each failure, and counts the failures by the rule that they 
 """
 import collections, concurrent.futures, os, pathlib, re, subprocess, sys, time
 
+os.nice(10)  # a long loop gives way to the builds and tests that somebody waits for
+
 out, runs, at_once, seed, test = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]
 lines = sys.argv[6] if len(sys.argv) > 6 else "60"
 scripts = sys.argv[7] if len(sys.argv) > 7 else "1"

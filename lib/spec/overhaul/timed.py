@@ -24,7 +24,9 @@ the machine, so that slow work shows at once and with numbers.
   the same label are compared with the last baseline.
 - A warning is printed, and logged, when a run of a minute or more used less
   processor time than half its wall time (it waited more than it worked),
-  and when a run took more than twice its baseline.
+  and when a run took more than twice its baseline. When the machine is full
+  (a load above one and a half for each processor) it is only a note, because
+  then a run can have waited for a processor.
 - Each run prints the number of files in `debug/deps` of the build folder
   (`CARGO_TARGET_DIR`, else `target`), and warns above 400,000: every start
   of a compiler reads that whole list (plan.md, section 4.4).
@@ -61,6 +63,7 @@ FIELDS = ("when", "kind", "label", "wall_s", "cpu_s", "cpu_share", "max_rss_mb",
 LONG_RUN = 60.0         # seconds: a shorter run gets no warning for waiting
 LOW_SHARE = 0.5         # processor seconds for each second of wall time
 SLOW_FACTOR = 2.0       # times the baseline
+FULL = 1.5              # the load for each processor from which the machine is full
 FILES_LIMIT = 400_000   # files in debug/deps of the build folder
 
 
@@ -142,11 +145,15 @@ def run(label, command, baseline):
         # The largest memory of one child process: bytes on macOS, kilobytes elsewhere.
         rss = after.ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
     reference = None if baseline else baseline_of(label)
-    warnings = []
+    warnings, notes = [], []
     if resource and wall >= LONG_RUN and share < LOW_SHARE:
         warnings.append(f"it waited more than it worked: {cpu:.0f} s of processor time in {wall:.0f} s of wall time")
     if reference and wall > SLOW_FACTOR * reference and wall >= 10:
         warnings.append(f"it took {wall / reference:.1f} times its baseline of {reference:.0f} s")
+    cores = os.cpu_count() or 1
+    load = max(os.getloadavg()[:2]) if hasattr(os, "getloadavg") else 0.0
+    if load > FULL * cores:
+        warnings, notes = [], warnings
     files = build_files()
     if files is not None and files > FILES_LIMIT:
         warnings.append(f"the build folder has more than {FILES_LIMIT} files in debug/deps, and every start of a compiler "
@@ -165,6 +172,9 @@ def run(label, command, baseline):
     for warning in warnings:
         append("warning", label, f"{wall:.1f}", what=warning)
         print(f"timed: WARNING: {label}: {warning}. Find the cause before the next run (plan.md, section 4).", file=sys.stderr)
+    for note in notes:
+        append("note", label, f"{wall:.1f}", what=note)
+        print(f"timed: note: {label}: {note}. The machine is full: load {load:.0f} on {cores} processors. No reason to stop.", file=sys.stderr)
     return code
 
 

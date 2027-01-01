@@ -105,21 +105,27 @@ Not verified, or known to be wrong:
 `status.md` has a row for each step that was started, and says which one is running now. A worker that ended with
 its session has left its changes in the one checkout: read `git status` and the diff first.
 
-**Up to three lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
+**Several lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
 eye on the disk space because my experience shows you allow hundreds of GB of crap to fill the disk and then it runs out."
 So there are more working copies, worktrees with no branch of their own, and each copy has one writer at a time:
 - *Line A*, in the checkout: the steps that change the engine and the management of `drasi-lib`. They come one after the
   other, because they change the same files.
 - *Line B*, in the second copy: the random runs, the flow core and its tests, the replay of the unit model.
 - *Line C*, in the third copy: what an operator sees of the data (step 8.6, `briefs/stage-8-step-6-*.md`).
-- *Line D*, in a copy of its own for one step: a grave fault that need not wait for its turn in line A.
-- A copy that only the primary uses, for his checks of a snapshot, so that the engineer goes on meanwhile.
-The primary checks a step of line B or C in its copy, takes a snapshot of its files for the reviewer, and commits the
+- *Line D*, in the fourth copy: steps of `drasi-lib` that change other files than line A. Its engineer changes only the
+  lines that he needs in a file that line A changes too, and moves and renames nothing, because the texts are merged.
+- *Line V*, in the fifth copy: the counters of step 8.6, beside line C.
+The primary checks a step in the copy of its engineer, takes a snapshot of its files for the reviewer, and commits the
 snapshot with `commit_step.py`, which touches no working file. `advance_copy.py` then brings the commit into the checkout
-and into the other copies: it keeps what is changed there, merges what both changed, and changes nothing at a conflict. Measured on that evening: two engineers and the model checker kept the 10 processors about half busy, because a
-worker reads and writes most of the time. So three lines fit; look at `timings.tsv` before a fourth.
+and into the other copies: it keeps what is changed there, merges what both changed, and changes nothing at a conflict.
+Measured: two engineers and the model checker keep the 10 processors about half busy, because a worker reads and writes
+most of the time. Five engineers, the model checker and two readers who simulate models fill them, and then a test run
+takes up to eight times as long (the judged run 434 s and not 50 s, at a load of 95). So five lines are the most. The
+loops of `repeat.py` and `stress.py` run with a low priority, and `timed.py` gives a note and no warning while the
+machine is full. Spotlight indexes the build folders, unless the name of the folder ends in `.noindex`; a build folder
+can be renamed without building anything again.
 
-**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 50 GB together, and
+**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 60 GB together, and
 at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
 folder: each other selection of packages makes one more variant of every crate. So use one selection for all test runs,
 `-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When a line is done, its copy goes with its build folder.

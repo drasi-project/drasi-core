@@ -97,6 +97,8 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
    - *27: the graph never settles* (P12, P8). A removal fails for good in the change that gives its name to another
      component. The other removals of that change stay where they are: one that is disposed never leaves, and a `stop`
      that can pass is not tried again. A removal holds nothing back (T3), so each of them goes on by itself.
+     A worse form of it (2027-01-01): while the change waits for the name, no other component whose failure can pass is
+     started again, and the graph never settles. One stuck removal stops self-healing everywhere.
 3. **What a host reads.** `needs_fixing` names the clean-up of the old one, and that is the cause of the wait.
    `applied_revision` stays none until every component of the change is in the graph, and `change` is Settled
    while only a person can go on (P12): both as today. An update of another component is confirmed as in every
@@ -133,11 +135,20 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
      comes before the retry: today no retry calls `dispose` again (`controller/launch.rs`, about 693). 216 of 1,300
      scripts of the wider random runs end here. Without the repair the component goes from Disposing to Failed, which the
      model does not allow, and `conformance.py` says so.
-   - *Its switch and whether it is to run: no change.* A component that really left and comes back keeps the switch as the
-     user set it (`theSwitchIsTheUsers` in `graph_flow.qnt`), and is to run as its entry says (`requestAdd` in
-     `component_state.qnt`). One that never left, because the removal was undone first, keeps both. The random runs say
-     that the code does this; a line in `Places::has_again` (`controller/data_flow.rs`) that puts the switch on is against
-     the model, so take it out when a test shows that it ever has an effect, and say so when it has none.
+   - *Its switch and whether it is to run.* A component that really left and comes back keeps the switch as the user set it
+     (`theSwitchIsTheUsers` in `graph_flow.qnt`), and is to run as its entry says (`requestAdd` in `component_state.qnt`).
+     One that never left, because the removal was undone first, keeps both. In the code `orders` and `big-orders` keep
+     their switch, because a reader holds their place, and `email`, which nobody reads, comes back with it on (finding 31,
+     16 of 16 tries; also when another component had the name meanwhile). That is the line in `Places::has_again`
+     (`controller/data_flow.rs`): it goes. The test: `g3_a_component_that_nobody_reads_is_back_with_its_switch`.
+   - *An accepted change is lost* (finding 33, rare: once in 5,600 scripts, seed 3235 of Building Comfort; no test yet).
+     "revision 3 could not be applied: observation or command targets an obsolete component generation or operation". The
+     script: the switch of `building-alert` is off; save a snapshot; the next `stop` of `building-alert` fails so that it
+     can pass; remove `building-alert`; push twice; apply the snapshot, which brings it back with its ID; push twice. By
+     reading the error: the pass looks at the component, its `stop` ends or is called again meanwhile, and the command
+     that the pass then sends is for the operation from before. That is no failure of the change: the pass looks again and
+     goes on (rule 19, P12). Find each place where such an answer can end a pass or a change, and make the order of events
+     in a test with the gates of the scripts, so that it fails each time.
    - *26: `set_flow` says "has left the graph"* for a component that a snapshot brought back and whose creation then
      failed (G3). The switch is the user's and can be set in every state.
    When these are repaired, the seven random runs with snapshots lose their `#[ignore]` (`random_runs/main.rs`), and no

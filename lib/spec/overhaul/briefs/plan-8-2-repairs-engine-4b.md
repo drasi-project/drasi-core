@@ -101,6 +101,13 @@ The example: `orders` -> `big-orders` -> `email`. Short: `ctl/` is `lib/src/grap
    earlier change is carried out, and `big-orders` stays Failed with the new sender. Another set of connections is another
    definition for it (K2), so it gets a new object and begins again without the old failure (`needsNew`, U4).
 
+10. **The last object of a component that leaves erases its data** (finding 32 of the wider random runs, P10). `big-orders`
+   gets a new object beside the old one, and is removed before the old one has gone. The first object to go is told
+   `Erase` and the last one `Keep` (`staged.rs`, near 722, always says `Keep`), so its data can stay. The rule: when the
+   component leaves the graph, the object that is disposed last is told `Erase`; one that another object of the component
+   replaced is told `Keep`. The test: `p10_the_last_object_of_a_component_that_leaves_erases_its_data` in the findings of the
+   random runs. Look too at an all-or-nothing change that is applied and then removes the component, and at a shutdown.
+
 One difference stays as it is and is listed (`choices.md`, "The put-back and the guard for Failed at rest", pick 3): an
 update that was not built before the change, when the change is switched and put back.
 

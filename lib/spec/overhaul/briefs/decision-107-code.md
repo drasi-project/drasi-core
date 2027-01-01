@@ -9,6 +9,13 @@ it: rule P9 in `lib/spec/rules/computation-graph.md`, rule 6 in `lib/spec/rules/
 fourth are in the code already, and line 110 has replaced the third. Three more answers that are wrong today are repaired
 with it.
 
+It comes after the step 8.2-open, in a working copy of its own. **Other steps run at the same time in other copies, and
+the texts are merged later.** 8.2-name, 8.2-late and 8.2-engine-4b change `controller/event_loop.rs`, `open_change.rs`,
+`switch.rs`, `shutdown.rs`, `launch.rs`, `reconcile/`, `topology.rs`, and `driver.rs` and `update_planning.rs` of the
+management; 8.2-wider changes the files of the random runs. In these files change only the lines that your tasks need,
+move nothing and rename nothing. Put new tests into files of their own where you can. `handle_requests.rs`,
+`lib/src/graph/runtime.rs`, `lib/src/status.rs` and the two functions of `lib/src/lib_core/api.rs` are yours.
+
 You work in the one checkout, `<checkout>`, branch
 `main-cg`. You are the only writer of code in it. Nothing is committed: never run `git commit`, `stash`,
 `checkout`, `reset`, `clean` or `worktree`, and leave every change that is not yours, also the ones of the steps
