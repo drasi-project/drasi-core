@@ -443,7 +443,13 @@ pub(super) fn handle_command<'a>(
                                 completed.push(expected);
                                 continue;
                             };
-                            if graph.components[index].has_taken(&expected.operation_id) {
+                            // A refusal is the end of the update too (U4), once what it ends has
+                            // ended: before that the graph has a step to take (P12).
+                            let slot = &graph.components[index];
+                            if slot.has_taken(&expected.operation_id)
+                                || slot.has_refused(&expected.operation_id)
+                                    && !operations.active.contains_key(&index)
+                            {
                                 completed.push(expected);
                                 continue;
                             }
@@ -458,14 +464,11 @@ pub(super) fn handle_command<'a>(
                             };
                             // An update of a component that is not built has
                             // nothing to apply to: it is built from the new
-                            // configuration. The object that did not take its
-                            // update is never started again: a refusal is the
-                            // end of the update.
+                            // configuration.
                             let built = lease.component.is_constructed()
                                 && !lease.disposed
                                 && graph.observed().components[&expected.component_id].realization
-                                    != RealizationState::CreationFailed
-                                && !graph.observed().components[&expected.component_id].update_failed();
+                                    != RealizationState::CreationFailed;
                             // A creation that waits only for its producers to
                             // be built (7.7) is under way, not abandoned.
                             let building = operations.pending_creation.contains_key(&index)
@@ -514,7 +517,10 @@ pub(super) fn handle_command<'a>(
                         let mut resume = BTreeSet::new();
                         for completed in completed {
                             let Some(&index) = graph.ids.get(&completed.component_id) else { continue };
-                            if graph.components[index].has_taken(&completed.operation_id) {
+                            let slot = &graph.components[index];
+                            if slot.has_taken(&completed.operation_id)
+                                || slot.has_refused(&completed.operation_id)
+                            {
                                 continue;
                             }
                             let mut lease = graph.components[index].take()?;
@@ -522,8 +528,7 @@ pub(super) fn handle_command<'a>(
                                 let built = lease.component.is_constructed()
                                     && !lease.disposed
                                     && graph.observed().components[&completed.component_id].realization
-                                        != RealizationState::CreationFailed
-                                    && !graph.observed().components[&completed.component_id].update_failed();
+                                        != RealizationState::CreationFailed;
                                 if update.operation_id.as_ref() != completed.operation_id
                                     || built
                                         && lease.applied_update.as_deref() != Some(completed.operation_id.as_str())

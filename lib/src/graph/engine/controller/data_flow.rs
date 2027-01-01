@@ -134,6 +134,13 @@ struct Mail {
     ended: Option<(Returned, EndedBy)>,
 }
 
+/// What the runner said about the work of a component.
+enum Said {
+    /// What became of new settings.
+    Answer(SettingsAnswer),
+    End(Ended),
+}
+
 /// The end of the work of a component, with its object.
 struct Ended {
     object: Returned,
@@ -199,24 +206,23 @@ impl Mailbox {
         }
     }
 
-    /// Waits for the end of the work.
-    async fn work_ended(&self) -> Ended {
+    /// Waits for the next answer to new settings, or for the end of the work. The runner
+    /// answers for all settings before the end, so no answer is left for the next work.
+    async fn says(&self) -> Said {
         self.arrives(|mail| {
+            if let Some(answer) = mail.settings.take() {
+                return Some(Said::Answer(answer));
+            }
             let (object, by) = mail.ended.take()?;
             // In one moment with the take, for [`FlowView::has_followed`].
             self.works.store(false, Ordering::Release);
-            Some(Ended {
+            Some(Said::End(Ended {
                 object,
                 by,
                 failure: mail.failure.take(),
-            })
+            }))
         })
         .await
-    }
-
-    /// Waits for what became of new settings.
-    async fn settings_answer(&self) -> SettingsAnswer {
-        self.arrives(|mail| mail.settings.take()).await
     }
 }
 
@@ -1784,8 +1790,6 @@ pub(super) struct SettingsOfWork {
     pub(super) requests: UnboundedReceiver<NewSettings>,
     /// The runner has them, and has not answered yet.
     given: Option<(ComponentUpdateExecution, bool, SettingsReply)>,
-    /// The object did not take them: it is not started again.
-    pub(super) refused: bool,
 }
 
 impl SettingsOfWork {
@@ -1793,7 +1797,6 @@ impl SettingsOfWork {
         Self {
             requests,
             given: None,
-            refused: false,
         }
     }
 }
@@ -2141,6 +2144,17 @@ impl Wired<'_> {
             }
         }
         let _works = Works::begins(&self.link.mailbox, &self.link.changes);
+        let refuses = |update: Arc<str>, source| {
+            let error = GraphError::Component {
+                component: self.link.id.clone(),
+                operation: "take its new settings",
+                source,
+            };
+            let failure = super::failure(error, super::Operation::Reconfigure.phase());
+            let cause = failure.cause.clone();
+            slot.refuses(update, failure);
+            Some(cause)
+        };
         // An error on the way out leaves the object with the runner, as a cancelled
         // operation does, and `recover` gets it back.
         let mut refused = None;
@@ -2152,13 +2166,23 @@ impl Wired<'_> {
             let mailbox = &self.link.mailbox;
             tokio::select! {
                 biased;
-                answer = mailbox.settings_answer(), if settings.given.is_some() => {
+                said = mailbox.says() => {
+                    let answer = match said {
+                        Said::Answer(answer) => answer,
+                        Said::End(ended) => break ended,
+                    };
                     let Some((update, goes_on, reply)) = settings.given.take() else { continue };
                     let mut told = None;
                     match answer {
-                        SettingsAnswer::Taken => slot.takes(update.operation_id),
+                        SettingsAnswer::Taken => {
+                            slot.takes(update.operation_id);
+                            // The change can have ended before that, at its time limit.
+                            self.link.changes.notify();
+                        }
                         SettingsAnswer::Refused(error) if goes_on => told = Some(hook_error(error)),
-                        SettingsAnswer::Refused(error) => refused = Some(hook_error(error)),
+                        SettingsAnswer::Refused(error) => {
+                            refused = refuses(update.operation_id, hook_error(error));
+                        }
                         // The controller looks at the state again (`updateDue`, `needsNew`).
                         SettingsAnswer::WorkEnded => {}
                     }
@@ -2167,7 +2191,6 @@ impl Wired<'_> {
                     }
                     let _ = reply.send(told);
                 }
-                ended = mailbox.work_ended() => break ended,
                 Some(new) = settings.requests.recv(), if settings.given.is_none() && refused.is_none() => {
                     match new.settings {
                         Ok(value) => {
@@ -2185,7 +2208,7 @@ impl Wired<'_> {
                             let _ = new.reply.send(Some(error));
                         }
                         Err(error) => {
-                            refused = Some(error);
+                            refused = refuses(new.update.operation_id, error);
                             self.link.ask(Ask::Stop(StopMode::Abort)).await?;
                             let _ = new.reply.send(None);
                         }
@@ -2198,13 +2221,8 @@ impl Wired<'_> {
             }
         };
         let failure = self.put_back(ended, damaged);
-        settings.refused = refused.is_some();
         match (refused, failure) {
-            (Some(refused), _) => Err(GraphError::Component {
-                component: self.link.id.clone(),
-                operation: "take its new settings",
-                source: refused,
-            }),
+            (Some(cause), _) => Err(GraphError::Reported { cause }),
             (None, failure) => failure.map_or(Ok(()), Err),
         }
     }
@@ -2244,7 +2262,12 @@ impl Wired<'_> {
             return Ok(None);
         }
         self.link.ask(Ask::Stop(StopMode::Abort)).await?;
-        let ended = self.link.mailbox.work_ended().await;
+        let ended = loop {
+            // The operation that waited for an answer is gone.
+            if let Said::End(ended) = self.link.mailbox.says().await {
+                break ended;
+            }
+        };
         Ok(self.put_back(ended, damaged))
     }
 

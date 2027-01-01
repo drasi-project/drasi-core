@@ -17,19 +17,40 @@ const OWN_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The components for which a retry of the graph's own is still to come
 /// ([`crate::graph::ObservedGraph::own_retry_due`]), each with the count of
-/// the retries the graph made and the time of its failure.
+/// the retries the graph made and the time of its failure. So is each whose object is still to
+/// get one of `updates`: its change has ended before that, at a time limit. One that works and
+/// was given the update is still to answer, and no pass helps it.
 fn own_retries_due(
-    observed: &crate::graph::ObservedGraph,
+    publication: &crate::graph::GraphRegistrySnapshot,
+    updates: &[AcceptedComponentUpdate],
 ) -> BTreeMap<ComponentId, (u32, chrono::DateTime<chrono::Utc>)> {
+    use crate::graph::LifecycleState::{Blocked, Failed, Running, Stopped, Stopping};
+    let observed = &publication.observed;
+    let is_left = |update: &&AcceptedComponentUpdate| {
+        let component = observed.components.get(&update.component_id);
+        let can_get_it = component.is_some_and(|component| match component.state() {
+            Stopped | Blocked | Failed | Running => true,
+            Stopping => component.clean_up_failed(),
+            // The state after this one is published too.
+            _ => false,
+        });
+        let object = publication.new_objects.get(&update.component_id);
+        let to_answer = publication.to_answer.get(&update.component_id);
+        can_get_it
+            && object.is_none_or(|object| object.switches_to.is_none())
+            && to_answer.is_none_or(|given| **given != *update.operation_id)
+            && crate::lib_core::api::goes_on_with(publication, update)
+    };
+    let left = updates.iter().filter(is_left);
+    let left: BTreeSet<_> = left.map(|update| &update.component_id).collect();
     observed
         .components
         .iter()
-        .filter(|(_, component)| observed.own_retry_due(component))
-        .filter_map(|(id, component)| {
-            component
-                .failure
-                .as_ref()
-                .map(|failure| (id.clone(), (component.retries, failure.timestamp)))
+        .filter(|(id, component)| observed.own_retry_due(component) || left.contains(id))
+        .map(|(id, component)| {
+            let failure = component.failure.as_ref();
+            let since = failure.map_or(component.transition_time, |failure| failure.timestamp);
+            (id.clone(), (component.retries, since))
         })
         .collect()
 }
@@ -1385,22 +1406,16 @@ impl Driver {
     /// ([`Reads::serve`]).
     pub(super) async fn run(self: Box<Self>, mut receive: mpsc::Receiver<Command>) {
         let mut driver = self;
-        let mut observations = driver
-            .basis
-            .graph
-            .get()
-            .await
-            .ok()
-            .map(|handle| handle.control().update_observations());
+        let graph = driver.basis.graph.get().await.ok();
+        let mut publications = graph.map(|handle| handle.control().subscribe_registry());
+        let mut observations = publications.clone();
         // The graph's own retries (`spec/component_state.qnt`, RETRY_LIMIT):
         // while a failed component has a retry of the graph's own to come,
         // the driver reconciles again after a delay, and the controller
         // retries it. Each failure is retried once: a reconciliation that
         // did not retry it leaves the same failure, which is not retried
         // again.
-        let mut own_retries = observations.clone();
-        let graph = driver.basis.graph.get().await.ok();
-        let mut publications = graph.map(|handle| handle.control().subscribe_registry());
+        let mut own_retries = publications.clone();
         let mut own_retry: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
         let mut own_retries_made = BTreeMap::new();
         let answers = Reads {
@@ -1477,9 +1492,10 @@ impl Driver {
                         match changed {
                             Err(_) => own_retries = None,
                             Ok(()) => {
+                                let pending = &driver.basis.current.pending_updates;
                                 let due = own_retries
                                     .as_ref()
-                                    .map(|own_retries| own_retries_due(&own_retries.borrow()))
+                                    .map(|own_retries| own_retries_due(&own_retries.borrow(), pending))
                                     .unwrap_or_default();
                                 if !due.is_empty() && due != own_retries_made {
                                     let attempt = due.values().map(|(retries, _)| *retries).min().unwrap_or(0);
@@ -1503,9 +1519,10 @@ impl Driver {
                         }
                     }, if own_retry.is_some() => {
                         own_retry = None;
+                        let pending = &driver.basis.current.pending_updates;
                         let due = own_retries
                             .as_ref()
-                            .map(|own_retries| own_retries_due(&own_retries.borrow()))
+                            .map(|own_retries| own_retries_due(&own_retries.borrow(), pending))
                             .unwrap_or_default();
                         if due.is_empty()
                             || due == own_retries_made

@@ -633,11 +633,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         let was_refused = !definition_changed
             && !forced.contains(id)
             && !retries.contains(id)
-            && updates
-                .get(id)
-                .is_some_and(|it| it.plan.loses < Loss::Object)
-            && graph.ids.contains_key(id)
-            && graph.observed().components[id].update_failed();
+            && expected_update
+                .as_ref()
+                .is_some_and(|update| slot.is_some_and(|slot| slot.has_refused(update)));
         if applied_update || has_begun || was_refused {
             if let Some(update) = updates.remove(id).filter(|_| has_begun) {
                 under_way.insert(id.clone(), update);

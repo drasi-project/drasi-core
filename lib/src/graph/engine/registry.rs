@@ -53,6 +53,8 @@ pub(crate) struct GraphRegistrySnapshot {
     /// The components whose new object is under way or could not be built, or whose old one
     /// is not disposed (`stageDue`, `stale` and `discardDue` in `spec/unit_change.qnt`).
     pub(crate) new_objects: im::OrdMap<ComponentId, controller::NewObject>,
+    /// The updates whose settings an object was given while it works, until it answers.
+    pub(crate) to_answer: im::OrdMap<ComponentId, Arc<str>>,
     /// The all-or-nothing change that is open in the graph (rules 53 to 58).
     pub(crate) open_change: Option<Arc<controller::OpenChangeStatus>>,
     resources: im::OrdMap<ResourceId, specification::WeakResourceHandle>,
@@ -75,6 +77,7 @@ impl GraphRegistrySnapshot {
             flow_behind: im::OrdSet::new(),
             due_starts: im::OrdSet::new(),
             new_objects: im::OrdMap::new(),
+            to_answer: im::OrdMap::new(),
             open_change: None,
             constructed: im::OrdSet::new(),
             component_types: component_types
@@ -186,6 +189,7 @@ pub(super) fn publish(graph: &Graph) {
     next.flow = graph.data_flow.view();
     next.due_starts = graph.due_starts.clone();
     next.new_objects = graph.new_objects.clone();
+    next.to_answer = graph.to_answer.clone();
     next.open_change = graph.open_change.clone();
     graph.registry.send_replace(Arc::new(next));
 }
@@ -201,6 +205,7 @@ pub(super) fn publish_observed(
         next.flow_behind = im::OrdSet::new();
         next.due_starts = im::OrdSet::new();
         next.new_objects = im::OrdMap::new();
+        next.to_answer = im::OrdMap::new();
         next.open_change = None;
         *current = Arc::new(next);
     });

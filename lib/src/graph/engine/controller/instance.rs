@@ -43,7 +43,9 @@ pub(in crate::graph::engine) struct InstanceSlot {
     /// The next hook `stop` is told `Abort`: the start, the work or an update has failed
     /// (`stopMode` in `spec/component_state.qnt`).
     pub(super) stop_aborts: std::sync::atomic::AtomicBool,
-    refused_update: std::sync::atomic::AtomicBool,
+    /// The update that the object refused, with the failure that this is for the component. The
+    /// object is not used again (U4).
+    refused_update: Mutex<Option<(Arc<str>, ComponentFailure)>>,
     /// The update that the object took while it worked, when nobody can take the lease.
     pub(super) taken_update: Mutex<Option<Arc<str>>>,
     pub(in crate::graph::engine) processing_ready: std::sync::atomic::AtomicBool,
@@ -165,8 +167,8 @@ impl InstanceSlot {
         self.generation.store(generation.0, Release);
         *self.damaged.lock_recover() = None;
         self.stop_aborts.store(false, Release);
-        self.refused_update.store(false, Release);
         self.processing_ready.store(true, Release);
+        *self.refused_update.lock_recover() = None;
         *self.taken_update.lock_recover() = None;
         let _changed = MetadataChange(self);
     }
@@ -225,16 +227,23 @@ impl InstanceSlot {
         self.switching.lock_recover().is_some()
     }
 
-    /// The object that works did not take its new settings, so its failure is the one of
-    /// an update and not of its work.
-    pub(super) fn refuses_its_settings(&self) {
-        self.refused_update
-            .store(true, std::sync::atomic::Ordering::Release);
+    /// The object did not take the settings of this update, so the update has ended (U4). A stop
+    /// can cut the end of the work before `failure` is on record.
+    pub(super) fn refuses(&self, update: Arc<str>, failure: ComponentFailure) {
+        *self.refused_update.lock_recover() = Some((update, failure));
     }
 
-    pub(super) fn has_refused_its_settings(&self) -> bool {
-        let refused = &self.refused_update;
-        refused.swap(false, std::sync::atomic::Ordering::AcqRel)
+    /// Whether this is the update that the object refused. The failure on record does not say
+    /// it: a `stop` that failed after the refusal takes its place there.
+    pub(super) fn has_refused(&self, update: &str) -> bool {
+        let refused = self.refused_update.lock_recover();
+        refused.as_ref().is_some_and(|(it, _)| &**it == update)
+    }
+
+    /// The failure of the component when its object has refused an update, whichever it was.
+    pub(super) fn refusal(&self) -> Option<ComponentFailure> {
+        let refused = self.refused_update.lock_recover();
+        refused.as_ref().map(|(_, failure)| failure.clone())
     }
 
     /// The object took the settings of this update while it worked.
@@ -302,7 +311,7 @@ impl InstanceSlot {
             built: std::sync::atomic::AtomicBool::new(false),
             damaged: Mutex::new(None),
             stop_aborts: std::sync::atomic::AtomicBool::new(false),
-            refused_update: std::sync::atomic::AtomicBool::new(false),
+            refused_update: Mutex::new(None),
             taken_update: Mutex::new(None),
             processing_ready: std::sync::atomic::AtomicBool::new(true),
             value: Mutex::new(Some(Instance::new(component))),

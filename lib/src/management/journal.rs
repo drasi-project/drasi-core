@@ -500,7 +500,8 @@ pub fn committed_revision(
 }
 
 /// The operations of the `incomplete` updates that a commit of `change` closes: those of
-/// each component whose settings `change` changes, or whose update it plans. The newest
+/// each component whose settings `change` changes, whose update it plans, or that it deletes
+/// (`apply` in `lib/spec/unit_change.qnt`). The newest
 /// accepted definition is what the graph works toward, so the earlier update ends as replaced
 /// and nobody carries it out: the plan of the later one was made from what the component runs
 /// with (`lib/spec/drasilib_unit.qnt`, `accept`). A store marks these operations in the write
@@ -540,22 +541,26 @@ pub fn replaced_at_the_end(
     let mut replaced = Vec::new();
     for update in incomplete {
         for operation in &change.operations {
-            let ConfigurationOperation::Updated {
-                before: ChangeRecord::Component(before),
-                after: ChangeRecord::Component(after),
-                plan,
-            } = operation
-            else {
-                continue;
+            let is_over = match operation {
+                ConfigurationOperation::Updated {
+                    before: ChangeRecord::Component(before),
+                    after: ChangeRecord::Component(after),
+                    plan,
+                } => {
+                    let is_its_own = { plan.as_ref() }
+                        .is_some_and(|plan| plan.operation_id == update.operation_id);
+                    after.id == update.component_id
+                        && !is_its_own
+                        && (plan.is_some()
+                            || super::change::record_specification(before)?
+                                != super::change::record_specification(after)?)
+                }
+                ConfigurationOperation::Deleted {
+                    before: ChangeRecord::Component(before),
+                } => before.id == update.component_id,
+                _ => false,
             };
-            let is_its_own =
-                { plan.as_ref() }.is_some_and(|plan| plan.operation_id == update.operation_id);
-            if after.id == update.component_id
-                && !is_its_own
-                && (plan.is_some()
-                    || super::change::record_specification(before)?
-                        != super::change::record_specification(after)?)
-            {
+            if is_over {
                 replaced.push(update.operation_id.clone());
             }
         }

@@ -559,6 +559,7 @@ async fn stale_completion_keeps_the_current_operation_and_controller_alive() {
             withdrawn: Arc::default(),
             asked: watch::channel(None).0,
             settings: mpsc::unbounded_channel().0,
+            given: None,
             reply: None,
         },
     );

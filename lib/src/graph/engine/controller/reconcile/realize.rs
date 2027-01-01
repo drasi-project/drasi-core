@@ -206,14 +206,18 @@ async fn give_settings(
         goes_on: operations.goes_on_after_a_refusal(&graph.nodes[index].descriptor.id().clone()),
         reply,
     };
-    let active = operations.active.get(&index);
-    let sent = active.is_some_and(|active| active.settings.send(request).is_ok());
-    if sent {
+    let active = operations.active.get_mut(&index);
+    let active = active.filter(|active| active.settings.send(request).is_ok());
+    if let Some(active) = active {
+        active.given = Some(update.operation_id.clone());
         let answered = async { Ok(answered.await) };
         // The work can end without an answer.
         let answered =
             drive_reconciliation(graph, operations, cancel, commands, limit, answered).await?;
         if let Ok(Some(refusal)) = answered {
+            if let Some(active) = operations.active.get_mut(&index) {
+                active.given = None;
+            }
             let id = graph.nodes[index].descriptor.id();
             let error = GraphError::Component {
                 component: id.clone(),
@@ -256,29 +260,24 @@ async fn update_component(
 ) -> GraphResult<CreationOutcome> {
     let id = graph.nodes[index].descriptor.id().clone();
     if graph.data_flow.has(&id) && operations.works(graph, &id) {
+        // An earlier pass gave the object these settings, and they are not given twice.
+        if operations.to_answer(graph, index) == Some(&update.operation_id) {
+            return Ok(CreationOutcome::NotAttempted);
+        }
         if give_settings(graph, operations, cancel, index, update, commands).await? {
             return Ok(CreationOutcome::Created);
         }
-        let observed = &graph.observed().components[&id];
-        if let Some(failure) = observed
-            .failure
-            .as_ref()
-            .filter(|_| observed.update_failed())
-        {
-            return Ok(CreationOutcome::CreationFailed(failure.clone()));
-        }
-        // The work failed first, and the graph calls `stop`.
-        while operations.failure_stop.contains(&index) {
-            operations.advance_stop(graph)?;
-            if !operations.active.contains_key(&index) {
-                break;
-            }
-            operation_ends(graph, operations, cancel, index, commands).await?;
+        if let Some(refused) = refusal(graph, index, update) {
+            return Ok(refused);
         }
     }
+    // The work can have failed first, also before this turn. The graph calls `stop` then, and
+    // the component is Failed when that has returned.
+    let member = BTreeSet::from([index]);
+    settle_members(graph, operations, cancel, commands, &member).await?;
     let slot = graph.components[index].clone();
     let has_failed = graph.observed().components[&id].lifecycle == ComponentLifecycle::Failed;
-    if has_failed || slot.damage().is_some() {
+    if has_failed || slot.damage().is_some() || slot.refusal().is_some() {
         let generation = ComponentGeneration(graph.next_generation);
         graph.next_generation = graph
             .next_generation
@@ -297,13 +296,21 @@ async fn update_component(
         return Ok(CreationOutcome::CreationFailed(failed));
     }
     operation_ends(graph, operations, cancel, index, commands).await?;
-    let observed = &graph.observed().components[&id];
-    Ok(match &observed.failure {
-        Some(failure) if observed.update_failed() => {
-            CreationOutcome::CreationFailed(failure.clone())
-        }
-        _ => CreationOutcome::Created,
-    })
+    Ok(refusal(graph, index, update).unwrap_or(CreationOutcome::Created))
+}
+
+/// The outcome of this update when the object has refused it. A refusal of an earlier one is no
+/// answer to it.
+fn refusal(
+    graph: &Graph,
+    index: usize,
+    update: &ComponentUpdateExecution,
+) -> Option<CreationOutcome> {
+    let slot = &graph.components[index];
+    let refused = slot
+        .refusal()
+        .filter(|_| slot.has_refused(&update.operation_id));
+    refused.map(CreationOutcome::CreationFailed)
 }
 
 // INVARIANT: declared component
@@ -479,8 +486,12 @@ pub(super) async fn realize(
                     let update = plan.updates.get(&id);
                     let update =
                         update.ok_or_else(|| topology("component update has no accepted plan"))?;
-                    update_component(graph, operations, cancel, subscriber, update, commands)
-                        .await?
+                    let updated =
+                        update_component(graph, operations, cancel, subscriber, update, commands)
+                            .await;
+                    // One that does not get there holds no other back (rule 19).
+                    record_committed(report, FailurePhase::Creation, updated)?
+                        .unwrap_or(CreationOutcome::NotAttempted)
                 } else {
                     realize_component(graph, operations, cancel, subscriber, commands).await?
                 };

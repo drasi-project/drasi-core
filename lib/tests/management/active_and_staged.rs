@@ -774,6 +774,31 @@ async fn u6_a_dispose_of_the_old_object_that_fails_leaves_the_new_one_running() 
     Ok(())
 }
 
+/// P12: a newer object is not built while an older one could not be disposed, and only a person
+/// ends that. So the graph is Settled.
+#[tokio::test]
+async fn u6_p12_a_new_object_waits_for_the_dispose_of_an_older_one() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let model = scripts.script("big-orders");
+    for setting in 2..=3 {
+        model.fail_next(Hook::Dispose, Error::permanent("it is in use"));
+        applied(&core, yaml(&big_orders_with(setting))?).await?;
+    }
+    assert_eq!(model.count(Hook::Build), 2);
+    let causes = core.needs_fixing().await?;
+    assert!(
+        matches!(&causes[..], [cause] if matches!(cause.problem, Problem::CleanUpFailed { .. })),
+        "{causes:?}"
+    );
+    in_time("the retry", core.retry_component("big-orders")).await?;
+    settle(&core).await?;
+    assert_eq!(model.count(Hook::Build), 3);
+    assert_eq!(core.needs_fixing().await?, []);
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------
 // A new object with another place in the flow: other inputs, other ports, another way to
 // start (rules 40, 41, 43 and 50, K2, P7, B7).

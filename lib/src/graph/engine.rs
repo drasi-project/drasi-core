@@ -159,6 +159,8 @@ pub struct Graph {
     due_starts: im::OrdSet<ComponentId>,
     /// What the registry has of the new and the old objects of the components.
     new_objects: im::OrdMap<ComponentId, controller::NewObject>,
+    /// What the registry has of the updates that an object is still to answer.
+    to_answer: im::OrdMap<ComponentId, Arc<str>>,
     /// What the driver of the instance reads of the all-or-nothing change that is open.
     open_change: Option<Arc<controller::OpenChangeStatus>>,
     metadata_changes: registry::MetadataChanges,

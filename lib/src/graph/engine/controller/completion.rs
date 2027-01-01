@@ -405,7 +405,14 @@ impl Operations {
                 let before = self.failed_before_stop.remove(&completion.index);
                 let before = before
                     .filter(|_| completion.operation == Operation::Stop && dispose_after.is_none());
-                let failed = self.failure_stop.remove(&completion.index) || before.is_some();
+                // The object that refused an update is not used again, whatever ended its work or
+                // called its `stop` (U4).
+                let refused = slot
+                    .refusal()
+                    .filter(|_| completion.operation == Operation::Stop && dispose_after.is_none());
+                let failed = self.failure_stop.remove(&completion.index)
+                    || before.is_some()
+                    || refused.is_some();
                 update(graph, |state| {
                     let node = state.components.get_mut(id).expect("component");
                     if before.is_some() && !node.is_damaged() {
@@ -413,6 +420,9 @@ impl Operations {
                     }
                     if late.is_some() {
                         node.failure = late;
+                    }
+                    if refused.is_some() && !node.is_damaged() && !node.update_failed() {
+                        node.failure = refused;
                     }
                     if completion.operation == Operation::Dispose
                         && node.realization == RealizationState::Creating
@@ -492,7 +502,9 @@ impl Operations {
                 }
             }
             (operation, Err(error)) => {
-                let operation = if slot.has_refused_its_settings() {
+                // The object that works did not take its new settings, so its failure is the
+                // one of an update.
+                let operation = if operation == Operation::Process && slot.refusal().is_some() {
                     Operation::Reconfigure
                 } else {
                     operation
@@ -627,17 +639,29 @@ impl Operations {
         // launches that stop, as it does for a dependent that a failure stops.
         // One at rest whose object refuses a new setting is Failed directly (P3).
         if operation == Operation::Reconfigure {
-            if let Ok(mut lease) = slot.take() {
-                lease.pending_update = None;
-            }
-            if matches!(
-                graph.observed().components[id].state(),
+            let observed = graph.observed();
+            let node = &observed.components[id];
+            let rests = matches!(
+                node.state(),
                 LifecycleState::Stopped | LifecycleState::Blocked
-            ) {
+            );
+            let has_stopped = rests || node.clean_up_failed();
+            if has_stopped {
                 // The way out is another definition (U4). A retry would start a component
                 // that a person had stopped.
                 failure.disposition = FailureDisposition::Terminal;
-                publish_failed_at_rest(graph, id, failure.clone());
+            }
+            if let Ok(mut lease) = slot.take() {
+                if let Some(update) = lease.pending_update.take() {
+                    slot.refuses(update.operation_id, failure.clone());
+                }
+            }
+            if has_stopped {
+                // One whose `stop` has failed is Failed when a later call of that has returned:
+                // the graph makes none for the refusal (P8).
+                if rests {
+                    publish_failed_at_rest(graph, id, failure.clone());
+                }
                 self.fails_in_a_stop(index, &failure);
                 return Ok(failure);
             }

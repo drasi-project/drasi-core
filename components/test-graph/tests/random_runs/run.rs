@@ -16,7 +16,9 @@ use drasi_lib::{
     definition::{GraphDefinition, GraphDefinitionExt},
     graph::LifecycleState,
     management::{ApplyOutcome, Request},
-    status::{Cause, ComponentFilter, ComponentInfo, ComponentMetrics, Fix, Flow, Started},
+    status::{
+        Cause, ComponentFilter, ComponentInfo, ComponentMetrics, Fix, Flow, Problem, Started,
+    },
     DrasiError,
 };
 use drasi_scripted_components::Scripts;
@@ -891,29 +893,54 @@ impl<'a> Run<'a> {
     }
 
     /// A component that is added again waits while the removal of the one before is kept,
-    /// because its clean-up failed for good, and the whole change waits with it (T3). The user
-    /// does what `fix` of that cause says until each name is free.
+    /// because its clean-up failed for good (T3). The user does what `fix` of each such cause
+    /// says, and asks for nothing else, until no component waits for its name.
     async fn frees_the_names(&mut self) -> Checked {
-        for component in self.graph.all() {
-            self.frees_the_name(component).await?;
-        }
-        Ok(())
-    }
-
-    async fn frees_the_name(&mut self, component: usize) -> Checked {
-        let name = self.graph.name_of(component);
-        while self.waits_for_its_name(component).await? {
-            self.reached.saw("a component that waits for its name");
-            let calls = self.calls().len();
-            let what = format!("the retry of the kept `{name}`");
-            let retry = self.test.core().retry_component(name);
-            let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
-            // The clean-up can fail again, and then it was called.
-            if self.calls().len() == calls {
-                let read = format!("a retry of the kept `{name}` calls nothing: {answer:?}");
-                return finding("P8", read);
+        loop {
+            let mut waits = Vec::new();
+            for component in self.graph.all() {
+                if self.waits_for_its_name(component).await? {
+                    waits.push(component);
+                }
+            }
+            if waits.is_empty() {
+                return Ok(());
+            }
+            let causes = read(self.test.core().needs_fixing().await)?;
+            let is_kept = |component: &&usize| {
+                let name = self.graph.name_of(**component);
+                causes.iter().any(|cause| {
+                    cause.component == name
+                        && matches!(cause.problem, Problem::CleanUpFailed { .. })
+                        && cause.fix == Fix::Retry
+                })
+            };
+            let kept: Vec<usize> = waits.iter().filter(is_kept).copied().collect();
+            if kept.is_empty() {
+                let names = waits.iter().map(|it| self.graph.name_of(*it));
+                let names: Vec<_> = names.collect();
+                let read = format!("{names:?} wait for their names: {causes:?}");
+                return finding("P13", read);
+            }
+            for component in kept {
+                self.retries_the_kept(component).await?;
             }
             self.settles().await?;
+        }
+    }
+
+    async fn retries_the_kept(&mut self, component: usize) -> Checked {
+        self.reached.saw("a component that waits for its name");
+        let name = self.graph.name_of(component);
+        let script = self.script(component);
+        let calls = script.calls().len();
+        let what = format!("the retry of the kept `{name}`");
+        let retry = self.test.core().retry_component(name);
+        let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
+        // The clean-up can fail again, and then it was called.
+        if script.calls().len() == calls {
+            let read = format!("a retry of the kept `{name}` calls nothing: {answer:?}");
+            return finding("P8", read);
         }
         Ok(())
     }

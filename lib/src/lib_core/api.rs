@@ -16,7 +16,10 @@ use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use drasi_contracts::contract::graph_side::{ReadOutPort, ReadPorts};
+use drasi_contracts::contract::{
+    graph_side::{ReadOutPort, ReadPorts},
+    Loss,
+};
 use drasi_graph_runner::{Command, Doing, RunnerError, Switch};
 
 use crate::application::{self, supplied::ADD_AGAIN, ProgramInput, ResultsView};
@@ -26,14 +29,15 @@ use crate::definition::{
 };
 use crate::error::{DrasiError, Result};
 use crate::graph::{
-    ComponentConstruction, ComponentId, GraphError, LifecycleState, ObservedComponent,
+    ComponentConstruction, ComponentId, GraphError, GraphRegistrySnapshot, LifecycleState,
+    ObservedComponent,
 };
 use crate::lib_core::DrasiLib;
 use crate::management::request::{Action, RequestKind, RequestOptions};
 use crate::management::{
-    AcceptanceReceipt, ApplyMode, ApplyOutcome, ChangeRequest, CommittedConfiguration,
-    ConfigurationSnapshotSummary, DefinitionRequest, ManagementError, Preview, Request,
-    RequestMode, Validation,
+    AcceptanceReceipt, AcceptedComponentUpdate, ApplyMode, ApplyOutcome, ChangeRequest,
+    CommittedConfiguration, ConfigurationSnapshotSummary, DefinitionRequest, ManagementError,
+    ManagementStatus, Preview, Request, RequestMode, Validation,
 };
 use crate::status::{
     Cause, ChangeEnd, ChangeStatus, ComponentFilter, ComponentInfo, ComponentMetrics, Fix, Flow,
@@ -426,7 +430,7 @@ impl DrasiLib {
     /// Settled does not say that every component runs: a component that
     /// failed and that the graph does not try again is in
     /// [`Settled::needs_fixing`]. An accepted update the graph has not
-    /// recorded complete is work it still does, unless a failure of its
+    /// recorded complete is work it still does, unless a cause of its
     /// component holds it back. Dropping the future withdraws nothing.
     ///
     /// While an all-or-nothing change is open the graph is Changing, so this
@@ -468,25 +472,8 @@ impl DrasiLib {
                 }
                 let publication = publications.borrow_and_update().clone();
                 let graph = graph_state(&publication);
-                // An accepted update the graph still completes by itself:
-                // its component has no failure that holds it back, and its new
-                // object does not wait for what is absent. It completes none of a change that
-                // waits for a clean-up.
-                let pending = committed.borrow_and_update().pending_updates.clone();
-                let completing = !status.waits_for_a_clean_up
-                    && pending.iter().any(|update| {
-                        publication
-                            .observed
-                            .components
-                            .get(&update.component_id)
-                            .is_some_and(|component| component.failure.is_none())
-                            && publication
-                                .new_objects
-                                .get(&update.component_id)
-                                .is_none_or(|object| {
-                                    object.not_built.is_none() && object.waits_for.is_empty()
-                                })
-                    });
+                let completing =
+                    completes_an_update(&publication, &status, &committed.borrow_and_update());
                 // A change that waits for a request, because a clean-up failed for good, is
                 // not applied, and the graph has no step left for it (P12).
                 if graph.change == ChangeStatus::Settled && !completing {
@@ -599,6 +586,7 @@ impl DrasiLib {
         self.ready()?;
         let mut publications = self.graph_runtime.control()?.subscribe_registry();
         let mut updates = self.management()?.status_updates();
+        let mut committed = self.management()?.committed_updates();
         let failed = |error| match error {
             RunnerError::Closed => DrasiError::ShutDown,
             error => DrasiError::Internal(error.into()),
@@ -610,9 +598,13 @@ impl DrasiLib {
             let is_newest = !publications
                 .has_changed()
                 .map_err(|_| DrasiError::ShutDown)?;
-            let is_open = updates.borrow_and_update().open_change.is_some();
+            let goes_on = {
+                let status = updates.borrow_and_update();
+                status.open_change.is_some()
+                    || completes_an_update(&publication, &status, &committed.borrow_and_update())
+            };
             if is_newest
-                && !is_open
+                && !goes_on
                 && graph_state(&publication).change == ChangeStatus::Settled
                 && flow.has_followed(&publication.observed)
             {
@@ -626,6 +618,7 @@ impl DrasiLib {
                 let changed = tokio::select! {
                     changed = publications.changed() => changed,
                     changed = updates.changed() => changed,
+                    changed = committed.changed() => changed,
                 };
                 changed.map_err(|_| DrasiError::ShutDown)?;
             }
@@ -1170,21 +1163,23 @@ impl DrasiLib {
             .graph_runtime
             .control()
             .ok()
-            .zip(
-                self.management()
-                    .ok()
-                    .map(|management| (management.status_updates(), management.pruning())),
-            )
-            .map(|(control, (status, pruning))| (control.subscribe_registry(), status, pruning));
+            .zip(self.management().ok())
+            .map(|(control, management)| {
+                let (status, committed) =
+                    (management.status_updates(), management.committed_updates());
+                let publications = control.subscribe_registry();
+                (publications, status, committed, management.pruning())
+            });
         futures::stream::unfold(
             (weak, receivers, true),
             |(weak, receivers, mut first)| async move {
-                let (mut publications, mut updates, mut pruning) = receivers?;
+                let (mut publications, mut updates, mut committed, mut pruning) = receivers?;
                 loop {
                     if !first {
                         tokio::select! {
                             changed = publications.changed() => changed.ok()?,
                             changed = updates.changed() => changed.ok()?,
+                            changed = committed.changed() => changed.ok()?,
                             changed = pruning.changed() => changed.ok()?,
                         }
                     }
@@ -1198,7 +1193,7 @@ impl DrasiLib {
                         status_of(management.get()?, &runtime, running).await
                     };
                     if let Ok(status) = status {
-                        let receivers = Some((publications, updates, pruning));
+                        let receivers = Some((publications, updates, committed, pruning));
                         return Some((status, (weak, receivers, false)));
                     }
                 }
@@ -1931,6 +1926,44 @@ fn refused_its_update(observed: &ObservedComponent) -> bool {
     observed.update_failed() && !observed.is_damaged()
 }
 
+/// Whether the graph goes on by itself with this accepted update, which is not complete
+/// (`updateDue` and `stageDue` in `spec/unit_change.qnt`). The object that the component has
+/// takes an update in place, also when its `stop` failed for good, and a component that has
+/// failed first gets a new object. A refusal is the end of the update, so none is left then. The
+/// graph rests when a new object could not be built, waits for what is absent, or waits for a
+/// clean-up that failed for good.
+pub(crate) fn goes_on_with(
+    publication: &GraphRegistrySnapshot,
+    update: &AcceptedComponentUpdate,
+) -> bool {
+    let id = &update.component_id;
+    let Some(node) = publication.observed.components.get(id) else {
+        return false;
+    };
+    let switch = publication.new_objects.get(id);
+    let switch = switch.filter(|object| object.switches_to.is_some());
+    let is_in_place =
+        switch.is_none() && update.plan.loses < Loss::Object && publication.is_constructed(id);
+    let is_due = node.failure.is_none() || is_in_place || node.state() == LifecycleState::Failed;
+    is_due
+        && switch.is_none_or(|object| {
+            object.not_built.is_none()
+                && object.not_disposed.is_none()
+                && object.waits_for.is_empty()
+        })
+}
+
+/// Whether the graph completes an accepted update by itself. It completes none of a change
+/// that waits for a clean-up.
+fn completes_an_update(
+    publication: &GraphRegistrySnapshot,
+    status: &ManagementStatus,
+    committed: &CommittedConfiguration,
+) -> bool {
+    let mut pending = committed.pending_updates.iter();
+    !status.waits_for_a_clean_up && pending.any(|it| goes_on_with(publication, it))
+}
+
 /// The answer to a request that only the store can fail.
 fn of_the_store(error: DrasiError) -> DrasiError {
     match error.answer() {
@@ -1956,12 +1989,14 @@ async fn status_of(
     // A change that waits for a clean-up goes on when a person asks for that one: the graph
     // has no step of its own then (P12).
     let waits = status.waits_for_a_clean_up && !status.reconciling && status.open_change.is_none();
+    let committed = management.committed_updates();
+    let completing = completes_an_update(&publication, &status, &committed.borrow());
     Ok(InstanceStatus {
         running,
         accepted_revision: status.revision,
         applied_revision: applied.then_some(status.revision),
         error: status.error.clone(),
-        change: if applied || waits {
+        change: if applied && !completing || waits {
             graph.change
         } else {
             ChangeStatus::Changing

@@ -333,10 +333,6 @@ impl GraphControl {
         self.observed.borrow().clone()
     }
 
-    pub(crate) fn update_observations(&self) -> watch::Receiver<Arc<ObservedGraph>> {
-        self.observed.clone()
-    }
-
     pub(crate) fn assess_component_update(
         &self,
         component: &ComponentId,

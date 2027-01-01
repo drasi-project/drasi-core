@@ -104,6 +104,9 @@ pub(super) struct Active {
     pub(super) asked: watch::Sender<Option<Ask>>,
     /// New settings for an object that works.
     pub(super) settings: mpsc::UnboundedSender<NewSettings>,
+    /// The update whose settings this work was given last. The object has them, or is still to
+    /// answer.
+    pub(super) given: Option<Arc<str>>,
     pub(super) reply: Option<oneshot::Sender<GraphResult<()>>>,
 }
 

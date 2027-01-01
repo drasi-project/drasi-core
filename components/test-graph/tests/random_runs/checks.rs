@@ -398,9 +398,19 @@ impl Run<'_> {
             let state = seen.state(component);
             let Some(inputs) = slow else {
                 // A failed component takes no live setting: it gets another object, which can
-                // be Blocked.
+                // be Blocked. It is Stopped when it is not to run, and its place stays lost
+                // (UF5).
                 let is_live = self.since.edits.contains(&(component, Edit::Live));
-                if is_live && state == Some(LifecycleState::Blocked) {
+                let mut inputs = seen.metrics[component].iter().flat_map(|it| &it.inputs);
+                let is_right = match state {
+                    Some(LifecycleState::Blocked) => true,
+                    Some(LifecycleState::Stopped) => {
+                        self.to_run[component] == Some(false)
+                            && inputs.any(|input| input.position.is_none())
+                    }
+                    _ => false,
+                };
+                if is_live && is_right {
                     self.slow.remove(&component);
                 }
                 // Finding 16: the new object ends the failure.

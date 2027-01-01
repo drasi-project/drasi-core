@@ -467,6 +467,62 @@ async fn l2_the_graph_is_no_more_than_steps_behind_ahead() {
     }
 }
 
+/// U4: `big-orders` refuses a setting while the store does not answer, so its work cannot end, and
+/// a stop cuts it at its limit. The graph is Changing until the refusal is on record (P12), and
+/// the component is Failed with it when the `stop` has ended: its object is not started again.
+#[tokio::test(start_paused = true)]
+async fn u4_a_stop_that_cuts_the_end_of_the_work_loses_no_refusal() {
+    for of_the_instance in [false, true] {
+        let (disk, store) = scripted_disk();
+        let scripts = Scripts::new();
+        let text = |setting: u32| {
+            components(&format!("{KIND}, config: {{ liveSetting: {setting} }}"))
+                + DISK
+                + &logged(0)
+                + "instance: { constructionTimeoutMs: 500, cleanupTimeoutMs: 500 }\n"
+        };
+        let core = started(&scripts, store, &text(0)).await;
+        all_are(&core, LifecycleState::Running).await;
+        in_time(core.idle()).await.unwrap();
+        let script = scripts.script("big-orders");
+        script.fail_next(Hook::SettingsChanged, Error::permanent("not this"));
+        // The write of an order takes the one place that the line has.
+        let gate = disk.hold_stored();
+        let sends = scripts.clone();
+        let sent = tokio::spawn(async move { push(&sends, "first").await });
+        gate.entered().await.unwrap();
+        let change = core.apply(yaml(&text(1))).await.unwrap();
+        script.wait_count(Hook::SettingsChanged, 1).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(core.status().await.unwrap().change, ChangeStatus::Changing);
+
+        let answers = async {
+            // The drain has reached its limit, and the `stop` has not.
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            gate.release();
+        };
+        let stops = async {
+            match of_the_instance {
+                true => core.stop().await.is_ok(),
+                false => core.stop_component("big-orders").await.is_ok(),
+            }
+        };
+        in_time(async { tokio::join!(stops, answers) }).await;
+        sent.await.unwrap();
+        in_time(core.settled(change.revision)).await.unwrap();
+        let causes = core.needs_fixing().await.unwrap();
+        let refused = |it: &Cause| matches!(it.problem, Problem::UpdateRefused { .. });
+        assert!(matches!(&causes[..], [it] if refused(it)), "{causes:?}");
+        match of_the_instance {
+            true => drop(core.start().await),
+            false => drop(core.start_component("big-orders").await.unwrap_err()),
+        }
+        wait_state(&core, "big-orders", LifecycleState::Failed).await;
+        assert_eq!(script.count(Hook::Start), 1);
+        shut_down(core).await;
+    }
+}
+
 #[tokio::test]
 async fn t2_a_logged_graph_waits_for_a_store_that_is_absent() {
     let (disk, store) = scripted_disk();

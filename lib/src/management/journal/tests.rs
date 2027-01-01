@@ -267,8 +267,8 @@ fn an_identical_request_keeps_its_revision_and_a_directive_makes_a_change() {
 }
 
 /// The commit of a later change of the component closes its incomplete update, with a plan
-/// or without one. A refused commit, a new name and a change of another component close
-/// nothing, and the entry that accepted the update stays as it was.
+/// or without one, and so does its removal. A refused commit, a new name and a change of
+/// another component close nothing, and the entry that accepted the update stays as it was.
 #[test]
 fn a_later_change_closes_the_incomplete_update_of_the_component() {
     let [id, other] = [(); 2].map(|()| ComponentId::generate());
@@ -317,6 +317,8 @@ fn a_later_change_closes_the_incomplete_update_of_the_component() {
         assert_eq!(stored.load().unwrap().pending_updates, left);
         assert_eq!(stored.configuration_changes(0).unwrap()[..2], journaled);
     }
+    commit(&mut stored, "removal", &instance(&[(&other, OLD)]), &[]);
+    assert_eq!(stored.load().unwrap().pending_updates, []);
 }
 
 /// `restart` is not in the stored plan: the entry has it as its directive. A new object is
@@ -876,6 +878,23 @@ fn the_end_of_an_all_or_nothing_change_closes_what_it_replaces() {
     assert_eq!(pending(&stored), std::slice::from_ref(&second));
     stored.end_change(3).unwrap();
     assert_eq!(pending(&stored), [second]);
+}
+
+/// The same for a removal: the end of its change closes the update, and a put-back leaves it.
+#[test]
+fn an_all_or_nothing_removal_closes_the_update_of_the_component_at_its_end() {
+    let id = ComponentId::generate();
+    let mut stored = StoredConfiguration::new(None, true);
+    commit(&mut stored, "seed", &instance(&[(&id, OLD)]), &[]);
+    let first = update(&id, "first", OLD, NEW);
+    commit(&mut stored, "first", &instance(&[(&id, NEW)]), &[first]);
+    let whole = commit_whole(&mut stored, "whole", &instance(&[]), &[]);
+    assert_eq!(pending(&stored), ["first"]);
+    let mut back = stored.clone();
+    put_back(&mut back, &whole);
+    assert_eq!(pending(&back), ["first"]);
+    stored.end_change(3).unwrap();
+    assert_eq!(pending(&stored), Vec::<String>::new());
 }
 
 #[test]

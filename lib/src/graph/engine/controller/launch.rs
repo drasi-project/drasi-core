@@ -600,9 +600,6 @@ impl Operations {
                     let result = works
                         .work(&slot, by, &mut requests, &mut new_settings, damaged)
                         .await;
-                    if new_settings.refused {
-                        slot.refuses_its_settings();
-                    }
                     result?;
                     if !is_withdrawn.load(std::sync::atomic::Ordering::Acquire)
                         && *requests.borrow() == Some(Ask::Pause)
@@ -831,6 +828,7 @@ impl Operations {
                 withdrawn,
                 asked,
                 settings,
+                given: None,
                 reply: None,
             },
         );

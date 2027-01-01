@@ -162,14 +162,24 @@ impl Operations {
             }
         }
         let new_objects = self.new_objects(graph);
+        let given = self.active.keys().filter_map(|index| {
+            let update = self.to_answer(graph, *index)?;
+            Some((graph.components[*index].id.clone(), update.clone()))
+        });
+        let to_answer = given.collect();
         let open_change = self.open_change_status();
         let change_is_as_told = graph.open_change.as_deref() == open_change;
-        if graph.due_starts != due || graph.new_objects != new_objects || !change_is_as_told {
+        if graph.due_starts != due
+            || graph.new_objects != new_objects
+            || graph.to_answer != to_answer
+            || !change_is_as_told
+        {
             if !change_is_as_told {
                 graph.open_change = open_change.cloned().map(Arc::new);
             }
             graph.due_starts = due;
             graph.new_objects = new_objects;
+            graph.to_answer = to_answer;
             super::super::registry::publish(graph);
         }
     }
@@ -204,6 +214,13 @@ impl Operations {
     pub(super) fn works(&self, graph: &Graph, id: &ComponentId) -> bool {
         let active = graph.ids.get(id).and_then(|index| self.active.get(index));
         active.is_some_and(|active| active.operation == Operation::Process)
+    }
+
+    /// The update whose settings the object at `index` was given while it works, until it
+    /// answers.
+    pub(super) fn to_answer(&self, graph: &Graph, index: usize) -> Option<&Arc<str>> {
+        let given = self.active.get(&index)?.given.as_ref()?;
+        (!graph.components[index].has_taken(given)).then_some(given)
     }
 
     /// Forgets the component at `index`, which leaves the graph or is built anew.

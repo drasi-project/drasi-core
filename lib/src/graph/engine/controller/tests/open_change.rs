@@ -216,28 +216,35 @@ impl Shop {
     /// The driver gives the graph a new setting for the object that `big-orders` has, as a
     /// change of best effort.
     async fn gets_a_live_setting(&mut self) {
-        let settings_of = |topology: &DesiredTopology| {
+        let mut desired = self.accepted.clone();
+        with_a_live_setting(&mut desired);
+        self.gets_live_settings(desired, &[BIG_ORDERS]).await;
+    }
+
+    /// The same for the objects of `components`.
+    async fn gets_live_settings(&mut self, desired: DesiredTopology, components: &[u128]) {
+        let settings_of = |topology: &DesiredTopology, component: u128| {
             let mut nodes = topology.components.iter();
-            let node = nodes.find(|it| *it.descriptor.id() == id(BIG_ORDERS));
-            match &node.expect("big-orders").construction {
+            let node = nodes.find(|it| *it.descriptor.id() == id(component));
+            match &node.expect("a component").construction {
                 ComponentConstruction::Factory(specification) => Arc::new(specification.clone()),
                 _ => panic!("it has settings"),
             }
         };
-        let mut desired = self.accepted.clone();
-        with_a_live_setting(&mut desired);
-        let update = ComponentUpdateExecution {
-            operation_id: "a live setting".into(),
+        let update = |component: u128| ComponentUpdateExecution {
+            // The same settings are the same update, given again.
+            operation_id: format!("{:?}", settings_of(&desired, component)).into(),
             plan: UpdatePlan {
                 loses: Loss::None,
                 restarts: false,
             },
-            current: settings_of(&self.accepted),
-            proposed: settings_of(&desired),
+            current: settings_of(&self.accepted, component),
+            proposed: settings_of(&desired, component),
             require_confirmation: false,
             loses_its_store: false,
         };
-        let updates = [(id(BIG_ORDERS), update)].into();
+        let updates = components.iter().map(|it| (id(*it), update(*it)));
+        let updates = updates.collect();
         self.reconciles(desired, [], updates).await;
     }
 
@@ -1735,6 +1742,101 @@ async fn p3_a_running_component_that_refuses_still_stops_first() {
         [(Hook::SettingsChanged, object), (Hook::Stop, object)]
     );
     shop.shut_down().await;
+}
+
+/// UF4, `needsNew`: `big-orders` fails while `orders` takes its new setting, and its own turn
+/// comes while its `stop` goes on. The change that brought the setting builds the new object:
+/// nobody makes another pass here.
+#[tokio::test(start_paused = true)]
+async fn uf4_a_component_that_failed_first_gets_its_new_object_in_the_same_change() {
+    let mut shop = Shop::running().await;
+    let (orders, script) = (shop.script("orders"), shop.script("big-orders"));
+    let mut desired = shop.accepted.clone();
+    put(
+        &mut desired,
+        entry("orders", ORDERS, json!({ "liveSetting": 2 })),
+    );
+    with_a_live_setting(&mut desired);
+    let (given, stop) = (orders.hold(Hook::SettingsChanged), script.hold(Hook::Stop));
+    script.fail_next(Hook::Step, fails("not this order"));
+    let fails_first = async {
+        given.entered().await.expect("the turn of `orders`");
+        orders
+            .push("out", order("second"))
+            .await
+            .expect("it is sent");
+        stop.entered().await.expect("it failed");
+        given.release();
+        // The clock moves when no task can go on, so the turn of `big-orders` has come.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        stop.release();
+    };
+    tokio::join!(
+        shop.gets_live_settings(desired, &[ORDERS, BIG_ORDERS]),
+        fails_first
+    );
+    assert_eq!(built_with(&script), [None, Some(json!(2))]);
+    shop.shut_down().await;
+}
+
+/// The live setting with which each object was built.
+fn built_with(script: &Script) -> Vec<Option<Value>> {
+    let calls = script.calls().into_iter();
+    calls
+        .filter_map(|call| match call.with {
+            With::Build { settings, .. } => Some(settings.live_setting),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Rule 17, `needsNew`: a step goes on when the change of `liveSetting: 2` ends, and the object
+/// refuses 2 while the change of 3 waits for it. That change builds the new object with 3.
+#[tokio::test(start_paused = true)]
+async fn u4_a_refusal_of_an_earlier_setting_leaves_the_next_to_its_change() {
+    let mut shop = Shop::running().await;
+    let (orders, script) = (shop.script("orders"), shop.script("big-orders"));
+    script.fail_next(Hook::SettingsChanged, fails("not these"));
+    let step = script.hold_step();
+    let sent = orders.push("out", order("second")).await;
+    sent.expect("it is sent");
+    step.entered().await.expect("the step");
+    shop.gets_a_live_setting().await;
+    assert_eq!(script.count(Hook::SettingsChanged), 0);
+    let mut desired = shop.accepted.clone();
+    let settings = json!({ "keptSetting": "old", "liveSetting": 3 });
+    put(&mut desired, big_orders(settings));
+    let refuses = async {
+        // The clock moves when no task can go on, so the change waits for the object.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        step.release();
+    };
+    tokio::join!(shop.gets_live_settings(desired, &[BIG_ORDERS]), refuses);
+    assert_eq!(built_with(&script), [None, Some(json!(3))]);
+    shop.shut_down().await;
+}
+
+/// The driver gives an update again while the store has no mark of its end. A refusal is that
+/// end, whether or not the `stop` after it failed (U4).
+#[tokio::test(start_paused = true)]
+async fn u4_an_update_that_was_refused_is_not_carried_out_again() {
+    for stop_fails in [false, true] {
+        let mut shop = Shop::running().await;
+        let script = shop.script("big-orders");
+        script.fail_next(Hook::SettingsChanged, fails("not these"));
+        if stop_fails {
+            script.fail_next(Hook::Stop, fails("not now"));
+        }
+        let mark = shop.scripts.mark();
+        for _ in 0..2 {
+            shop.gets_a_live_setting().await;
+            tokio::time::sleep(LIMIT).await;
+        }
+        let life = shop.life("big-orders", mark).into_iter();
+        let hooks: Vec<_> = life.map(|(hook, _)| hook).collect();
+        assert_eq!(hooks, [Hook::SettingsChanged, Hook::Stop], "{stop_fails}");
+        shop.shut_down().await;
+    }
 }
 
 /// The next passes of the driver call none either, and a component that a person had

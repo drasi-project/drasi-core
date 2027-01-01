@@ -16,7 +16,7 @@ use drasi_lib::{
     definition::{GraphDefinition, GraphDefinitionExt},
     graph::LifecycleState,
     management::Request,
-    status::{Cause, Flow, Problem},
+    status::{Cause, ChangeEnd, Flow, Problem},
 };
 use drasi_test_graph::{
     prelude::{json, Change, Error, Node, Result},
@@ -133,16 +133,16 @@ async fn settles(graph: &TestGraph) -> Result<()> {
     settled.map_err(|_| Error::permanent("the graph does not settle"))?
 }
 
-/// Waits until the graph tells that the component is Failed.
-async fn has_failed(graph: &TestGraph, name: &str) -> Result<()> {
-    let fails = async {
-        while state(graph, name).await? != LifecycleState::Failed {
+/// Waits until the graph tells that the component is in this state.
+async fn comes_to(graph: &TestGraph, name: &str, there: LifecycleState) -> Result<()> {
+    let comes = async {
+        while state(graph, name).await? != there {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         Ok(())
     };
-    let failed = tokio::time::timeout(WAIT, fails).await;
-    failed.map_err(|_| Error::permanent(format!("`{name}` is not Failed after {WAIT:?}")))?
+    let came = tokio::time::timeout(WAIT, comes).await;
+    came.map_err(|_| Error::permanent(format!("`{name}` is not {there} after {WAIT:?}")))?
 }
 
 fn put(entries: &str) -> Result<Request> {
@@ -182,6 +182,11 @@ fn says_so(causes: &[Cause]) -> bool {
         let has_failed = matches!(it.problem, Problem::Failed { .. } | Problem::TooSlow { .. });
         it.component == "big-orders" && has_failed
     })
+}
+
+fn is_too_slow(causes: &[Cause]) -> bool {
+    let mut causes = causes.iter();
+    causes.any(|it| it.component == "big-orders" && matches!(it.problem, Problem::TooSlow { .. }))
 }
 
 /// How often a test tries a case that depends on the order of the tasks.
@@ -380,6 +385,43 @@ async fn uf5_a_place_lost_in_a_switch_is_told() -> Result<()> {
     Ok(())
 }
 
+// `big-orders` loses its place while a stop of the user drains it: it is Failed, and it is not to
+// run. So its next setting leaves it Stopped with a new object (`switchedNode`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uf5_a_new_object_of_a_stopped_reader_keeps_its_error() -> Result<()> {
+    let graph = graph().await?;
+    let core = graph.core();
+    let script = graph.script("big-orders");
+    let step = script.hold_step();
+    push(&graph, 1..=1).await?;
+    step.entered().await?;
+    let (stopped, lost) = tokio::join!(core.stop_component("big-orders"), async {
+        comes_to(&graph, "big-orders", LifecycleState::Stopping).await?;
+        push(&graph, 2..=5).await?;
+        step.release();
+        Ok::<_, Error>(())
+    });
+    lost?;
+    assert!(stopped.is_err());
+    graph.settled().await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Failed);
+    core.apply(put(&big_orders(", liveSetting: 1"))?).await?;
+    graph.settled().await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Stopped);
+    assert_eq!(script.count(Hook::Build), 2);
+    // The first start tells the loss, and the second one ends it (G9).
+    let _ = core.start_component("big-orders").await;
+    graph.settled().await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Failed);
+    assert!(is_too_slow(&core.needs_fixing().await?));
+    let loads = graph.script("orders").count(Hook::PresentState);
+    core.start_component("big-orders").await?;
+    graph.settled().await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Running);
+    assert_eq!(graph.script("orders").count(Hook::PresentState), loads + 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn g9_a_stopped_reader_can_start_after_its_senders_came_back() -> Result<()> {
     for _ in 0..TRIES {
@@ -501,6 +543,72 @@ async fn g9_a_place_lost_during_a_live_change_is_told() -> Result<()> {
     Ok(())
 }
 
+/// `orders` gets its live setting first, and `big-orders` loses its place meanwhile. The turn of
+/// `big-orders` comes while its `stop` goes on. Returns the revision of the change.
+async fn big_orders_fails_before_its_turn(graph: &TestGraph, is_whole: bool) -> Result<u64> {
+    let script = graph.script("big-orders");
+    let step = script.hold_step();
+    push(graph, 1..=1).await?;
+    step.entered().await?;
+    let is_given = graph.script("orders").hold(Hook::SettingsChanged);
+    let orders = ORDERS.replace("{buffer: 2}}", "{buffer: 2}}, config: {liveSetting: 1}");
+    let both = put(&format!(
+        "sources:{orders}{}",
+        big_orders(", liveSetting: 1")
+    ))?;
+    let change = graph.core().apply(both);
+    let change = match is_whole {
+        true => change.all_or_nothing(WAIT).await?,
+        false => change.await?,
+    };
+    is_given.entered().await?;
+    let stop = script.hold(Hook::Stop);
+    push(graph, 2..=5).await?;
+    step.release();
+    stop.entered().await?;
+    is_given.release();
+    // The clock of these tests moves when no task can go on, so the turn of `big-orders` has
+    // come.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    stop.release();
+    graph.settled().await?;
+    Ok(change.revision)
+}
+
+// The new object keeps the data, and the error with it (UF5, G9).
+#[tokio::test(start_paused = true)]
+async fn uf4_a_reader_that_failed_first_gets_its_setting_with_a_new_object() -> Result<()> {
+    let graph = graph().await?;
+    let core = graph.core();
+    big_orders_fails_before_its_turn(&graph, false).await?;
+    let script = graph.script("big-orders");
+    assert_eq!(
+        (script.count(Hook::Build), script.count(Hook::Start)),
+        (2, 2)
+    );
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Failed);
+    assert!(is_too_slow(&core.needs_fixing().await?));
+    // A change of something else gives it nothing more (P4).
+    core.apply(put(&email(", liveSetting: 1"))?).await?;
+    graph.settled().await?;
+    assert_eq!(script.count(Hook::Build), 2);
+    Ok(())
+}
+
+// The failure puts the change back, and `big-orders` has the object from before it (rule 54).
+#[tokio::test(start_paused = true)]
+async fn uf4_a_reader_that_failed_first_keeps_its_object_when_the_change_goes_back() -> Result<()> {
+    let graph = graph().await?;
+    let revision = big_orders_fails_before_its_turn(&graph, true).await?;
+    let ended = graph.core().settled(revision).await?.ended;
+    assert!(matches!(ended, ChangeEnd::PutBack { .. }), "{ended:?}");
+    let script = graph.script("big-orders");
+    let first = script.objects()[0];
+    assert!(!script.hooks().contains(&(Hook::Dispose, first)));
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Failed);
+    Ok(())
+}
+
 // Here the change has reached the component. In three tries of four it stays Quiesced, or
 // Running without a step.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -524,7 +632,7 @@ async fn p12_a_graph_that_has_seen_a_run_fail_is_settled_and_says_so() -> Result
         graph.script("orders").panic_next(Hook::Run);
         // The start can meet the failure already.
         let _ = core.start_component("orders").await;
-        has_failed(&graph, "orders").await?;
+        comes_to(&graph, "orders", LifecycleState::Failed).await?;
         graph.settled().await?;
         assert_eq!(state(&graph, "orders").await?, LifecycleState::Failed);
         let causes = core.needs_fixing().await?;
