@@ -21,6 +21,7 @@ subagent), check what comes back, and keep `plan.md` and `status.md` true. You w
 | `lib/spec/rules/decisions.md` | Every decision of the owner, in his words (Part 1). Part 2 lists what was replaced: never propose it again. Part 3 is the agent's own additions, which are not his words |
 | `lib/spec/overhaul/plan.md` | The plan. Sections 2 to 5 are the method (how workers work, how the machine is watched, how the models judge the code). Section 6 is the stages. It lists only open work |
 | `lib/spec/overhaul/status.md` | One row for each step that was started: where it is and what it found |
+| `lib/spec/overhaul/later.md` | What is known and not repaired, one line each, for the owner at Gate A |
 | `lib/spec/overhaul/choices.md` | Each question that the agent decided from the models and the owner's rules. The owner reviews them at Gate A |
 | `lib/spec/overhaul/call-sites.md` | The agreed API and form of the configuration, with the examples that the tests compile. Section 9 holds the questions for the owner that are still open |
 | `lib/AGENTS.md` | What the code of `lib/` does today, rule by rule, and which model defines what |
@@ -32,6 +33,15 @@ compares every change of state that the tests make with the table of the model.
 
 ## 2. The rules that are easy to break
 
+- **Stay on the plan.** The owner on 2027-01-01: "stay focused on the planned implementation and do not let agents go off
+  down obscure rabit holes that are not majorly related to the plan". So:
+  - A fault that somebody finds beside his step is repaired only if the step causes it or cannot work with it, or if it
+    breaks ordinary use (one rare thing at most, not three at once) and costs under half an hour. Everything else is one
+    line in `later.md`: no test, no search for the cause, no step of its own.
+  - A review has one round and one look at the corrections. A reviewer asks whether the step does what it says and breaks
+    nothing that worked.
+  - An engineer stops at the time of his brief and reports. Nobody tries more forms, grids or instances than the brief
+    asks for.
 - **The model comes first.** A change of behaviour that a model defines starts with the owner's yes, then
   the model, then its checks, then the code. A change of a model, a property, a rule of the page, or of how
   a check judges, is the owner's alone. His yes so far covers what Part 1 of `decisions.md` holds, and
@@ -73,7 +83,7 @@ Not verified, or known to be wrong:
 
 1. **Three tests depend on the load of the machine** and on nothing else that is known: a limit of 100 ms in a test of the
    unit model, a test of speed with 40 components, and a count of builds (`briefs/plan-8-2-unsteady-2.md`). A failure of
-   any other test is new.
+   any other test is new. What else is known and not repaired is in `later.md`.
 2. **The random runs end at findings that are known**, each with its number: 26, 31, 32, 33 and 34 have a step that
    repairs them (`briefs/plan-8-2-name-waits.md`, part 2a, and `briefs/plan-8-2-repairs-engine-4b.md`). Two seeds are a
    fault of the kit (1422, 1733: `briefs/plan-8-2-wider.md`, part 2).
@@ -147,33 +157,30 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 ## 5. What to do next, in this order
 
-1. **The steps of plan 8.2 that are left.** `status.md` has a row for each, with its state, and the briefs are
-   `briefs/plan-8-2-*.md`. The order, where two change the same files:
-   - 8.2-engine-3b with the corrections of its review, then 8.2-quick-updates, then 8.2-index;
-   - 8.2-erase, beside 8.2-name part 2a; then part 2b together with decision 107 in the code;
-   - 8.2-late, then 8.2-engine-4b;
-   - 8.2-wider, part 1b as soon as 8.2-engine-3b is in, and the parts 2 and 3 after 8.2-late and 8.2-engine-4b. These are
-     the random runs: they find what no reader sees, so bring them as early as the code allows.
-2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). The text is in the checkout and not
-   committed. When the keeper and the reviewer are done: the model checker on each instance that changed, one run at a
-   time, then `mutants.py` for each model that changed. A check that runs out of time is no pass and no failure; these need
-   a longer limit, alone: `graph_flow_diamond_remove_stops`, `graph_flow_diamond`, `unit_flow_three_definitions`. Five tests
-   of `drasi-graph-flow` read the models, so the text and step 109-flow (`briefs/decision-109-flow.md`) are one commit.
-   Then `briefs/model-evidence.md`.
-3. **6-C1**, a new process empties what its configuration did not make (`briefs/stage-6-what-begins-again.md`).
-4. **Decision 107 in the code** (`briefs/decision-107-code.md`), then **decision 109 in the code**, parts 2 to 4
-   (`briefs/decision-109-code.md`). The page `call-sites.md` gets the words first. Then the replay of the unit model gets
-   new runs from the changed model (`briefs/stage-6-replay-107.md`).
-5. **Then, in the order of `plan.md`, section 6:**
-   - the repairs that the replay of the unit model found and that are still open (part 3, point 4), each with its
-     ignored test;
-   - the replay of the unit model, part 3; management repairs, step C (what begins again);
-   - stage 7: steps 16b and 16c (the changes of a logged graph; 16b is drafted in six parts,
-     `briefs/drafts/stage-7-step-16b-1.md` and after it, and three of its questions are the owner's), then 18 to 20;
-   - stage 8: the proof on larger graphs, the first sweep for dead and duplicate code, and **Gate A**.
-6. **Gate A is the owner's.** Before it, give him `choices.md`, section 9 of `call-sites.md` and the
-   state of the checks, short and in plain words. Stages 9 to 12 (the plugin boundary, the plugins, the
-   rest of the repository) start only after his go.
+`status.md` has the state of each. What is not in this list is in `later.md`.
+
+1. **What is built goes in:** 8.2-engine-3b, 8.2-quick-updates with `answer::of`, 6-C1, 8.2-erase, `gauges` of 8.6, and the
+   text of the models for the decisions 109 to 111 (`briefs/model-decision-109.md`), after one run of the model checker on
+   the instances that changed. Five tests of `drasi-graph-flow` read the models, so that text and step 109-flow
+   (`briefs/decision-109-flow.md`) are one commit. The owner's yes for the comments of the models is there
+   (`briefs/model-headers.md`).
+2. **8.2-name, part 2a** (`briefs/plan-8-2-name-waits.md`, task 6), four points: an accepted change is never lost, and a
+   component that comes back under its ID has the accepted settings, its switch, and a way on when its `dispose` has begun.
+3. **The logged graph, stage 7**, one step after the other, because they change the same three files: 16b in six parts
+   (`briefs/drafts/stage-7-step-16b-1.md` and after it), 16c, 18, 19, 20. Part 1 needs the points 1 (8.2-engine-3b) and 2.
+   Part 2 and part 5 need answers of the owner (`status.md`, "What waits for the owner"). Before part 3b comes the next point.
+4. **The put-back, one step:** the tasks 1, 2, 3 and 7 of `briefs/plan-8-2-late-settings.md` and the tasks 1, 2, 7, 8 and 10
+   of `briefs/plan-8-2-repairs-engine-4b.md`. They hold the owner's decisions 110 and 111 and what part 3b builds on.
+5. **Beside it, where the files allow it:**
+   - decision 107 in the code (`briefs/decision-107-code.md`), with task 8 of `briefs/plan-8-2-name-waits.md`;
+   - decision 109 in the code, parts 2 to 4 (`briefs/decision-109-code.md`). The page `call-sites.md` gets the words first;
+   - 8.6: `query`, `speed`, `end-to-end`, `trace`, `spans`, `last`.
+6. **The proof, stage 8:** the replay of the unit model with the decisions 107 and 109 in one step
+   (`briefs/stage-6-replay-107.md` and part 3); the stories and one step of random runs for the logged graph and for
+   all-or-nothing changes; the sweep; `lib/AGENTS.md`; the full model checks.
+7. **Gate A is the owner's.** Before it, give him `choices.md`, `later.md`, section 9 of `call-sites.md` and the state of the
+   checks, short and in plain words. Stages 9 to 12 (the plugin boundary, the plugins, the rest of the repository) start
+   only after his go.
 
 ## 6. How the two machines worked, and what they learned
 
