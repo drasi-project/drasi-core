@@ -87,8 +87,8 @@ and no change: no revision, and no part of the definition (unit rule 6).
 5. **What a host reads.** `ComponentInfo::flow` is On for a component that is not in the flow (`info` in `api.rs`: "has no
    switch, and nothing can hold it"). After it: On or Off as the user set it, for each component. `Flow::Drain` stays what
    the runner says.
-6. **A component that comes again.** `Places::has_again` puts the switch of a removed component that is back under its ID
-   on. Keep that, and make the store say the same (task 1). See open point 2.
+6. **A component that comes again.** The switch stays as the user set it, as in the models (`theSwitchIsTheUsers`), and the
+   store says the same (task 1). `Places::has_again` has a line that puts it on; 8.2-name looks at it. See open point 2.
 7. **The words.** The doc of `set_flow` and of `Flow` (`lib/src/status.rs`), and the doc of the store: what must survive.
 
 **Not in this part**: isolation groups; an event of `watch()` for a switch (question 13 of the page); the start and the
@@ -167,7 +167,8 @@ Found and not fixed: <…>
 2. **The switch of a component that was removed and is back under its ID** (`apply_snapshot`). The code puts it on: a
    removal ends all that the graph keeps. In both joins of the models `on` stays as it was, because `requestAdd` does not
    touch it. A: as the code has it. B: as the models have it. I recommend A. The models then need a line, or a sentence
-   that they leave it out: **that is the owner's alone.** No rule of the page says it.
+   that they leave it out: **that is the owner's alone.** No rule of the page says it. (The primary, 2026-12-31: B, until
+   the owner answers, because an accepted model counts.)
 3. **"The graph has taken it"** (answer 2). The first draft of step 16 said that `set_flow` waits for room; the answer says
    that the line follows. A: `set_flow` returns when the graph has the switch in memory. B: it waits for room on the line.
    I recommend A: with B a store that hangs holds the caller for as long. The price of A: with a full line, `Flow::Off` has

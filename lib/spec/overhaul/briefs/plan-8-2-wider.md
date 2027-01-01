@@ -217,8 +217,9 @@ too long, "another kind" goes to part 3; in part 2 "while a step is held" is the
 ## Decided by the primary (2026-12-31)
 
 1. *The switch after a return.* The switch of `email` is off, `email` is removed, and a snapshot brings it back with its
-   ID. It is on, as the code has it and as the run books an `Add`. The question is the owner's (`status.md`): when he
-   answers otherwise, this line changes.
+   ID. It stays off, as the models have it (`theSwitchIsTheUsers`) and as the code does (ran on 2026-12-31). Whether it is
+   to run begins with its entry (`requestAdd`). The question is the owner's (`status.md`): when he answers otherwise, this
+   line changes. (An earlier form said "on"; that was against the accepted model.)
 2. *A change back.* `big-orders` is Failed, and the object for `setting: 2` could not be built. A snapshot brings back
    `setting: 1`, which its object has. The model leaves it Failed; DrasiLib builds a new object and starts it. The runs
    leave the case out by the name of its ignored test, unless that one passes by then. When more than 15 in 100 scripts

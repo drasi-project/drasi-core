@@ -18,7 +18,7 @@ def words(part):
 
 def one(_):
     try:
-        done = subprocess.run([str(program), test, "--exact", "--nocapture"], cwd=cwd,
+        done = subprocess.run([str(program), test, "--exact", "--include-ignored", "--nocapture"], cwd=cwd,
                               capture_output=True, text=True, timeout=limit)
     except subprocess.TimeoutExpired as hung:
         return "THE RUN HUNG", words(hung.stdout) + words(hung.stderr)

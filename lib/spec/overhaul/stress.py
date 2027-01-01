@@ -17,7 +17,7 @@ cwd = pathlib.Path("components/test-graph").resolve()
 
 def one(n):
     began = time.time()
-    done = subprocess.run([str(program), test, "--exact", "--nocapture"], cwd=cwd, env=env,
+    done = subprocess.run([str(program), test, "--exact", "--include-ignored", "--nocapture"], cwd=cwd, env=env,
                           capture_output=True, text=True, timeout=600)
     text = done.stdout + done.stderr
     if "running 1 test" not in text:

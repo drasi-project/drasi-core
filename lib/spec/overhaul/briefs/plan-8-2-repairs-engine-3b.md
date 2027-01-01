@@ -70,6 +70,12 @@ begins again, against K2.
      compares the IDs of the senders, so it says that the inputs of `big-orders` changed, and `big-orders` begins again with a
      new object. By choice 37 its inputs are the same: the same name and the same ports. So it keeps its object and takes the
      setting.
+   - *The same when the sender leaves, or comes back, in the change that gives the reader a live setting* (finding 25 of
+     the wider random runs, two ignored tests in `random_runs/findings/snapshots.rs`).
+   - *A reader that came while its sender was away* (finding 28, an ignored test there). `email` came while `big-orders`
+     was not in the graph, and its next object could not be built. Then `big-orders` comes: `email` is Running with its old
+     object, reads nothing of it, and nobody is told (G7). Here the flow has no input to remember, because there never was
+     one: the sender is connected when it comes, as for every reader that waits for one.
 4. **The two checks of the kit are strict again** (`checks.rs`, both marked "Finding 16"): a reader that was too slow
    stays Failed also when a sender of it comes back, and a reader that is left alone gets no new object for a sender that
    is back, also when that one was added in the same window.

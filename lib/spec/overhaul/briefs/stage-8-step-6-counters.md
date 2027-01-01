@@ -20,6 +20,22 @@ Today (read) `Running::options` gives the runner a scope for each task and a clo
 
 ## Tasks
 
+0. **First, a fault of the runner and four sentences** (the review of `moments`; the primary commits this task by itself,
+   so stop after it and report).
+   - *A place can name another port in a logged graph* (C2; read, not run; older than `moments`). `big-orders` declares
+     `out` and then `more`, with equal buffers, and was never built. In a new process it has no plan at first: the flow has
+     its ports in the order of the log, by name, so `more` is 0 and `out` is 1, and `email` reads 1. Its plan comes
+     (`goes_on_with` in `world/without_a_plan.rs` puts the form in that order). Then `replan` with another transform goes
+     through `takes` (`world/replan.rs`), which uses the order of the plan: now `World::port("out")` is 0, an order that is
+     pushed to `out` lands in the buffer of `more`, and `email` gets nothing. Bring the form into the order of the node
+     there too, with a test for a component that was never built. No host calls `replan` yet.
+   - The documentation of `StepEnded` says that the write of the state and the copy of what is sent are not in the time of
+     the step: another component that waits for the lock has them in its time.
+   - The exceptions to the order within one component name `LoadBegan` and `BeganAgain` too: they come from whichever task
+     calls `settle`, so `LoadWentOn` can be heard before `LoadBegan`.
+   - `PushRefused` says that nobody hears of a push through the side of `Runner::graph_side`.
+   - `goes_on` (`world/on_the_line.rs`) can drop an answer of the watcher under the lock after a fault of the runner itself:
+     drop it after the lock.
 1. **The subscriber**, a new file `lib/src/observability/flow.rs`. It is the `Watcher` of the runner for one graph. When
    it is asked about a component it registers the series of that component and gives back the handles, one for each
    port. After that an order that moves costs adds only: no lookup, no lock, no allocation.

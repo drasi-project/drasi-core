@@ -88,6 +88,15 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
 2. **The change goes on.** The graph takes the change without the new components whose names are taken. A reader
    of such a component waits as for any sender that is not in the graph (T2, P5). When the old one has left, the
    graph adds the new one, without another request of a host.
+   Two findings of the wider random runs belong here. Each has ignored tests in
+   `components/test-graph/tests/random_runs/findings/snapshots.rs`; take the `#[ignore]` off.
+   - *24: no change is carried out any more.* Another `big-orders` waits for its name. One change adds `returns`, and a
+     later one removes it before it came. Every later change is accepted and never carried out (`prepare.rs` puts
+     `returns` into `pending_deprovision`, and only what the graph removed is taken out of it again). The step 8.2-open
+     may have repaired it: the test says so.
+   - *27: the graph never settles* (P12, P8). A removal fails for good in the change that gives its name to another
+     component. The other removals of that change stay where they are: one that is disposed never leaves, and a `stop`
+     that can pass is not tried again. A removal holds nothing back (T3), so each of them goes on by itself.
 3. **What a host reads.** `needs_fixing` names the clean-up of the old one, and that is the cause of the wait.
    `applied_revision` stays none until every component of the change is in the graph, and `change` is Settled
    while only a person can go on (P12): both as today. An update of another component is confirmed as in every
@@ -120,6 +129,19 @@ does". That reason does not count against rule 19, and the choice is withdrawn.
      Failed, and each retry and each start ends with "component is not initialized for activation". Only a removal and a
      new addition help. The rule (P8, P13): it stays in Disposing and waits for the retry, which calls `dispose` again;
      then it is built with the accepted settings. It begins again, because that `dispose` was told to erase its data.
+     The same after a `dispose` that failed so that it can pass, after one that panicked, and when a `.replace(..)`
+     comes before the retry: today no retry calls `dispose` again (`controller/launch.rs`, about 693). 216 of 1,300
+     scripts of the wider random runs end here. Without the repair the component goes from Disposing to Failed, which the
+     model does not allow, and `conformance.py` says so.
+   - *Its switch and whether it is to run: no change.* A component that really left and comes back keeps the switch as the
+     user set it (`theSwitchIsTheUsers` in `graph_flow.qnt`), and is to run as its entry says (`requestAdd` in
+     `component_state.qnt`). One that never left, because the removal was undone first, keeps both. The random runs say
+     that the code does this; a line in `Places::has_again` (`controller/data_flow.rs`) that puts the switch on is against
+     the model, so take it out when a test shows that it ever has an effect, and say so when it has none.
+   - *26: `set_flow` says "has left the graph"* for a component that a snapshot brought back and whose creation then
+     failed (G3). The switch is the user's and can be set in every state.
+   When these are repaired, the seven random runs with snapshots lose their `#[ignore]` (`random_runs/main.rs`), and no
+   script of them ends at this task.
 
 7. **A fix that the graph refuses** (found in 8.2-answers, ran). `orders` uses the identity provider `corp`. A change
    removes `orders`; its object is disposed, and then `corp` cannot be closed. `orders` stays Disposing, and
