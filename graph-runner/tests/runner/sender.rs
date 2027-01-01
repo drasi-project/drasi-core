@@ -4,11 +4,22 @@
 //! What a sender can find out about its readers, and do about them (S4, S7 to
 //! S9).
 
-use drasi_contracts::contract::prelude::*;
-use drasi_graph_runner::{Command, Failure, InPortNow};
-use drasi_scripted_components::ScriptedReaction;
+use std::{
+    future::Future,
+    pin::pin,
+    sync::{
+        atomic::{AtomicUsize, Ordering::SeqCst},
+        Arc,
+    },
+    task::{Context, Wake, Waker},
+};
 
-use crate::host::{id, quiet, Host};
+use drasi_contracts::contract::prelude::*;
+use drasi_graph_runner::{Command, ComponentPlan, EndedBy, Failure, InPortNow, RunnerError, Start};
+use drasi_scripted_components::{ScriptedReaction, ScriptedSource};
+use serde_json::json;
+
+use crate::host::{id, orders, quiet, Host};
 
 #[tokio::test(start_paused = true)]
 async fn s4_s7_a_sender_sees_where_its_readers_are_and_what_they_do() {
@@ -57,6 +68,168 @@ async fn s4_s7_a_sender_sees_where_its_readers_are_and_what_they_do() {
     );
     host.fail("email").await;
     assert_eq!(see()[0], email(1, false, Activity::Failed));
+}
+
+/// `orders` has the ports `out`, which `email` and `audit` read, and `early`, which `email` reads too.
+#[tokio::test(start_paused = true)]
+async fn s7_the_gauges_of_a_component_are_its_numbers() {
+    let mut host = Host::new();
+    let settings = json!({ "outputs": ["early", "out"] });
+    host.add_with::<ScriptedSource>("orders", 5, settings, |_| {});
+    host.begins("orders").await;
+    for (name, inputs) in [("email", &["a", "b"][..]), ("audit", &["in"])] {
+        let settings = json!({ "inputs": inputs });
+        let empty = |plan: &mut ComponentPlan| plan.start = Start::Empty;
+        host.add_with::<ScriptedReaction>(name, 1, settings, empty);
+    }
+    host.connect_ports("email", "a", "orders", "early");
+    host.connect_ports("email", "b", "orders", "out");
+    host.connect_ports("audit", "in", "orders", "out");
+    for name in ["email", "audit"] {
+        host.begins(name).await;
+    }
+    // The name, how far it is behind and what it does, of each reader.
+    let as_its_ports = |host: &Host| {
+        let runner = &host.runner;
+        let gauges = runner.gauges_of(&id("orders")).expect("the gauges");
+        let ports = runner.ports_of(&id("orders")).expect("the ports");
+        assert_eq!(gauges.outputs.len(), ports.outputs.len());
+        let mut behind = Vec::new();
+        for (gauge, port) in gauges.outputs.iter().zip(&ports.outputs) {
+            assert_eq!(*gauge.port, *port.name);
+            assert_eq!((gauge.held, gauge.size), (port.held, port.size));
+            assert_eq!(gauge.readers.len(), port.readers.len());
+            for (gauge, reader) in gauge.readers.iter().zip(&port.readers) {
+                assert_eq!(gauge.reader, id(&reader.name));
+                assert_eq!(
+                    (&*gauge.in_port, gauge.behind),
+                    (&*reader.port, reader.behind)
+                );
+                let its = runner.gauges_of(&gauge.reader).expect("the gauges");
+                assert_eq!((its.activity, its.outputs), (reader.activity, vec![]));
+                behind.push((reader.name.clone(), reader.behind, reader.activity));
+            }
+        }
+        behind
+    };
+    let (works, failed) = (Activity::Processing, Activity::Failed);
+    let email = |behind, activity| ("email".to_owned(), behind, activity);
+    let audit = |behind, activity| ("audit".to_owned(), behind, activity);
+    let script = host.script("orders");
+    let pushes = |port: &'static str, order: &'static str| {
+        let script = script.clone();
+        async move { script.push(port, orders([order])).await.expect("a push") }
+    };
+    let step = host.script("email").hold_step();
+    for (port, order) in [("out", "1"), ("early", "2"), ("out", "3")] {
+        pushes(port, order).await;
+        quiet().await;
+    }
+    let all = [email(1, works), email(2, works), audit(0, works)];
+    assert_eq!(as_its_ports(&host), all);
+
+    step.release();
+    quiet().await;
+    let script_of_email = host.script("email");
+    script_of_email.fail_step(1, Error::permanent("no address"));
+    host.stop("audit").await;
+    pushes("out", "4").await;
+    quiet().await;
+    let stopped = Activity::Stopped;
+    let all = [email(0, failed), email(1, failed), audit(1, stopped)];
+    assert_eq!(as_its_ports(&host), all);
+    // Both lose their place. Who has none is behind by nothing.
+    for order in ["5", "6", "7", "8", "9"] {
+        pushes("out", order).await;
+    }
+    quiet().await;
+    let all = [email(0, failed), email(0, failed), audit(0, failed)];
+    assert_eq!(as_its_ports(&host), all);
+    let unknown = host.runner.gauges_of(&id("nobody"));
+    assert!(matches!(unknown, Err(RunnerError::UnknownComponent(_))));
+}
+
+/// The hook `start` of `email` has failed, for example. And only the graph knows that a stop has
+/// ended a failure.
+#[tokio::test(start_paused = true)]
+async fn s7_the_graph_says_what_has_failed_beside_the_work() {
+    let mut host = Host::two_readers(2).await;
+    let does = |host: &Host| {
+        let gauges = host.runner.gauges_of(&id("email")).expect("the gauges");
+        let readers = host.runner.readers(&id("orders"), "out").expect("a port");
+        let mut readers = readers.into_iter();
+        let reader = readers.find(|it| it.name == "email").expect("a reader");
+        assert_eq!(gauges.activity, reader.activity);
+        gauges.activity
+    };
+    let is_failed = |host: &Host, is_failed| {
+        let told = host.runner.is_failed(&id("email"), is_failed);
+        told.expect("it is there");
+    };
+    host.stop("email").await;
+    for (says, activity) in [(true, Activity::Failed), (false, Activity::Stopped)] {
+        is_failed(&host, says);
+        assert_eq!(does(&host), activity);
+    }
+    // Its next start ends it.
+    is_failed(&host, true);
+    host.start("email").await;
+    assert_eq!(does(&host), Activity::Processing);
+    host.script("email")
+        .fail_step(1, Error::permanent("no address"));
+    host.pushes(["1"]).await;
+    host.failure("email").await;
+    host.fail("email").await;
+    assert_eq!(does(&host), Activity::Failed);
+    is_failed(&host, false);
+    assert_eq!(does(&host), Activity::Stopped);
+}
+
+/// The work has failed, and what the graph says is older than that.
+#[tokio::test(start_paused = true)]
+async fn s7_the_graph_can_be_behind_with_what_has_failed() {
+    let mut host = Host::two_readers(2).await;
+    let step = host.script("email").hold_step();
+    host.pushes(["1"]).await;
+    step.entered().await.expect("the step has begun");
+    // The second of them takes the place of `email`, and its object is not back yet.
+    host.pushes(["2", "3"]).await;
+    let told = host.runner.is_failed(&id("email"), false);
+    told.expect("it is there");
+    host.failure("email").await;
+    host.gets_back("email").await;
+    assert_eq!(host.ended_by("email"), EndedBy::Failure);
+}
+
+/// How often somebody who waits was woken.
+struct Wakes(AtomicUsize);
+
+impl Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, SeqCst);
+    }
+}
+
+/// Who waits for the end of the work looks at every component each time.
+#[tokio::test(start_paused = true)]
+async fn s7_a_look_at_the_gauges_wakes_nobody_who_waits_for_the_graph() {
+    let host = Host::two_readers(5).await;
+    let step = host.script("email").hold_step();
+    host.push("1").await.expect("a push");
+    step.entered().await.expect("the step has begun");
+    let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+    let waker = Waker::from(wakes.clone());
+    let mut idle = pin!(host.runner.idle());
+    let waits = idle.as_mut().poll(&mut Context::from_waker(&waker));
+    assert!(waits.is_pending());
+    for name in ["orders", "email", "audit"] {
+        host.runner.gauges_of(&id(name)).expect("the gauges");
+    }
+    assert_eq!(wakes.0.load(SeqCst), 0);
+    step.release();
+    quiet().await;
+    assert!(wakes.0.load(SeqCst) > 0);
+    idle.await.expect("idle");
 }
 
 #[tokio::test(start_paused = true)]

@@ -7,19 +7,26 @@ use drasi_graph_runner::{
     ChangeCounts, Failure, LoadOutcome, Moment, ReaderOf, Refusal, RunnerError, StepOutcome,
     Watched, Watcher as _,
 };
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{mpsc, Arc, Mutex},
+    time::Duration,
+};
 
-use crate::test_fixtures::{metrics::RecordingMetrics, named_component_id};
+use crate::test_fixtures::{
+    metrics::{RecordingMetrics, Telling},
+    named_component_id,
+};
 
 fn graph(metrics: &RecordingMetrics) -> GraphTelemetry {
+    graph_with(Arc::new(metrics.clone()))
+}
+
+fn graph_with(recorder: Arc<dyn metrics::Recorder + Send + Sync>) -> GraphTelemetry {
     TelemetryOptions::new(TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false))
         .with_instance_id("metrics-tests")
         .with_metric_context(
-            MetricRegistrationContext::new(
-                Arc::new(metrics.clone()),
-                RegistrationLimits::default(),
-            )
-            .unwrap(),
+            MetricRegistrationContext::new(recorder, RegistrationLimits::default()).unwrap(),
         )
         .resolve("graph", None)
         .unwrap()
@@ -375,9 +382,85 @@ fn each_failure_of_the_work_has_its_operation_and_its_kind() {
         }
     }
     let before = metrics.count("drasi.errors", &[]);
+    // That one was counted with the answer of the hook.
+    counters.failed(&reaction, &Failure::SettingsPanicked(String::new()), false);
     counters.forgets(&source);
     counters.failed(&source, &Failure::Run(error()), false);
     assert_eq!(metrics.count("drasi.errors", &[]), before);
+}
+
+/// The recorder is code of the host. It asks on another thread, so that a lock that is held while it
+/// is called is seen, and not waited for.
+#[test]
+fn the_recorder_hears_of_a_name_when_the_names_are_not_locked() {
+    let (telemetry, answers) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
+    let (asked, answered) = (telemetry.clone(), answers.clone());
+    let recorder = Telling {
+        metrics: RecordingMetrics::default(),
+        hears: Arc::new(move |_| {
+            let telemetry: Option<GraphTelemetry> = asked.lock().unwrap().clone();
+            let Some(telemetry) = telemetry else { return };
+            let (says, said) = mpsc::channel();
+            std::thread::spawn(move || {
+                telemetry.sync_component_names([]);
+                says.send(())
+            });
+            let said = said.recv_timeout(Duration::from_secs(1));
+            answered.lock().unwrap().push(said.is_ok());
+        }),
+    };
+    let metrics = recorder.metrics.clone();
+    let graph = graph_with(Arc::new(recorder));
+    *telemetry.lock().unwrap() = Some(graph.clone());
+    let orders = scoped("orders", ComponentRole::Source);
+    for name in ["orders", "sales"] {
+        graph.sync_component_names([(orders.clone(), name.to_owned())]);
+    }
+    *telemetry.lock().unwrap() = None;
+    let answers = answers.lock().unwrap().clone();
+    // For each name its series and its 1, and the 0 and the end of the first one.
+    assert_eq!(answers, [true; 6]);
+    for (name, value) in [("orders", 0.0), ("sales", 1.0)] {
+        let values = metrics.matching("drasi.component.info", &[("component_name", name)]);
+        assert_eq!(values[0].gauge, value, "{name}");
+    }
+}
+
+/// The same while it hears of the object of a component: that it is up or not, and of its hooks.
+#[test]
+fn the_recorder_hears_of_a_component_when_its_object_is_not_locked() {
+    type Asked = Arc<Mutex<Option<Arc<ComponentObservations>>>>;
+    let (object, answers) = (Asked::default(), Arc::new(Mutex::new(Vec::new())));
+    let (asked, answered) = (object.clone(), answers.clone());
+    let recorder = Telling {
+        metrics: RecordingMetrics::default(),
+        hears: Arc::new(move |_| {
+            let Some(object) = asked.lock().unwrap().clone() else {
+                return;
+            };
+            let (says, said) = mpsc::channel();
+            std::thread::spawn(move || {
+                // It is the active one already, so nothing changes. But it needs every lock.
+                object.comes_forward();
+                says.send(())
+            });
+            let said = said.recv_timeout(Duration::from_secs(1));
+            answered.lock().unwrap().push(said.is_ok());
+        }),
+    };
+    let metrics = recorder.metrics.clone();
+    let email = scoped("email", ComponentRole::Reaction);
+    let owner = graph_with(Arc::new(recorder)).observations(email, 1);
+    *object.lock().unwrap() = Some(owner.clone());
+    owner.update_up(true);
+    let parent = ExecutionContext::default();
+    drop(owner.begin(ObservedOperation::Start, &parent, Default::default()));
+    owner.revoke();
+    *object.lock().unwrap() = None;
+    // That it is up, one call, its time, and that it is not up any more.
+    assert_eq!(*answers.lock().unwrap(), [true; 4]);
+    let up = metrics.matching("drasi.component.up", &[]);
+    assert_eq!(up[0].gauge_samples, [0.0, 1.0, 0.0]);
 }
 
 /// A task that a component left behind can keep the runner, and with it the counters.

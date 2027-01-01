@@ -50,6 +50,7 @@ use drasi_graph_runner::{
     Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
     SettingsAnswer, StartedBy, TaskScope, Watcher,
 };
+use im::ordmap::DiffItem;
 use serde_json::Value;
 use tokio::{
     sync::{mpsc::UnboundedReceiver, oneshot, watch, Notify},
@@ -65,9 +66,9 @@ use crate::graph::{
         ComponentSpecification, GraphResult,
     },
     ComponentConstruction, ComponentLifecycle, DesiredRelationship, EdgeDefinition, GraphError,
-    LifecycleError, LogOfGraph, ObservedGraph, ResourcePurpose,
+    LifecycleError, LogOfGraph, ObservedComponent, ObservedGraph, ResourcePurpose,
 };
-use crate::observability::{FlowCounters, ScopedComponent};
+use crate::observability::{FlowCounters, GaugeTask, ScopedComponent};
 pub(super) use logged::{
     log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
 };
@@ -236,7 +237,7 @@ type Mailboxes = Arc<Mutex<BTreeMap<ComponentId, Arc<Mailbox>>>>;
 
 /// The runner, and the task that reads its events.
 struct Running {
-    runner: Runner,
+    runner: Arc<Runner>,
     mailboxes: Mailboxes,
     /// None after its end was seen ([`DataFlow::close`]).
     postman: tokio::sync::Mutex<Option<JoinHandle<()>>>,
@@ -247,12 +248,20 @@ struct Running {
     /// The components that the runner has with another place since the last look at the
     /// places.
     exchanged: Mutex<Vec<Moved>>,
+    /// The components as they were when the runner heard last which of them are Failed
+    /// ([`DataFlow::tells_who_is_failed`]), without those that it got after that.
+    seen: Mutex<Components>,
     changes: MetadataChanges,
     counters: Counters,
+    /// None while the metrics are off.
+    gauges: Option<GaugeTask>,
 }
 
 /// Counts the data that flows. None while the metrics are off.
 type Counters = Option<Arc<FlowCounters>>;
+
+/// The states of the components, as the graph publishes them.
+type Components = im::OrdMap<ComponentId, ObservedComponent>;
 
 /// A component that got another place with its new object.
 struct Moved {
@@ -346,6 +355,8 @@ impl Running {
             changes.clone(),
             counters.clone(),
         ));
+        let runner = Arc::new(runner);
+        let gauges = counters.as_ref().map(|it| it.shows_gauges(&runner));
         Self {
             runner,
             mailboxes,
@@ -353,8 +364,10 @@ impl Running {
             delivered,
             told,
             exchanged: Mutex::default(),
+            seen: Mutex::default(),
             changes,
             counters,
+            gauges,
         }
     }
 
@@ -457,10 +470,10 @@ async fn deliver(
                 answer,
                 took,
             } => {
-                // An object whose work has ended gets them at rest, and that is counted there.
+                // Without a time there was no call. The object gets them at rest then, and that is
+                // counted there.
                 if let Some((counters, took)) = counters.as_ref().zip(took) {
-                    let is_taken = matches!(answer, SettingsAnswer::Taken);
-                    counters.reconfigured(&component, is_taken, Some(took));
+                    counters.reconfigured(&component, &answer, took);
                 }
                 if let Some(mailbox) = mailbox(&component) {
                     mailbox.put(|mail| mail.settings = Some(answer));
@@ -1012,7 +1025,10 @@ impl Places {
                     self.is_logged,
                 );
                 match runner.add(plan) {
-                    Ok(()) => (store, is_taken) = (planned, true),
+                    Ok(()) => {
+                        (store, is_taken) = (planned, true);
+                        running.seen.lock_recover().remove(&id);
+                    }
                     Err(RunnerError::WaitsForTheStore) => {
                         self.members.remove(&id);
                         self.without_room.insert(id);
@@ -1723,6 +1739,26 @@ impl DataFlow {
         behind.map(|(id, _)| id.clone()).collect()
     }
 
+    /// S7: the runner hears of each component that is Failed now and was not, or the other way
+    /// round. It knows only the failures of the work, and not what ends a failure.
+    pub(in crate::graph::engine) fn tells_who_is_failed(&self, now: &Components) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        let before = mem::replace(&mut *running.seen.lock_recover(), now.clone());
+        for change in before.diff(now) {
+            let (id, was_failed, is_failed) = match change {
+                DiffItem::Add(id, new) => (id, false, new.has_failed()),
+                DiffItem::Update { old, new } => (new.0, old.1.has_failed(), new.1.has_failed()),
+                DiffItem::Remove(..) => continue,
+            };
+            if was_failed != is_failed {
+                // One whose ports nobody can read is not in the flow.
+                let _ = running.runner.is_failed(id, is_failed);
+            }
+        }
+    }
+
     pub(in crate::graph::engine) fn view(&self) -> FlowView {
         FlowView(
             self.running
@@ -1774,6 +1810,9 @@ impl DataFlow {
                     }
                 }
                 *postman = None;
+            }
+            if let Some(gauges) = &running.gauges {
+                gauges.ends().await;
             }
         }
         if let Some(counters) = &self.counters {
@@ -1960,7 +1999,7 @@ impl Link {
     /// rests.
     pub(super) fn settings_have_no_value(&self) {
         if let Some(counters) = &self.running.counters {
-            counters.reconfigured(&self.id, false, None);
+            counters.settings_have_no_value(&self.id);
         }
     }
 
@@ -2354,7 +2393,7 @@ impl Wired<'_> {
                             refused = refuses(update.operation_id, hook_error(error));
                         }
                         // The controller looks at the state again (`updateDue`, `needsNew`).
-                        SettingsAnswer::WorkEnded => {}
+                        SettingsAnswer::WorkEnded | SettingsAnswer::Panicked => {}
                     }
                     if refused.is_some() {
                         self.link.ask(Ask::Stop(StopMode::Abort)).await?;
@@ -2520,10 +2559,23 @@ impl Wired<'_> {
 mod tests {
     use futures::FutureExt as _;
 
+    use drasi_contracts::contract::Activity;
+
     use super::*;
+    use crate::{
+        graph::{
+            ComponentGeneration, ComponentHealth, GraphRevision, OperationEpoch, RealizationState,
+        },
+        observability::{
+            MetricRegistrationContext, RegistrationLimits, TelemetryOptions, TelemetryProfile,
+            TelemetrySettings,
+        },
+        test_fixtures::metrics::RecordingMetrics,
+    };
 
     /// A component that the runner refused keeps the reason until the runner takes it,
-    /// and the runner is asked again at the next change.
+    /// and the runner is asked again at the next change. It hears then that the component is
+    /// Failed, although that is not new.
     #[tokio::test]
     async fn a_component_that_the_runner_refused_is_added_at_a_later_change() {
         let id = crate::test_fixtures::component_id(1);
@@ -2554,17 +2606,85 @@ mod tests {
             running: Some(running.clone()),
             ..DataFlow::default()
         };
+        let now = Components::unit(id.clone(), has_failed_to_be_built());
         for _ in 0..2 {
             flow.follow(wanted(), &BTreeMap::new());
+            flow.tells_who_is_failed(&now);
             let link = flow.link(&id).expect("a member");
             assert!(link.graph_side().is_err());
         }
         running.runner.remove(&id).expect("removed");
         flow.follow(wanted(), &BTreeMap::new());
+        flow.tells_who_is_failed(&now);
+        let gauges = running.runner.gauges_of(&id).expect("it is there");
+        assert_eq!(gauges.activity, Activity::Failed);
         let link = flow.link(&id).expect("a member");
         assert!(link.graph_side().is_ok());
         assert!(link.store().is_some());
         flow.close().await;
+    }
+
+    fn has_failed_to_be_built() -> ObservedComponent {
+        ObservedComponent {
+            generation: ComponentGeneration(1),
+            operation: OperationEpoch(1),
+            read_epoch: OperationEpoch(1),
+            revision: GraphRevision(1),
+            realization: RealizationState::CreationFailed,
+            lifecycle: ComponentLifecycle::Stopped,
+            health: ComponentHealth::Unknown,
+            failure: None,
+            waiting_for: Vec::new(),
+            deferred: false,
+            exhausted: false,
+            started: false,
+            to_run: true,
+            skipped_inputs: 0,
+            retries: 0,
+            transition_time: chrono::Utc::now(),
+        }
+    }
+
+    /// The test holds the runner, as an operation can.
+    #[tokio::test(start_paused = true)]
+    async fn no_gauge_has_a_value_when_a_close_has_returned() {
+        let metrics = RecordingMetrics::default();
+        let context = MetricRegistrationContext::new(
+            Arc::new(metrics.clone()),
+            RegistrationLimits::default(),
+        );
+        let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
+        let telemetry = TelemetryOptions::new(settings).with_instance_id("shop");
+        let telemetry = telemetry.with_metric_context(context.expect("a context"));
+        let telemetry = telemetry.resolve("graph", None).expect("the telemetry");
+        let counters = FlowCounters::of(&telemetry);
+        let orders = crate::test_fixtures::component_id(1);
+        let scoped = ScopedComponent::new(orders.clone(), crate::graph::ComponentRole::Source);
+        counters
+            .iter()
+            .for_each(|it| it.describes([scoped.clone()]));
+        let running = Running::new(MetadataChanges::default(), None, counters);
+        let running = Arc::new(running.expect("a runner"));
+        let (plan, _) = component_stores::plan(
+            orders,
+            "orders".into(),
+            Role::Source,
+            Ports::default(),
+            &FlowSettings::default(),
+            false,
+        );
+        running.runner.add(plan).expect("added");
+        let is_stopped = |value: f64| {
+            let gauges = metrics.matching("drasi.component.activity", &[("activity", "stopped")]);
+            gauges.iter().any(|it| it.gauge == value)
+        };
+        metrics.wait_for(|| is_stopped(1.0)).await;
+        let mut flow = DataFlow {
+            running: Some(running.clone()),
+            ..DataFlow::default()
+        };
+        flow.close().await;
+        assert!(is_stopped(0.0));
     }
 
     /// Both threads are held, so the task cannot end: a close that returns then has left it

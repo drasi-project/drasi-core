@@ -78,7 +78,7 @@ pub(crate) async fn work(
         .await;
     let failure = ended.unwrap_or_else(|panic| Some(Failure::Panicked(text(&*panic))));
     let damage = match &failure {
-        Some(Failure::Panicked(text)) => Some(text.clone()),
+        Some(Failure::Panicked(text) | Failure::SettingsPanicked(text)) => Some(text.clone()),
         _ => None,
     };
     if let Some(failure) = failure {
@@ -269,8 +269,8 @@ impl Work<'_> {
             turn.borrow_and_update();
             match self.ask_mut(|world| world.settings_or_next(self.at, has_steps)) {
                 Ok(Next::Settings(settings)) => {
-                    if let Err(error) = self.new_settings(settings).await {
-                        return Failure::Runner(error);
+                    if let Err(failure) = self.new_settings(settings).await {
+                        return failure;
                     }
                 }
                 Ok(Next::Step(step, asked_at, record)) => {
@@ -358,15 +358,21 @@ impl Work<'_> {
             .await
     }
 
-    /// The object answers to the oldest settings that wait.
-    async fn new_settings(&self, settings: Value) -> Result<(), RunnerError> {
-        let began = Instant::now();
-        let answer = match self.object.any().settings_changed(settings).await {
-            Ok(()) => SettingsAnswer::Taken,
-            Err(error) => SettingsAnswer::Refused(error),
+    /// The object answers to the oldest settings that wait. When its work ends before that,
+    /// [`World::work_ended`] answers.
+    async fn new_settings(&self, settings: Value) -> Result<(), Failure> {
+        let hook = self.object.any().settings_changed(settings);
+        let (answer, failure) = match AssertUnwindSafe(hook).catch_unwind().await {
+            Ok(Ok(())) => (SettingsAnswer::Taken, None),
+            Ok(Err(error)) => (SettingsAnswer::Refused(error), None),
+            Err(panic) => {
+                let failure = Failure::SettingsPanicked(text(&*panic));
+                (SettingsAnswer::Panicked, Some(failure))
+            }
         };
-        let took = Some(began.elapsed());
-        self.ask_mut(|world| world.settings_answered(self.at, answer, took))
+        let answered = self.ask_mut(|world| world.settings_answered(self.at, answer));
+        answered.map_err(Failure::Runner)?;
+        failure.map_or(Ok(()), Err)
     }
 
     /// C6: calls the step inside a session of the index store, when the component

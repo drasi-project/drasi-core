@@ -139,6 +139,7 @@ pub(super) fn publish(graph: &Graph) {
     let observed = graph.observed();
     graph.observability.telemetry.publish_components(&observed);
     let previous = graph.registry.borrow().clone();
+    graph.data_flow.tells_who_is_failed(&observed.components);
     let mut flow_behind = graph.data_flow.behind(&observed);
     flow_behind.extend(failure_stops_due(&observed));
     let mut next = if !Arc::ptr_eq(&previous.desired, &desired) {

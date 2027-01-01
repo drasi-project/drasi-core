@@ -9,7 +9,9 @@ use std::{
 };
 
 use drasi_contracts::{
-    contract::{graph_side::GraphSide, ComponentId, ComponentObject, GraphTime, Reader, StopMode},
+    contract::{
+        graph_side::GraphSide, Activity, ComponentId, ComponentObject, GraphTime, Reader, StopMode,
+    },
     sync::MutexExt,
 };
 use drasi_graph_flow::{Command, ComponentId as Place, Doing, Lifecycle, Switch};
@@ -156,6 +158,41 @@ pub struct OutPortNow {
     pub size: usize,
     /// Where each reader is, and what it does.
     pub readers: Vec<Reader>,
+}
+
+/// The numbers of one component that change all the time, at one moment, for a host that reads
+/// them often ([`Runner::gauges_of`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentGauges {
+    /// S7: what the component does.
+    pub activity: Activity,
+    /// The buffers of its OUT ports, in the order of
+    /// [`Watched::out_ports`](crate::Watched::out_ports).
+    pub outputs: Vec<BufferGauges>,
+}
+
+/// The buffer of an OUT port, and who reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BufferGauges {
+    /// The name of the port.
+    pub port: Arc<str>,
+    /// How many records it holds.
+    pub held: usize,
+    /// The most records that it holds (S8).
+    pub size: usize,
+    /// Each reader of the port.
+    pub readers: Vec<ReaderGauge>,
+}
+
+/// How far a reader of an OUT port is behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReaderGauge {
+    /// The component that reads.
+    pub reader: ComponentId,
+    /// Its IN port.
+    pub in_port: Arc<str>,
+    /// How many records of the port it has still to process. 0 when it has no place there.
+    pub behind: usize,
 }
 
 /// A call to an index store that nothing cuts.
@@ -783,6 +820,21 @@ impl Runner {
         self.at(id, World::rests)
     }
 
+    /// S7: the component is Failed without a failure of its work, because its hook `start` has
+    /// failed for example; or it is Failed no more, because a stop has ended that, also after a
+    /// failure of its work. Who asks what the component does hears it, and nothing else depends on
+    /// it.
+    ///
+    /// The runner knows a failure of the work itself, and the next [`Self::runs`] ends each
+    /// failure. Neither needs this call.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn is_failed(&self, id: &ComponentId, is_failed: bool) -> Result<(), RunnerError> {
+        self.at(id, |world, at| Ok(world.is_failed(at, is_failed)?))
+    }
+
     /// This object of the component is disposed, and the component stays in the
     /// graph with none. An object that another one has replaced is not named here.
     ///
@@ -891,6 +943,19 @@ impl Runner {
     /// Refuses a component that is not there.
     pub fn ports_of(&self, id: &ComponentId) -> Result<ComponentPorts, RunnerError> {
         self.at(id, |world, at| world.ports_of(at))
+    }
+
+    /// S7: what the component does, how full the buffers of its OUT ports are, and how far each
+    /// reader of them is behind. It looks at this component and its readers and at nothing else,
+    /// so a host can ask it of every component of a large graph, one after the other.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn gauges_of(&self, id: &ComponentId) -> Result<ComponentGauges, RunnerError> {
+        // It only reads the world: whoever waits for the graph to move is not woken.
+        let world = self.world()?;
+        Ok(world.gauges_of(world.place(id)?)?)
     }
 
     /// The Graph Time now (C8).

@@ -602,6 +602,14 @@ impl ObservedComponent {
         })
     }
 
+    /// Whether the component is Failed, or its creation has failed.
+    pub(crate) fn has_failed(&self) -> bool {
+        matches!(
+            self.state(),
+            LifecycleState::Failed | LifecycleState::CreationFailed
+        )
+    }
+
     /// Whether a panic damaged the object of the component: it is not started again,
     /// and a start request takes a new object.
     pub(crate) fn is_damaged(&self) -> bool {

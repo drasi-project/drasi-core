@@ -15,7 +15,10 @@ use metrics::{
 };
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 const METADATA: Metadata<'static> = Metadata::new("drasi", Level::INFO, Some(module_path!()));
@@ -96,23 +99,36 @@ impl RegisteredMetric {
 /// A handle of the recorder. It is code of the host: a panic in a call of it or in its destructor
 /// ends nothing of who has the handle. Each has its own catch, because a second panic while the
 /// first one unwinds would end the process.
-struct OfTheHost<H>(Option<H>);
+struct OfTheHost<H> {
+    handle: Option<H>,
+    /// The log said that a handle of the recorder has panicked at a number.
+    has_panicked: Arc<AtomicBool>,
+}
 
 impl<H> OfTheHost<H> {
-    fn new(handle: H) -> Arc<Self> {
-        Arc::new(Self(Some(handle)))
+    fn new(handle: H, of: &Context) -> Arc<Self> {
+        Arc::new(Self {
+            handle: Some(handle),
+            has_panicked: of.has_panicked.clone(),
+        })
     }
 
     fn calls(&self, work: impl FnOnce(&H)) {
-        if let Some(handle) = &self.0 {
-            let _ = catch_unwind(AssertUnwindSafe(|| work(handle)));
+        if let Some(handle) = &self.handle {
+            let done = catch_unwind(AssertUnwindSafe(|| work(handle)));
+            if done.is_err() && !self.has_panicked.swap(true, Ordering::Relaxed) {
+                log::error!(
+                    "The recorder of the metrics has panicked. Each number that it was told then is \
+                     missing, and its series can stand still from now on. This is said once"
+                );
+            }
         }
     }
 }
 
 impl<H> Drop for OfTheHost<H> {
     fn drop(&mut self) {
-        let handle = self.0.take();
+        let handle = self.handle.take();
         let _ = catch_unwind(AssertUnwindSafe(|| drop(handle)));
     }
 }
@@ -150,6 +166,7 @@ impl HistogramFn for OfTheHost<Histogram> {
 struct Context {
     recorder: Arc<dyn Recorder + Send + Sync>,
     registrations: MetricRegistrationState,
+    has_panicked: Arc<AtomicBool>,
 }
 
 /// Clone this context into every graph and static SDK integration using its
@@ -181,6 +198,7 @@ impl MetricRegistrationContext {
         Ok(Self(Arc::new(Context {
             recorder,
             registrations: MetricRegistrationState::new(limits)?,
+            has_panicked: Arc::default(),
         })))
     }
 
@@ -196,6 +214,7 @@ impl MetricRegistrationContext {
         Ok(Self(Arc::new(Context {
             recorder,
             registrations: MetricRegistrationState::new_with_guard(limits, guard)?,
+            has_panicked: Arc::default(),
         })))
     }
 
@@ -276,17 +295,20 @@ impl MetricRegistrationContext {
         Ok(match registration.kind() {
             MetricKind::Counter => {
                 recorder.describe_counter(name.into(), Some(unit), description);
-                let handle = OfTheHost::new(recorder.register_counter(&key, &METADATA));
+                let handle = recorder.register_counter(&key, &METADATA);
+                let handle = OfTheHost::new(handle, &self.0);
                 RegisteredMetric::Counter(Counter::from_arc(handle))
             }
             MetricKind::Gauge => {
                 recorder.describe_gauge(name.into(), Some(unit), description);
-                let handle = OfTheHost::new(recorder.register_gauge(&key, &METADATA));
+                let handle = recorder.register_gauge(&key, &METADATA);
+                let handle = OfTheHost::new(handle, &self.0);
                 RegisteredMetric::Gauge(Gauge::from_arc(handle))
             }
             MetricKind::Histogram => {
                 recorder.describe_histogram(name.into(), Some(unit), description);
-                let handle = OfTheHost::new(recorder.register_histogram(&key, &METADATA));
+                let handle = recorder.register_histogram(&key, &METADATA);
+                let handle = OfTheHost::new(handle, &self.0);
                 RegisteredMetric::Histogram(Histogram::from_arc(handle))
             }
         })

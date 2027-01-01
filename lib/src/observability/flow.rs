@@ -29,26 +29,35 @@
 //!
 //! A counter belongs to the component and not to its object. It goes on when the component gets
 //! a new object, and when it begins again and its own numbers begin at 0 (B7).
+//!
+//! What goes up and down is not counted. A task reads it once a second ([`GaugeTask`]): what each
+//! component does, how full each buffer is, and how far each reader is behind.
 
 use std::{
-    collections::BTreeMap,
+    collections::{btree_map::Entry, BTreeMap},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, Weak,
     },
     time::Duration,
 };
 
 use drasi_contracts::{
+    contract::Activity,
     sync::MutexExt as _,
     telemetry::{metric_names, ScopedComponent, TelemetryScope},
     ComponentId, ComponentRole,
 };
 use drasi_graph_runner::{
-    ComponentWatcher, Failure, LoadOutcome, Moment, ReaderOf, Refusal, StepOutcome, Watched,
-    Watcher,
+    ComponentGauges, ComponentWatcher, Failure, LoadOutcome, Moment, ReaderOf, Refusal, Runner,
+    SettingsAnswer, StepOutcome, Watched, Watcher,
 };
-use metrics::{Counter, Histogram};
+use metrics::{Counter, Gauge, Histogram};
+use tokio::{
+    sync::watch,
+    task::{coop::consume_budget, AbortHandle},
+    time::{interval, MissedTickBehavior},
+};
 
 use super::{operations::ObservedOperation, GraphTelemetry};
 
@@ -95,16 +104,23 @@ impl FlowCounters {
         }
     }
 
-    /// The component was to take new settings, and `is_taken` says whether it has them. `took` is
-    /// the time of the hook. None: the settings have no value, so no hook was called.
+    /// The component was to take new settings while it worked, and the hook took this long.
     pub(crate) fn reconfigured(
         &self,
         component: &ComponentId,
-        is_taken: bool,
-        took: Option<Duration>,
+        answer: &SettingsAnswer,
+        took: Duration,
     ) {
         if let Some(counters) = self.of_component(component) {
-            counters.reconfigured(is_taken, took);
+            counters.reconfigured(answer, took);
+        }
+    }
+
+    /// The component was to take new settings that have no value, so no hook was called.
+    pub(crate) fn settings_have_no_value(&self, component: &ComponentId) {
+        if let Some(counters) = self.of_component(component) {
+            counters.reconfigure().calls.increment(1);
+            counters.could_not_reconfigure();
         }
     }
 
@@ -120,6 +136,247 @@ impl FlowCounters {
     pub(crate) fn ends(&self) {
         self.has_ended.store(true, Ordering::Release);
     }
+
+    /// Starts the task that reads the gauges of every component, now and then once a second. It
+    /// holds the runner weakly.
+    pub(crate) fn shows_gauges(self: &Arc<Self>, runner: &Arc<Runner>) -> GaugeTask {
+        let (counters, runner) = (self.clone(), Arc::downgrade(runner));
+        let (lives, ended) = watch::channel(());
+        let task = tokio::spawn(async move {
+            let _lives = lives;
+            let mut gauges = Gauges::default();
+            let mut second = interval(Duration::from_secs(1));
+            second.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            loop {
+                second.tick().await;
+                if gauges.reads(&counters, &runner).await.is_none() {
+                    return;
+                }
+            }
+        });
+        GaugeTask {
+            task: task.abort_handle(),
+            ended,
+        }
+    }
+}
+
+/// The task that shows the gauges of a graph. It ends with this.
+///
+/// It sets a gauge when its value has changed, and every gauge again once a minute: an exporter can
+/// drop a series that nobody sets for a while, and a recorder that has panicked can have missed a
+/// value.
+pub(crate) struct GaugeTask {
+    task: AbortHandle,
+    /// Its sender goes with the task, after the gauges.
+    ended: watch::Receiver<()>,
+}
+
+impl GaugeTask {
+    /// Ends the task. When this returns, every gauge has 0 and none is set again. It can be called
+    /// again, also after a call that was cancelled.
+    pub(crate) async fn ends(&self) {
+        self.task.abort();
+        // Nothing is ever sent, so this waits until the sender is gone.
+        let _ = self.ended.clone().changed().await;
+    }
+}
+
+impl Drop for GaugeTask {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Every gauge of a graph. A round reads all components. What it did not find is not there any
+/// more, and has 0 from then on. So has everything when this goes.
+#[derive(Default)]
+struct Gauges {
+    round: u64,
+    of: BTreeMap<ComponentId, OfOne>,
+}
+
+/// The gauges of one component.
+struct OfOne {
+    series: Arc<Series>,
+    shown: BTreeMap<What, Shown>,
+}
+
+/// What a gauge of a component says.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum What {
+    /// Whether the component does this.
+    Does(&'static str),
+    /// The records in the buffer of this OUT port.
+    Holds(Arc<str>),
+    /// The most records that the buffer of this OUT port holds.
+    Size(Arc<str>),
+    /// How far the component is behind at this input.
+    Behind {
+        port: Arc<str>,
+        sender: ComponentId,
+        sender_port: Arc<str>,
+    },
+}
+
+struct Shown {
+    gauge: Gauge,
+    value: usize,
+    /// The last round that found it.
+    round: u64,
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        if self.value != 0 {
+            self.gauge.set(0.0);
+        }
+    }
+}
+
+impl Gauges {
+    /// One round. None: the runner is gone.
+    async fn reads(&mut self, counters: &FlowCounters, runner: &Weak<Runner>) -> Option<()> {
+        let components = counters.counters.lock_recover().clone();
+        self.begins_a_round(&components);
+        for component in components.keys() {
+            // The runner is locked for one component at a time. One that it does not have has
+            // nothing to show.
+            let now = runner.upgrade()?.gauges_of(component);
+            if let Ok(now) = now {
+                self.shows(component, now);
+            }
+            // A large graph leaves room for the other tasks of its thread.
+            consume_budget().await;
+        }
+        self.ends_the_round();
+        Some(())
+    }
+
+    /// The graph has these components now.
+    fn begins_a_round(&mut self, components: &BTreeMap<ComponentId, Arc<ComponentCounters>>) {
+        self.round += 1;
+        self.of.retain(|id, of| {
+            let now = components.get(id);
+            now.is_some_and(|now| now.series.are_those_of(&of.series))
+        });
+        for (id, counters) in components {
+            self.of.entry(id.clone()).or_insert_with(|| OfOne {
+                series: counters.series.clone(),
+                shown: BTreeMap::new(),
+            });
+        }
+    }
+
+    /// The numbers of this component. How far a reader is behind is a gauge of the reader.
+    fn shows(&mut self, component: &ComponentId, now: ComponentGauges) {
+        let round = self.round;
+        if let Some(of) = self.of.get_mut(component) {
+            for activity in ACTIVITIES {
+                let does = What::Does(word_of(activity));
+                of.shows(does, usize::from(activity == now.activity), round);
+            }
+            for buffer in &now.outputs {
+                of.shows(What::Holds(buffer.port.clone()), buffer.held, round);
+                of.shows(What::Size(buffer.port.clone()), buffer.size, round);
+            }
+        }
+        for buffer in now.outputs {
+            for reader in buffer.readers {
+                // One that came in this round is there in the next one.
+                if let Some(of) = self.of.get_mut(&reader.reader) {
+                    let input = What::Behind {
+                        port: reader.in_port,
+                        sender: component.clone(),
+                        sender_port: buffer.port.clone(),
+                    };
+                    of.shows(input, reader.behind, round);
+                }
+            }
+        }
+    }
+
+    fn ends_the_round(&mut self) {
+        for of in self.of.values_mut() {
+            of.shown.retain(|_, shown| shown.round == self.round);
+        }
+    }
+}
+
+impl OfOne {
+    /// Sets the gauge when it is new or has another value, and in each 60th round.
+    fn shows(&mut self, what: What, value: usize, round: u64) {
+        match self.shown.entry(what) {
+            Entry::Occupied(mut shown) => {
+                let shown = shown.get_mut();
+                shown.round = round;
+                if shown.value != value || round.is_multiple_of(60) {
+                    shown.value = value;
+                    shown.gauge.set(value as f64);
+                }
+            }
+            Entry::Vacant(new) => {
+                let gauge = new.key().gauge(&self.series);
+                gauge.set(value as f64);
+                new.insert(Shown {
+                    gauge,
+                    value,
+                    round,
+                });
+            }
+        }
+    }
+}
+
+impl What {
+    fn gauge(&self, series: &Series) -> Gauge {
+        match self {
+            Self::Does(activity) => {
+                series.gauge(metric_names::COMPONENT_ACTIVITY, &[("activity", activity)])
+            }
+            Self::Holds(port) => series.gauge(metric_names::BUFFER_RECORDS, &[("port", port)]),
+            Self::Size(port) => series.gauge(metric_names::BUFFER_SIZE, &[("port", port)]),
+            Self::Behind {
+                port,
+                sender,
+                sender_port,
+            } => {
+                let labels = of_an_input(port, sender, sender_port);
+                series.gauge(metric_names::READER_BEHIND, &labels)
+            }
+        }
+    }
+}
+
+const ACTIVITIES: [Activity; 5] = [
+    Activity::Processing,
+    Activity::Loading,
+    Activity::WaitingForSender,
+    Activity::Stopped,
+    Activity::Failed,
+];
+
+fn word_of(activity: Activity) -> &'static str {
+    match activity {
+        Activity::Processing => "processing",
+        Activity::Loading => "loading",
+        Activity::WaitingForSender => "waiting_for_sender",
+        Activity::Stopped => "stopped",
+        Activity::Failed => "failed",
+    }
+}
+
+/// The labels of a series of one input of a component.
+fn of_an_input<'a>(
+    port: &'a str,
+    sender: &'a ComponentId,
+    sender_port: &'a str,
+) -> [(&'static str, &'a str); 3] {
+    [
+        ("port", port),
+        ("from_component_id", sender.as_str()),
+        ("from_port", sender_port),
+    ]
 }
 
 impl Watcher for FlowCounters {
@@ -141,6 +398,11 @@ impl Watcher for FlowCounters {
 struct Series(GraphTelemetry);
 
 impl Series {
+    /// The component is the same one, of the same kind.
+    fn are_those_of(self: &Arc<Self>, other: &Arc<Self>) -> bool {
+        Arc::ptr_eq(self, other) || self.0.scope() == other.0.scope()
+    }
+
     fn has_steps(&self) -> bool {
         matches!(
             self.0.scope().and_then(TelemetryScope::role),
@@ -152,6 +414,11 @@ impl Series {
         let registered = self.0.register(name, owned(labels)).counter();
         // The catalogue says that it is one.
         registered.unwrap_or_else(|_| Counter::noop())
+    }
+
+    fn gauge(&self, name: &str, labels: &[(&str, &str)]) -> Gauge {
+        let registered = self.0.register(name, owned(labels)).gauge();
+        registered.unwrap_or_else(|_| Gauge::noop())
     }
 
     fn histogram(&self, name: &str, labels: &[(&str, &str)]) -> Histogram {
@@ -311,7 +578,7 @@ fn reason_of(refusal: Refusal) -> (usize, &'static str) {
 /// The counters of the data of one component. Each list of ports is in the order of [`Watched`],
 /// so a [`Moment`] says the place of its port there.
 struct ComponentCounters {
-    series: Series,
+    series: Arc<Series>,
     has_ended: Arc<AtomicBool>,
     inputs: Vec<Input>,
     outputs: Vec<Output>,
@@ -370,7 +637,7 @@ impl ComponentCounters {
             restarts: Rarely::new(),
             notices: Rarely::new(),
             refused: std::array::from_fn(|_| Rarely::new()),
-            series,
+            series: Arc::new(series),
             has_ended,
         }
     }
@@ -392,6 +659,8 @@ impl ComponentCounters {
             Failure::Index(_) => ("storage", "load"),
             Failure::State(_) => ("storage", work),
             Failure::Panicked(_) => ("processing", work),
+            // It was counted with the answer of the hook.
+            Failure::SettingsPanicked(_) => return,
             Failure::LostItsPlace(_) => ("too_slow", step),
             Failure::Runner(_) => ("other", work),
         };
@@ -404,20 +673,25 @@ impl ComponentCounters {
         errors.increment(1);
     }
 
-    fn reconfigured(&self, is_taken: bool, took: Option<Duration>) {
+    fn reconfigure(&self) -> &Calls {
+        let calls = || self.series.calls(ObservedOperation::Reconfigure.label());
+        self.reconfigure.get(calls)
+    }
+
+    fn could_not_reconfigure(&self) {
         let operation = ObservedOperation::Reconfigure;
-        let calls = || self.series.calls(operation.label());
-        let calls = self.reconfigure.get(calls);
-        calls.calls.increment(1);
-        let outcome = match is_taken {
-            true => Outcome::Success,
-            false => Outcome::Error,
+        self.one_error(operation.label(), operation.error_kind());
+    }
+
+    fn reconfigured(&self, answer: &SettingsAnswer, took: Duration) {
+        let outcome = match answer {
+            SettingsAnswer::Taken => Outcome::Success,
+            SettingsAnswer::Refused(_) | SettingsAnswer::Panicked => Outcome::Error,
+            SettingsAnswer::WorkEnded => Outcome::Cancelled,
         };
-        if let Some(took) = took {
-            calls.took(outcome, took);
-        }
-        if !is_taken {
-            self.one_error(operation.label(), operation.error_kind());
+        self.reconfigure().ended(outcome, took);
+        if matches!(outcome, Outcome::Error) {
+            self.could_not_reconfigure();
         }
     }
 
@@ -447,11 +721,7 @@ impl ComponentCounters {
     /// The reader was slow at this input, or lost its place there.
     fn is_behind(&self, name: &str, of: &ReaderOf, which: impl FnOnce(&Input) -> &OfItsSender) {
         if let Some(input) = self.inputs.get(of.port) {
-            let labels = [
-                ("port", &*input.name),
-                ("from_component_id", of.sender.as_str()),
-                ("from_port", &*of.sender_port),
-            ];
+            let labels = of_an_input(&input.name, &of.sender, &of.sender_port);
             let counter = which(input).get(of, || self.series.counter(name, &labels));
             counter.increment(1);
         }

@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the metrics say of the data of a graph: each record, step, load, refused push and
-//! failure is counted once, where it happens.
+//! failure is counted once, where it happens. Once a second the gauges say what each component
+//! does, how full each buffer is and how far each reader is behind.
 //!
 //! The source `orders` feeds the continuous model `big-orders`, which feeds the reaction
 //! `email`. The reaction `audit` reads `orders` too.
@@ -61,6 +62,11 @@ const RESTARTS: &str = "drasi.component.restarts";
 const NOTICES: &str = "drasi.component.notices";
 const SLOW: &str = "drasi.reader.slow";
 const LOST: &str = "drasi.reader.places_lost";
+const ACTIVITY: &str = "drasi.component.activity";
+const HELD: &str = "drasi.buffer.records";
+const SIZE: &str = "drasi.buffer.size";
+const BEHIND: &str = "drasi.reader.behind";
+const GAUGES: [&str; 4] = [ACTIVITY, HELD, SIZE, BEHIND];
 
 const IN: (&str, &str) = ("port", "in");
 const OUT: (&str, &str) = ("port", "out");
@@ -184,8 +190,8 @@ impl Shop {
 
 // ---- The records
 
-/// Each tenth order is older than the one before it.
-#[tokio::test]
+/// Each tenth order is older than the one before it. Then `audit` is held, and gets 310 orders.
+#[tokio::test(start_paused = true)]
 async fn s7_the_counters_are_the_numbers_of_component_metrics() -> anyhow::Result<()> {
     let shop = Shop::of(SHOP).await?;
     let orders = shop.script("orders");
@@ -210,6 +216,37 @@ async fn s7_the_counters_are_the_numbers_of_component_metrics() -> anyhow::Resul
         assert_eq!(late, if name == "orders" { 0 } else { 10 }, "{name}");
         assert_eq!(shop.count(name, LATE, &[]), late, "{name}");
     }
+
+    let step = shop.script("audit").hold_step();
+    for number in 101..=410u64 {
+        let pushed = orders.push("out", order(&number.to_string())).await;
+        pushed.map_err(anyhow::Error::msg)?;
+    }
+    shop.reads_the_gauges().await;
+    let mut numbers = Vec::new();
+    for name in ["orders", "big-orders"] {
+        let sender = shop.id(name);
+        for output in shop.core.component_metrics(name).await?.outputs {
+            let port = ("port", output.name.as_str());
+            let [held, size] = [HELD, SIZE].map(|series| shop.gauge(name, series, &[port]));
+            assert_eq!([held, size], [output.held, output.size].map(|it| it as f64));
+            for reader in output.readers {
+                let labels = [
+                    ("port", reader.port.as_str()),
+                    ("from_component_id", sender.as_str()),
+                    ("from_port", port.1),
+                ];
+                let behind = shop.gauge(&reader.name, BEHIND, &labels);
+                assert_eq!(behind, reader.behind as f64, "{}", reader.name);
+                numbers.push((reader.name, behind, held, size));
+            }
+        }
+    }
+    numbers.sort_by(|a, b| a.0.cmp(&b.0));
+    let of = |name: &str, behind, held| (name.to_owned(), behind, held, 1_000.0);
+    let expected = [of("audit", 310.0, 310.0), of("big-orders", 0.0, 310.0), of("email", 0.0, 0.0)];
+    assert_eq!(numbers, expected);
+    step.release();
     shop.ends().await
 }
 
@@ -936,6 +973,101 @@ async fn uf4_a_setting_without_a_value_is_counted() -> anyhow::Result<()> {
 }
 
 impl Shop {
+    /// How often a hook was called, how often it failed, and its times by their outcome.
+    fn hook(&self, name: &str, operation: &str, error_kind: &str) -> (u64, u64, [Vec<f64>; 3]) {
+        let operation = ("operation", operation);
+        let errors = [operation, ("error_kind", error_kind)];
+        let times = |outcome| self.times(name, operation, outcome);
+        (
+            self.count(name, CALLS, &[operation]),
+            self.count(name, ERRORS, &errors),
+            ["success", "error", "cancelled"].map(times),
+        )
+    }
+}
+
+/// A stop that has waited for the hook cuts it. The object gets the settings again, at rest.
+#[tokio::test(start_paused = true)]
+async fn uf4_new_settings_that_a_stop_cuts_are_cancelled() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    let hook = shop.script("email").hold(Hook::SettingsChanged);
+    shop.live_setting("a").await?;
+    entered(&hook).await?;
+    let stopped = shop.core.stop_component("email").await;
+    stopped.expect_err("it has waited too long");
+    settle(&shop.core).await?;
+    let (calls, _, [taken, failed, cut]) = shop.hook("email", "reconfigure", "configuration");
+    assert_eq!((calls, taken.len(), failed), (2, 1, vec![]));
+    assert!(cut.len() == 1 && cut[0] > 1.0, "{cut:?}");
+    assert_eq!(shop.metrics.count(ERRORS, &[]), 0);
+    shop.ends().await
+}
+
+/// It is the one error of the graph. The graph calls a `stop` once more, and that one ends well.
+#[tokio::test(start_paused = true)]
+async fn a_hook_that_runs_out_of_its_time_is_an_error_of_the_hook() -> anyhow::Result<()> {
+    for (hook, works, operation, all_calls) in [
+        (Hook::SettingsChanged, false, "reconfigure", 1),
+        (Hook::Start, false, "start", 1),
+        (Hook::Stop, true, "stop", 2),
+    ] {
+        let shop = Shop::of(SHOP).await?;
+        if !works {
+            shop.core.stop_component("email").await?;
+            settle(&shop.core).await?;
+        }
+        let (calls_before, _, _) = shop.hook("email", operation, "timeout");
+        let held = shop.script("email").hold(hook);
+        // A request gets the error as its answer.
+        match hook {
+            Hook::Start => drop(shop.core.start_component("email").await),
+            Hook::Stop => drop(shop.core.stop_component("email").await),
+            _ => shop.live_setting("a").await?,
+        }
+        settle(&shop.core).await?;
+        held.release();
+        let (calls, errors, [_, failed, cut]) = shop.hook("email", operation, "timeout");
+        let counted = (calls - calls_before, errors, failed.len(), cut.len());
+        assert_eq!(counted, (all_calls, 1, 1, 0), "{operation}");
+        assert!(failed[0] > 1.0, "{operation}: {failed:?}");
+        assert_eq!(shop.metrics.count(ERRORS, &[]), 1, "{operation}");
+        shop.ends().await?;
+    }
+    Ok(())
+}
+
+/// It is one error of that hook, whether the component works or rests.
+#[tokio::test(start_paused = true)]
+async fn a_hook_that_panics_is_an_error_of_the_hook() -> anyhow::Result<()> {
+    for (hook, works, operation, error_kind) in [
+        (Hook::SettingsChanged, true, "reconfigure", "configuration"),
+        (Hook::SettingsChanged, false, "reconfigure", "configuration"),
+        (Hook::Start, false, "start", "configuration"),
+        (Hook::Stop, true, "stop", "processing"),
+    ] {
+        let shop = Shop::of(SHOP).await?;
+        if !works {
+            shop.core.stop_component("email").await?;
+            settle(&shop.core).await?;
+        }
+        shop.script("email").panic_next(hook);
+        // A request gets the panic as its answer.
+        match hook {
+            Hook::Start => drop(shop.core.start_component("email").await),
+            Hook::Stop => drop(shop.core.stop_component("email").await),
+            _ => shop.live_setting("a").await?,
+        }
+        settle(&shop.core).await?;
+        let (_, errors, [_, failed, cut]) = shop.hook("email", operation, error_kind);
+        let counted = (errors, failed, cut);
+        assert_eq!(counted, (1, vec![0.0], vec![]), "{operation} {works}");
+        assert_eq!(shop.metrics.count(ERRORS, &[]), 1, "{operation} {works}");
+        shop.ends().await?;
+    }
+    Ok(())
+}
+
+impl Shop {
     /// The component fails, and that is the one error of the graph.
     async fn has_failed(self, name: &str, operation: &str, kind: &str) -> anyhow::Result<()> {
         wait_status(&self.core, name, LifecycleState::Failed).await;
@@ -946,9 +1078,377 @@ impl Shop {
     }
 }
 
+// ---- The gauges
+
+impl Shop {
+    /// They are read once a second. The clock of the test stands still while the graph works.
+    async fn reads_the_gauges(&self) {
+        sleep(Duration::from_millis(1_500)).await;
+    }
+
+    /// What the gauge of this component with these labels says.
+    fn gauge(&self, name: &str, series: &str, labels: &[(&str, &str)]) -> f64 {
+        let id = self.id(name);
+        let labels = [&[("component_id", id.as_str())], labels].concat();
+        let values = self.metrics.matching(series, &labels);
+        assert_eq!(values.len(), 1, "{series} {labels:?}");
+        values[0].gauge
+    }
+
+    /// What the component does: one of the five gauges is 1, and the others are 0.
+    fn does(&self, name: &str) -> String {
+        let id = self.id(name);
+        let all = self.metrics.all().into_iter();
+        let its = all.filter(|(series, labels, _)| {
+            series == ACTIVITY && labels["component_id"] == id.as_str()
+        });
+        let its: Vec<_> = its
+            .map(|(_, labels, now)| (labels["activity"].clone(), now.gauge))
+            .collect();
+        let (does, others): (Vec<_>, Vec<_>) =
+            its.into_iter().partition(|(_, gauge)| *gauge == 1.0);
+        assert_eq!((does.len(), others.len()), (1, 4), "{does:?} {others:?}");
+        assert!(others.iter().all(|(_, gauge)| *gauge == 0.0), "{others:?}");
+        does[0].0.clone()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn s7_the_activity_of_a_reader_is_a_gauge() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    let email = shop.script("email");
+    let step = email.hold_step();
+    let pushed = shop.script("orders").push("out", order("1")).await;
+    pushed.map_err(anyhow::Error::msg)?;
+    entered(&step).await?;
+    shop.reads_the_gauges().await;
+    assert_eq!(shop.does("email"), "processing");
+    step.release();
+    shop.core.stop_component("email").await?;
+    shop.reads_the_gauges().await;
+    assert_eq!(shop.does("email"), "stopped");
+
+    shop.core.start_component("email").await?;
+    email.fail_next(Hook::Step, Error::permanent("no address"));
+    shop.sends(order("2")).await?;
+    wait_status(&shop.core, "email", LifecycleState::Failed).await;
+    shop.reads_the_gauges().await;
+    assert_eq!(shop.does("email"), "failed");
+    for name in ["orders", "big-orders", "audit"] {
+        assert_eq!(shop.does(name), "processing", "{name}");
+    }
+    shop.ends().await
+}
+
+impl Shop {
+    /// What `email` does: as its gauge says it, and as `big-orders` can see it.
+    async fn email_does(&self) -> anyhow::Result<[String; 2]> {
+        self.reads_the_gauges().await;
+        let sender = self.core.component_metrics("big-orders").await?;
+        let seen = sender.outputs[0].readers[0].activity.to_string();
+        Ok([self.does("email"), seen])
+    }
+}
+
+/// Whatever it has failed in, and as long as its state says so. A stop does not end a refusal of
+/// the settings.
+#[tokio::test(start_paused = true)]
+async fn s7_a_component_that_is_failed_is_shown_so() -> anyhow::Result<()> {
+    let (stopped, failed) = (LifecycleState::Stopped, LifecycleState::Failed);
+    for (hook, is_late, after_a_stop) in [
+        (Hook::Step, false, stopped),
+        (Hook::Start, false, stopped),
+        (Hook::Start, true, stopped),
+        (Hook::SettingsChanged, true, stopped),
+        (Hook::SettingsChanged, false, failed),
+    ] {
+        let shop = Shop::of(SHOP).await?;
+        let email = shop.script("email");
+        if hook != Hook::Step {
+            shop.core.stop_component("email").await?;
+            settle(&shop.core).await?;
+        }
+        let held = is_late.then(|| email.hold(hook));
+        if !is_late {
+            email.fail_next(hook, Error::permanent("no"));
+        }
+        match hook {
+            Hook::Step => shop.sends(order("1")).await?,
+            Hook::Start => drop(shop.core.start_component("email").await),
+            _ => shop.live_setting("a").await?,
+        }
+        settle(&shop.core).await?;
+        wait_status(&shop.core, "email", failed).await;
+        let case = format!("{hook:?} {is_late}");
+        assert_eq!(shop.email_does().await?, ["failed"; 2], "{case}");
+        drop(held);
+        shop.core.stop_component("email").await?;
+        settle(&shop.core).await?;
+        wait_status(&shop.core, "email", after_a_stop).await;
+        let does = after_a_stop.to_string().to_lowercase();
+        assert_eq!(shop.email_does().await?, [&*does; 2], "{case}");
+        shop.ends().await?;
+    }
+    Ok(())
+}
+
+/// A gauge that has not changed is not set again.
+#[tokio::test(start_paused = true)]
+async fn s8_a_resize_shows_in_the_gauge() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    shop.reads_the_gauges().await;
+    let port = shop.script("orders").port("out").await;
+    let port = port.map_err(anyhow::Error::msg)?;
+    port.resize(50).await.map_err(anyhow::Error::msg)?;
+    for _ in 0..3 {
+        shop.reads_the_gauges().await;
+    }
+    let orders = shop.id("orders");
+    let of_orders = [("component_id", orders.as_str()), OUT];
+    let sizes = shop.metrics.gauge_samples(SIZE, &of_orders);
+    assert_eq!(sizes, [1_000.0, 50.0]);
+    for series in GAUGES {
+        let all = shop.metrics.matching(series, &[]).into_iter();
+        for samples in all.map(|values| values.gauge_samples) {
+            let changes = samples.windows(2).all(|two| two[0] != two[1]);
+            assert!(changes, "{series} {samples:?}");
+        }
+    }
+    shop.ends().await
+}
+
+/// The usual exporter can drop a series that nobody has set for a while.
+#[tokio::test(start_paused = true)]
+async fn each_gauge_is_set_again_once_a_minute() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    shop.reads_the_gauges().await;
+    let set = || {
+        let all = GAUGES.iter().flat_map(|it| shop.metrics.matching(it, &[]));
+        let samples = all.map(|gauge| gauge.gauge_samples.len());
+        samples.collect::<Vec<_>>()
+    };
+    let before = set();
+    sleep(Duration::from_secs(60)).await;
+    let once_more = before.iter().map(|samples| samples + 1);
+    assert_eq!(set(), once_more.collect::<Vec<_>>());
+    shop.ends().await
+}
+
+/// S3: the loss is counted in a series of its own, and the component has failed.
+#[tokio::test(start_paused = true)]
+async fn s3_a_reader_without_a_place_is_behind_by_nothing() -> anyhow::Result<()> {
+    let shop = Shop::of(&with_a_small_buffer()).await?;
+    let orders = shop.id("orders");
+    let step = shop.script("audit").hold_step();
+    for (number, behind) in [("1", 1.0), ("2", 2.0), ("3", 0.0)] {
+        let pushed = shop.script("orders").push("out", order(number)).await;
+        pushed.map_err(anyhow::Error::msg)?;
+        shop.reads_the_gauges().await;
+        assert_eq!(shop.gauge("audit", BEHIND, &from_orders(&orders)), behind);
+    }
+    assert_eq!(shop.does("audit"), "failed");
+    assert_eq!(shop.count("audit", LOST, &from_orders(&orders)), 1);
+    step.release();
+    shop.ends().await
+}
+
+/// `audit` is stopped and two orders behind when it is removed. Every handle of its series goes, so
+/// nothing of the graph remembers it.
+#[tokio::test(start_paused = true)]
+async fn a_component_that_leaves_has_no_value_left() -> anyhow::Result<()> {
+    let handles = Arc::new(Mutex::new(0_i64));
+    let counts = handles.clone();
+    let counts = move |counting: Counting<'_>| {
+        *counts.lock().expect("no panic") += match counting {
+            Counting::Begins => 1,
+            Counting::OneMore(_) => 0,
+            Counting::Ends => -1,
+        };
+    };
+    let (without_audit, _) = SHOP.split_once("  audit:").expect("the last component");
+    let shop = Shop::telling(without_audit, counts).await?;
+    let handles = || *handles.lock().expect("no panic");
+    shop.sends(order("1")).await?;
+    shop.reads_the_gauges().await;
+    let before = handles();
+    shop.core.apply(yaml(SHOP)?).await?;
+    settle(&shop.core).await?;
+    shop.core.stop_component("audit").await?;
+    for id in ["2", "3"] {
+        shop.sends(order(id)).await?;
+    }
+    shop.reads_the_gauges().await;
+    let (orders, audit) = (shop.id("orders"), shop.id("audit"));
+    assert_eq!(shop.does("audit"), "stopped");
+    assert_eq!(shop.gauge("audit", BEHIND, &from_orders(&orders)), 2.0);
+    assert_eq!(shop.gauge("orders", HELD, &[OUT]), 2.0);
+
+    shop.core.remove_component("audit").await?;
+    settle(&shop.core).await?;
+    shop.reads_the_gauges().await;
+    let gauges_of_audit = || {
+        let all = shop.metrics.all().into_iter();
+        let its = all.filter(|(series, labels, _)| {
+            GAUGES.contains(&series.as_str()) && labels["component_id"] == audit.as_str()
+        });
+        its.map(|(.., now)| now.gauge_samples).collect::<Vec<_>>()
+    };
+    let samples = gauges_of_audit();
+    // What it does, and how far it is behind.
+    assert_eq!(samples.len(), 5 + 1);
+    let are_0 = samples.iter().all(|samples| samples.last() == Some(&0.0));
+    assert!(are_0, "{samples:?}");
+    assert_eq!(shop.gauge("orders", HELD, &[OUT]), 0.0);
+    assert_eq!(handles(), before, "a series of `audit` is kept");
+    sleep(Duration::from_secs(10)).await;
+    assert_eq!(gauges_of_audit(), samples);
+    shop.ends().await
+}
+
+/// `audit` reads the port `small` of `big-orders`. Then that port goes, and `audit` reads `orders`.
+#[tokio::test(start_paused = true)]
+async fn a_port_and_a_connection_that_leave_have_no_value_left() -> anyhow::Result<()> {
+    let definition = |outputs: &str, input: &str| {
+        let model = "kind: test.continuous-model/scripted,";
+        let audit = "audit: { kind: test.reaction/scripted, bootstrap: none, inputs: ";
+        SHOP.replace(
+            model,
+            &format!("{model} config: {{ outputs: [{outputs}] }},"),
+        )
+        .replace("[big-orders]", "[{ from: big-orders, port: out }]")
+        .replace(&format!("{audit}[orders]"), &format!("{audit}[{input}]"))
+    };
+    let before = definition("out, small", "{ from: big-orders, port: small }");
+    let shop = Shop::of(&before).await?;
+    shop.core.stop_component("audit").await?;
+    let one: Changes = order("a").into();
+    shop.script("big-orders")
+        .sends("small", move |_| one.clone());
+    shop.sends(order("1")).await?;
+    shop.reads_the_gauges().await;
+    let big_orders = shop.id("big-orders");
+    let small = ("port", "small");
+    let of_small = [IN, ("from_component_id", big_orders.as_str()), ("from_port", "small")];
+    assert_eq!(shop.gauge("big-orders", SIZE, &[small]), 1_000.0);
+    assert_eq!(shop.gauge("big-orders", HELD, &[small]), 1.0);
+    assert_eq!(shop.gauge("audit", BEHIND, &of_small), 1.0);
+
+    shop.core.apply(yaml(&definition("out", "orders"))?).await?;
+    settle(&shop.core).await?;
+    shop.sends(order("2")).await?;
+    shop.reads_the_gauges().await;
+    assert_eq!(shop.gauge("big-orders", SIZE, &[small]), 0.0);
+    assert_eq!(shop.gauge("big-orders", HELD, &[small]), 0.0);
+    assert_eq!(shop.gauge("audit", BEHIND, &of_small), 0.0);
+    assert_eq!(shop.gauge("big-orders", SIZE, &[OUT]), 1_000.0);
+    shop.ends().await
+}
+
+/// `email` is removed, and a component of another kind gets its name and its id before the gauges are
+/// read again.
+#[tokio::test(start_paused = true)]
+async fn an_id_that_gets_another_kind_has_other_gauges() -> anyhow::Result<()> {
+    let chosen = "version: 1\ninstance: { allowExternalComponentIds: true }";
+    let definition = SHOP.replace("version: 1", chosen);
+    let shop = Shop::of(&definition).await?;
+    shop.reads_the_gauges().await;
+    let id = shop.id("email");
+    let works = |kind| {
+        let labels = [
+            ("component_id", id.as_str()),
+            ("component_kind", kind),
+            ("activity", "processing"),
+        ];
+        let values = shop.metrics.matching(ACTIVITY, &labels);
+        values.iter().map(|now| now.gauge).collect::<Vec<_>>()
+    };
+    let (scripted, letter) = ("test.reaction/scripted", "example.reaction/letter");
+    assert_eq!((works(scripted), works(letter)), (vec![1.0], vec![]));
+    shop.core.remove_component("email").await?;
+    let named = format!("email: {{ id: {id}, kind: {letter},");
+    let other = definition.replace(&format!("email: {{ kind: {scripted},"), &named);
+    shop.core.apply(yaml(&other)?).await?;
+    settle(&shop.core).await?;
+    shop.reads_the_gauges().await;
+    assert_eq!((works(scripted), works(letter)), (vec![0.0], vec![1.0]));
+    shop.ends().await
+}
+
+/// Each gauge has 0 when the graph has ended, and the recorder hears nothing more.
+#[tokio::test(start_paused = true)]
+async fn no_gauge_is_set_after_the_end() -> anyhow::Result<()> {
+    for is_shut_down in [true, false] {
+        let heard = Arc::new(AtomicUsize::new(0));
+        let hears = heard.clone();
+        let hears = move |_: Counting<'_>| {
+            hears.fetch_add(1, SeqCst);
+        };
+        let shop = Shop::telling(SHOP, hears).await?;
+        shop.core.stop_component("audit").await?;
+        shop.sends(order("1")).await?;
+        shop.reads_the_gauges().await;
+        let metrics = shop.metrics.clone();
+        let are_0 = || {
+            let mut values = GAUGES
+                .iter()
+                .flat_map(|series| metrics.matching(series, &[]));
+            values.all(|now| now.gauge == 0.0)
+        };
+        assert!(!are_0());
+        let _still_there = match is_shut_down {
+            true => {
+                in_time("the shutdown", shop.core.shutdown()).await.result?;
+                assert!(are_0());
+                Some(shop)
+            }
+            false => {
+                drop(shop);
+                metrics.wait_for(are_0).await;
+                // The other tasks of the graph end too.
+                sleep(Duration::from_secs(1)).await;
+                None
+            }
+        };
+        let until_then = heard.load(SeqCst);
+        sleep(Duration::from_secs(10)).await;
+        assert_eq!(heard.load(SeqCst), until_then, "{is_shut_down}");
+    }
+    Ok(())
+}
+
 // ---- The graph goes on, whatever becomes of the metrics
 
-#[tokio::test]
+/// A second is over and nothing has happened. The task of the gauges would ask for the time.
+#[tokio::test(start_paused = true)]
+async fn nobody_looks_at_a_graph_at_rest_when_telemetry_is_off() -> anyhow::Result<()> {
+    for (profile, looks) in [(TelemetryProfile::Basic, true), (TelemetryProfile::Off, false)] {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let asks = asked.clone();
+        let clock = move || {
+            asks.fetch_add(1, SeqCst);
+            GraphTime::from_millis(0)
+        };
+        let metrics = MetricRegistrationContext::new(
+            Arc::new(RecordingMetrics::default()),
+            RegistrationLimits::default(),
+        )?;
+        let settings = TelemetrySettings::new(profile).with_tracing(false);
+        let telemetry = TelemetryOptions::new(settings).with_metric_context(metrics);
+        let core = builder(&Scripts::new(), SHOP)
+            .with_telemetry(telemetry)
+            .with_graph_clock(Arc::new(clock));
+        let core = core.build().await?;
+        core.start().await?;
+        settle(&core).await?;
+        let before = asked.load(SeqCst);
+        sleep(Duration::from_secs(10)).await;
+        assert_eq!(asked.load(SeqCst) > before, looks, "{profile:?}");
+        in_time("the shutdown", core.shutdown()).await.result?;
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn nothing_is_registered_when_telemetry_is_off() -> anyhow::Result<()> {
     let metrics = RecordingMetrics::default();
     let context = MetricRegistrationContext::new(Arc::new(metrics.clone()), Default::default())?;
@@ -961,6 +1461,7 @@ async fn nothing_is_registered_when_telemetry_is_off() -> anyhow::Result<()> {
         pushed.map_err(anyhow::Error::msg)?;
     }
     shop.idle().await?;
+    shop.reads_the_gauges().await;
     assert_eq!(shop.script("email").records().len(), 100);
     assert!(shop.metrics.is_empty());
     assert_eq!(context.registrations().counts()?, (0, 0));
@@ -1012,9 +1513,49 @@ async fn a_recorder_that_asks_the_graph_does_not_hang() -> anyhow::Result<()> {
     shop.ends().await
 }
 
-/// It panics at each record and at each failure of a step.
+/// The same when it hears of a gauge.
+#[tokio::test(start_paused = true)]
+async fn a_recorder_that_asks_the_graph_at_a_gauge_does_not_hang() -> anyhow::Result<()> {
+    let (graph, answers) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(Vec::new())));
+    let (asked, answered) = (graph.clone(), answers.clone());
+    let asks = move |counting: Counting<'_>| {
+        let Counting::OneMore(name) = counting else {
+            return;
+        };
+        let graph: Option<DrasiLib> = asked.lock().expect("no panic").clone();
+        if let Some(graph) = graph {
+            let counts = graph.progress_metrics().expect("the counts");
+            let mut answers = answered.lock().expect("no panic");
+            answers.push((name.to_owned(), counts.len()));
+        }
+    };
+    let shop = Shop::telling(SHOP, asks).await?;
+    *graph.lock().expect("no panic") = Some(shop.core.clone());
+    let step = shop.script("email").hold_step();
+    shop.script("orders")
+        .push("out", order("1"))
+        .await
+        .map_err(anyhow::Error::msg)?;
+    entered(&step).await?;
+    shop.reads_the_gauges().await;
+    shop.core.stop_component("audit").await?;
+    shop.reads_the_gauges().await;
+    *graph.lock().expect("no panic") = None;
+    let answers = answers.lock().expect("no panic").clone();
+    for gauge in [ACTIVITY, HELD, BEHIND, "drasi.component.up"] {
+        let asked = answers.contains(&(gauge.to_owned(), 4));
+        assert!(asked, "{gauge}");
+    }
+    step.release();
+    shop.ends().await
+}
+
+/// It panics at each record and at each failure of a step. The log says it once.
 #[tokio::test]
 async fn a_recorder_that_panics_at_the_data_stops_no_component() -> anyhow::Result<()> {
+    let lines = Lines::default();
+    let log = tracing_subscriber::registry().with(lines.clone());
+    let _guard = tracing::subscriber::set_default(log);
     let panics = |counting: Counting<'_>| {
         let of_data = [INPUTS, OUTPUTS, ERRORS];
         if matches!(counting, Counting::OneMore(name) if of_data.contains(&name)) {
@@ -1030,6 +1571,7 @@ async fn a_recorder_that_panics_at_the_data_stops_no_component() -> anyhow::Resu
     shop.has_done("email", 2).await?;
     assert_eq!(shop.count("email", INPUTS, &[IN]), 2);
     assert_eq!(shop.count("email", ERRORS, &[STEP]), 1);
+    assert_eq!(lines.with("The recorder of the metrics has panicked"), 1);
     shop.ends().await
 }
 
@@ -1090,6 +1632,14 @@ impl<S: tracing::Subscriber> Layer<S> for Lines {
     }
 }
 
+impl Lines {
+    /// How many of them have this text.
+    fn with(&self, text: &str) -> usize {
+        let lines = self.0.lock().expect("no panic");
+        lines.iter().filter(|line| line.contains(text)).count()
+    }
+}
+
 #[tokio::test]
 async fn a_full_registry_stops_no_component() -> anyhow::Result<()> {
     let (metrics, lines) = (RecordingMetrics::default(), Lines::default());
@@ -1104,10 +1654,7 @@ async fn a_full_registry_stops_no_component() -> anyhow::Result<()> {
     shop.sends(order("2")).await?;
     assert_eq!(shop.script("email").records().len(), 2);
     assert_eq!(shop.script("audit").records().len(), 2);
-    let lines = lines.0.lock().expect("no panic").clone();
-    let missing = lines.iter().filter(|line| line.contains("metric series"));
-    let missing: Vec<_> = missing.collect();
-    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(lines.with("metric series"), 1);
     shop.ends().await
 }
 

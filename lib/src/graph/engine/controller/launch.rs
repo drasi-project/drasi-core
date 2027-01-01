@@ -320,6 +320,8 @@ impl Operations {
                 }
             }
             let graph_side = graph_side.transpose()?;
+            let now = tokio::time::Instant::now();
+            let (starts_until, stops_until) = (now + activation_timeout, now + timeout);
             match operation {
                 // The object that the component has gets the settings at once, whatever the
                 // component waits for (`updateDue` in `spec/unit_change.qnt`).
@@ -362,7 +364,7 @@ impl Operations {
                             &node,
                             crate::observability::ObservedOperation::Reconfigure,
                             &lifecycle_parent,
-                            Default::default(),
+                            deadline,
                         )?
                         .run(apply_component_update(
                             &mut lease,
@@ -520,7 +522,7 @@ impl Operations {
                         super::super::addition::validation_failure(node.descriptor.id(), error)
                     })
                 }
-                Operation::Start => tokio::time::timeout(activation_timeout, async {
+                Operation::Start => tokio::time::timeout_at(starts_until, async {
                     if !lease.initialized || lease.disposal_started {
                         return Err(topology("component is not initialized for activation"));
                     }
@@ -563,7 +565,7 @@ impl Operations {
                         &node,
                         crate::observability::ObservedOperation::Start,
                         &lifecycle_parent,
-                        Default::default(),
+                        starts_until,
                     )?
                     .run(lease.component.start())
                     .await
@@ -622,7 +624,7 @@ impl Operations {
                     Ok(())
                 }
                 Operation::Stop | Operation::Dispose => {
-                    let stopped = tokio::time::timeout(timeout, async {
+                    let stopped = tokio::time::timeout_at(stops_until, async {
                         let mut late = None;
                         let mut was_cut = false;
                         if let Some(mut wired) = wired(link.as_ref(), &mut lease.component)? {
@@ -647,7 +649,7 @@ impl Operations {
                                 &node,
                                 crate::observability::ObservedOperation::Stop,
                                 &lifecycle_parent,
-                                Default::default(),
+                                stops_until,
                             )?
                             .run(lease.component.stop(mode))
                             .await

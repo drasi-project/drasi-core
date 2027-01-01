@@ -39,11 +39,14 @@ use drasi_contracts::{
 };
 use drasi_graph_flow::{
     Action, Command, ComponentDefinition, ComponentId as Place, Connection, Doing, Due, FlowError,
-    GraphError, Lifecycle, NextRecord, Object, Output, Phase, PortId, Reason, Report, Switch,
-    Ticket,
+    GraphError, Lifecycle, NextRecord, Object, Output, Phase, PortId, ReaderStatus, Reason, Report,
+    Switch, Ticket,
 };
 use serde_json::Value;
-use tokio::sync::{mpsc::UnboundedSender, watch};
+use tokio::{
+    sync::{mpsc::UnboundedSender, watch},
+    time::Instant,
+};
 
 use crate::{
     index::Indexes,
@@ -52,9 +55,10 @@ use crate::{
     state::Store,
     transforms::Form,
     watch::{Hears, Refused},
-    BuiltObject, ComponentFlow, ComponentPlan, ComponentPorts, EndedBy, Event, Failure, InPortNow,
-    IndexStore, Input, LostInput, ObjectNumber, Observed, OutPortNow, Returned, RunnerError,
-    SettingsAnswer, Start, StartedBy, StateRead, StateWrites, StoreCall,
+    BufferGauges, BuiltObject, ComponentFlow, ComponentGauges, ComponentPlan, ComponentPorts,
+    EndedBy, Event, Failure, InPortNow, IndexStore, Input, LostInput, ObjectNumber, Observed,
+    OutPortNow, ReaderGauge, Returned, RunnerError, SettingsAnswer, Start, StartedBy, StateRead,
+    StateWrites, StoreCall,
 };
 
 pub(crate) use commit::{asks_for, handle_of};
@@ -128,7 +132,8 @@ struct Node {
     has_begun: bool,
     /// The object goes back when the component has ceased.
     leaving: bool,
-    /// Its work failed after its last start, and the flow has stopped it (S5).
+    /// Its work failed after its last start, and the flow has stopped it (S5). Or the graph says
+    /// that it is Failed ([`World::is_failed`]), and then only S7 depends on it.
     failed: bool,
     /// S3, B4: the inputs that it lost its place at in a load: the present state was
     /// older than the oldest record that the sender still had. The flow knows nothing of
@@ -184,6 +189,8 @@ struct Node {
     put_off: Vec<commit::PutOff>,
     /// New settings that its object has not answered yet, the oldest first.
     settings: VecDeque<Value>,
+    /// Since when the object has the oldest of them.
+    settings_since: Option<Instant>,
     /// L2: a step, a push or another piece of its work was refused since the last answer of the
     /// store, and is asked again.
     waits_for_the_store: bool,
@@ -242,11 +249,24 @@ impl Node {
             commits: false,
             put_off: Vec::new(),
             settings: VecDeque::new(),
+            settings_since: None,
             waits_for_the_store: false,
             not_yet: None,
             hears: None,
             turn: watch::Sender::new(()),
             ports: Arc::new(ports),
+        }
+    }
+
+    /// S7: what it does, when the flow says this of it.
+    fn activity(&self, doing: Doing) -> Activity {
+        match doing {
+            _ if self.failed => Activity::Failed,
+            Doing::Processes => Activity::Processing,
+            Doing::Loads | Doing::Starts => Activity::Loading,
+            Doing::Waits => Activity::WaitingForSender,
+            Doing::Stopped => Activity::Stopped,
+            Doing::Failed => Activity::Failed,
         }
     }
 }
@@ -1408,6 +1428,13 @@ impl World {
         self.moves(at, Lifecycle::AtRest, false)
     }
 
+    pub(crate) fn is_failed(&mut self, at: Place, is_failed: bool) -> Result<(), FlowError> {
+        let node = self.node_mut(at)?;
+        // The work can have failed, and the controller has not heard it yet.
+        node.failed = is_failed || (node.failed && node.work.is_some());
+        Ok(())
+    }
+
     pub(crate) fn command(&mut self, at: Place, command: Command) -> Result<(), RunnerError> {
         self.takes_a_call()?;
         self.require_a_plan(at)?;
@@ -1462,9 +1489,9 @@ impl World {
         &mut self,
         at: Place,
         answer: SettingsAnswer,
-        took: Option<Duration>,
     ) -> Result<(), FlowError> {
         let node = self.node_mut(at)?;
+        let took = node.settings_since.take().map(|since| since.elapsed());
         if node.settings.pop_front().is_some() {
             let component = node.id.clone();
             self.tell(Event::SettingsChanged {
@@ -1555,7 +1582,7 @@ impl World {
         panic: Option<String>,
     ) -> Result<(), FlowError> {
         while self.settings_to_give(at)?.is_some() {
-            self.settings_answered(at, SettingsAnswer::WorkEnded, None)?;
+            self.settings_answered(at, SettingsAnswer::WorkEnded)?;
         }
         let lifecycle = self.lifecycle(at)?;
         let has_failed = self.has_failed();
@@ -1597,7 +1624,10 @@ impl World {
     ) -> Result<Next, RunnerError> {
         self.node_mut(at)?.in_a_call = false;
         let next = match self.settings_to_give(at)? {
-            Some(settings) => Next::Settings(settings),
+            Some(settings) => {
+                self.node_mut(at)?.settings_since = Some(Instant::now());
+                Next::Settings(settings)
+            }
             None if has_steps => self.next(at)?,
             None => Next::Wait(None),
         };
@@ -2109,24 +2139,47 @@ impl World {
         let readers = self.flow.readers(port)?;
         let readers = readers.into_iter().filter_map(|status| {
             let node = self.node(status.connection.reader).ok()?;
-            let activity = match status.doing {
-                _ if node.failed => Activity::Failed,
-                Doing::Processes => Activity::Processing,
-                Doing::Loads | Doing::Starts => Activity::Loading,
-                Doing::Waits => Activity::WaitingForSender,
-                Doing::Stopped => Activity::Stopped,
-                Doing::Failed => Activity::Failed,
-            };
             Some(Reader {
                 name: node.name.to_string(),
                 port: self.in_port(status.connection).to_string(),
-                behind: usize::try_from(status.to_process.unwrap_or(0)).unwrap_or(usize::MAX),
+                behind: behind(&status),
                 records_per_second: node.rate.per_second(now.as_millis()),
                 slow: status.slow,
-                activity,
+                activity: node.activity(status.doing),
             })
         });
         Ok(readers.collect())
+    }
+
+    /// S7.
+    pub(crate) fn gauges_of(&self, at: Place) -> Result<ComponentGauges, FlowError> {
+        let node = self.node(at)?;
+        let output = |port| {
+            let port = PortId {
+                component: at,
+                port,
+            };
+            let buffer = self.buffer(port);
+            let readers = self.flow.readers(port)?.into_iter().filter_map(|status| {
+                let reader = self.node(status.connection.reader).ok()?;
+                Some(ReaderGauge {
+                    reader: reader.id.clone(),
+                    in_port: self.in_port(status.connection),
+                    behind: behind(&status),
+                })
+            });
+            Ok(BufferGauges {
+                port: self.out_port(port),
+                held: buffer.map_or(0, |buffer| buffer.records.len()),
+                size: buffer.map_or(0, |buffer| buffer.size),
+                readers: readers.collect(),
+            })
+        };
+        let outputs = (0..node.ports.out_ports().len()).map(output);
+        Ok(ComponentGauges {
+            activity: node.activity(self.flow.doing(at)?),
+            outputs: outputs.collect::<Result<_, FlowError>>()?,
+        })
     }
 
     /// S4, S7.
@@ -2209,6 +2262,11 @@ impl World {
             .map(|sender| Ok(self.node(sender)?.id.clone()))
             .collect()
     }
+}
+
+/// How many records of the port the reader has still to process.
+fn behind(status: &ReaderStatus) -> usize {
+    usize::try_from(status.to_process.unwrap_or(0)).unwrap_or(usize::MAX)
 }
 
 /// The usual mistakes of a controller by their names.

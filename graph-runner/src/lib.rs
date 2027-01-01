@@ -135,6 +135,8 @@
 //!
 //! - [`Runner::command`] when the user sets the switch.
 //! - [`Runner::renamed`] when a component gets another name. It keeps its id.
+//! - [`Runner::is_failed`] when a component is Failed without a failure of its work, as after a
+//!   failed `start`, and when it is Failed no more (S7).
 //! - [`Runner::settings_changed`] when only `live` settings changed and the runner has
 //!   the object. The answer is [`Event::SettingsChanged`]. When the controller has the
 //!   object, it calls `settings_changed` of the object itself.
@@ -333,7 +335,8 @@
 //! [`Options::watcher`] is asked about each component, and its answer hears of each push, record,
 //! step, load and lost place there, with counts and times ([`Moment`]). It is for metrics and
 //! traces. A moment costs no allocation and no lookup of a name. No call depends on it, and
-//! without it the runner collects nothing.
+//! without it the runner collects nothing. What goes up and down is no moment: a host reads it
+//! when it wants to, with [`Runner::gauges_of`].
 //!
 //! # Starting data, and the time of the join
 //!
@@ -569,8 +572,8 @@ pub use object::{
 pub use observed::{Began, BeganPlace, Observed};
 pub use plan::{ComponentPlan, IndexStore, Input, Start, DEFAULT_BUFFER};
 pub use runner::{
-    ComponentFlow, ComponentPorts, GraphClock, InPortNow, Options, OutPortNow, PutOffCall, Runner,
-    StartedBy, StoreCall, TaskScope,
+    BufferGauges, ComponentFlow, ComponentGauges, ComponentPorts, GraphClock, InPortNow, Options,
+    OutPortNow, PutOffCall, ReaderGauge, Runner, StartedBy, StoreCall, TaskScope,
 };
 pub use state::{MemoryState, StateRead, StateStore, StateWrites};
 pub use transforms::{refusal_of_rows, refusal_of_transform, PortSide, TRANSFORMS};

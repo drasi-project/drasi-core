@@ -148,14 +148,15 @@ pub(super) fn check_descriptor(component: &NodeObject, node: &NodeSnapshot) -> G
     Ok(())
 }
 
-/// Begins the observation of an operation on a component.
+/// Begins the observation of a hook of a component, which has until `deadline`.
 pub(super) fn observe(
     node: &NodeSnapshot,
-    operation: crate::observability::ObservedOperation,
+    hook: crate::observability::ObservedOperation,
     parent: &ExecutionContext,
-    fields: crate::observability::OperationFields,
+    deadline: tokio::time::Instant,
 ) -> GraphResult<crate::observability::OperationObservation> {
     crate::observability::ComponentObservations::current_or_disabled()
-        .begin(operation, parent, fields)
+        .begin(hook, parent, Default::default())
+        .map(|observation| observation.until(deadline))
         .map_err(|error| component_error(node, "observe operation", error.into()))
 }

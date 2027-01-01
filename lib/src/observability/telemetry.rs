@@ -243,7 +243,9 @@ impl GraphTelemetry {
         let (Some(context), Some(scope)) = (&self.metrics, &self.scope) else {
             return;
         };
-        let mut names = self.component_names.lock_recover();
+        // The recorder is code of the host, so the names are taken out while it is called. Each
+        // caller has the graph for itself, so no two of them meet.
+        let mut names = std::mem::take(&mut *self.component_names.lock_recover());
         let mut present = std::collections::BTreeSet::new();
         for (component, name) in components {
             let id = component.id.clone();
@@ -292,6 +294,7 @@ impl GraphTelemetry {
             }
             keep
         });
+        *self.component_names.lock_recover() = names;
     }
 
     pub(crate) fn resource_binding(

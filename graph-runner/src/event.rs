@@ -92,8 +92,8 @@ pub enum Event {
         component: ComponentId,
         /// What became of the settings.
         answer: SettingsAnswer,
-        /// How long `settings_changed` took, without the wait for the step before it. None:
-        /// [`SettingsAnswer::WorkEnded`].
+        /// How long `settings_changed` took, without the wait for the step before it, also when
+        /// the end of the work cut it. None: it was not called.
         took: Option<Duration>,
     },
 }
@@ -127,6 +127,9 @@ pub enum SettingsAnswer {
     /// called. This comes before [`Event::WorkEnded`], and the object can have a
     /// part of the settings when the work was ended at once.
     WorkEnded,
+    /// `settings_changed` panicked. The component fails for that:
+    /// [`Failure::SettingsPanicked`] comes next.
+    Panicked,
 }
 
 /// How a `run` that does not fail its component returned.
@@ -171,6 +174,8 @@ pub enum Failure {
     State(Error),
     /// Its work panicked, so its object is damaged: it is never started again.
     Panicked(String),
+    /// The same for a panic of `settings_changed` while the component worked.
+    SettingsPanicked(String),
     /// S3, G9: it was too slow for these inputs. The graph does not try again
     /// by itself: a start request ends the error.
     LostItsPlace(Vec<LostInput>),
@@ -187,7 +192,10 @@ impl Failure {
             | Self::StartingData { error, .. }
             | Self::Index(error)
             | Self::State(error) => error.is_retryable(),
-            Self::Panicked(_) | Self::LostItsPlace(_) | Self::Runner(_) => false,
+            Self::Panicked(_)
+            | Self::SettingsPanicked(_)
+            | Self::LostItsPlace(_)
+            | Self::Runner(_) => false,
         }
     }
 }
@@ -203,6 +211,9 @@ impl fmt::Display for Failure {
             Self::Index(error) => write!(f, "the index store: {error}"),
             Self::State(error) => write!(f, "the state: {error}"),
             Self::Panicked(message) => write!(f, "a panic: {message}"),
+            Self::SettingsPanicked(message) => {
+                write!(f, "a panic of `settings_changed`: {message}")
+            }
             Self::LostItsPlace(inputs) => {
                 write!(f, "too slow to keep up with its inputs:{}", names(inputs))
             }

@@ -33,7 +33,7 @@ pub use component_log::{
     ComponentLogKey, ComponentLogRegistry, LogLevel, LogMessage, LogMetadata,
     DEFAULT_LOG_CHANNEL_CAPACITY, DEFAULT_MAX_LOGS_PER_COMPONENT,
 };
-pub(crate) use flow::FlowCounters;
+pub(crate) use flow::{FlowCounters, GaugeTask};
 pub use log_runtime::{
     get_or_init_global_registry, init_default_subscriber, ComponentLogRuntime, LogCaptureLosses,
     LogPolicy, LoggingError, LoggingResult, DEFAULT_CAPTURE_CAPACITY, PLUGIN_LOG_TARGET,

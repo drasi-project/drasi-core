@@ -7,7 +7,9 @@
 use std::time::Duration;
 
 use drasi_contracts::contract::prelude::*;
-use drasi_graph_runner::{Command, Doing, Event, Failure, Input, Observed, SettingsAnswer, Start};
+use drasi_graph_runner::{
+    Command, Doing, Event, Failure, Input, Observed, Returned, SettingsAnswer, Start,
+};
 use drasi_scripted_components::{Hook, Keep, ScriptedModel, ScriptedReaction, ScriptedSource};
 use serde_json::{json, Value};
 use tokio::time::sleep;
@@ -275,6 +277,52 @@ async fn uf4_a_source_gets_new_settings_beside_its_run() {
     assert_eq!(host.script("orders").count(Hook::Run), 1);
     host.push("1").await.expect("`run` goes on");
     host.no_event().await;
+}
+
+/// A call that the end of the work cuts has its time too. One that was not made has none.
+#[tokio::test(start_paused = true)]
+async fn uf4_new_settings_that_a_stop_cuts_say_how_long_their_call_took() {
+    let mut host = Host::new();
+    host.source("orders", 100).await;
+    with_live_setting(&mut host).await;
+    let settings = host.script("big-orders").hold(Hook::SettingsChanged);
+    for value in ["b", "c"] {
+        let asked = host.runner.settings_changed(&id("big-orders"), live(value));
+        asked.expect("new settings");
+    }
+    settings.entered().await.expect("the settings");
+    sleep(Duration::from_millis(40)).await;
+    let stop = host.runner.stops(&id("big-orders"), StopMode::Abort);
+    stop.expect("a stop");
+    for expected in [Some(Duration::from_millis(40)), None] {
+        match host.event("big-orders").await {
+            Event::SettingsChanged {
+                answer: SettingsAnswer::WorkEnded,
+                took,
+                ..
+            } => assert_eq!(took, expected),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// The failure says that it was no step that panicked.
+#[tokio::test(start_paused = true)]
+async fn uf4_a_panic_of_new_settings_is_their_answer_and_a_failure() {
+    let mut host = Host::new();
+    host.source("orders", 100).await;
+    with_live_setting(&mut host).await;
+    host.script("big-orders").panic_next(Hook::SettingsChanged);
+    let asked = host.runner.settings_changed(&id("big-orders"), live("b"));
+    asked.expect("new settings");
+    let answer = host.settings_answer("big-orders").await;
+    assert!(matches!(answer, SettingsAnswer::Panicked), "{answer:?}");
+    let failure = host.failure("big-orders").await;
+    assert!(matches!(failure, Failure::SettingsPanicked(_)), "{failure}");
+    match host.event("big-orders").await {
+        Event::WorkEnded { object, .. } => assert!(matches!(object, Returned::Damaged { .. })),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test(start_paused = true)]

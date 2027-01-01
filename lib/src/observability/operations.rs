@@ -5,7 +5,6 @@ use super::{
     BatchTraceParent, ExecutionContext, ExecutionScope, GraphTelemetry, TelemetryError,
     TelemetryScope, TELEMETRY_TARGET,
 };
-use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use metrics::{Counter, Gauge, Histogram};
 use std::{
@@ -14,7 +13,7 @@ use std::{
     future::{poll_fn, Future},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
 };
 use tokio::time::Instant;
@@ -90,6 +89,9 @@ impl ObservedOperation {
     }
 }
 
+/// The kind of the error of a hook that has run out of its time.
+const TIMEOUT: &str = "timeout";
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct OperationFields {
     pub input_count: Option<usize>,
@@ -102,6 +104,8 @@ struct OperationMetrics {
     calls: Counter,
     durations: [Histogram; 3],
     errors: Counter,
+    /// It has run out of its time. Registered when that happens first.
+    timeouts: OnceLock<Counter>,
 }
 
 /// What one object of a component has of telemetry, from its build to its end.
@@ -112,14 +116,9 @@ pub(crate) struct ComponentObservations {
     pub(super) config: GraphTelemetry,
     metrics: BTreeMap<ObservedOperation, OperationMetrics>,
     implementation: std::sync::OnceLock<Arc<str>>,
-    state: Mutex<BindingState>,
+    up: Gauge,
     pub(super) lifetime: super::TelemetryLifetime,
     pub(super) plugins: Mutex<BTreeMap<String, super::PluginTelemetry>>,
-}
-
-#[derive(Debug)]
-struct BindingState {
-    up: Gauge,
 }
 
 thread_local! {
@@ -191,13 +190,8 @@ impl ComponentObservations {
                             labels.clone(),
                         ),
                         durations: [duration("success"), duration("error"), duration("cancelled")],
-                        errors: counter(
-                            drasi_contracts::telemetry::metric_names::ERRORS,
-                            vec![
-                                ("operation".into(), operation.label().into()),
-                                ("error_kind".into(), operation.error_kind().into()),
-                            ],
-                        ),
+                        errors: errors_of(&config, operation, operation.error_kind()),
+                        timeouts: OnceLock::new(),
                     },
                 );
             }
@@ -221,7 +215,7 @@ impl ComponentObservations {
             config,
             metrics,
             implementation: std::sync::OnceLock::new(),
-            state: Mutex::new(BindingState { up }),
+            up,
             lifetime,
             plugins: Mutex::new(BTreeMap::new()),
         })
@@ -317,25 +311,28 @@ impl ComponentObservations {
     }
 
     pub(crate) fn update_up(&self, up: bool) {
-        self.update(|| self.state.lock_recover().up.set(f64::from(up)));
+        self.update(|| self.up.set(f64::from(up)));
     }
 
     pub(crate) fn revoke(&self) {
-        if let Err(error) = self.lifetime.revoke(|| {
-            self.state.lock_recover().up.set(0.0);
-        }) {
+        let mut was_active = false;
+        if let Err(error) = self.lifetime.revoke(|| was_active = true) {
             log::error!("Revoking component telemetry: {error}");
+        }
+        if was_active {
+            self.up.set(0.0);
         }
     }
 
+    /// Counts for an object that has not ended. The recorder is code of the host, so nothing is
+    /// locked while it is called. One controller says whether a component is up and ends its
+    /// objects, so neither happens in the middle of the other. A count that comes with the end of
+    /// the object is a count of the component.
     pub(super) fn update(&self, work: impl FnOnce()) {
-        if let Err(error) = self.lifetime.with_active(|| {
-            work();
-            Ok(())
-        }) {
-            if error != TelemetryError::Retired {
-                log::error!("Updating component telemetry: {error}");
-            }
+        match self.lifetime.is_active() {
+            Ok(true) => work(),
+            Ok(false) => {}
+            Err(error) => log::error!("Updating component telemetry: {error}"),
         }
     }
 
@@ -444,10 +441,22 @@ impl ComponentObservations {
             span,
             scope,
             started: timed.then(Instant::now),
+            deadline: None,
             finished: false,
             record_metrics,
         })
     }
+}
+
+/// How often the operation has failed with an error of this kind.
+fn errors_of(config: &GraphTelemetry, operation: ObservedOperation, kind: &str) -> Counter {
+    let labels = vec![
+        ("operation".into(), operation.label().into()),
+        ("error_kind".into(), kind.into()),
+    ];
+    let name = drasi_contracts::telemetry::metric_names::ERRORS;
+    let registered = config.register(name, labels).counter();
+    registered.unwrap_or_else(|_| Counter::noop())
 }
 
 pub(crate) struct OperationObservation {
@@ -456,11 +465,20 @@ pub(crate) struct OperationObservation {
     span: Span,
     scope: ExecutionScope,
     started: Option<Instant>,
+    /// When the time of the hook is over.
+    deadline: Option<Instant>,
     finished: bool,
     record_metrics: bool,
 }
 
 impl OperationObservation {
+    /// The hook has until `deadline`. One that is cut then or later has run out of its time, and
+    /// that is an error. One that is cut before was cancelled.
+    pub(crate) fn until(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
+    }
+
     // Control payloads can be large; keep their instrumentation out of caller state machines.
     pub(crate) fn run_control<T, E>(
         self,
@@ -486,6 +504,11 @@ impl OperationObservation {
     }
 
     pub(crate) fn finish(&mut self, outcome: usize) {
+        self.ends(outcome, self.operation.error_kind());
+    }
+
+    /// `error_kind` is the kind of the error when it ends with one.
+    fn ends(&mut self, outcome: usize, error_kind: &'static str) {
         if self.finished {
             return;
         }
@@ -493,7 +516,7 @@ impl OperationObservation {
         self.span
             .record("outcome", ["success", "error", "cancelled"][outcome]);
         if outcome == 1 {
-            self.span.record("error_kind", self.operation.error_kind());
+            self.span.record("error_kind", error_kind);
         }
         self.owner.update(|| {
             if let Some(metrics) = self
@@ -506,7 +529,13 @@ impl OperationObservation {
                     metrics.durations[outcome].record(started.elapsed().as_secs_f64());
                 }
                 if outcome == 1 {
-                    metrics.errors.increment(1);
+                    let (config, operation) = (&self.owner.config, self.operation);
+                    let timeouts = || errors_of(config, operation, TIMEOUT);
+                    let errors = match error_kind {
+                        TIMEOUT => metrics.timeouts.get_or_init(timeouts),
+                        _ => &metrics.errors,
+                    };
+                    errors.increment(1);
                 }
             }
         });
@@ -514,8 +543,14 @@ impl OperationObservation {
 }
 
 impl Drop for OperationObservation {
+    /// The hook has panicked, or it was cut: because its time was over, or before that.
     fn drop(&mut self) {
-        self.finish(2);
+        let is_late = self.deadline.is_some_and(|end| Instant::now() >= end);
+        match std::thread::panicking() {
+            true => self.finish(1),
+            false if is_late => self.ends(1, TIMEOUT),
+            false => self.finish(2),
+        }
     }
 }
 
