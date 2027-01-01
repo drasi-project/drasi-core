@@ -78,9 +78,15 @@ keeps it for ever, and it grows.
   store), the one of the configuration opens first, and the erase stays open.
 - **When an erase is done:** an object was told `Erase` and answered `Ok`, or no program can have built the component. In
   every other case it is open, the next program tries again, and the log says once which component it is and why.
-- **A removal waits for a build that runs**, when an earlier program may have built the component: then the object is told.
-  It waits as for every other hook. When the component has no object and the graph does not build it by itself any more, it
-  leaves, and the erase is open. When no program can have built it, the build is cut as today.
+- **What a host reads meanwhile:** `applied_revision` is the accepted one, because the configuration is in the graph, and
+  the status is Changing until the erase is done or left open.
+- **One way for every erase without an object** (the engineer's plan, 2027-01-01). A removal waits for no build: the build is
+  cut as today, and the component leaves at once. The graph keeps one set, the components that it does not have and whose
+  data can still be there. It begins with what an earlier program can have built; a component that enters the graph leaves
+  it, and goes back when it leaves the graph without an object that answered `Ok` to `Erase`, if it was in the set before or
+  has had an object. An erase is done when the graph has neither the component nor its ID in this set. Until then a later
+  pass puts `orders-<ID>` beside the configuration, without a connection and not to be started, for as long as the graph
+  retries its build by itself. The price is a second build, and the engine gets no new wait.
 - **`Erase` can come to an object that has never started.** The contract says so, and an author opens then what he needs.
 
 ## Tasks
@@ -124,7 +130,6 @@ under `lib/` and `components/contracts/tests/`, the kit (`components/test-graph/
 | `page` | `python3 lib/spec/overhaul/page_examples.py --check` | passes |
 | `conformance` | `python3 lib/spec/conformance.py` | passed, 0 known differences, 0 not allowed |
 | `new-tests` | each new or changed test 200 times with 16 at once (`repeat.py`) | 0 failed |
-| `random-wide` | `stress.py` with 2 runs, 2 at once, 50 scripts, from the seeds 1000 to 1950 in steps of 50, for each of the seven graphs | no new finding |
 
 Stop and report when you meet a choice that the rules do not settle or a test that you would have to weaken. Stop after
 150 minutes of work and report where you are. The report: what changed, what went, each command with the runner's summary

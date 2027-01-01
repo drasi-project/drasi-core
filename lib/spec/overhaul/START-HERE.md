@@ -65,18 +65,18 @@ compares every change of state that the tests make with the table of the model.
 The tree holds every step that `status.md` calls "merged into this tree", up to merge 90, and the steps of the
 second machine that `status.md` calls done. Those are committed. A step that runs is only in the checkout.
 
-Checked at the end of the step 8.2-answers, on 2026-12-31: `2101 tests run: 2101 passed, 28 skipped`
-(`drasi-lib`, the scripted components, the test graph and the flow core), clippy of the workspace with no warning,
-`62674 state changes from 1139 tests: 29 kinds in the model, 0 known differences, 0 not allowed; passed` from
-`conformance.py`. The other crates of the build were not changed since merge 90, where their tests passed.
+The last numbers of a check are in `status.md`, in the row of each step. Since the step 8.2-answers every step was
+checked with the judged tests of `drasi-lib` and the test graph (`conformance.py`: 0 known differences, 0 not allowed),
+once alone and twice with 30 tests at once.
 
 Not verified, or known to be wrong:
 
-1. **No test is known to fail now and then.** Those that did are repaired (steps 8.2-unsteady and 8.2-answers), so a
-   failure of any test is new. But a removal that waits while an all-or-nothing change is open can lose its erase, found
-   by reading (`briefs/plan-8-2-open-change-and-removal.md`).
-2. **One random run fails each time**, of the seeds 1000 to 1299 on all seven graphs: 1010 (the kit is wrong:
-   `briefs/plan-8-2-name-waits.md`).
+1. **Three tests depend on the load of the machine** and on nothing else that is known: a limit of 100 ms in a test of the
+   unit model, a test of speed with 40 components, and a count of builds (`briefs/plan-8-2-unsteady-2.md`). A failure of
+   any other test is new.
+2. **The random runs end at findings that are known**, each with its number: 26, 31, 32, 33 and 34 have a step that
+   repairs them (`briefs/plan-8-2-name-waits.md`, part 2a, and `briefs/plan-8-2-repairs-engine-4b.md`). Two seeds are a
+   fault of the kit (1422, 1733: `briefs/plan-8-2-wider.md`, part 2).
 3. **An all-or-nothing change can end as applied while a component has its old settings still**, and four smaller
    points (`briefs/plan-8-2-late-settings.md`).
 4. **Eleven tests of the replay of the unit model fail for a difference between the model and DrasiLib**
@@ -108,13 +108,10 @@ its session has left its changes in the one checkout: read `git status` and the 
 **Several lines of work, since 2026-12-31, 22:35.** The owner: "you may use worktrees or clones. but you need to keep a close
 eye on the disk space because my experience shows you allow hundreds of GB of crap to fill the disk and then it runs out."
 So there are more working copies, worktrees with no branch of their own, and each copy has one writer at a time:
-- *Line A*, in the checkout: the steps that change the engine and the management of `drasi-lib`. They come one after the
-  other, because they change the same files.
-- *Line B*, in the second copy: the random runs, the flow core and its tests, the replay of the unit model.
-- *Line C*, in the third copy: what an operator sees of the data (step 8.6, `briefs/stage-8-step-6-*.md`).
-- *Line D*, in the fourth copy: steps of `drasi-lib` that change other files than line A. Its engineer changes only the
-  lines that he needs in a file that line A changes too, and moves and renames nothing, because the texts are merged.
-- *Line V*, in the fifth copy: the counters of step 8.6, beside line C.
+- *Line A* is the checkout, and the lines *B*, *C*, *D* and so on are the other copies. `status.md` says which step is in
+  which line now. Steps that change the same files come one after the other in one line. Where two lines meet in a file,
+  each engineer changes only the lines that he needs, and moves and renames nothing, because the texts are merged.
+- *Line V* belongs to the primary: a step is put there on top of the newest commit and checked, while its engineer goes on.
 The primary checks a step in the copy of its engineer, takes a snapshot of its files for the reviewer, and commits the
 snapshot with `commit_step.py`, which touches no working file. `advance_copy.py` then brings the commit into the checkout
 and into the other copies: it keeps what is changed there, merges what both changed, and changes nothing at a conflict.
@@ -150,26 +147,23 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 ## 5. What to do next, in this order
 
-1. **The steps of plan 8.2 that are left**, one after the other because they change the same files: 8.2-open (an
-   all-or-nothing change that comes while a removal waits), 8.2-name in two parts, 8.2-late, 8.2-engine-4b (the
-   put-back, and the guard for Failed at rest), 8.2-engine-3b (the third engine repair, part 2: findings 16 and 21), and
-   then 8.2-wider: the random runs get the words of a host that they lack today (applying a snapshot, another kind under
-   the same name, a stop of the instance, an all-or-nothing change). The briefs are ready (`briefs/plan-8-2-*.md`).
-2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). The text is written and is not in
-   `lib/spec` yet. Read it against his words, apply it, change the rules pages with it, and run the model checker: `component_state`, `dependency_wait`,
-   `drasilib_unit`, `graph_topology` if it changed, and each instance with a removal or with the new way to stop, one run
-   at a time, through `timed.py`. Two checks need a longer limit, alone:
-   `--filter graph_flow_diamond_remove_stops --timeout 14400`, and the same for `--filter unit_flow_chain` if its text
-   changed. Then `mutants.py` for each model that changed. A check that runs out of time is no pass and no failure.
-3. **Decision 107 in the code**: a request for what is already so succeeds and calls no hook
-   (`briefs/decision-107-code.md`).
-4. **Decision 109 in the code**, after step 2: the word in the request, and the plain stop. Drain-then-stop is there
-   already (run on 2026-12-31): before the stops, `controller/reconcile/execute.rs` drains the components of a change one
-   after the other, senders first, and a test must hold that. Its brief is not written. Where: `pause_reconciliation` in
-   `controller/reconcile/waits.rs`, `begins_to_stop` in `controller/switch.rs`, `controller/open_change.rs`, and the
-   options of a request in `lib/src/management/request.rs`. The page `call-sites.md` gets the word first. Then the
-   replay of the unit model gets new runs from the changed model, and the rows that hold now go off it
-   (`briefs/stage-6-replay-107.md`).
+1. **The steps of plan 8.2 that are left.** `status.md` has a row for each, with its state, and the briefs are
+   `briefs/plan-8-2-*.md`. The order, where two change the same files:
+   - 8.2-engine-3b with the corrections of its review, then 8.2-quick-updates, then 8.2-index;
+   - 8.2-erase, beside 8.2-name part 2a; then part 2b together with decision 107 in the code;
+   - 8.2-late, then 8.2-engine-4b;
+   - 8.2-wider, part 1b as soon as 8.2-engine-3b is in, and the parts 2 and 3 after 8.2-late and 8.2-engine-4b. These are
+     the random runs: they find what no reader sees, so bring them as early as the code allows.
+2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). The text is in the checkout and not
+   committed. When the keeper and the reviewer are done: the model checker on each instance that changed, one run at a
+   time, then `mutants.py` for each model that changed. A check that runs out of time is no pass and no failure; these need
+   a longer limit, alone: `graph_flow_diamond_remove_stops`, `graph_flow_diamond`, `unit_flow_three_definitions`. Five tests
+   of `drasi-graph-flow` read the models, so the text and step 109-flow (`briefs/decision-109-flow.md`) are one commit.
+   Then `briefs/model-evidence.md`.
+3. **6-C1**, a new process empties what its configuration did not make (`briefs/stage-6-what-begins-again.md`).
+4. **Decision 107 in the code** (`briefs/decision-107-code.md`), then **decision 109 in the code**, parts 2 to 4
+   (`briefs/decision-109-code.md`). The page `call-sites.md` gets the words first. Then the replay of the unit model gets
+   new runs from the changed model (`briefs/stage-6-replay-107.md`).
 5. **Then, in the order of `plan.md`, section 6:**
    - the repairs that the replay of the unit model found and that are still open (part 3, point 4), each with its
      ignored test;
@@ -185,7 +179,7 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 - On the first machine (18 processors) each worker had its own copy of the tree, at most four built at once, and
   the primary merged one step at a time. On the second one (10 processors) one worker wrote in the one checkout until
-  2026-12-31, 22:35; since then there are up to three lines (section 4).
+  2026-12-31, 22:35; since then there are up to five lines (section 4).
 - Check a worker's result yourself: the tests, clippy, `conformance.py`, each new test some hundred times with 24 at
   once, and the whole suites a few times with many more threads than processors. Four unsteady tests and one fault of
   the graph came to light only under load.
@@ -195,6 +189,18 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 - Give each change of behaviour to an independent reviewer who reads the diff against the rules, and give the
   corrections to the same reviewer again. In the step 8.2-seeds the reviewer found real faults in the first round and
   two more in the corrections, and no test had shown one of them.
+- **Try every way in a small world.** The reviewer of 8.2-engine-3b wrote a test that gives `orders` five forms (there, gone,
+  another kind, without its port, as it was) and runs every sequence of four of them, 625 for each of four states of its
+  reader. It found four faults in a step that 1,729 tests, wide random runs and the primary had passed, and it shows at
+  once whether a correction is complete. Ask for such a test when a step is about what happens one after the other. In
+  the models the same holds: short guided runs of a graph that no instance has found eight losses that every rule held for.
+- **Let each engineer keep a note of his state on the disk**, 20 lines, written anew after each task: what is done, what
+  comes next, what is decided, which commands have passed on which text. On 2027-01-01 at 09:24 the Mac crashed (a fault
+  in the macOS kernel: its memory check hit a wrong pointer in a system call of the GitHub Copilot app). No file was
+  damaged, but all checks that ran were gone, and six workers did not know their last hour any more. After a crash look
+  first at `git fsck --connectivity-only`, at changed files that are empty, and at empty files in the build folders.
+- **The long random runs are the primary's.** They were the largest load of the machine, and each engineer and the primary
+  had run them on nearly the same text. Now they run once for each step, on the merged text in line V.
 - Run every build and test through `python3 lib/spec/overhaul/timed.py --label <label> -- <command>`
   and read its warnings (`plan.md`, section 4). Keep the labels fixed, so that the times compare.
 - Measure before you explain a slow run. On the second machine the tests of `drasi-lib` took 72 seconds, and the first
