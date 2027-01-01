@@ -55,6 +55,10 @@ source.publish            orders      port=out change_count=1 outcome=success
    Its crate needs `tracing`. It is at debug, and with no step that is followed it costs one look.
 5. **With metrics off and traces on, and the other way round**, each works alone.
 6. **The bench.** `flow_speed` gets the case "metrics and one trace in 100", and "traces on, nothing sampled".
+7. **Trace directives that are too long** (found in `author`, by reading). `resolve` accepts a text of more than 4,096
+   bytes, and then no component can be built, because the settings of its telemetry do not fit
+   (`MAX_TELEMETRY_TEXT_BYTES`). A setting that cannot work is refused when the instance is built, and the error names the
+   setting and the limit. Look for the other texts of the settings that go to a component: each of them the same way.
 
 You may change: `lib/src/observability/` (not `worker.rs`), `lib/src/observability.rs`,
 `components/continuous-models/query/src/continuous_query.rs` and its `Cargo.toml` (the one dependency),

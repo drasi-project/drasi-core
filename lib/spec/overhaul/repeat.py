@@ -6,7 +6,7 @@ first three failures of each kind, in files whose names begin with that path.
 """
 import collections, concurrent.futures, os, pathlib, re, subprocess, sys, time
 
-os.nice(10)  # a long loop gives way to the builds and tests that somebody waits for
+from timed import stepping_back
 
 deps = pathlib.Path(sys.argv[1]).resolve() / "debug" / "deps"
 name, test, runs, at_once = sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
@@ -20,8 +20,8 @@ def words(part):
 
 def one(_):
     try:
-        done = subprocess.run([str(program), test, "--exact", "--include-ignored", "--nocapture"], cwd=cwd,
-                              capture_output=True, text=True, timeout=limit)
+        done = subprocess.run(stepping_back([str(program), test, "--exact", "--include-ignored", "--nocapture"]),
+                              cwd=cwd, capture_output=True, text=True, timeout=limit)
     except subprocess.TimeoutExpired as hung:
         return "THE RUN HUNG", words(hung.stdout) + words(hung.stderr)
     text = done.stdout + done.stderr

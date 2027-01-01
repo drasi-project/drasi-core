@@ -7,7 +7,7 @@ holds for a seed that is given by hand, so look at it.
 """
 import collections, concurrent.futures, os, pathlib, re, subprocess, sys, time
 
-os.nice(10)  # a long loop gives way to the builds and tests that somebody waits for
+from timed import stepping_back
 
 out, runs, at_once, seed, test = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]
 lines = sys.argv[6] if len(sys.argv) > 6 else "60"
@@ -29,8 +29,8 @@ def ends_of(text):
 
 def one(n):
     began = time.time()
-    done = subprocess.run([str(program), test, "--exact", "--include-ignored", "--nocapture"], cwd=cwd, env=env,
-                          capture_output=True, text=True, timeout=600)
+    done = subprocess.run(stepping_back([str(program), test, "--exact", "--include-ignored", "--nocapture"]),
+                          cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
     text = done.stdout + done.stderr
     if "running 1 test" not in text:
         return n, "THE TEST DID NOT RUN", time.time() - began, text

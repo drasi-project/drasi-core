@@ -57,6 +57,8 @@ the runner only; the spans themselves are the next step. **120 minutes.**
    makes no future on the heap. Without a watcher that follows work, the field is `None` and nothing else happens.
 4. **The order of things.** The object is made and dropped with no lock held. Its panic ends in the runner. What it does
    in `ends` comes after the moments of that step.
+5. **`Moment::Pushed`** is made and told for each push, and nobody wants it since `counters`. A push that is followed
+   tells its end already, so take the moment out, unless this step needs it.
 
 You may change: `graph-runner/src/{watch, world, side, work, session, runner}.rs`, `graph-runner/src/world/`,
 `stored_form/values.rs` and the tests there, `graph-runner/tests/runner/`, `graph-runner/benches/speed/`. Not

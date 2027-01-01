@@ -19,7 +19,8 @@ the machine, so that slow work shows at once and with numbers.
   processor time (user and system, of the command and everything that it
   started), the processor share (processor time divided by wall time), the
   largest memory of one process, the exit code and the command. The exit
-  code of the command is the exit code of this script.
+  code of the command is the exit code of this script. On macOS the command
+  and everything that it starts step back behind the system (`stepping_back`).
 - `--baseline` marks the run as the reference for its label. Later runs with
   the same label are compared with the last baseline.
 - A warning is printed, and logged, when a run of a minute or more used less
@@ -126,14 +127,26 @@ def build_files():
     return count
 
 
+def stepping_back(command):
+    """The command in the class `utility` of macOS, which its children inherit.
+
+    While programs of the normal class keep every processor of a Mac busy, each rename of a file takes one second
+    instead of 10 ms, in every folder, and cargo and the stores of the tests rename all the time. So builds wait more
+    than they work, and a `stop` misses its limit of 5 s. Work of this class can fill the machine, and a rename stays
+    fast. `nice` does not help. Measured on 2027-01-01 (START-HERE.md, section 4).
+    """
+    tool = shutil.which("taskpolicy") if sys.platform == "darwin" else None
+    return [tool, "-c", "utility", *command] if tool else list(command)
+
+
 def run(label, command, baseline):
+    if not shutil.which(command[0]):
+        print(f"timed: no such command: {command[0]}", file=sys.stderr)
+        return 127
     before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     started = time.monotonic()
     try:
-        code = subprocess.call(command)
-    except FileNotFoundError:
-        print(f"timed: no such command: {command[0]}", file=sys.stderr)
-        return 127
+        code = subprocess.call(stepping_back(command))
     except KeyboardInterrupt:
         code = 130
     wall = time.monotonic() - started

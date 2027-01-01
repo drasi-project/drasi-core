@@ -120,10 +120,18 @@ snapshot with `commit_step.py`, which touches no working file. `advance_copy.py`
 and into the other copies: it keeps what is changed there, merges what both changed, and changes nothing at a conflict.
 Measured: two engineers and the model checker keep the 10 processors about half busy, because a worker reads and writes
 most of the time. Five engineers, the model checker and two readers who simulate models fill them, and then a test run
-takes up to eight times as long (the judged run 434 s and not 50 s, at a load of 95). So five lines are the most. The
-loops of `repeat.py` and `stress.py` run with a low priority, and `timed.py` gives a note and no warning while the
-machine is full. Spotlight indexes the build folders, unless the name of the folder ends in `.noindex`; a build folder
+takes up to eight times as long (the judged run 434 s and not 50 s, at a load of 95). So five lines are the most, and
+`timed.py` gives a note and no warning while the machine is full. Spotlight indexes the build folders, unless the name of the folder ends in `.noindex`; a build folder
 can be renamed without building anything again.
+
+**A full machine and the renames.** On this Mac each rename of a file takes one second, and not 10 ms, while programs of
+the normal class keep all ten processors busy. It happens in every folder, also on a disk in memory, and the priority
+(`nice`) changes nothing. Cargo and the stores of the tests rename all the time. So builds worked for a tenth of their
+time and waited for the rest, and a test over RocksDB missed the 5 s of a `stop` in 8 of 200 runs. The cure is the class
+`utility` of macOS (`taskpolicy -c utility <command>`): work of this class can fill the machine, and a rename stays
+fast. `timed.py`, `repeat.py` and `stress.py` start their commands so, and the children inherit it. Start every long
+loop and every model check with one of them, and use no `nice`. Measured on 2027-01-01: with 24 computing programs more,
+44 to 100 of 100 renames took longer than half a second, and 0 to 10 of 100 with the same programs in that class.
 
 **The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 60 GB together, and
 at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
@@ -150,7 +158,7 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 2. **The decisions 109 to 111 in the models** (`briefs/model-decision-109.md`). The text is written and is not in
    `lib/spec` yet. Read it against his words, apply it, change the rules pages with it, and run the model checker: `component_state`, `dependency_wait`,
    `drasilib_unit`, `graph_topology` if it changed, and each instance with a removal or with the new way to stop, one run
-   at a time and with low priority (`nice -n 15`). Two checks need a longer limit, alone:
+   at a time, through `timed.py`. Two checks need a longer limit, alone:
    `--filter graph_flow_diamond_remove_stops --timeout 14400`, and the same for `--filter unit_flow_chain` if its text
    changed. Then `mutants.py` for each model that changed. A check that runs out of time is no pass and no failure.
 3. **Decision 107 in the code**: a request for what is already so succeeds and calls no hook
@@ -197,11 +205,13 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 - On macOS, build with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`. With debug information
   cargo keeps every object file, a build folder reached 2.1 million files, and every compiler start
   became ten times slower. Count `target/debug/deps` now and then.
-- If a build waits much longer than it works (wall time against processor time), the cause on macOS was
-  the system's scan of new programs: the terminal or agent program must be in "Developer Tools" under
-  Privacy and Security. Tell the owner at once; do not plan around a slow machine.
+- If a build waits much longer than it works (wall time against processor time), the cause on the first
+  machine was the system's scan of new programs: the terminal or agent program must be in "Developer
+  Tools" under Privacy and Security. On the second machine a scan costs 0.7 s for each new program, and
+  the cause was the renames (section 4). `sample <process> 1` shows in which call a program waits: look
+  there before you guess. Tell the owner at once; do not plan around a slow machine.
 - The model checker (TLC, through `check.py`) uses every processor. Beside builds, limit it
-  (`JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3`, `--jobs 2`), give it low priority (`nice -n 15`)
+  (`JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3`, `--jobs 2`), start it through `timed.py`
   and run one `check.py` at a time. A full
   run of all models takes about an hour with all processors. Workers get the simulator (`quint run`)
   only.
