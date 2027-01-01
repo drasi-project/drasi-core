@@ -12,6 +12,7 @@ mod applied;
 mod host;
 mod keeping;
 mod kept;
+mod open_erase;
 mod put_back;
 mod refused;
 

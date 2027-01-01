@@ -257,13 +257,13 @@ impl HandleRequest {
             .filter_map(|id| graph.ids.get(id).copied())
             .collect::<BTreeSet<_>>();
         match self {
-            Self::Start {
-                component, another, ..
-            } => {
-                let another = another.as_ref();
+            Self::Start { component, .. } => {
+                // One whose clean-up has failed for good does not leave: the start is refused.
+                let leaves = operations.leaving.contains(component)
+                    && !super::reconcile::is_stalled(graph, component);
                 Self::start_dependencies_settled(graph, operations, &selected)
-                    && !another.is_some_and(|it| it.is_to_come(graph, component))
-                    && !operations.leaving.contains(component)
+                    && !self.waits_for_another_object(graph)
+                    && !leaves
                     && !operations.conflicts(&selected, true)
                     && !operations.is_losing_a_sender(graph, &selected)
                     && operations
@@ -374,6 +374,11 @@ impl HandleRequest {
             }
         };
         Ok(selected)
+    }
+
+    /// Whether the start waits for the object after the damaged one.
+    pub(super) fn waits_for_another_object(&self, graph: &Graph) -> bool {
+        matches!(self, Self::Start { component, another: Some(it), .. } if it.is_to_come(graph, component))
     }
 
     /// Whether the request starts this component.

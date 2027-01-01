@@ -1986,15 +1986,18 @@ pub(crate) fn goes_on_with(
         })
 }
 
-/// Whether the graph completes an accepted update by itself. It completes none of a change
-/// that waits for a clean-up.
+/// Whether the graph completes an accepted update by itself. It completes none of what waits
+/// for a clean-up, which is the whole change or some components of it.
 fn completes_an_update(
     publication: &GraphRegistrySnapshot,
     status: &ManagementStatus,
     committed: &CommittedConfiguration,
 ) -> bool {
-    let mut pending = committed.pending_updates.iter();
-    !status.waits_for_a_clean_up && pending.any(|it| goes_on_with(publication, it))
+    let waiting = &status.waiting;
+    let pending = committed.pending_updates.iter();
+    let mut pending = pending.filter(|it| !waiting.contains(&it.component_id));
+    let waits = status.waits_for_a_clean_up && waiting.is_empty();
+    !waits && pending.any(|it| goes_on_with(publication, it))
 }
 
 /// The answer to a request that only the store can fail.
@@ -2029,7 +2032,7 @@ async fn status_of(
         accepted_revision: status.revision,
         applied_revision: applied.then_some(status.revision),
         error: status.error.clone(),
-        change: if applied && !completing || waits {
+        change: if (applied || waits) && !completing {
             graph.change
         } else {
             ChangeStatus::Changing

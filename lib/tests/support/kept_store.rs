@@ -23,6 +23,7 @@ pub struct KeptStore {
     stored: Arc<Mutex<StoredConfiguration>>,
     snapshots: Arc<Mutex<BTreeMap<String, CommittedConfiguration>>>,
     receipts: Arc<RwLock<()>>,
+    completions: Arc<RwLock<()>>,
     refused: Arc<AtomicUsize>,
 }
 
@@ -39,6 +40,7 @@ impl KeptStore {
             stored: Arc::new(Mutex::new(stored)),
             snapshots: Arc::default(),
             receipts: Arc::default(),
+            completions: Arc::default(),
             refused: Arc::default(),
         }
     }
@@ -46,6 +48,11 @@ impl KeptStore {
     /// The store gives no receipt until the answer is dropped.
     pub async fn hold_receipts(&self) -> OwnedRwLockWriteGuard<()> {
         self.receipts.clone().write_owned().await
+    }
+
+    /// The store takes no record of completed work until the answer is dropped.
+    pub async fn hold_completions(&self) -> OwnedRwLockWriteGuard<()> {
+        self.completions.clone().write_owned().await
     }
 
     /// The store refuses the next `count` commits.
@@ -109,6 +116,7 @@ impl ConfigurationSession for KeptStore {
         expected: u64,
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration> {
+        let _taken = self.completions.read().await;
         self.stored().complete_updates(expected, updates)
     }
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {

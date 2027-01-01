@@ -85,6 +85,8 @@ use std::{
 };
 
 use async_trait::async_trait;
+#[cfg(test)]
+pub(crate) use runtime::what_is_ours;
 pub(crate) use runtime::{compose_definition, equivalent};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -588,6 +590,10 @@ pub struct ManagementStatus {
     /// The change is not applied and waits for a component whose `stop` or `dispose` failed.
     /// The component names the failure, so it is no `error`.
     pub waits_for_a_clean_up: bool,
+    /// Only these components of the change wait for that clean-up, when there are any. The
+    /// graph has the rest.
+    #[serde(skip)]
+    pub(crate) waiting: BTreeSet<ComponentId>,
     /// The observed graph matches the applied topology: every desired
     /// component and resource is realized in its desired state and no
     /// component update is pending. It does not consider `reconciling`,

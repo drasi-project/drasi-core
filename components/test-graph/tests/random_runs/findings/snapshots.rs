@@ -2,9 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the random runs with snapshots, full definitions and other kinds found, on the example of
-//! the other findings. The functions `ends_…` in `run/snapshots.rs` and `checks/snapshots.rs` are
-//! where the runs leave a case out. A fault that a brief of plan 8.2 knows already has the name of
-//! its step there, and no test here.
+//! the other findings. The findings 25, 26, 28, 31 and 32 are left here, each with an `ignore`.
+//!
+//! The functions `ends_…` in `run/snapshots.rs` and `checks/snapshots.rs` are where the runs leave
+//! a case out. The findings 33 and 34 have no test. A fault that a brief of plan 8.2 knows already
+//! has the name of its step there, and no test here.
 
 use drasi_test_graph::{prelude::Data, With};
 
@@ -21,10 +23,9 @@ async fn another_waits_for_its_name(graph: &TestGraph) -> Result<()> {
     Ok(())
 }
 
-// `returns` never came into the graph, which takes its removal for a fault. From then on no
-// change is carried out, and the retry that would free the name ends in the old failure.
+// A change is carried out after its answer, so `returns` can leave before it came. That is no fault,
+// and each later change goes on.
 #[tokio::test]
-#[ignore = "finding 24: no change is carried out any more, and no retry helps, when a component leaves that never came because a change waits for a name"]
 async fn t3_a_component_that_has_not_come_yet_can_leave() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
@@ -41,7 +42,6 @@ async fn t3_a_component_that_has_not_come_yet_can_leave() -> Result<()> {
 
 // The same with the one that waits for the name: the snapshot takes it away.
 #[tokio::test]
-#[ignore = "finding 24: no change is carried out any more, and no retry helps, when a component leaves that never came because a change waits for a name"]
 async fn u25_a_snapshot_brings_back_a_component_whose_name_another_one_waits_for() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
@@ -122,10 +122,9 @@ fn another_orders(entries: &str) -> Result<Request> {
     Ok(Request::replace(definition))
 }
 
-// `email` is disposed and stays in the graph, and only the retry of `orders` ends it. A graph
-// that waits for a person is Settled (P12).
+// Only the new `orders` waits for the name, and `email` leaves. A graph that waits for a person is
+// Settled (P12).
 #[tokio::test]
-#[ignore = "finding 27: when a removal fails for good in the change that gives its name to another component, the graph leaves the other removals of the change where they are and never settles"]
 async fn p12_a_change_that_waits_for_a_name_and_removes_another_component_comes_to_a_rest(
 ) -> Result<()> {
     let graph = graph_with_other_kinds().await?;
@@ -137,10 +136,8 @@ async fn p12_a_change_that_waits_for_a_name_and_removes_another_component_comes_
     Ok(())
 }
 
-// Here `orders` can still leave, and the graph does not try it again by itself (P8). When both
-// only leave, it does.
+// Here `orders` can still leave, and the graph tries it again by itself (P8).
 #[tokio::test]
-#[ignore = "finding 27: when a removal fails for good in the change that gives its name to another component, the graph leaves the other removals of the change where they are and never settles"]
 async fn p8_a_stop_that_can_pass_is_tried_again_while_its_change_waits_for_a_name() -> Result<()> {
     let graph = graph_with_other_kinds().await?;
     let (no, not_yet) = (Error::permanent("no"), Error::retryable("not yet"));
@@ -243,9 +240,8 @@ async fn a_change_waits_for_the_name_of_email(graph: &TestGraph) -> Result<()> {
 
 // The clean-up of `orders` waits for a request, and this is the one that `needs_fixing` names (P8,
 // P13). `requestCleanupAgain` of the model asks only whether that clean-up is stalled, also after a
-// panic. Without the change that waits, `stop` is called again.
+// panic.
 #[tokio::test]
-#[ignore = "finding 27: while a change waits for a name, the retry of another component is not carried out, and the answer is the old failure"]
 async fn p8_a_kept_removal_is_tried_again_while_a_change_waits_for_another_name() -> Result<()> {
     let graph = graph().await?;
     let no = Error::permanent("no");
@@ -257,10 +253,8 @@ async fn p8_a_kept_removal_is_tried_again_while_a_change_waits_for_another_name(
     Ok(())
 }
 
-// It is the same for a component whose object is damaged. Only a retry that starts the same object
-// again, or that builds one for a setting, is carried out.
+// The creation of `orders` failed for good, so only a request builds it again.
 #[tokio::test]
-#[ignore = "finding 27: while a change waits for a name, the retry of another component is not carried out, and the answer is the old failure"]
 async fn p9_a_failed_creation_is_tried_again_while_a_change_waits_for_a_name() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
@@ -281,7 +275,6 @@ async fn p9_a_failed_creation_is_tried_again_while_a_change_waits_for_a_name() -
 
 // The failure of `orders` can pass, and the graph starts it again by itself (P8).
 #[tokio::test]
-#[ignore = "finding 27: while a change waits for a name, a component whose failure can pass is not started again, and the graph never settles"]
 async fn p8_a_component_whose_failure_can_pass_starts_again_while_a_change_waits_for_a_name(
 ) -> Result<()> {
     let graph = graph().await?;

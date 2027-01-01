@@ -234,6 +234,13 @@ fn construction<'a>(
     component.map(|component| &component.construction)
 }
 
+/// Deleted components that the graph gets once more, to erase what they hold.
+pub(super) struct ToErase {
+    /// They and what they use, and nothing else.
+    pub(super) configuration: DesiredInstance,
+    pub(super) ids: BTreeSet<ComponentId>,
+}
+
 impl Driver {
     pub(super) async fn update_bindings(
         &mut self,
@@ -318,7 +325,8 @@ impl Driver {
         self.complete_ready_updates().await
     }
 
-    /// Records the completion of each accepted update the graph completed.
+    /// Records the completion of each accepted update the graph completed. None of a component
+    /// that waits for a clean-up: the graph has not been given it.
     async fn complete_ready_updates(&mut self) -> Result<()> {
         let control = self.basis.graph.get().await?.control().management_control();
         let wanted: BTreeSet<_> =
@@ -342,8 +350,8 @@ impl Driver {
                     .pending_updates
                     .iter()
                     .filter(|update| {
-                        wanted.contains(&update.component_id)
-                            == applied.contains(&update.component_id)
+                        let id = &update.component_id;
+                        wanted.contains(id) == applied.contains(id) && !self.waiting.contains(id)
                     })
                     .map(AcceptedComponentUpdate::completion)
                     .collect(),
@@ -386,7 +394,8 @@ impl Driver {
     /// store, so that each is carried out once. `replace` and `begin_again` have their plan in
     /// the change, and without one there was no object to replace: nothing is left to do
     /// here. A component that the change makes wait is stopped when it still works, and is
-    /// then started: its start waits. One that failed meanwhile keeps its failure. An erasure
+    /// then started: its start waits. One that failed meanwhile keeps its failure. Nothing is done
+    /// for one that waits for a clean-up: it has not got its part of the change. An erasure
     /// is complete once a committed reconciliation removed its component with everything it
     /// holds.
     pub(super) async fn finish_directives(&mut self) -> Result<()> {
@@ -402,6 +411,9 @@ impl Driver {
                 continue;
             }
             let id = &directive.component_id;
+            if self.waiting.contains(id) {
+                continue;
+            }
             let mut components = self.basis.applied.components.iter();
             let is_applied = components.any(|node| node.descriptor.id() == id);
             match (directive.action, is_applied) {
@@ -527,124 +539,103 @@ impl Driver {
         Ok(())
     }
 
-    /// The current configuration with each deleted component whose erasure
-    /// is pending and that this process has not built put back, as the
-    /// change that deleted it found it, else None.
+    /// The deleted components whose erasure is pending, and that the graph does not have although
+    /// they can have data; none when there is nothing to erase like that.
     ///
-    /// A process that stops after committing a deletion, before the
-    /// reconciliation that erases the component records its completion,
-    /// opens without the component, and erasing what it holds needs the
-    /// component. It comes back with its connections and its own resources
-    /// built over resources the configuration keeps, without starting, and the next reconciliation removes it with its data
-    /// erased, again if the stopped process had erased it already.
-    pub(super) async fn unbuilt_erasures(&mut self) -> Result<Option<DesiredInstance>> {
+    /// A process can end after it has stored a deletion and before it has erased the data, and a
+    /// put-back can take a component out of the graph that keeps its data. Erasing what it holds
+    /// needs the component. So the graph gets it beside the configuration: it has no connection,
+    /// does not start, and has its name. The next reconciliation removes it with its data, again
+    /// if the earlier process had erased that already. Of two components of one name the second
+    /// one comes when the first one has left. One whose name a component has that is in the graph
+    /// and stays there waits for a later process.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store does not give its journal.
+    pub(super) async fn unbuilt_erasures(&mut self) -> Result<Option<ToErase>> {
         use crate::management::DirectiveAction;
         use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
         let desired = self.basis.current.for_the_graph();
+        let is_configured = |id: &ComponentId| desired.topology.has_component(id);
         let publication = self.basis.graph.get().await?.control().registry_snapshot();
-        let pending: BTreeMap<&str, &ComponentId> = self
-            .basis
-            .current
-            .pending_directives
-            .iter()
-            .filter(|directive| {
-                let id = &directive.component_id;
-                directive.action == DirectiveAction::Erase
-                    && self.reopened_erasures.contains(id)
-                    && self.pending_deprovision.contains(id)
-                    && !desired
-                        .topology
-                        .components
-                        .iter()
-                        .chain(&self.basis.applied.components)
-                        .any(|node| node.descriptor.id() == id)
-                    && publication.desired.component_by_id(id).is_none()
-            })
-            .map(|directive| (directive.operation_id.as_str(), &directive.component_id))
+        let directives = self.basis.current.pending_directives.iter();
+        let erases = directives.filter(|directive| directive.action == DirectiveAction::Erase);
+        let pending: BTreeSet<&ComponentId> = erases
+            .map(|directive| &directive.component_id)
+            .filter(|id| self.built_before.contains(*id) && !is_configured(id))
+            .filter(|id| publication.desired.component_by_id(id).is_none())
             .collect();
         if pending.is_empty() {
             return Ok(None);
         }
-        let present = crate::management::configuration_records(desired)?;
-        let mut restore: BTreeMap<RecordKey, ChangeRecord> = BTreeMap::new();
-        for change in self.store.configuration_changes(0).await? {
-            let erased: BTreeSet<&ComponentId> =
-                crate::management::journal::accepted_directives(&change)
-                    .iter()
-                    .filter_map(|directive| pending.get(directive.operation_id.as_str()).copied())
-                    .collect();
-            if erased.is_empty() {
+        let changes = match self.store.configuration_changes(0).await {
+            Ok(changes) => changes,
+            // The journal keeps the entry of each erasure that is not complete.
+            Err(error) => match error.downcast_ref::<ManagementError>() {
+                Some(ManagementError::ChangesNotRetained { retained_after, .. }) => {
+                    self.store.configuration_changes(*retained_after).await?
+                }
+                _ => return Err(error),
+            },
+        };
+        // What is not there any more, as the last change that had it found it.
+        let mut gone = BTreeMap::new();
+        for operation in changes.into_iter().flat_map(|change| change.operations) {
+            if let ConfigurationOperation::Deleted { before } = operation {
+                gone.insert(before.key(), before);
+            }
+        }
+        let records = crate::management::configuration_records(desired)?;
+        let (comes_later, records): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            records.into_iter().partition(|(key, _)| {
+                matches!(key, RecordKey::Component(_) | RecordKey::Connection(_))
+            });
+        let mut operations: Vec<_> = comes_later
+            .into_values()
+            .map(|before| ConfigurationOperation::Deleted { before })
+            .collect();
+        let stays = self.basis.applied.components.iter();
+        let stays = stays.filter(|node| is_configured(node.descriptor.id()));
+        let mut names: BTreeSet<_> = stays.map(|node| node.name.to_string()).collect();
+        let mut ids = BTreeSet::new();
+        let mut uses = Vec::new();
+        for id in pending {
+            let record = gone.remove(&RecordKey::Component(id.clone()));
+            let Some(ChangeRecord::Component(mut component)) = record else {
+                log::error!("The journal does not say how the deleted component {id} was");
+                continue;
+            };
+            if !names.insert(component.name.clone()) {
                 continue;
             }
-            let deleted: Vec<&ChangeRecord> = change
-                .operations
-                .iter()
-                .filter_map(|operation| match operation {
-                    ConfigurationOperation::Deleted { before } => Some(before),
-                    _ => None,
-                })
-                .filter(|record| !present.contains_key(&record.key()))
-                .collect();
-            for record in &deleted {
-                if let ChangeRecord::Component(component) = record {
-                    if erased.contains(&component.id) {
-                        restore.insert(record.key(), (*record).clone());
-                    }
-                }
+            component.auto_start = false;
+            uses.extend(component.resources.iter().cloned());
+            uses.extend(component.dependencies.values().flatten().cloned());
+            let of_the_settings = component.config.values();
+            uses.extend(of_the_settings.flat_map(|it| it.resources()).cloned());
+            ids.insert(id.clone());
+            let record = ChangeRecord::Component(component);
+            operations.push(ConfigurationOperation::Added { record });
+        }
+        while let Some(id) = uses.pop() {
+            let key = RecordKey::Resource(id);
+            if records.contains_key(&key) {
+                continue;
             }
-            loop {
-                let found: Vec<&ChangeRecord> = deleted
-                    .iter()
-                    .copied()
-                    .filter(|record| !restore.contains_key(&record.key()))
-                    .filter(|record| match record {
-                        ChangeRecord::Resource(resource) => {
-                            !resource.dependencies.is_empty()
-                                && resource.dependencies.keys().all(|over| {
-                                    let key = RecordKey::Resource(over.clone());
-                                    present.contains_key(&key) || restore.contains_key(&key)
-                                })
-                        }
-                        _ => false,
-                    })
-                    .collect();
-                if found.is_empty() {
-                    break;
-                }
-                for record in found {
-                    restore.insert(record.key(), record.clone());
-                }
-            }
-            let known = |id: &ComponentId, restore: &BTreeMap<RecordKey, ChangeRecord>| {
-                let key = RecordKey::Component(id.clone());
-                present.contains_key(&key) || restore.contains_key(&key)
-            };
-            for record in &deleted {
-                if let ChangeRecord::Connection(connection) = record {
-                    if (erased.contains(&connection.subscriber)
-                        || erased.contains(&connection.producer))
-                        && known(&connection.subscriber, &restore)
-                        && known(&connection.producer, &restore)
-                    {
-                        restore.insert(record.key(), (*record).clone());
-                    }
-                }
+            if let Some(ChangeRecord::Resource(resource)) = gone.remove(&key) {
+                uses.extend(resource.dependencies.keys().cloned());
+                let record = ChangeRecord::Resource(resource);
+                operations.push(ConfigurationOperation::Added { record });
             }
         }
-        if restore.is_empty() {
+        if ids.is_empty() {
             return Ok(None);
         }
-        let operations: Vec<_> = restore
-            .into_values()
-            .map(|record| ConfigurationOperation::Added { record })
-            .collect();
-        let mut restored = crate::management::apply_change(desired, &operations)?;
-        for node in &mut restored.topology.components {
-            if pending.values().any(|id| *id == node.descriptor.id()) {
-                node.lifecycle.auto_start = false;
-            }
-        }
-        Ok(Some(restored))
+        let restored = crate::management::apply_change(desired, &operations);
+        let refused = |error| log::error!("What an earlier program had does not fit: {error}");
+        let restored = restored.map_err(refused).ok();
+        Ok(restored.map(|configuration| ToErase { configuration, ids }))
     }
 }
 

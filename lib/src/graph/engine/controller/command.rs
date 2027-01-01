@@ -29,6 +29,8 @@ pub(in crate::graph::engine) enum Command {
         activation: Option<crate::graph::instance::StartupCancellation>,
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+        /// What the accepted configuration has and `desired` lacks.
+        comes_later: super::super::ComesLater,
         /// `desired` is what the graph has between two configurations, and not the accepted
         /// one: it says nothing about who leaves.
         is_between: bool,

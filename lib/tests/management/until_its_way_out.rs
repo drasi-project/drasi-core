@@ -187,10 +187,10 @@ async fn t3_an_added_component_waits_for_the_name_of_a_kept_removal() -> anyhow:
     Ok(())
 }
 
-/// The whole change waits for the name, also the new settings of another component. The graph
-/// has nothing to do meanwhile (P12).
+/// Only the new `email` waits for the name. Another component gets its new settings at once, and
+/// then the graph has nothing to do (P12).
 #[tokio::test]
-async fn p12_a_change_that_waits_for_a_name_holds_an_update_back() -> anyhow::Result<()> {
+async fn u4_a_change_goes_on_while_a_new_component_waits_for_its_name() -> anyhow::Result<()> {
     let scripts = Scripts::new();
     let core = running(&scripts).await?;
     let [model, email] = ["big-orders", "email"].map(|name| scripts.script(name));
@@ -212,7 +212,9 @@ reactions:
     let status = core.status().await?;
     assert_eq!(status.change, ChangeStatus::Settled);
     assert_eq!(status.applied_revision, None);
-    assert_eq!((model.objects().len(), email.objects().len()), (1, 1));
+    assert_eq!((model.objects().len(), email.objects().len()), (2, 1));
+    is_in(&core, "big-orders", LifecycleState::Running).await?;
+    assert_eq!(core.configuration()?.pending_updates, []);
 
     in_time("the retry", core.retry_component("email")).await?;
     settle(&core).await?;

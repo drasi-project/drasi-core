@@ -3,7 +3,7 @@
 
 //! How an open change is prepared, applied and ended: rules 34, 52 to 56, 58 and 61.
 
-use drasi_contracts::contract::{Change, Node};
+use drasi_contracts::contract::{Change, Data, Node};
 use drasi_scripted_components::{Gate, Keep};
 
 use super::host::{Host, AWAY};
@@ -561,10 +561,10 @@ async fn u5_a_new_process_empties_the_store_of_a_component_that_begins_again() {
     }
 }
 
-/// Rule 56: the store has no mark for the begin of the apply of a change with no update, so the
-/// next program takes it as not begun. `audit` had started, and is not built again.
+/// Rule 56: the store has no mark for the begin of the apply of a change with no update. `audit`
+/// had started, so the next program builds it once more, and erases its data with it (P10).
 #[tokio::test]
-async fn u5_a_new_process_puts_an_addition_back() {
+async fn p10_u5_a_new_process_erases_an_addition_that_it_puts_back() {
     let shop = Shop::started().await;
     let gate = shop.script("audit").hold(Hook::Start);
     let more = "  audit: { kind: test.reaction/scripted, bootstrap: none, inputs: [orders] }\n";
@@ -585,7 +585,11 @@ async fn u5_a_new_process_puts_an_addition_back() {
     assert_eq!(next.put_back_for(), Some(PutBackReason::NewInstance));
     in_time("the start", next.core.start()).await.unwrap();
     next.is_as_before().await;
-    assert!(next.script("audit").calls().is_empty());
+    let calls = next.script("audit").calls();
+    let hooks: Vec<_> = calls.iter().map(|call| call.hook).collect();
+    assert_eq!(hooks, [Hook::Build, Hook::Initialize, Hook::Dispose]);
+    assert_eq!(calls[2].with, With::Dispose(Data::Erase));
+    assert_eq!(next.configuration().pending_directives, []);
     next.shut_down().await;
 }
 

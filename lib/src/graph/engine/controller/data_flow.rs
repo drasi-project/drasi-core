@@ -64,7 +64,7 @@ use crate::graph::{
         node::NodeObject, registry::MetadataChanges, specification::ComponentUpdateExecution,
         ComponentSpecification, GraphResult,
     },
-    ComponentLifecycle, ComponentRole, DesiredRelationship, EdgeDefinition, GraphError,
+    ComponentConstruction, ComponentLifecycle, DesiredRelationship, EdgeDefinition, GraphError,
     LifecycleError, LogOfGraph, ObservedGraph, ResourcePurpose,
 };
 use crate::observability::{FlowCounters, ScopedComponent};
@@ -748,13 +748,37 @@ fn desired_flow(graph: &Graph) -> DesiredFlow {
         let ports = ports.map_err(|error| format!("{error:#}"));
         wanted.push((id.clone(), name, role, ports, flow));
     }
-    let edges = graph.snapshot.edges.iter();
+    let later = &graph.comes_later;
+    let is_there = |id: &ComponentId| graph.ids.contains_key(id);
+    let nodes = later.nodes.iter();
+    for node in nodes.filter(|node| !is_there(node.descriptor.id())) {
+        let ComponentConstruction::Factory(specification) = &node.construction else {
+            continue;
+        };
+        left_out.push(LeftOut {
+            id: node.descriptor.id().clone(),
+            name: node.name.to_string(),
+            role: specification.role.into(),
+            flow: node.descriptor.flow().clone(),
+            why: "another component has its name still".to_owned(),
+        });
+    }
+    // A provider is no sender (A10): the way to start of its reader names it.
+    let role_of = |id: &ComponentId| {
+        let left_out = || left_out.iter().find(|it| it.id == *id).map(|it| it.role);
+        let node = graph.ids.get(id).map(|index| &graph.nodes[*index]);
+        node.map(|node| node.role.into()).or_else(left_out)
+    };
+    let edges = graph.snapshot.edges.iter().map(|edge| &edge.definition);
+    let edges = edges.chain(later.edges.iter().filter(|edge| {
+        let (from, to) = (&edge.from.component, &edge.to.component);
+        !(is_there(from) && is_there(to)) && role_of(to).is_some()
+    }));
     let edges = edges.filter(|edge| {
-        // A provider is no sender (A10): the way to start of its reader names it.
-        let from = graph.ids[&edge.definition.from.component];
-        graph.nodes[from].role != ComponentRole::BootstrapProvider
+        let role = role_of(&edge.from.component);
+        role.is_some_and(|role| role != Role::BootstrapProvider)
     });
-    let inputs = edges.map(|edge| input_of(&edge.definition)).collect();
+    let inputs = edges.map(input_of).collect();
     DesiredFlow {
         wanted,
         left_out,

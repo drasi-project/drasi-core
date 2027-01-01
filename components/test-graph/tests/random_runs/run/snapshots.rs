@@ -14,7 +14,7 @@ use drasi_lib::{
 };
 use drasi_test_graph::{prelude::ComponentId, Call, Hook};
 
-use super::{finding, read, Checked, Run, Seen};
+use super::{finding, read, Arm, Checked, Run, Seen};
 use crate::{
     graphs::Settings,
     objects::{is_the_end, object_of},
@@ -34,8 +34,6 @@ pub struct Saved {
 struct Left {
     component: usize,
     id: ComponentId,
-    /// The number of calls when the change was sent that brought it.
-    came: usize,
     /// The number of calls when its removal was sent.
     mark: usize,
     /// A rest has shown whether the removal was carried out.
@@ -60,8 +58,6 @@ pub struct Snapshots {
     pub came_first: BTreeMap<ComponentId, usize>,
     /// Each component that left.
     left: Vec<Left>,
-    /// The number of calls when the change was sent that brought a component.
-    came: BTreeMap<usize, usize>,
     /// The switch that the user set, by the ID of the component (G3).
     switches: BTreeMap<ComponentId, Flow>,
     /// Whether the user wants a component to run, as if none had left since the last rest.
@@ -137,17 +133,11 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn comes_or_leaves(&mut self, component: usize, comes: bool, mark: usize) {
-        if comes {
-            self.snapshots.came.insert(component, mark);
-            return;
-        }
+    pub(super) fn leaves(&mut self, component: usize, mark: usize) {
         let id = self.snapshots.ids[component].clone();
-        let came = self.snapshots.came.get(&component);
         let left = id.map(|id| Left {
             component,
             id,
-            came: came.copied().unwrap_or_default(),
             mark,
             is_settled: false,
         });
@@ -185,33 +175,6 @@ impl Run<'_> {
         has_failed && has_its_id && self.is_back_as_it_was(component, &self.calls())
     }
 
-    /// Whether the component that has the name is another one, by its ID.
-    pub(super) async fn another_has_its_name(&self, component: usize) -> Checked<bool> {
-        let info = self.info(component).await?;
-        let id = self.snapshots.ids[component].as_ref();
-        Ok(info.is_some_and(|info| id.is_some_and(|id| *id != info.id)))
-    }
-
-    /// Finding 24: when a component left that never came into the graph, no change is carried out
-    /// any more, and `settled` says this. A rest lets every component come, so it is one that came
-    /// and left since then. A query shows no call when it is built.
-    pub fn ends_at_one_that_never_came(&self, error: &str) -> Checked {
-        let calls = self.calls();
-        let never_came = |left: &Left| {
-            let at_the_rest = self.before.as_ref().map(|seen| &seen.infos[left.component]);
-            let was_there = at_the_rest
-                .is_some_and(|info| info.as_ref().is_some_and(|info| info.id == left.id));
-            let is_seen = self.graph.is_scripted(left.component)
-                && self.has_come(left.component, left.came, &calls);
-            left.mark >= self.since.mark && !was_there && !is_seen
-        };
-        let says_so = error.contains("state removal requires an explicitly removed member");
-        match says_so && self.snapshots.left.iter().any(never_came) {
-            true => finding("finding 24", ""),
-            false => Ok(()),
-        }
-    }
-
     /// Finding 33: a component fails between the plan of a change and its execution. The graph does
     /// not plan the change again, so it is never carried out. In an all-or-nothing change it does.
     pub fn ends_at_a_plan_that_is_old(&self, error: &str) -> Checked {
@@ -223,17 +186,6 @@ impl Run<'_> {
             true => finding("finding 33", ""),
             false => Ok(()),
         }
-    }
-
-    /// Finding 27: while a change waits for the name of another component, the retry of this one
-    /// is not carried out.
-    pub(super) async fn ends_at_a_change_that_waits(&self, component: usize) -> Checked {
-        for other in self.graph.all().filter(|it| *it != component) {
-            if self.another_has_its_name(other).await? {
-                return finding("finding 27", "");
-            }
-        }
-        Ok(())
     }
 
     /// A `dispose` of its removal failed before the component came back. The graph takes it for
@@ -250,58 +202,6 @@ impl Run<'_> {
         };
         match self.graph.all().any(is_stuck) {
             true => finding("finding 8.2-name task 6", ""),
-            false => Ok(()),
-        }
-    }
-
-    /// A component whose removal was kept at the last rest is still in the graph, and a request
-    /// reaches it.
-    pub(super) fn ends_at_a_kept_removal(&self, component: usize) -> Checked {
-        let name = self.graph.name_of(component);
-        let mut causes = self.before.iter().flat_map(|seen| &seen.causes);
-        let is_kept = causes.any(|cause| {
-            cause.component == name && matches!(cause.problem, Problem::CleanUpFailed { .. })
-        });
-        match is_kept {
-            true => finding("finding 8.2-name task 5", ""),
-            false => Ok(()),
-        }
-    }
-
-    /// Finding 27: when a change waits for a name, because a removal of this change failed for good,
-    /// each other component that leaves in it stays on its way out, and one whose failure can pass
-    /// is not started again. The graph never settles.
-    pub(super) async fn ends_at_a_known_wait(&self) -> Checked {
-        let mut waits = false;
-        for component in self.graph.all() {
-            waits |= self.waits_for_its_name(component).await?;
-        }
-        let seen = self.look().await?;
-        let stays = |component: usize| {
-            let Some(info) = &seen.infos[component] else {
-                return false;
-            };
-            let leaves =
-                !self.there[component] || self.snapshots.ids[component].as_ref() != Some(&info.id);
-            let is_on_its_way = matches!(
-                info.state,
-                LifecycleState::Stopping | LifecycleState::Disposing
-            );
-            let mut own = seen
-                .causes
-                .iter()
-                .filter(|cause| cause.component == info.name);
-            leaves && is_on_its_way && own.next().is_none()
-        };
-        let is_to_start = |component: usize| {
-            let mut arms = self.arms.iter().filter(|arm| arm.component == component);
-            seen.state(component) == Some(LifecycleState::Failed)
-                && arms.any(|arm| {
-                    arm.how == Fails::CanPass && arm.fired(self.graph, &seen.calls).is_some()
-                })
-        };
-        match waits && self.graph.all().any(|it| stays(it) || is_to_start(it)) {
-            true => finding("finding 27", ""),
             false => Ok(()),
         }
     }
@@ -401,20 +301,22 @@ impl Run<'_> {
     }
 
     /// Whether the removals of the component since the last rest were carried out. None when
-    /// nothing shows it: some were and some not, or it is a query, which shows no call, and the
-    /// changes did not go on in turn because a clean-up failed.
+    /// nothing shows it: some were and some not, or it is a query, which shows no call, and its
+    /// change can have waited for a clean-up that failed and can pass. One that failed for good
+    /// holds nothing back (T3).
     fn has_left(&self, component: usize, calls: &[Call]) -> Option<bool> {
         let left: Vec<&Left> = self.left_since(component).collect();
         let Some(first) = left.first() else {
             return Some(false);
         };
         if !self.graph.is_scripted(component) {
-            let mut before = self.before.iter().flat_map(|seen| &seen.causes);
-            let is_held = before.any(|it| matches!(it.problem, Problem::CleanUpFailed { .. }));
-            let clean_ups = [Hook::Stop, Hook::Dispose];
-            let mut arms = self.arms.iter().filter(|arm| clean_ups.contains(&arm.hook));
-            let has_failed = arms.any(|arm| arm.fired(self.graph, calls).is_some());
-            return (!is_held && !has_failed).then_some(true);
+            let can_wait = |arm: &Arm| {
+                let is_clean_up = matches!(arm.hook, Hook::Stop | Hook::Dispose);
+                is_clean_up && arm.how == Fails::CanPass
+            };
+            let mut arms = self.arms.iter().filter(|arm| can_wait(arm));
+            let has_waited = arms.any(|arm| arm.fired(self.graph, calls).is_some());
+            return (!has_waited).then_some(true);
         }
         let name = self.graph.name_of(component);
         let ends = (first.mark..calls.len()).filter(|at| {

@@ -36,7 +36,7 @@ pub(super) struct Operations {
     /// that they read (P7).
     pub(super) held_for_a_sender: BTreeSet<usize>,
     /// The all-or-nothing change that is open.
-    pub(super) open: Option<OpenChange>,
+    pub(super) open: Option<Box<OpenChange>>,
     /// The changes that are answered when the switches of their components have ended.
     pub(super) answering: Vec<Answering>,
     pub(super) starting: Vec<Starting>,

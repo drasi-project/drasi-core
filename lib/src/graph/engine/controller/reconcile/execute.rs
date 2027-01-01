@@ -197,6 +197,8 @@ pub(super) async fn execute_reserved(
         clean_up_failed: BTreeSet::new(),
         kept: BTreeSet::new(),
         goes_on_without_them: false,
+        waiting: BTreeSet::new(),
+        has: None,
     };
     let boundary = async {
         for index in graph.order.clone() {

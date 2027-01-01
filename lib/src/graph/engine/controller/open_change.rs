@@ -21,6 +21,9 @@ use std::time::Duration;
 use drasi_contracts::{configuration_change::PutBackReason, contract::Loss};
 use tokio::time::Instant;
 
+mod configurations;
+
+use self::configurations::{component, takes_the_resources, with_the_parts, Configurations};
 use super::{
     reconcile::DesiredMutation,
     switch::{poll_build, Build},
@@ -33,7 +36,7 @@ use crate::{
             DesiredComponent, DesiredTopology, TopologyBindings,
         },
         instance::StartupCancellation,
-        AwaitedPart, ComponentRole, DependencyWait, DesiredRelationship, DisposeReason, ResourceId,
+        ComponentRole, DependencyWait, DisposeReason, ResourceId,
     },
     management::UpdatePlan,
 };
@@ -117,13 +120,8 @@ pub(super) struct OpenChange {
     /// The graph has said that the change is applied, so its driver can have ended it. A
     /// component that fails after that does not take this back.
     was_applied: bool,
-    /// The configuration from before the change.
-    before: DesiredTopology,
-    /// The configuration of the change, with all that it removes: that goes only after the
-    /// end (rule 34).
-    target: DesiredTopology,
-    /// What `target` has only until that end.
-    leaves: BTreeSet<ComponentId>,
+    /// The configuration from before the change, and what the change makes of it.
+    configurations: Configurations,
     /// The components that were to leave when the apply began, and that the change has.
     brought_back: Stayed,
     added: BTreeSet<ComponentId>,
@@ -182,204 +180,6 @@ fn specification_of(node: &DesiredComponent) -> Option<&ComponentSpecification> 
     }
 }
 
-fn component<'a>(topology: &'a DesiredTopology, id: &ComponentId) -> Option<&'a DesiredComponent> {
-    let mut components = topology.components.iter();
-    components.find(|node| node.descriptor.id() == id)
-}
-
-fn inputs_of(
-    topology: &DesiredTopology,
-    id: &ComponentId,
-) -> BTreeSet<crate::graph::EdgeDefinition> {
-    let edges = topology.relationships.iter().map(|edge| &edge.definition);
-    edges
-        .filter(|edge| &edge.to.component == id)
-        .cloned()
-        .collect()
-}
-
-/// The change of one keyed part: what `previous` and `desired` say of it, laid over `current`.
-fn lays_over<K: Ord + Clone, V: Clone + PartialEq>(
-    current: &mut BTreeMap<K, V>,
-    previous: &BTreeMap<K, V>,
-    desired: &BTreeMap<K, V>,
-) {
-    for key in previous.keys() {
-        if !desired.contains_key(key) {
-            current.remove(key);
-        }
-    }
-    for (key, value) in desired {
-        if previous.get(key) != Some(value) {
-            current.insert(key.clone(), value.clone());
-        }
-    }
-}
-
-/// `current` with what differs between `previous` and `desired`, and nothing else: while a
-/// change is open the graph has more than the configuration that the driver works with.
-pub(super) fn with_the_difference(
-    mut current: DesiredTopology,
-    previous: &DesiredTopology,
-    desired: &DesiredTopology,
-) -> DesiredTopology {
-    let of = |id: &ComponentId, topology: &DesiredTopology| component(topology, id).cloned();
-    let ids = previous.components.iter().chain(&desired.components);
-    let ids: BTreeSet<_> = ids.map(|node| node.descriptor.id().clone()).collect();
-    for id in ids {
-        let (before, after) = (of(&id, previous), of(&id, desired));
-        if before != after {
-            current.components.retain(|it| it.descriptor.id() != &id);
-            current.components.extend(after);
-        }
-    }
-    let ids = previous.resources.iter().chain(&desired.resources);
-    let ids: BTreeSet<_> = ids.map(|resource| resource.id.clone()).collect();
-    for id in ids {
-        let its = |topology: &DesiredTopology| {
-            let mut resources = topology.resources.iter();
-            resources.find(|resource| resource.id == id).cloned()
-        };
-        let (before, after) = (its(previous), its(desired));
-        if before != after {
-            current.resources.retain(|resource| resource.id != id);
-            current.resources.extend(after);
-        }
-    }
-    type Edges = fn(&mut DesiredTopology) -> &mut Vec<DesiredRelationship>;
-    let kinds: [Edges; 2] = [|it| &mut it.relationships, |it| &mut it.boundary_relationships];
-    let (mut previous, mut desired) = (previous.clone(), desired.clone());
-    for edges in kinds {
-        let (before, after) = (edges(&mut previous).clone(), edges(&mut desired).clone());
-        let its = edges(&mut current);
-        its.retain(|edge| !before.contains(edge) || after.contains(edge));
-        let new = after.into_iter().filter(|edge| !before.contains(edge));
-        for edge in new {
-            if !its.contains(&edge) {
-                its.push(edge);
-            }
-        }
-    }
-    lays_over(
-        &mut current.resource_configurations,
-        &previous.resource_configurations,
-        &desired.resource_configurations,
-    );
-    lays_over(
-        &mut current.resource_dependencies,
-        &previous.resource_dependencies,
-        &desired.resource_dependencies,
-    );
-    lays_over(
-        &mut current.component_resources,
-        &previous.component_resources,
-        &desired.component_resources,
-    );
-    lays_over(
-        &mut current.component_plugins,
-        &previous.component_plugins,
-        &desired.component_plugins,
-    );
-    lays_over(&mut current.awaiting, &previous.awaiting, &desired.awaiting);
-    current
-}
-
-/// `whole`, the configuration after the change, with all that the change removes. A reader
-/// that still names a producer which leaves keeps it, and so waits for nothing yet.
-fn with_what_leaves(current: &DesiredTopology, mut whole: DesiredTopology) -> DesiredTopology {
-    let after = whole.clone();
-    let leaves: BTreeMap<_, _> = current
-        .components
-        .iter()
-        .map(|node| (node.descriptor.id(), node))
-        .filter(|(id, _)| component(&after, id).is_none())
-        .collect();
-    // These have nothing of their own in the change: their bootstrap provider leaves.
-    let [then, now] = [current, &after].map(|topology| crate::graph::engine::GraphOfChange {
-        topology,
-        awaiting: &topology.awaiting,
-    });
-    for node in &mut whole.components {
-        let id = node.descriptor.id().clone();
-        if crate::graph::engine::follows_its_provider(then, now, &id) {
-            if let Some(before) = component(current, &id) {
-                *node = before.clone();
-            }
-        }
-    }
-    let waits_for = |reader: &ComponentId, sender: &ComponentId| {
-        let name = leaves.get(sender).map(|node| &node.name);
-        let mut parts = after.awaiting.get(reader).into_iter().flatten();
-        parts.any(|part| matches!(part, AwaitedPart::Component(it) if Some(it) == name))
-    };
-    for edge in &current.relationships {
-        let (from, to) = (
-            &edge.definition.from.component,
-            &edge.definition.to.component,
-        );
-        let goes_on = leaves.contains_key(to)
-            || leaves.contains_key(from)
-                && (waits_for(to, from)
-                    || after
-                        .boundary_relationships
-                        .iter()
-                        .any(|it| it.definition == edge.definition));
-        if goes_on && !whole.relationships.contains(edge) {
-            whole.relationships.push(edge.clone());
-            let unbound = &mut whole.boundary_relationships;
-            unbound.retain(|it| it.definition != edge.definition);
-            if let (Some(sender), Some(parts)) = (leaves.get(from), whole.awaiting.get_mut(to)) {
-                parts.retain(|part| *part != AwaitedPart::Component(sender.name.clone()));
-            }
-        }
-    }
-    whole.awaiting.retain(|_, parts| !parts.is_empty());
-    for (id, node) in leaves {
-        whole.components.push(node.clone());
-        let its = &current.component_resources;
-        let its = its.get(id).map(|its| (id.clone(), its.clone()));
-        whole.component_resources.extend(its);
-        let plugin = current.component_plugins.get(id);
-        let plugin = plugin.map(|plugin| (id.clone(), plugin.clone()));
-        whole.component_plugins.extend(plugin);
-        let parts = current.awaiting.get(id);
-        let parts = parts.map(|parts| (id.clone(), parts.clone()));
-        whole.awaiting.extend(parts);
-    }
-    adds_the_resources(&mut whole, current);
-    whole
-}
-
-/// Puts the resources of `from` that `topology` does not have into it.
-fn adds_the_resources(topology: &mut DesiredTopology, from: &DesiredTopology) {
-    for resource in &from.resources {
-        let id = &resource.id;
-        if topology.resources.iter().any(|it| it.id == *id) {
-            continue;
-        }
-        topology.resources.push(resource.clone());
-        if let Some(configuration) = from.resource_configurations.get(id) {
-            let configurations = &mut topology.resource_configurations;
-            configurations.insert(id.clone(), configuration.clone());
-        }
-        if let Some(dependencies) = from.resource_dependencies.get(id) {
-            let its = &mut topology.resource_dependencies;
-            its.insert(id.clone(), dependencies.clone());
-        }
-    }
-}
-
-/// The resources of `from`, all of them, in the place of those of `topology`.
-fn takes_the_resources(topology: &mut DesiredTopology, from: &DesiredTopology) {
-    topology.resources.clone_from(&from.resources);
-    topology
-        .resource_configurations
-        .clone_from(&from.resource_configurations);
-    topology
-        .resource_dependencies
-        .clone_from(&from.resource_dependencies);
-}
-
 fn node_of(node: &DesiredComponent) -> NodeSnapshot {
     NodeSnapshot {
         name: node.name.clone(),
@@ -409,7 +209,11 @@ fn is_only_early(error: &GraphError) -> bool {
 /// What opens a change.
 pub(in crate::graph::engine) struct ToOpen {
     pub(in crate::graph::engine) revision: u64,
+    /// What the graph was given last.
     pub(in crate::graph::engine) previous: DesiredTopology,
+    /// The accepted configuration from before the change. The graph does not have all of it
+    /// while an earlier change goes on.
+    pub(in crate::graph::engine) accepted: DesiredTopology,
     pub(in crate::graph::engine) desired: DesiredTopology,
     pub(in crate::graph::engine) bindings: TopologyBindings,
     pub(in crate::graph::engine) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
@@ -435,59 +239,28 @@ pub(super) async fn open(
     let ToOpen {
         revision,
         previous,
+        accepted,
         desired,
-        bindings,
+        mut bindings,
         mut updates,
     } = to_open;
     let current = graph.snapshot.select(GraphSelection::All)?;
-    let whole = crate::management::compose_definition(current.clone(), &previous, &desired)
-        .map_err(|error| GraphError::topology_cause("cannot compose the change", error))?;
-    let leaves = current.components.iter().map(|node| node.descriptor.id());
-    let leaves = leaves.filter(|id| !whole.has_component(id)).cloned();
-    let leaves = leaves.collect();
-    let target = with_what_leaves(&current, whole);
-    let added: BTreeSet<_> = target
-        .components
-        .iter()
-        .map(|node| node.descriptor.id())
-        .filter(|id| component(&current, id).is_none())
-        .cloned()
-        .collect();
-    let differs = |node: &&DesiredComponent| {
-        let id = node.descriptor.id();
-        component(&current, id).is_some_and(|before| {
-            node.construction != before.construction
-                || node.descriptor != before.descriptor
-                || node.streams != before.streams
-                || inputs_of(&target, id) != inputs_of(&current, id)
-        })
-    };
-    let changed: BTreeSet<_> = target
-        .components
-        .iter()
-        .filter(differs)
-        .map(|node| node.descriptor.id().clone())
-        .chain(updates.keys().cloned())
-        .filter(|id| !added.contains(id))
-        .collect();
+    let planned: BTreeSet<_> = updates.keys().cloned().collect();
+    let configurations =
+        Configurations::open(current.clone(), previous, accepted, desired, &planned)?;
+    let added = configurations.added();
+    let mut changed = configurations.changed();
+    changed.extend(planned.into_iter().filter(|id| !added.contains(id)));
     updates.retain(|id, _| changed.contains(id));
     for update in updates.values_mut() {
         // The driver confirms the change at its end, and not each of its updates.
         update.require_confirmation = false;
     }
-    let mut first = current.clone();
-    takes_the_resources(&mut first, &target);
-    for node in &target.components {
-        let id = node.descriptor.id();
-        if !added.contains(id) {
-            continue;
-        }
-        first.components.push(node.clone());
-        if let Some(resources) = target.component_resources.get(id) {
-            let its = &mut first.component_resources;
-            its.insert(id.clone(), resources.clone());
-        }
-    }
+    let first = with_the_parts(&current, configurations.target(), &added);
+    // A resource of an earlier change comes with that one.
+    let comes = |id: &ResourceId| first.resources.iter().any(|resource| resource.id == *id);
+    bindings.resources.retain(|id, _| comes(id));
+    bindings.resource_constructors.retain(|id, _| comes(id));
     let status = OpenChangeStatus {
         revision,
         phase: OpenChangePhase::Preparing,
@@ -496,12 +269,10 @@ pub(super) async fn open(
     };
     let earlier = graph.open_change.replace(Arc::new(status.clone()));
     debug_assert!(earlier.is_none());
-    operations.open = Some(OpenChange {
+    operations.open = Some(Box::new(OpenChange {
         status,
         was_applied: false,
-        before: current.clone(),
-        target,
-        leaves,
+        configurations,
         brought_back: Stayed::new(),
         added,
         changed,
@@ -521,35 +292,12 @@ pub(super) async fn open(
         is_put_back: false,
         again: None,
         tries: 0,
-    });
+    }));
     let opened = async {
         // It knows the component types of the change only now.
         if first != current || !bindings.component_types.component_types.is_empty() {
-            let changes = vec![DesiredMutation::SetTopology(first)];
-            let preview = reconcile::preview(graph, changes)?;
-            let touches_an_object = |id: &&ComponentId| {
-                let index = graph.ids.get(*id);
-                index.is_some_and(|index| graph.components[*index].is_constructed())
-            };
-            if preview.touched().any(|id| touches_an_object(&id)) {
-                return Err(topology(
-                    "a resource that a component uses cannot change while the change is open",
-                ));
-            }
-            let report =
-                reconcile::execute(graph, operations, cancel, preview, bindings, commands).await?;
-            if !report.committed {
-                let cause = report.failures.into_iter().next();
-                return Err(cause.map_or(GraphError::OperationInProgress, |failure| {
-                    GraphError::Reported {
-                        cause: failure.cause,
-                    }
-                }));
-            }
-            for failure in report.failures {
-                // What needs it waits, and says for what.
-                log::error!("A part of the open change is not there: {}", failure.cause);
-            }
+            let gets = gets_the_parts(graph, operations, cancel, commands, first, bindings);
+            Box::pin(gets).await?;
         }
         // A change that cannot be planned is refused.
         operations.plans(graph)
@@ -572,6 +320,68 @@ pub(super) async fn open(
     // The driver sees the change when it has the answer.
     super::super::registry::publish(graph);
     Ok(())
+}
+
+/// Gives the graph the parts of the open change that `with` has more than it.
+async fn gets_the_parts(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    with: DesiredTopology,
+    bindings: TopologyBindings,
+) -> GraphResult<()> {
+    let changes = vec![DesiredMutation::SetTopology(with)];
+    let preview = reconcile::preview(graph, changes)?;
+    let touches_an_object = |id: &&ComponentId| {
+        let index = graph.ids.get(*id);
+        index.is_some_and(|index| graph.components[*index].is_constructed())
+    };
+    if preview.touched().any(|id| touches_an_object(&id)) {
+        return Err(topology(
+            "a resource that a component uses cannot change while the change is open",
+        ));
+    }
+    let report = reconcile::execute(graph, operations, cancel, preview, bindings, commands).await?;
+    if !report.committed {
+        let cause = report.failures.into_iter().next();
+        return Err(cause.map_or(GraphError::OperationInProgress, |failure| {
+            GraphError::Reported {
+                cause: failure.cause,
+            }
+        }));
+    }
+    for failure in report.failures {
+        // What needs it waits, and says for what.
+        log::error!("A part of the open change is not there: {}", failure.cause);
+    }
+    Ok(())
+}
+
+/// A removal of the configuration from before took a component that the change has. So the
+/// change adds it now (rule 57).
+async fn gets_what_was_taken(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+) -> GraphResult<()> {
+    let Some(open) = operations.open.as_mut() else {
+        return Ok(());
+    };
+    let new = open.configurations.added().into_iter();
+    let new: BTreeSet<_> = new.filter(|id| !graph.ids.contains_key(id)).collect();
+    open.added.extend(new.iter().cloned());
+    open.status.waits.extend(new.iter().cloned());
+    graph.open_change = Some(Arc::new(open.status.clone()));
+    let current = graph.snapshot.select(GraphSelection::All)?;
+    let with = with_the_parts(&current, open.configurations.target(), &new);
+    let bindings = TopologyBindings {
+        defer_activation: open.defer_activation,
+        deferred_management_validation: open.deferred_management_validation,
+        ..TopologyBindings::default()
+    };
+    gets_the_parts(graph, operations, cancel, commands, with, bindings).await
 }
 
 /// One step of the open change that needs the whole graph. Returns whether it did one.
@@ -605,6 +415,11 @@ pub(super) async fn advance(
         }
         (OpenChangePhase::PuttingBack, _) | (_, Some(Asked::PutBack)) => {
             puts_back(graph, operations, cancel, commands).await
+        }
+        (OpenChangePhase::Preparing | OpenChangePhase::Prepared, _)
+            if open.lacks_a_component(graph) =>
+        {
+            Box::pin(gets_what_was_taken(graph, operations, cancel, commands)).await
         }
         (OpenChangePhase::Preparing | OpenChangePhase::Prepared, asked) => {
             let asked = asked.is_some();
@@ -686,8 +501,9 @@ async fn commits(
     }
     if !kept.is_empty() {
         changes.push(DesiredMutation::PutBack {
-            stay: kept,
+            stay: kept.clone(),
             rebuild: BTreeSet::new(),
+            leaves: kept,
         });
     }
     let mut preview = loop {
@@ -754,7 +570,8 @@ async fn applies(
     let Some(open) = operations.open.as_mut() else {
         return Ok(());
     };
-    let (target, updates) = (open.target.clone(), open.updates.clone());
+    let target = open.configurations.target().clone();
+    let updates = open.updates.clone();
     let changes = vec![DesiredMutation::SetTopology(target)];
     let applied = Some(Commits::Apply);
     let erases = BTreeSet::new();
@@ -829,7 +646,7 @@ async fn puts_back(
         return Ok(());
     };
     let current = graph.snapshot.select(GraphSelection::All)?;
-    let mut back = open.before.clone();
+    let mut back = open.configurations.before().clone();
     takes_the_resources(&mut back, &current);
     let stayed = std::mem::take(&mut open.brought_back);
     operations.leave_again(stayed);
@@ -838,6 +655,7 @@ async fn puts_back(
         return Ok(());
     };
     let erases = open.added.iter().filter(|id| graph.ids.contains_key(*id));
+    let erases = erases.filter(|id| open.configurations.is_new(id));
     let erases: BTreeSet<_> = erases.cloned().collect();
     let same = crate::management::equivalent(&current, &back);
     let same =
@@ -849,8 +667,18 @@ async fn puts_back(
             .filter(|index| !operations.stop_failed.contains(index))
             .collect();
         reconcile::settle_failure_stops(graph, operations, cancel, commands, &affected).await?;
-        let changes =
-            vec![DesiredMutation::SetTopology(back), DesiredMutation::PutBack { stay, rebuild }];
+        // For its readers a component that is to leave again has left, whatever its clean-up
+        // has come to meanwhile.
+        let leaves = operations.leaving.clone();
+        let back = DesiredMutation::SetTopology(back);
+        let changes = vec![
+            back,
+            DesiredMutation::PutBack {
+                stay,
+                rebuild,
+                leaves,
+            },
+        ];
         let put_back = Some(Commits::PutBack);
         commits(
             graph, operations, cancel, commands, changes, updates, erases, put_back,
@@ -875,7 +703,7 @@ async fn finishes_the_put_back(
     };
     let current = graph.snapshot.select(GraphSelection::All)?;
     let mut back = current.clone();
-    takes_the_resources(&mut back, &open.before);
+    takes_the_resources(&mut back, open.configurations.before());
     let same = crate::management::equivalent(&current, &back);
     let same =
         same.map_err(|error| GraphError::internal_cause("cannot compare definitions", error));
@@ -951,8 +779,7 @@ impl Operations {
         let Some(mut open) = self.open.take() else {
             return;
         };
-        let has = |id: &ComponentId| open.target.has_component(id) && !open.leaves.contains(id);
-        open.brought_back = self.stay(graph, has);
+        open.brought_back = self.stay(graph, |id| open.configurations.has(id));
         self.open = Some(open);
     }
 
@@ -1025,23 +852,51 @@ impl Operations {
     }
 
     /// The configuration of the graph while a change is open is not the one of the driver, so
-    /// a retry and a change of it work with this one.
+    /// a retry and a change of it work with this one. What the open change changes itself
+    /// waits for the end of it, and stays as the graph has it. Its resources stay too.
     pub(super) fn keeps_the_change(
-        &mut self,
+        &self,
         graph: &Graph,
         previous: &DesiredTopology,
         desired: &DesiredTopology,
+        is_between: bool,
     ) -> GraphResult<Option<DesiredTopology>> {
-        let Some(open) = &mut self.open else {
+        let Some(open) = &self.open else {
             return Ok(None);
         };
         let current = graph.snapshot.select(GraphSelection::All)?;
-        let next = with_the_difference(current, previous, desired);
-        open.before = with_the_difference(open.before.clone(), previous, desired);
-        open.target = with_the_difference(open.target.clone(), previous, desired);
-        let left = |id: &ComponentId| component(&open.target, id).is_none();
-        open.changed.retain(|id| !left(id));
+        let of_the_pass = [previous, desired];
+        let configurations = &open.configurations;
+        let next = configurations.after_a_pass(&current, of_the_pass, &open.changed, is_between);
         Ok(Some(next))
+    }
+
+    /// A pass from `previous` to `desired` has made the graph of `was` what it is now. What
+    /// the graph had before the change follows it, and the change is made again from that.
+    pub(super) fn follows_the_pass(
+        &mut self,
+        graph: &Graph,
+        [was, is]: [&DesiredTopology; 2],
+        of_the_pass: [&DesiredTopology; 2],
+    ) {
+        let Some(mut open) = self.open.take() else {
+            return;
+        };
+        let configurations = &mut open.configurations;
+        let followed = configurations.follows([was, is], of_the_pass, &open.changed);
+        open.changed.retain(|id| is.has_component(id));
+        open.updates.retain(|id, _| is.has_component(id));
+        match followed {
+            Ok(()) => open.changed.extend(open.configurations.changed()),
+            // It is put back as one that fails.
+            Err(error) => {
+                let mut its = open.changed.iter().chain(&open.added);
+                if let Some(id) = its.next().cloned() {
+                    open.tells(graph, &id, failure(error, FailurePhase::Validation));
+                }
+            }
+        }
+        self.open = Some(open);
     }
 
     pub(super) fn is_changed_by_the_open_change(&self, id: &ComponentId) -> bool {
@@ -1086,7 +941,7 @@ impl Operations {
         if open.planned_for.as_ref() == Some(&now) {
             return Ok(());
         }
-        let changes = vec![DesiredMutation::SetTopology(open.target.clone())];
+        let changes = vec![DesiredMutation::SetTopology(open.configurations.target().clone())];
         let plan = reconcile::preview_with_updates(graph, changes, open.updates.clone())?;
         open.planned_for = Some(now);
         for id in plan.beside().iter().chain(plan.updated()) {
@@ -1106,7 +961,7 @@ impl Operations {
             open.preparations.remove(id);
         }
         let added = open.added.iter().filter_map(|id| {
-            let node = component(&open.target, id)?;
+            let node = component(open.configurations.target(), id)?;
             let specification = Arc::new(specification_of(node)?.clone());
             let update = ComponentUpdateExecution {
                 operation_id: new_operation(),
@@ -1171,7 +1026,7 @@ impl Operations {
                 && !self.switch_goes_on(graph, index)
                 && !self.old_objects.contains_key(&index)
             {
-                self.prepare(graph, index, &open.target, &mut it);
+                self.prepare(graph, index, open.configurations.target(), &mut it);
             }
             if let Build::Failed(failed) = &it.build {
                 component_log::not_built(graph, &id, &failed.cause);
@@ -1559,7 +1414,7 @@ impl Operations {
             let slot = &graph.components[index];
             let its = open.updates.get(id);
             let back = |loses: Loss| {
-                let proposed = specification_of(component(&open.before, id)?)?;
+                let proposed = specification_of(component(open.configurations.before(), id)?)?;
                 Some(ComponentUpdateExecution {
                     operation_id: new_operation(),
                     plan: UpdatePlan::new(loses, false),
@@ -1608,6 +1463,12 @@ impl Operations {
 }
 
 impl OpenChange {
+    /// Whether the graph does not have a component of the change.
+    fn lacks_a_component(&self, graph: &Graph) -> bool {
+        let mut components = self.configurations.target().components.iter();
+        components.any(|node| !graph.ids.contains_key(node.descriptor.id()))
+    }
+
     fn tells(&mut self, graph: &Graph, id: &ComponentId, failure: ComponentFailure) {
         if self.status.failure.is_some() || self.status.phase == OpenChangePhase::PuttingBack {
             return;

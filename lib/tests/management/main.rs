@@ -7,7 +7,9 @@
 mod support;
 
 mod a_query_in_a_whole_change;
+mod a_taken_name;
 mod active_and_staged;
+mod an_earlier_change;
 mod answers;
 mod apply_definition;
 mod change_while_data_flows;
@@ -40,6 +42,7 @@ mod public_component_selectors;
 mod real_query;
 mod reconciliation_order;
 mod reconstruction_definitions;
+mod removal_that_waits;
 mod rules_definition;
 mod rules_findings;
 mod rules_metrics;

@@ -53,11 +53,11 @@ pub use specification::{
     ImplementationIdentity, PluginIdentity, ResourceCleanup, ResourceConstructor, ResourceHandle,
     ResourceOwnership, ResourcePurpose, ResourceSpecification,
 };
-pub(crate) use topology::LogOfGraph;
 pub use topology::{
     AwaitedPart, BindingToken, ComponentConstruction, ComponentTypeRegistry, DesiredComponent,
     DesiredRelationship, DesiredTopology, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
 };
+pub(crate) use topology::{ComesLater, LogOfGraph};
 pub(crate) use update_plan::{
     follows_its_provider, other_ports, plan_by_loss, ports_change, same_inputs, GraphOfChange,
 };
@@ -163,6 +163,8 @@ pub struct Graph {
     to_answer: im::OrdMap<ComponentId, Arc<str>>,
     /// What the driver of the instance reads of the all-or-nothing change that is open.
     open_change: Option<Arc<controller::OpenChangeStatus>>,
+    /// The components of the accepted configuration that wait for the name of one that leaves.
+    comes_later: ComesLater,
     metadata_changes: registry::MetadataChanges,
     management_protected: Arc<std::sync::atomic::AtomicBool>,
     allow_external_component_ids: bool,

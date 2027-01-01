@@ -57,7 +57,11 @@ fn finds(rule: &str, checked: Checked) {
 
 /// The run after these lines. Nothing is found.
 async fn after(lines: &[Line]) -> Run<'static> {
-    let mut run = holds(Run::begin(&EXAMPLE).await);
+    after_in(&EXAMPLE, lines).await
+}
+
+async fn after_in(graph: &'static Graph, lines: &[Line]) -> Run<'static> {
+    let mut run = holds(Run::begin(graph).await);
     for line in lines {
         holds(run.line(line).await);
     }
@@ -328,16 +332,16 @@ async fn c9_a_sender_that_is_back_in_an_old_epoch_is_found() {
     }
 }
 
-/// The name of `orders` is not free, so no later change is carried out, and `email` is back before
-/// it had left. It stays as the user left it.
+/// The `stop` of `email` fails for the user, and for its removal too. So the snapshot brings it back
+/// before it has left, and it stays as the user left it.
 #[tokio::test]
 async fn g3_p9_a_component_that_stayed_is_as_the_user_left_it() {
     let lines = [
-        Line::Stop(EMAIL),
         Line::Switch(EMAIL, Flow::Off),
-        Line::Fail(ORDERS, Hook::Stop, Fails::ForGood),
-        another(ORDERS),
         Line::Save(1),
+        Line::Fail(EMAIL, Hook::Stop, Fails::ForGood),
+        Line::Stop(EMAIL),
+        Line::Fail(EMAIL, Hook::Stop, Fails::ForGood),
         change(EMAIL, Edit::Remove),
         Line::Apply(1),
     ];
@@ -387,6 +391,29 @@ async fn g3_p9_a_component_that_has_left_is_to_run_with_its_switch() {
     let another_id = [Line::Switch(BIG_ORDERS, Flow::Off), remove, Line::Rest, add];
     let is_off = seen(|seen| seen.infos[BIG_ORDERS].as_mut().expect("big-orders").flow = Flow::Off);
     a_rest_finds(&another_id, is_off, "G3").await;
+}
+
+/// A query shows no call when it leaves. The removal of `email` is kept, and that holds nothing back,
+/// so the query has left before the snapshot adds it again.
+#[tokio::test]
+async fn p9_a_query_that_has_left_is_to_run_while_a_removal_is_kept() {
+    let lines = [
+        Line::Fail(EMAIL, Hook::Stop, Fails::ForGood),
+        change(EMAIL, Edit::Remove),
+        Line::Rest,
+        Line::Save(1),
+        Line::Stop(BIG_ORDERS),
+        change(BIG_ORDERS, Edit::Remove),
+        Line::Apply(1),
+    ];
+    let mut run = after_in(&WITH_A_QUERY, &lines).await;
+    holds(run.line(&Line::Rest).await);
+    let mut run = after_in(&WITH_A_QUERY, &lines).await;
+    run.lens = seen(|seen| {
+        let big_orders = seen.infos[BIG_ORDERS].as_mut();
+        big_orders.expect("big-orders").state = LifecycleState::Stopped;
+    });
+    finds(CAUSE, run.line(&Line::Rest).await);
 }
 
 /// Also when a rest came between, and with a drain. It is finding 31 only until the user sets the
@@ -718,35 +745,13 @@ async fn p5_the_object_of_finding_25_gets_another_one() {
     assert_eq!(times, Some(&1));
 }
 
-/// `email` never came, because the change waits for the name of `big-orders`, and it leaves.
 #[tokio::test]
-async fn p12_only_its_own_error_is_finding_24_or_33() {
-    let text = "state removal requires an explicitly removed member";
-    let lines = [
-        change(EMAIL, Edit::Remove),
-        Line::Rest,
-        Line::Fail(BIG_ORDERS, Hook::Stop, Fails::ForGood),
-        change(BIG_ORDERS, Edit::Remove),
-        change(BIG_ORDERS, Edit::Add),
-        change(EMAIL, Edit::Add),
-        change(EMAIL, Edit::Remove),
-    ];
-    let mut run = after(&lines).await;
-    finds("finding 24", run.ends_at_one_that_never_came(text));
-    holds(run.ends_at_one_that_never_came("the disk is full"));
-    finds("finding 24", run.line(&Line::Rest).await);
-
+async fn p12_only_its_own_error_is_finding_33() {
+    let run = after(&[]).await;
     let old = "revision 3 could not be applied: observation or command targets an obsolete \
                component generation or operation";
     finds("finding 33", run.ends_at_a_plan_that_is_old(old));
     holds(run.ends_at_a_plan_that_is_old("revision 3 could not be applied: the disk is full"));
-
-    // A component that was there at the last rest has come, also a query.
-    for graph in [&EXAMPLE, &WITH_A_QUERY] {
-        let mut run = holds(Run::begin(graph).await);
-        holds(run.line(&change(BIG_ORDERS, Edit::Remove)).await);
-        holds(run.ends_at_one_that_never_came(text));
-    }
 }
 
 /// The kit waits for the next `run` of a source that is gone. That is no answer of the graph.

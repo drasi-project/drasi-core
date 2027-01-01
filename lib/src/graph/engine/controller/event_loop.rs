@@ -21,8 +21,6 @@ use drasi_contracts::contract::Loss;
 enum Next {
     Change(Box<reconcile::ReconciliationPreview>),
     Nothing,
-    /// The change waits for a component that leaves only after a request.
-    Waits,
 }
 
 pub(in crate::graph::engine) async fn run(
@@ -260,14 +258,14 @@ pub(super) fn handle_command<'a>(
                         }
                     }
                 }
-                Some(Command::ReconcileComponents { previous, desired, bindings, activation, mut delete_owned_resources, mut updates, is_between, reply }) => {
+                Some(Command::ReconcileComponents { previous, desired, mut bindings, activation, mut delete_owned_resources, mut updates, mut comes_later, is_between, reply }) => {
                     // A failure of the open change is told before the graph tries again.
                     operations.tells_failures(graph);
                     if !is_between {
                         operations.stay(graph, |id| desired.has_component(id));
                     }
                     updates.retain(|id, _| !operations.is_changed_by_the_open_change(id));
-                    let mut kept = BTreeSet::new();
+                    let (mut kept, mut waiting) = (BTreeSet::new(), BTreeSet::new());
                     let prepared = async {
                         // While a change is open the graph has other settings than its owner.
                         let current = graph.snapshot.select(GraphSelection::All)?;
@@ -281,7 +279,7 @@ pub(super) fn handle_command<'a>(
                         // What such a component does next comes with a later retry.
                         let stopped_again = reconcile::stop_again(graph, operations, cancel, commands, &known).await?;
                         let current = graph.snapshot.select(GraphSelection::All)?;
-                        let mut target = match operations.keeps_the_change(graph, &previous, &desired)? {
+                        let mut target = match operations.keeps_the_change(graph, &previous, &desired, is_between)? {
                             Some(target) => {
                                 known = target.clone();
                                 target
@@ -294,10 +292,24 @@ pub(super) fn handle_command<'a>(
                         }
                         known.components.retain(|node| !operations.kept.contains_key(node.descriptor.id()));
                         kept = operations.keeps_removals(graph, &current, &mut target, &mut delete_owned_resources);
-                        if kept.iter().any(|id| target.gives_its_name_again(id)) {
-                            // The name is free when the component has left.
-                            return Ok(Next::Waits);
+                        waiting = target.waits_for_what_is_kept(&desired, &current, &kept);
+                        updates.retain(|id, _| !waiting.contains(id));
+                        // One that waits is built again as it is, and not as it is to be.
+                        known.components.retain(|node| !waiting.contains(node.descriptor.id()));
+                        let as_they_are = target.components.iter().filter(|node| waiting.contains(node.descriptor.id()));
+                        known.components.extend(as_they_are.cloned());
+                        if !is_between {
+                            // One that comes with this pass is there only from its commit on.
+                            let comes = graph.comes_later.nodes.iter().map(|node| node.descriptor.id());
+                            let comes = comes.filter(|id| desired.has_component(id)).chain(&waiting);
+                            let new = comes.filter(|id| !current.has_component(id)).cloned().collect();
+                            let here = desired.comes_later(&new);
+                            comes_later.nodes.extend(here.nodes);
+                            comes_later.edges.extend(here.edges);
+                            graph.comes_later = comes_later;
                         }
+                        // An object that stays has its resources as they were.
+                        bindings.resource_constructors.retain(|id, _| target.has_as(&desired, id));
                         let mut changes = Vec::new();
                         // An accepted update of an unchanged component (a
                         // rebuild that cascades to it, 7.3) is applied too.
@@ -310,7 +322,7 @@ pub(super) fn handle_command<'a>(
                         {
                             changes.push(reconcile::DesiredMutation::SetTopology(target));
                             if !kept.is_empty() {
-                                changes.push(reconcile::DesiredMutation::PutBack { stay: kept.clone(), rebuild: BTreeSet::new() });
+                                changes.push(reconcile::DesiredMutation::PutBack { stay: kept.clone(), rebuild: BTreeSet::new(), leaves: kept.clone() });
                             }
                         }
                         for (id, supplied) in &bindings.resources {
@@ -398,21 +410,30 @@ pub(super) fn handle_command<'a>(
                             Ok(Next::Change(Box::new(preview)))
                         }
                     }.await;
+                    let was = graph.snapshot.select(GraphSelection::All)?;
                     let result = match prepared {
                         Ok(Next::Change(preview)) => {
                             let report = reconcile::execute(graph, operations, cancel, *preview, bindings, commands).await;
-                            report.map(|report| reconcile::ReconciliationReport { kept, ..report })
+                            report.map(|report| reconcile::ReconciliationReport { kept, waiting, ..report })
                         }
                         Ok(Next::Nothing) => Ok(reconcile::ReconciliationReport {
                             kept,
+                            waiting,
                             ..reconcile::ReconciliationReport::unchanged(graph)
                         }),
-                        Ok(Next::Waits) => Ok(reconcile::ReconciliationReport::waits(graph, kept)),
                         Err(error) => Err(error),
                     };
-                    if result.as_ref().is_ok_and(|report| report.committed) {
-                        open_change::activate(graph, operations, activation);
-                    }
+                    let result = match result {
+                        Ok(report) if report.committed => {
+                            let has = graph.snapshot.select(GraphSelection::All)?;
+                            if !is_between {
+                                operations.follows_the_pass(graph, [&was, &has], [&previous, &desired]);
+                            }
+                            open_change::activate(graph, operations, activation);
+                            Ok(reconcile::ReconciliationReport { has: Some(has.into()), ..report })
+                        }
+                        result => result,
+                    };
                     operations.starts_what_was_retried(graph);
                     // The caller sees the starts that are still to come (P12).
                     operations.publish_next_steps(graph);

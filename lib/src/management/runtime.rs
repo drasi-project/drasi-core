@@ -34,6 +34,8 @@ mod open_change;
 mod serve;
 
 use basis::Basis;
+#[cfg(test)]
+pub(crate) use definitions::what_is_ours;
 use definitions::*;
 pub(crate) use definitions::{compose_definition, equivalent};
 pub(super) use definitions::{normalize, normalize_for_store};

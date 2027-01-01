@@ -333,12 +333,7 @@ impl Run<'_> {
     fn the_graph_has_its_components(&self, seen: &Seen) -> Checked {
         for component in self.graph.all() {
             let name = self.graph.name_of(component);
-            // A removal whose clean-up failed for good waits for a request (P8, P13).
-            let stays = !self.there[component]
-                && seen.causes.iter().any(|cause| {
-                    cause.component == name
-                        && matches!(cause.problem, Problem::CleanUpFailed { .. })
-                });
+            let stays = !self.there[component] && seen.is_kept(name);
             if seen.infos[component].is_some() != self.there[component] && !stays {
                 let state = seen.state(component);
                 return finding("P3", format!("`{name}` is {state:?} after the last change"));

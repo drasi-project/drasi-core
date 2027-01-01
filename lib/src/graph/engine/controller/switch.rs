@@ -401,6 +401,25 @@ impl Operations {
         self.switch_goes_on(graph, index) && self.waits_to_build(graph, index).is_empty()
     }
 
+    /// Whether the next start is the one of the new object: it is built
+    /// (`theOldObjectIsNotStartedAgain`), or the component begins again with it, so what the old
+    /// one has is lost whatever that does. One that keeps its data works on meanwhile. So does one
+    /// whose second place is not free: the object there goes when this one has started, and no
+    /// other one is built before.
+    pub(super) fn has_a_new_object_to_start(&self, graph: &Graph, index: usize) -> bool {
+        let slot = &graph.components[index];
+        let switch = self.switches.get(&index);
+        switch.is_some_and(|switch| {
+            let begins_again = switch.update.plan.loses == Loss::Data;
+            matches!(switch.build, Build::Ready)
+                || matches!(switch.build, Build::Due)
+                    && slot.is_prepared_for(&switch.update.operation_id)
+                || begins_again
+                    && !self.old_objects.contains_key(&index)
+                    && self.starts_with_its_new_object(graph, index)
+        })
+    }
+
     /// A stop of a component that runs or that failed takes back that its new object could not
     /// be built (`requestStop`). One that refused an update keeps both, and a stop of the
     /// instance takes nothing back (`stop`).
@@ -941,10 +960,8 @@ impl Operations {
                 .iter()
                 .any(|group| group.pending.contains(&index))
             || self.handle_requests.iter().any(|queued| {
-                matches!(
-                    queued.request,
-                    HandleRequest::Start { .. } | HandleRequest::StartMembers { .. }
-                ) && queued.components().contains(id)
+                // One that waits for the next object waits for this one to go.
+                queued.starts(id) && !queued.waits_for_another_object(graph)
             });
         node.lifecycle == ComponentLifecycle::Running
             || rests(node)

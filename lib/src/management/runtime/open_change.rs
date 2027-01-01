@@ -70,8 +70,8 @@ pub(crate) fn put_back_of(request_id: &str) -> Option<u64> {
 }
 
 /// Has the store put back the open change of `revision`, and gives the entry that does so, with
-/// whether the apply of the change had begun. Calling it again after a failure gives the same
-/// entry.
+/// whether the apply of the change can have begun. Calling it again after a failure gives the
+/// same entry.
 ///
 /// # Errors
 ///
@@ -86,8 +86,7 @@ async fn write_put_back(
     let written = |receipt: Option<AcceptanceReceipt>| receipt.and_then(|receipt| receipt.change);
     let earlier = written(store.receipt(&request).await?);
     if let Some(entry) = earlier.filter(|entry| entry.reverses == Some(revision)) {
-        let has_begun = begun_as_told(&entry)?;
-        return Ok((entry, has_begun));
+        return Ok((entry, true));
     }
     let committed = store.load().await?;
     let open = committed
@@ -101,11 +100,12 @@ async fn write_put_back(
         .iter()
         .find(|entry| entry.revision == revision)
         .context("the journal does not have the entry of the open change")?;
-    // Only the begin of the apply completes the updates of an open entry.
+    // Only the begin of the apply completes the updates of an open entry. Of an entry without one
+    // the store does not know it.
     let updates = crate::management::journal::accepted_updates(reversed)?;
     let mut left = updates.iter();
-    let has_begun =
-        !updates.is_empty() && left.all(|update| !committed.pending_updates.contains(update));
+    let can_have_begun = left.all(|update| !committed.pending_updates.contains(update));
+    let has_begun = !updates.is_empty() && can_have_begun;
     let entry = crate::management::journal::reversal(reversed, &request, reason, has_begun)?;
     let answer = store
         .commit(revision, &request, &open.previous, None, Some(&entry))
@@ -116,15 +116,7 @@ async fn write_put_back(
             return Err(error);
         }
     }
-    Ok((entry, has_begun))
-}
-
-/// Whether the apply had begun of the change that `entry` put back, as far as the entry says it:
-/// one from before the apply loses nothing.
-fn begun_as_told(entry: &ConfigurationChange) -> Result<bool> {
-    let updates = crate::management::journal::accepted_updates(entry)?;
-    let mut updates = updates.iter();
-    Ok(updates.any(|update| update.plan.loses != Loss::None))
+    Ok((entry, can_have_begun))
 }
 
 /// Whom a put-back leaves something to do.
@@ -134,7 +126,8 @@ enum LeftFor {
     Nobody,
     /// The first graph of this process builds every object anew, so it only has to have the
     /// components begin again whose data the change loses, and to erase what the change added.
-    ANewGraph { has_begun: bool },
+    /// That has data only when the apply can have begun: nothing starts before it.
+    ANewGraph { can_have_begun: bool },
 }
 
 /// Records what `entry`, a put-back, asks of the graph as complete, but for what is left for
@@ -167,7 +160,10 @@ async fn complete_put_back(
     let updates = done.into_iter();
     let updates = updates.filter(|update| committed.pending_updates.contains(update));
     let directives = directives.iter();
-    let is_left = left == LeftFor::ANewGraph { has_begun: true };
+    let can_have_data = LeftFor::ANewGraph {
+        can_have_begun: true,
+    };
+    let is_left = left == can_have_data;
     let directives = directives.filter(|it| !is_left && committed.pending_directives.contains(it));
     let completed: Vec<_> = updates
         .map(AcceptedComponentUpdate::completion)
@@ -200,8 +196,8 @@ pub(crate) async fn put_back_what_is_open(
             .pop();
         return match last.filter(|last| last.reverses.is_some()) {
             Some(last) => {
-                let has_begun = begun_as_told(&last)?;
-                complete_put_back(store, &last, LeftFor::ANewGraph { has_begun }).await
+                let can_have_begun = true;
+                complete_put_back(store, &last, LeftFor::ANewGraph { can_have_begun }).await
             }
             None => Ok(committed),
         };
@@ -209,8 +205,8 @@ pub(crate) async fn put_back_what_is_open(
     log::info!("The all-or-nothing change of revision {revision} was not finished; it is put back");
     let put_back = async {
         let reason = PutBackReason::NewInstance;
-        let (entry, has_begun) = write_put_back(store, revision, reason).await?;
-        complete_put_back(store, &entry, LeftFor::ANewGraph { has_begun }).await
+        let (entry, can_have_begun) = write_put_back(store, revision, reason).await?;
+        complete_put_back(store, &entry, LeftFor::ANewGraph { can_have_begun }).await
     };
     put_back.await.with_context(|| {
         format!("the unfinished all-or-nothing change of revision {revision} is not put back")

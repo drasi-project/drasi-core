@@ -74,6 +74,7 @@ impl Management {
             error: None,
             applied: false,
             waits_for_a_clean_up: false,
+            waiting: BTreeSet::new(),
             topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
@@ -84,6 +85,9 @@ impl Management {
             .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
             .map(|directive| directive.component_id.clone())
             .collect();
+        let nodes = current.for_the_graph().topology.components.iter();
+        let built_before = nodes.map(|node| node.descriptor.id());
+        let built_before = built_before.chain(&reopened).cloned().collect();
         let pruning_resolver = options.resources.clone();
         let pruning_stores = options.application_stores.clone();
         let basis = Basis {
@@ -128,9 +132,10 @@ impl Management {
             shutdown,
             store,
             pending_realization: None,
-            pending_deprovision: reopened.clone(),
+            pending_deprovision: reopened,
             erased: BTreeSet::new(),
-            reopened_erasures: reopened,
+            built_before,
+            waiting: BTreeSet::new(),
             pending_cleanup_target: None,
             pending_activation_guard: None,
             desired,

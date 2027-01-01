@@ -586,6 +586,7 @@ impl GraphBuilder {
             new_objects: im::OrdMap::new(),
             to_answer: im::OrdMap::new(),
             open_change: None,
+            comes_later: Default::default(),
             management_protected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             allow_external_component_ids: true,
             creation_check: Arc::default(),

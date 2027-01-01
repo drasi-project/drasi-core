@@ -48,6 +48,11 @@ pub struct ReconciliationReport {
     /// The change did not commit because removals failed for good. The next pass keeps those
     /// components and goes on with the rest of the change. Each pass finds others.
     pub goes_on_without_them: bool,
+    /// The components that wait for a name or a resource that one of `kept` has. They are not in
+    /// the graph, or as they were. The rest of the change has gone on.
+    pub(crate) waiting: BTreeSet<ComponentId>,
+    /// What the graph has when the change is committed. A later look can find more.
+    pub(crate) has: Option<Arc<DesiredTopology>>,
 }
 
 impl ReconciliationReport {
@@ -64,23 +69,8 @@ impl ReconciliationReport {
             clean_up_failed: BTreeSet::new(),
             kept: BTreeSet::new(),
             goes_on_without_them: false,
-        }
-    }
-
-    /// The change waits until the components `kept` have left the graph.
-    pub(in crate::graph::engine::controller) fn waits(
-        graph: &Graph,
-        kept: BTreeSet<ComponentId>,
-    ) -> Self {
-        let observed = graph.observed();
-        let nodes = kept.iter().filter_map(|id| observed.components.get(id));
-        Self {
-            summary: OperationSummary::CompletedWithFailures,
-            committed: false,
-            failures: nodes.filter_map(|node| node.failure.clone()).collect(),
-            clean_up_failed: kept.clone(),
-            kept,
-            ..Self::unchanged(graph)
+            waiting: BTreeSet::new(),
+            has: None,
         }
     }
 

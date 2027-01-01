@@ -4,11 +4,12 @@
 //! What the random runs found, each as the smallest test that shows it, without a seed.
 //! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
 //!
-//! 2 findings are left, each with an `ignore` that has its number. A test without one shows
-//! what holds.
+//! The findings 16, 21 and 36 are left here, and five more in `findings/snapshots.rs`. Each of
+//! their tests has an `ignore` with the number. A test without one shows what holds.
 //!
-//! [`Run::ends_with`] is where the random runs leave a case out. A repair takes the `ignore`
-//! of its test and its part of this function away.
+//! [`Run::ends_with`] is where the random runs leave finding 21 out, and with finding 16 a script
+//! goes on. No run leaves finding 36 out. A repair takes the `ignore` of its test and its part of
+//! these functions away.
 
 mod snapshots;
 
@@ -25,11 +26,13 @@ use drasi_test_graph::{
     Hook, Keep, TestGraph, WAIT,
 };
 
-use crate::run::{Checked, Run, Seen};
+use crate::{
+    graphs::{Graph, BUILDING_COMFORT},
+    run::{Checked, Finding, Run, Seen},
+    script::{Edit, Fails, Line},
+};
 
 impl Run<'_> {
-    /// The finding that ends the script here, because what the graph does next is wrong.
-    ///
     /// The finding that ends the script here, because what the graph does next is wrong.
     pub fn ends_with(&self, seen: &Seen) -> Option<&'static str> {
         let runs = |it: &usize| seen.state(*it) == Some(LifecycleState::Running);
@@ -675,6 +678,49 @@ async fn g7_a_reader_with_its_old_object_reads_a_sender_that_is_back() -> Result
     Ok(())
 }
 
+// The second object of `big-orders` is there, and it waits for its start because `audit` is built.
+// Then a change comes with which `big-orders` begins again. The second object starts all the same:
+// the first one is disposed after that, and only then is there a place for the third one.
+#[tokio::test(start_paused = true)]
+async fn p12_a_component_begins_again_while_its_new_reader_is_built() -> Result<()> {
+    let graph = graph().await?;
+    let core = graph.core();
+    let stop = graph.script("big-orders").hold(Hook::Stop);
+    core.apply(put(&big_orders(", keptSetting: 1"))?).await?;
+    stop.entered().await?;
+    let build = graph.script("audit").hold(Hook::Initialize);
+    let audit = email("").replace("  email:", "  audit:");
+    core.apply(put(&audit)?).await?;
+    build.entered().await?;
+    stop.release();
+    // The clock of these tests moves when no task can go on, so the exchange is over.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    core.apply(put(&big_orders(", keptSetting: 1, setting: 1"))?)
+        .await?;
+    build.release();
+    settles(&graph).await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Running);
+    Ok(())
+}
+
+// The first start of the second object fails, and the graph is to try it again (P8). It does not,
+// because the third object is to come, and that one waits for the first one as above.
+#[tokio::test(start_paused = true)]
+#[ignore = "8.2-quick-updates, B: finding 36, a component whose new object waits for a second try of its start gets a change with another object, and the graph never settles"]
+async fn p8_p12_a_change_comes_while_a_new_object_waits_for_a_retry() -> Result<()> {
+    let graph = graph().await?;
+    let core = graph.core();
+    let script = graph.script("big-orders");
+    script.fail_next(Hook::Start, Error::retryable("not yet"));
+    core.apply(put(&big_orders(", keptSetting: 1"))?).await?;
+    script.wait_count(Hook::Start, 2).await?;
+    core.apply(put(&big_orders(", keptSetting: 1, setting: 1"))?)
+        .await?;
+    settles(&graph).await?;
+    assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Running);
+    Ok(())
+}
+
 // The stop names the component and not the object, and the user gets an internal error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn p9_a_stop_during_an_exchange_is_carried_out() -> Result<()> {
@@ -728,4 +774,44 @@ async fn p5_a_start_while_the_sender_leaves_ends_in_blocked() -> Result<()> {
         assert_ne!(state, LifecycleState::Running);
     }
     Ok(())
+}
+
+fn holds(graph: &Graph, lines: &[Line]) {
+    if let Err(failed) = crate::one_script(graph, 0, lines) {
+        let Finding { rule, read } = failed.finding;
+        panic!("line {}: {rule}: {read}\n{}", failed.lines, failed.text);
+    }
+}
+
+// The kit was wrong: a removal whose `stop` failed for good is in the graph still.
+#[test]
+fn p8_p9_a_request_finds_a_component_whose_removal_is_kept() {
+    let dashboard = 7;
+    let requests = [Line::Stop, Line::Start, Line::Retry].map(|of| of(dashboard));
+    for request in requests {
+        let lines = [
+            Line::Fail(dashboard, Hook::Stop, Fails::ForGood),
+            Line::Change(vec![(dashboard, Edit::Remove)]),
+            Line::Rest,
+            request,
+            Line::Rest,
+        ];
+        holds(&BUILDING_COMFORT, &lines);
+    }
+}
+
+// Another `dashboard` waits for the name, and `console-log` leaves and comes back meanwhile.
+#[test]
+fn t3_p13_a_component_waits_for_its_own_name_only() {
+    let (dashboard, console) = (7, 8);
+    let lines = [
+        Line::Fail(dashboard, Hook::Stop, Fails::ForGood),
+        Line::Change(vec![(dashboard, Edit::Remove)]),
+        Line::Rest,
+        Line::Change(vec![(dashboard, Edit::Add)]),
+        Line::Change(vec![(console, Edit::Remove)]),
+        Line::Change(vec![(console, Edit::Add)]),
+        Line::Rest,
+    ];
+    holds(&BUILDING_COMFORT, &lines);
 }

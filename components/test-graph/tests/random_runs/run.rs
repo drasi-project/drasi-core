@@ -209,6 +209,13 @@ impl Seen {
         info.is_some_and(is_on)
     }
 
+    /// The clean-up of this component failed for good, and waits for a request (P8, P13).
+    pub fn is_kept(&self, name: &str) -> bool {
+        self.causes.iter().any(|cause| {
+            cause.component == name && matches!(cause.problem, Problem::CleanUpFailed { .. })
+        })
+    }
+
     pub fn sent(&self, component: usize) -> Option<u64> {
         let metrics = self.metrics[component].as_ref()?;
         metrics.outputs.first().map(|port| port.sent)
@@ -738,11 +745,15 @@ impl<'a> Run<'a> {
     }
 
     /// Whether the graph must have this component now, or must not have it. A change is
-    /// carried out after its answer, so None after a change that adds or removes it.
+    /// carried out after its answer, so None after a change that adds or removes it. None too
+    /// for a removal that the last rest left in the graph: a request calls its clean-up again.
     fn is_there(&self, component: usize) -> Option<bool> {
         let mut edits = self.since.edits.iter();
         let is_changed = edits.any(|(it, _)| *it == component);
-        (!is_changed).then_some(self.there[component])
+        let there = self.there[component];
+        let name = self.graph.name_of(component);
+        let was_kept = self.before.as_ref().is_some_and(|seen| seen.is_kept(name));
+        (!is_changed && (there || !was_kept)).then_some(there)
     }
 
     /// Compares the answer with the state. True when the request was refused.
@@ -770,7 +781,6 @@ impl<'a> Run<'a> {
                 self.state_before.is_none_or(|before| before == *state)
             }
             _ if self.is_there(component) == Some(false) => {
-                self.ends_at_a_kept_removal(component)?;
                 let read = format!("{request} of `{name}`, which is not in the graph: {error:?}");
                 return finding("P9", read);
             }
@@ -1041,7 +1051,9 @@ impl<'a> Run<'a> {
     fn edited(&mut self, component: usize, edit: Edit, mark: usize) {
         let comes = edit != Edit::Remove && !self.there[component];
         if comes || edit == Edit::Remove {
-            self.comes_or_leaves(component, comes, mark);
+            if !comes {
+                self.leaves(component, mark);
+            }
             self.since.near.extend(self.graph.readers(component));
             self.there[component] = comes;
             self.to_run[component] = Some(true);
@@ -1104,8 +1116,9 @@ impl<'a> Run<'a> {
     }
 
     /// A component that is added again waits while the removal of the one before is kept,
-    /// because its clean-up failed for good (T3). The user does what `fix` of each such cause
-    /// says, and asks for nothing else, until no component waits for its name.
+    /// because its clean-up failed for good (T3). Nothing else waits for that name, so each one
+    /// that waits has such a cause of its own. The user does what its `fix` says, and asks for
+    /// nothing else, until no component waits for its name.
     async fn frees_the_names(&mut self) -> Checked {
         loop {
             let mut waits = Vec::new();
@@ -1118,19 +1131,19 @@ impl<'a> Run<'a> {
                 return Ok(());
             }
             let causes = read(self.test.core().needs_fixing().await)?;
-            let is_kept = |component: &&usize| {
-                let name = self.graph.name_of(**component);
+            let is_kept = |component: &usize| {
+                let name = self.graph.name_of(*component);
                 causes.iter().any(|cause| {
                     cause.component == name
                         && matches!(cause.problem, Problem::CleanUpFailed { .. })
                         && cause.fix == Fix::Retry
                 })
             };
-            let kept: Vec<usize> = waits.iter().filter(is_kept).copied().collect();
-            if kept.is_empty() {
-                let names = waits.iter().map(|it| self.graph.name_of(*it));
+            let (kept, others): (Vec<usize>, Vec<_>) = waits.into_iter().partition(is_kept);
+            if !others.is_empty() {
+                let names = others.iter().map(|it| self.graph.name_of(*it));
                 let names: Vec<_> = names.collect();
-                let read = format!("{names:?} wait for their names: {causes:?}");
+                let read = format!("{names:?} wait without a cause of their own: {causes:?}");
                 return finding("P13", read);
             }
             for component in kept {
@@ -1147,19 +1160,9 @@ impl<'a> Run<'a> {
         let calls = script.calls().len();
         let what = format!("the retry of the kept `{name}`");
         let retry = self.test.core().retry_component(name);
-        let answer = match Self::at_once(&mut self.notes, "P12", what, retry).await {
-            Ok(answer) => answer,
-            Err(finding) => {
-                self.ends_at_a_change_that_waits(component).await?;
-                return Err(finding);
-            }
-        };
+        let answer = Self::at_once(&mut self.notes, "P12", what, retry).await?;
         // The clean-up can fail again, and then it was called.
         if script.calls().len() == calls {
-            if let Ok(Err(error)) = tokio::time::timeout(LONG, self.test.settled()).await {
-                self.ends_at_one_that_never_came(&error.to_string())?;
-            }
-            self.ends_at_a_change_that_waits(component).await?;
             let read = format!("a retry of the kept `{name}` calls nothing: {answer:?}");
             return finding("P8", read);
         }
@@ -1194,7 +1197,6 @@ impl<'a> Run<'a> {
             // A known fault can hold the graph up for good.
             Err(_) => {
                 self.ends_at_a_known_return()?;
-                self.ends_at_a_known_wait().await?;
                 self.test.settled().await
             }
         };
@@ -1202,7 +1204,6 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         let error = error.to_string();
-        self.ends_at_one_that_never_came(&error)?;
         self.ends_at_a_plan_that_is_old(&error)?;
         self.ends_at_a_known_return()?;
         finding("P12", error)

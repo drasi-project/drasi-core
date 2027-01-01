@@ -15,6 +15,7 @@
 use super::*;
 use crate::application::supplied::is_supplied;
 use crate::graph::component_type::ContractType;
+use drasi_contracts::{FlowSettings, StartsFrom};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -280,6 +281,14 @@ impl ComponentTypeRegistry {
     }
 }
 
+/// Components of a configuration that the graph does not have yet, because another component has
+/// their name, and every connection of each. What a log has of them stays there (LG2).
+#[derive(Default, Clone)]
+pub(crate) struct ComesLater {
+    pub(crate) nodes: Vec<DesiredComponent>,
+    pub(crate) edges: Vec<EdgeDefinition>,
+}
+
 #[derive(Default)]
 pub struct TopologyBindings {
     pub component_types: ComponentTypeRegistry,
@@ -404,13 +413,145 @@ impl DesiredTopology {
         self.components.iter().any(|it| it.descriptor.id() == id)
     }
 
-    /// Whether another component has the name of `id`.
-    pub(crate) fn gives_its_name_again(&self, id: &ComponentId) -> bool {
-        let its = self.components.iter().find(|it| it.descriptor.id() == id);
-        its.is_some_and(|its| {
-            let mut others = self.components.iter();
-            others.any(|it| it.descriptor.id() != id && it.name == its.name)
-        })
+    /// Whether both have the resource, and have it the same.
+    pub(crate) fn has_as(&self, other: &Self, id: &ResourceId) -> bool {
+        let of = |topology: &Self| {
+            let resource = topology.resources.iter().find(|it| it.id == *id)?;
+            let configuration = topology.resource_configurations.get(id).cloned();
+            let dependencies = topology.resource_dependencies.get(id).cloned();
+            Some((resource.clone(), configuration, dependencies))
+        };
+        let its = of(self);
+        its.is_some() && its == of(other)
+    }
+
+    /// Takes the components `ids` out, which come later. Each one that reads them waits (T2).
+    pub(crate) fn holds_back(&mut self, ids: &BTreeSet<ComponentId>) {
+        let (out, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.components)
+            .into_iter()
+            .partition(|node| ids.contains(node.descriptor.id()));
+        self.components = stay;
+        let names: BTreeMap<_, _> = out
+            .iter()
+            .map(|node| (node.descriptor.id(), &node.name))
+            .collect();
+        for id in ids {
+            self.component_resources.remove(id);
+            self.component_plugins.remove(id);
+            self.awaiting.remove(id);
+        }
+        self.starts_without(ids);
+        let mut waits_for = |reader: &ComponentId, name: &ComponentName| {
+            let waits = self.awaiting.entry(reader.clone()).or_default();
+            waits.insert(AwaitedPart::Component(name.clone()));
+        };
+        let edges = std::mem::take(&mut self.relationships);
+        for edge in edges {
+            let (from, to) = (
+                &edge.definition.from.component,
+                &edge.definition.to.component,
+            );
+            if ids.contains(to) {
+                continue;
+            }
+            match names.get(from) {
+                Some(name) => waits_for(to, name),
+                None => self.relationships.push(edge),
+            }
+        }
+        let waits = &mut self.boundary_relationships;
+        waits.retain(|edge| !ids.contains(&edge.definition.to.component));
+    }
+
+    /// The bootstrap providers `gone` are not in the topology. A component that starts from one of
+    /// them starts from none until that is there. Its edge has said that it waits.
+    fn starts_without(&mut self, gone: &BTreeSet<ComponentId>) {
+        for node in &mut self.components {
+            let starts_from = &node.descriptor.flow().starts_from;
+            if !matches!(starts_from, StartsFrom::Provider(Some(it)) if gone.contains(it)) {
+                continue;
+            }
+            let without = |descriptor: &ComponentDescriptor| {
+                let flow = FlowSettings {
+                    starts_from: StartsFrom::Provider(None),
+                    ..descriptor.flow().clone()
+                };
+                descriptor.clone().with_flow(flow)
+            };
+            if let ComponentConstruction::Factory(specification) = &mut node.construction {
+                specification.descriptor = without(&specification.descriptor);
+            }
+            node.descriptor = without(&node.descriptor);
+        }
+    }
+
+    /// Takes out what waits for the components `kept` of `from`, which are in the topology beside
+    /// what `desired` says: each component that wants the name of one of them (T3), or another
+    /// form of a resource that one of them has (P6). One that `from` has too stays as it is there,
+    /// and holds its name and its resources as they do. Returns them all.
+    pub(crate) fn waits_for_what_is_kept(
+        &mut self,
+        desired: &Self,
+        from: &Self,
+        kept: &BTreeSet<ComponentId>,
+    ) -> BTreeSet<ComponentId> {
+        let mut waiting = BTreeSet::new();
+        loop {
+            let stays = |id: &ComponentId| kept.contains(id) || waiting.contains(id);
+            let is_held = |id: &&ResourceId| {
+                let has_it = |ids| !from.component_resource_users(id).is_disjoint(ids);
+                !self.has_as(desired, id) && has_it(kept)
+                    || !from.has_as(desired, id) && has_it(&waiting)
+            };
+            let held = desired.resources.iter().map(|resource| &resource.id);
+            let users = held.filter(is_held);
+            let users = users.flat_map(|id| self.component_resource_users(id));
+            let taken = from.components.iter();
+            let taken = taken.filter(|node| stays(node.descriptor.id()));
+            let taken: BTreeSet<_> = taken.map(|node| &node.name).collect();
+            let named = self.components.iter();
+            let named = named.filter(|node| taken.contains(&node.name));
+            let wants = users.chain(named.map(|node| node.descriptor.id().clone()));
+            let more: BTreeSet<ComponentId> = wants.filter(|id| !stays(id)).collect();
+            if more.is_empty() {
+                break;
+            }
+            waiting.extend(more);
+        }
+        let (stay, new) = waiting
+            .iter()
+            .cloned()
+            .partition(|id| from.has_component(id));
+        self.leaves_as_they_are(from, &stay);
+        self.holds_back(&new);
+        waiting
+    }
+
+    /// The components `ids` as [`ComesLater`] has them.
+    pub(crate) fn comes_later(&self, ids: &BTreeSet<ComponentId>) -> ComesLater {
+        let nodes = self.components.iter();
+        let nodes = nodes.filter(|node| ids.contains(node.descriptor.id()));
+        let edges = self.relationships.iter().map(|edge| &edge.definition);
+        let edges = edges
+            .filter(|edge| ids.contains(&edge.from.component) || ids.contains(&edge.to.component));
+        ComesLater {
+            nodes: nodes.cloned().collect(),
+            edges: edges.cloned().collect(),
+        }
+    }
+
+    /// This, and beside it the components `ids` of `parts`, which it does not have. Each resource is
+    /// as it is here. One that uses nothing here uses what it uses in `parts`.
+    pub(crate) fn beside(&self, parts: &Self, ids: &BTreeSet<ComponentId>) -> Self {
+        let mut both = self.clone();
+        let nodes = parts.components.iter();
+        let nodes = nodes.filter(|node| ids.contains(node.descriptor.id()));
+        both.components.extend(nodes.cloned());
+        for (id, uses) in &parts.resource_dependencies {
+            let its = both.resource_dependencies.entry(id.clone());
+            its.or_insert_with(|| uses.clone());
+        }
+        both
     }
 
     /// Puts the components `kept` of `from` into the topology, with what their objects use
@@ -450,6 +591,42 @@ impl DesiredTopology {
                 self.resource_dependencies.insert(id.clone(), its.clone());
             }
         }
+    }
+
+    /// The components `ids` stay as `from` has them. One whose sender is not in the topology
+    /// waits for it (P5).
+    pub(crate) fn leaves_as_they_are(&mut self, from: &Self, ids: &BTreeSet<ComponentId>) {
+        self.components
+            .retain(|it| !ids.contains(it.descriptor.id()));
+        self.component_resources.retain(|id, _| !ids.contains(id));
+        self.component_plugins.retain(|id, _| !ids.contains(id));
+        self.awaiting.retain(|id, _| !ids.contains(id));
+        self.keeps(from, ids);
+        let waits = from.awaiting.iter().filter(|(id, _)| ids.contains(*id));
+        let waits = waits.map(|(id, parts)| (id.clone(), parts.clone()));
+        self.awaiting.extend(waits);
+        let is_theirs = |edge: &DesiredRelationship| ids.contains(&edge.definition.to.component);
+        self.relationships.retain(|edge| !is_theirs(edge));
+        self.boundary_relationships.retain(|edge| !is_theirs(edge));
+        for edge in from.relationships.iter().filter(|edge| is_theirs(edge)) {
+            let sender = &edge.definition.from.component;
+            if self.has_component(sender) {
+                self.relationships.push(edge.clone());
+                continue;
+            }
+            let mut senders = from.components.iter();
+            if let Some(sender) = senders.find(|it| it.descriptor.id() == sender) {
+                let waits = self.awaiting.entry(edge.definition.to.component.clone());
+                let part = AwaitedPart::Component(sender.name.clone());
+                waits.or_default().insert(part);
+            }
+        }
+        let unbound = from.boundary_relationships.iter();
+        let unbound = unbound.filter(|edge| is_theirs(edge)).cloned();
+        self.boundary_relationships.extend(unbound);
+        let gone = from.components.iter().map(|node| node.descriptor.id());
+        let gone = gone.filter(|id| !self.has_component(id)).cloned().collect();
+        self.starts_without(&gone);
     }
 
     /// Takes the component `id` out, with each resource that only it used and `other` does

@@ -9,15 +9,16 @@
 //! revision, the journal and the receipts stay as they are. The next accepted definition
 //! stores the form that is used.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, future::IntoFuture as _, num::NonZeroUsize, sync::Arc};
 
+use drasi_continuous_model_query::continuous_query::ContinuousQuery;
 use drasi_contracts::configuration_change::{
     publication::{configuration_items, Publication, CHANGE_LABEL},
     ConfigurationChange, ConfigurationOperation,
 };
 use drasi_lib::{
     contract::prelude::*,
-    definition::ExportOptions,
+    definition::{ExportOptions, GraphDefinition},
     graph::LifecycleState,
     management::{
         apply_change, configuration_records, diff, InitialConfiguration, Request,
@@ -32,11 +33,11 @@ use tokio::sync::watch;
 use super::{
     rules_findings::{audit_in, slots_of_audit, DISK, DISK_OF_THE_PROGRAM},
     rules_plumbing::{all_run_except, applied, entries, SHOP},
-    stores::on_disk,
+    stores::{on_disk, with_identities},
 };
 use crate::support::{
     kept_store::KeptStore,
-    scripted_instance::{in_time, settle, yaml},
+    scripted_instance::{disposed_with, in_time, settle, state, yaml, DEFINITION},
 };
 
 const RETURNS: &str = "sources: { returns: { kind: test.source/scripted } }";
@@ -397,5 +398,214 @@ async fn u2_a_reader_of_the_configuration_follows_the_stored_form() -> anyhow::R
         .map(|item| (item.id().to_owned(), item))
         .collect();
     assert_eq!(got, expected);
+    close(core).await
+}
+
+/// What a program has accepted, and has not carried out when it ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Accepted {
+    /// `orders` is removed, and the real query `big-orders` has no IN port for it any more.
+    AnotherSenderOfAQuery,
+    /// `orders` is removed, and another component has its name.
+    AnotherOneOfThatName,
+    /// The same, and that one is removed too.
+    BothRemoved,
+    /// `orders` is removed with the identity provider that it uses.
+    WithItsProvider,
+    /// `email` is removed, which reads `big-orders` and `orders`.
+    AReaderOfTwo,
+    /// Nothing. The next program removes `orders` before it has built anything.
+    Nothing,
+}
+
+const OF_A_QUERY: &str = "
+version: 1
+sources:
+  orders: { kind: test.source/scripted }
+  returns: { kind: test.source/scripted }
+continuousModels:
+  big-orders:
+    kind: drasi.continuous-model/query
+    config: { query: 'MATCH (o:Order) RETURN o.id AS id' }
+    bootstrap: none
+    inputs: [orders]
+reactions:
+  email: { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders] }
+";
+
+impl Accepted {
+    /// The configuration that runs, and each one that is accepted after it.
+    fn definitions(self) -> anyhow::Result<Vec<GraphDefinition>> {
+        let without = |text: &str| {
+            let mut definition = yaml(text)?;
+            definition.sources.remove("orders");
+            anyhow::Ok(definition)
+        };
+        let corp = DEFINITION.replacen(
+            "orders: { kind",
+            "orders: { identity: corp, config: { needs: [identity] }, kind",
+            1,
+        );
+        let corp = corp + "identityProviders: { corp: { kind: drasi.identity-provider/test } }\n";
+        Ok(match self {
+            Self::AnotherSenderOfAQuery => {
+                let next = OF_A_QUERY.replacen("inputs: [orders]", "inputs: [returns]", 1);
+                vec![yaml(OF_A_QUERY)?, without(&next)?]
+            }
+            Self::AnotherOneOfThatName => {
+                vec![yaml(DEFINITION)?, without(DEFINITION)?, yaml(DEFINITION)?]
+            }
+            Self::BothRemoved => vec![
+                yaml(DEFINITION)?,
+                without(DEFINITION)?,
+                yaml(DEFINITION)?,
+                without(DEFINITION)?,
+            ],
+            Self::WithItsProvider => vec![yaml(&corp)?, without(DEFINITION)?],
+            Self::AReaderOfTwo => {
+                let inputs = "{ from: orders, toPort: more }, { from: big-orders, toPort: in }";
+                let both = format!("inputs: [{inputs}], config: {{ inputs: [in, more] }}");
+                let first = yaml(&DEFINITION.replacen("inputs: [big-orders]", &both, 1))?;
+                let mut next = first.clone();
+                next.reactions.clear();
+                vec![first, next]
+            }
+            Self::Nothing => vec![yaml(DEFINITION)?],
+        })
+    }
+}
+
+/// A program ends when it has accepted the removal of `orders`, or of `email`, and has not
+/// erased its data. The next one erases it, and does the rest.
+#[tokio::test(start_paused = true)]
+async fn p10_u1_the_next_program_erases_what_the_last_one_has_left() -> anyhow::Result<()> {
+    let all = [
+        Accepted::AnotherSenderOfAQuery,
+        Accepted::AnotherOneOfThatName,
+        Accepted::BothRemoved,
+        Accepted::WithItsProvider,
+        Accepted::AReaderOfTwo,
+        Accepted::Nothing,
+    ];
+    // The journal keeps all of its entries, or the last one and those that are not complete.
+    let journals = [None, NonZeroUsize::new(1)];
+    for (accepted, entries) in all
+        .into_iter()
+        .flat_map(|it| journals.map(|entries| (it, entries)))
+    {
+        let program = |scripts: &Scripts, store: KeptStore| {
+            let program = DrasiLib::builder()
+                .with_id(scripts.instance().as_str())
+                .with_component::<ScriptedSource>()
+                .with_component::<ScriptedModel>()
+                .with_component::<ScriptedReaction>()
+                .with_component::<ContinuousQuery>()
+                .with_plugins(&with_identities()?)
+                .with_configuration_store(Arc::new(store));
+            anyhow::Ok(program)
+        };
+        let what = format!("{accepted:?} {entries:?}");
+        let store = KeptStore::of(StoredConfiguration::new(entries, true));
+        let scripts = Scripts::new();
+        let core = started(program(&scripts, store.clone())?).await?;
+        let mut definitions = accepted.definitions()?.into_iter();
+        let first = definitions.next().expect("the one that runs");
+        applied(&core, Request::replace(first)).await?;
+        settle(&core).await?;
+        let name = match accepted {
+            Accepted::AReaderOfTwo => "email",
+            _ => "orders",
+        };
+        let removed = scripts.script(name);
+        for _ in 0..20 {
+            removed.fail_next(Hook::Stop, Error::retryable("busy"));
+        }
+        for (definition, revision) in definitions.zip(2..) {
+            let core = core.clone();
+            tokio::spawn(async move { core.apply(definition).await });
+            // No timer runs here, so the graph does not use its tries up.
+            while store.stored().load()?.revision < revision || removed.count(Hook::Stop) == 0 {
+                tokio::task::yield_now().await;
+            }
+        }
+        // This is what the disk has when the program ends now.
+        let left = store.stored().clone();
+        assert_eq!(removed.count(Hook::Dispose), 0, "{what}");
+        drop(in_time("the shutdown", core.shutdown()).await);
+
+        let (scripts, store) = (Scripts::new(), KeptStore::of(left));
+        let core = program(&scripts, store.clone())?.build().await?;
+        if accepted == Accepted::Nothing {
+            let definition = Accepted::AnotherOneOfThatName.definitions()?.swap_remove(1);
+            in_time("the change", core.apply(definition).into_future()).await?;
+        }
+        in_time("the start", core.start()).await?;
+        settle(&core).await?;
+        let removed = scripts.script(name);
+        let erases = vec![Data::Erase; 1 + usize::from(accepted == Accepted::BothRemoved)];
+        assert_eq!(
+            disposed_with(&removed),
+            erases,
+            "{what}: {:?}",
+            removed.hooks()
+        );
+        let is_there = usize::from(accepted == Accepted::AnotherOneOfThatName);
+        assert_eq!(removed.count(Hook::Start), is_there, "{what}");
+        assert_eq!(store.stored().load()?.pending_directives, [], "{what}");
+        assert_eq!(core.status().await?.error, None, "{what}");
+        let now = match accepted {
+            Accepted::BothRemoved | Accepted::WithItsProvider | Accepted::Nothing => {
+                LifecycleState::Blocked
+            }
+            _ => LifecycleState::Running,
+        };
+        assert_eq!(state(&core, "big-orders").await?, now, "{what}");
+        close(core).await?;
+    }
+    Ok(())
+}
+
+/// The last program has left `orders` to be erased, and another `orders` that it can have built.
+/// In the next one the removal of the first one waits for a retry, so the other one waits for the
+/// name, and a person removes that one too. It comes once more, and its data is erased.
+#[tokio::test(start_paused = true)]
+async fn p10_u1_what_waits_for_its_name_is_erased_when_it_is_removed() -> anyhow::Result<()> {
+    let program = |scripts: &Scripts, store: &KeptStore| {
+        let program = DrasiLib::builder().with_id(scripts.instance().as_str());
+        let program = program
+            .with_component::<ScriptedSource>()
+            .with_component::<ScriptedModel>()
+            .with_component::<ScriptedReaction>();
+        program.with_configuration_store(Arc::new(store.clone()))
+    };
+    let (scripts, store) = (Scripts::new(), KeptStore::default());
+    let core = started(program(&scripts, &store)).await?;
+    applied(&core, Request::replace(yaml(DEFINITION)?)).await?;
+    settle(&core).await?;
+    let no = || Error::permanent("no");
+    scripts.script("orders").fail_next(Hook::Dispose, no());
+    for change in [Request::removal("orders"), Request::replace(yaml(DEFINITION)?)] {
+        applied(&core, change).await?;
+        settle(&core).await?;
+    }
+    let left = store.stored().clone();
+    drop(in_time("the shutdown", core.shutdown()).await);
+
+    let (scripts, store) = (Scripts::new(), KeptStore::of(left));
+    let orders = scripts.script("orders");
+    orders.fail_next(Hook::Dispose, no());
+    let core = started(program(&scripts, &store)).await?;
+    settle(&core).await?;
+    applied(&core, Request::removal("orders")).await?;
+    settle(&core).await?;
+    assert_eq!(orders.objects().len(), 1);
+    let status = core.status().await?;
+    assert_eq!(status.applied_revision, Some(status.accepted_revision));
+    in_time("the retry", core.retry_component("orders")).await?;
+    settle(&core).await?;
+    assert_eq!(orders.objects().len(), 2);
+    assert_eq!(disposed_with(&orders), [Data::Erase; 3]);
+    assert_eq!(orders.count(Hook::Start), 0);
+    assert_eq!(store.stored().load()?.pending_directives, []);
     close(core).await
 }

@@ -365,19 +365,19 @@ random_runs! {
     SNAPSHOTS,
     ignore = "waits for the step 8.2-name, task 6: a component that is back after its `dispose` failed goes from Disposing to Failed, and `conformance.py` allows no such change":
     u8_p5_random_runs_with_snapshots_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
-        known { "24": 1, "31": 3, "32": 1, "8.2-name task 6": 2 };
+        known { "31": 3, "32": 1, "8.2-name task 6": 2 };
     u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1
-        known { "24": 1, "31": 1, "8.2-name task 6": 3 };
+        known { "31": 1, "8.2-name task 6": 3 };
     u8_p5_random_runs_with_snapshots_of_building_comfort: BUILDING_COMFORT from 1
-        known { "24": 1, "8.2-engine-3b task 3": 1, "8.2-name task 6": 3 };
+        known { "8.2-engine-3b task 3": 1, "8.2-name task 6": 3 };
     u8_p5_random_runs_with_snapshots_of_curbside_pickup: CURBSIDE_PICKUP from 1
-        known { "24": 1, "31": 2, "32": 1, "34": 1, "8.2-name task 6": 2 };
+        known { "31": 2, "32": 1, "34": 1, "8.2-name task 6": 2 };
     u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1
-        known { "24": 1, "31": 1, "8.2-name task 6": 2 };
+        known { "31": 1, "8.2-name task 6": 2 };
     u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1
-        known { "24": 1, "31": 2, "8.2-name task 6": 1 };
+        known { "31": 2, "8.2-name task 6": 1 };
     u8_p5_random_runs_with_snapshots_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
-        known { "24": 2, "31": 3, "32": 1, "8.2-name task 6": 2 };
+        known { "31": 3, "32": 1, "8.2-name task 6": 2 };
 }
 
 /// `inactive-senders` loses its place while a stop drains it, and then gets another object. No

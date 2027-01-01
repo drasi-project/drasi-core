@@ -29,7 +29,7 @@ use drasi_lib::{
 use drasi_scripted_components::{Gate, Hook, Script, Scripts};
 use tokio::task::JoinHandle;
 
-use super::stores;
+use super::{new_data_path::disposed_with, stores};
 use crate::support::{
     flowing::SMALL_BUFFER,
     query::Plugins,
@@ -45,7 +45,7 @@ sources: { orders: { kind: test.source/scripted } }
 ";
 
 /// Each task that can go on has gone on when this returns, because the clock is paused.
-async fn a_moment() {
+pub(super) async fn a_moment() {
     tokio::time::sleep(Duration::from_millis(1)).await;
 }
 
@@ -64,12 +64,12 @@ const EACH: [Meets; 4] = [Meets::NoRemovalYet, Meets::TheStop, Meets::TheDispose
 
 type Answer = JoinHandle<drasi_lib::Result<Started>>;
 
-fn starts(core: &DrasiLib) -> Answer {
+pub(super) fn starts(core: &DrasiLib) -> Answer {
     let core = core.clone();
     tokio::spawn(async move { core.start_component("big-orders").await })
 }
 
-async fn removes_orders(core: &DrasiLib) -> anyhow::Result<()> {
+pub(super) async fn removes_orders(core: &DrasiLib) -> anyhow::Result<()> {
     let removal = core.apply(Request::removal("orders")).into_future();
     in_time("the removal", removal).await?;
     Ok(())
@@ -121,7 +121,7 @@ fn names_orders(causes: &[Cause]) -> bool {
 
 /// P5: `big-orders` is Blocked, and the cause is `orders`. It is to run, so it does when `orders`
 /// is in the graph again.
-async fn waits_for_orders(core: &DrasiLib, what: &str) -> anyhow::Result<()> {
+pub(super) async fn waits_for_orders(core: &DrasiLib, what: &str) -> anyhow::Result<()> {
     assert_eq!(
         state(core, "big-orders").await?,
         LifecycleState::Blocked,
@@ -140,11 +140,11 @@ async fn waits_for_orders(core: &DrasiLib, what: &str) -> anyhow::Result<()> {
 }
 
 /// The answer of a start says that `big-orders` waits for `orders`.
-fn says_that_it_waits(answer: &Started) -> bool {
+pub(super) fn says_that_it_waits(answer: &Started) -> bool {
     matches!(answer, Started::Waiting(causes) if names_orders(causes))
 }
 
-async fn ends(core: &DrasiLib) -> anyhow::Result<()> {
+pub(super) async fn ends(core: &DrasiLib) -> anyhow::Result<()> {
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }
@@ -289,7 +289,7 @@ async fn p5_p9_a_start_waits_while_the_clean_up_of_the_sender_is_called_again() 
 }
 
 /// The only thing that needs fixing is the clean-up of this component, and a retry does it.
-fn is_a_clean_up_of(name: &str, causes: &[Cause]) -> bool {
+pub(super) fn is_a_clean_up_of(name: &str, causes: &[Cause]) -> bool {
     matches!(causes, [it] if it.component == name
         && matches!(it.problem, Problem::CleanUpFailed { .. })
         && it.fix == Fix::Retry)
@@ -874,7 +874,7 @@ async fn p9_a_shutdown_takes_back_a_start_whose_hook_runs() -> anyhow::Result<()
 }
 
 /// [`DEFINITION`] with this setting of `big-orders`.
-fn with(setting: &str) -> String {
+pub(super) fn with(setting: &str) -> String {
     let setting = format!("bootstrap: none, config: {{ {setting} }}");
     DEFINITION.replacen("bootstrap: none", &setting, 1)
 }
@@ -1224,14 +1224,14 @@ async fn p13_a_reader_goes_on_with_its_object_when_the_next_one_is_not_built() -
 
 /// The `stop` of `orders` does not end well, and the graph calls it again by itself.
 #[derive(Clone, Copy, Debug)]
-enum StopsLater {
+pub(super) enum StopsLater {
     ItIsBusy,
     AtItsLimit,
 }
 
 /// `orders` is removed, and the first call of its `stop` has failed. The next one can be held by
 /// this gate.
-async fn cannot_leave_yet(
+pub(super) async fn cannot_leave_yet(
     core: &DrasiLib,
     orders: &Script,
     how: StopsLater,
@@ -1336,10 +1336,10 @@ async fn p5_a_reader_starts_again_when_a_removal_that_was_given_up_is_undone() -
 }
 
 #[derive(Settings)]
-struct NoSettings {}
+pub(super) struct NoSettings {}
 
 /// A source of another kind than `orders`. It sends one order.
-struct OneOrder;
+pub(super) struct OneOrder;
 
 impl Component for OneOrder {
     type Settings = NoSettings;
@@ -1600,14 +1600,14 @@ async fn p5_a_reader_is_blocked_when_the_removal_of_its_sender_waits_from_the_be
     ends(&core).await
 }
 
-/// Another `email` gets the name of one that cannot leave, so the whole change waits. It removes
-/// `orders` too, and that has not begun.
+/// Another `email` waits for the name of one that cannot leave. The same change removes `orders`,
+/// and that leaves at once. So a start of its reader waits for it, and not for the name.
 #[tokio::test(start_paused = true)]
-async fn p5_a_reader_starts_while_the_removal_of_its_sender_has_not_begun() -> anyhow::Result<()> {
+async fn p5_a_start_waits_for_a_sender_that_left_while_a_name_is_taken() -> anyhow::Result<()> {
     let scripts = Scripts::new();
     let core = started(&scripts, DEFINITION).await?;
     in_time("the stop", core.stop_component("big-orders")).await?;
-    let email = scripts.script("email");
+    let [orders, email] = ["orders", "email"].map(|name| scripts.script(name));
     email.fail_next(Hook::Stop, Error::permanent("no"));
     let removal = core.apply(Request::removal("email")).into_future();
     in_time("the removal", removal).await?;
@@ -1616,11 +1616,9 @@ async fn p5_a_reader_starts_while_the_removal_of_its_sender_has_not_begun() -> a
     without_orders.sources.clear();
     in_time("the change", core.apply(without_orders).into_future()).await?;
     settle(&core).await?;
-    assert_eq!(state(&core, "orders").await?, LifecycleState::Running);
-    let now = state(&core, "big-orders").await?;
-    assert_eq!(now, LifecycleState::Stopped);
+    assert_eq!(disposed_with(&orders), [Data::Erase]);
     let answer = in_time("the start", starts(&core)).await??;
-    assert_eq!(answer, Started::Running);
+    assert!(says_that_it_waits(&answer), "{answer:?}");
     in_time("the retry", core.retry_component("email")).await?;
     settle(&core).await?;
     waits_for_orders(&core, "at the end").await?;

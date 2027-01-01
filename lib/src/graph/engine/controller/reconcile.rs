@@ -38,6 +38,7 @@ mod waits;
 use commit::*;
 pub(super) use execute::execute;
 use execute::record_committed;
+pub(super) use kept::is_stalled;
 pub(super) use prepare::Prepared;
 use prepare::*;
 use preview::*;

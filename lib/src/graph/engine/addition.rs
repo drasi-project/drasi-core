@@ -275,7 +275,7 @@ impl ComponentHandle {
     ) -> GraphResult<super::super::StartReport> {
         // The request goes to the controller also while the component is not built or waits
         // for a part: there it calls no hook and records that the component is to run (P9).
-        self.creation_failure()?;
+        self.creation_failure(asked)?;
         let report = self.request_start(deadline, asked, another).await;
         let created = |report: &super::super::StartReport| {
             !matches!(
@@ -285,15 +285,24 @@ impl ComponentHandle {
         };
         // A creation that failed while the request waited for it is the answer.
         if !report.as_ref().is_ok_and(created) {
-            self.creation_failure()?;
+            self.creation_failure(asked)?;
         }
         report
     }
 
-    /// The failure of the creation of this component, when it has one.
-    fn creation_failure(&self) -> GraphResult<()> {
+    /// The failure of the creation of this component, when it has one. One that was to leave,
+    /// and whose clean-up failed for good, has none, and a start of it is refused.
+    fn creation_failure(&self, asked: controller::Asked) -> GraphResult<()> {
         let observed = self.component()?;
+        let (state, cleans_up) = (observed.state(), observed.clean_up_failed());
         match observed.failure {
+            Some(_) if cleans_up && asked == controller::Asked::Start => {
+                Err(GraphError::RequestRefused {
+                    component: self.id.clone(),
+                    request: "start",
+                    state,
+                })
+            }
             Some(failure) if observed.realization != RealizationState::Created => {
                 Err(GraphError::Reported {
                     cause: failure.cause,

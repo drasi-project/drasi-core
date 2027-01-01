@@ -17,14 +17,15 @@
 //! The graph calls a `stop` or a `dispose` that failed again only while the failure can pass
 //! and its retries are not used up (P8). After that the component stays, stalled, until a
 //! request (`requestCleanupAgain` in `spec/component_state.qnt`), and it holds nothing else
-//! back: the rest of the change that removes it goes on. It has no connection any more, and
-//! it has the resources of its object.
+//! back: the rest of the change that removes it goes on, and so does each later change. It has
+//! no connection any more. It has its name and the resources of its object, so only what wants
+//! that name or another form of such a resource waits for it.
 
 use super::*;
 
 /// Whether the graph calls the `stop` or the `dispose` of the component that failed no more
 /// by itself, and nobody asks for it.
-pub(super) fn is_stalled(graph: &Graph, id: &ComponentId) -> bool {
+pub(in crate::graph::engine::controller) fn is_stalled(graph: &Graph, id: &ComponentId) -> bool {
     let observed = graph.observed();
     let node = observed.components.get(id);
     node.is_some_and(|node| node.clean_up_failed() && !observed.own_retry_due(node))

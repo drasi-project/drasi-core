@@ -52,6 +52,9 @@ pub enum DesiredMutation {
         /// The components whose object goes before another one is built, because the one
         /// from before is gone.
         rebuild: BTreeSet<ComponentId>,
+        /// The components that are to leave, and that stay for now. For their readers they have
+        /// left.
+        leaves: BTreeSet<ComponentId>,
     },
 }
 
@@ -334,6 +337,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     let mut explicit_binds = BTreeSet::new();
     let mut stay = BTreeSet::new();
     let mut rebuild = BTreeSet::new();
+    let mut to_leave = BTreeSet::new();
     for change in &changes {
         match change {
             DesiredMutation::SetTopology(target) => {
@@ -496,9 +500,11 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             DesiredMutation::PutBack {
                 stay: these,
                 rebuild: those,
+                leaves,
             } => {
                 stay.extend(these.iter().cloned());
                 rebuild.extend(those.iter().cloned());
+                to_leave.extend(leaves.iter().cloned());
             }
             DesiredMutation::Restart(selection) => restart.extend(selected_ids(graph, selection)?),
             DesiredMutation::Retry(selection) => {
@@ -861,15 +867,13 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     // that sender.
     let mut begins_again = BTreeSet::new();
     let mut loses_a_sender = BTreeSet::new();
-    // For its readers, one that waits for its clean-up has left the graph.
-    let leaves =
-        |id: &ComponentId| remove.contains(id) || stay.contains(id) && kept::is_stalled(graph, id);
+    let leaves = |id: &ComponentId| remove.contains(id) || to_leave.contains(id);
     let observed = graph.observed();
     let is_built = |id: &ComponentId| {
         let node = observed.components.get(id);
         node.is_some_and(|node| node.realization == RealizationState::Created)
     };
-    for id in new_nodes.keys().filter(|id| !stay.contains(*id)) {
+    for id in new_nodes.keys() {
         let inputs = |relationships: &[DesiredRelationship]| -> BTreeSet<EdgeDefinition> {
             let edges = relationships.iter().map(|edge| &edge.definition);
             edges
@@ -877,7 +881,15 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 .cloned()
                 .collect()
         };
-        let (before, after) = (inputs(&old.relationships), inputs(&desired.relationships));
+        let (mut before, after) = (inputs(&old.relationships), inputs(&desired.relationships));
+        if stay.contains(id) {
+            // It keeps its object at a put-back. Only a connection that the change has made
+            // already is another one for it.
+            before.retain(|edge| graph.data_flow.has_input(edge));
+            if before.is_subset(&after) || to_leave.contains(id) {
+                continue;
+            }
+        }
         // A producer has left, and the definition names it still.
         let waits = desired
             .awaiting

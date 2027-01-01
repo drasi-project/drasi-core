@@ -1108,6 +1108,7 @@ async fn u5_a_stop_is_tried_again_during_an_apply() -> anyhow::Result<()> {
             assert_eq!(big_orders.count(Hook::Stop), failures + 1);
             assert_eq!(settings(&scripts, "big-orders"), [None, Some(2)]);
             assert_eq!(disposed_with(&scripts.script("email")), [Data::Erase]);
+            assert_eq!(scripts.script("audit").objects().len(), 1);
         } else {
             failed(&core, revision, "big-orders", "still busy").await?;
             assert_eq!(scripts.script("email").count(Hook::Dispose), 0);

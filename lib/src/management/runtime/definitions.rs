@@ -288,6 +288,33 @@ pub(super) fn check_ownership(
     Ok(())
 }
 
+/// What `graph` has of two configurations of the driver.
+pub(crate) fn what_is_ours(
+    mut graph: DesiredTopology,
+    ours: [&DesiredTopology; 2],
+) -> DesiredTopology {
+    let has = |id: &ComponentId| ours.iter().any(|it| it.has_component(id));
+    graph.components.retain(|it| has(it.descriptor.id()));
+    let resources = ours.iter().flat_map(|it| &it.resources);
+    let resources: BTreeSet<_> = resources.map(|it| it.id.clone()).collect();
+    graph.resources.retain(|it| resources.contains(&it.id));
+    graph
+        .resource_configurations
+        .retain(|id, _| resources.contains(id));
+    graph
+        .resource_dependencies
+        .retain(|id, _| resources.contains(id));
+    let edges = ours.into_iter().flat_map(|topology| {
+        let edges = &topology.relationships;
+        edges.iter().chain(&topology.boundary_relationships)
+    });
+    let edges: Vec<_> = edges.map(|edge| &edge.definition).collect();
+    for its in [&mut graph.relationships, &mut graph.boundary_relationships] {
+        its.retain(|edge| edges.contains(&&edge.definition));
+    }
+    graph
+}
+
 pub(crate) fn compose_definition(
     mut current: DesiredTopology,
     previous: &DesiredTopology,

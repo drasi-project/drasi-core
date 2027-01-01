@@ -283,9 +283,13 @@ impl Shop {
         change(&mut desired);
         let bindings = self.bindings(&desired);
         let previous = self.accepted.clone();
-        let opened =
-            self.control
-                .open_change(REVISION, previous, desired, bindings, Default::default());
+        let opened = self.control.open_change(
+            REVISION,
+            [previous.clone(), previous],
+            desired,
+            bindings,
+            Default::default(),
+        );
         in_time("the open change", opened)
             .await
             .expect("it is open");

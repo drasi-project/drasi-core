@@ -20,7 +20,7 @@ use crate::definition::losing_a_store_in_memory;
 pub(in crate::management::runtime) struct InTheGraph {
     revision: u64,
     /// The configuration of the change.
-    topology: Arc<DesiredTopology>,
+    pub(in crate::management::runtime) topology: Arc<DesiredTopology>,
     /// The answer of the graph, until it is there.
     taken: Option<JoinHandle<GraphResult<()>>>,
     way: Way,
@@ -292,9 +292,11 @@ impl Driver {
             }
         };
         let previous = self.basis.applied.as_ref().clone();
+        let (accepted, _) = compiled(current.for_the_graph(), ComponentTypeRegistry::default());
         let opens = async move {
+            let before = [previous, accepted];
             control
-                .open_change(revision, previous, desired, bindings, updates)
+                .open_change(revision, before, desired, bindings, updates)
                 .await
         };
         if let Some(it) = &mut self.in_the_graph {
@@ -445,31 +447,8 @@ impl Driver {
         control: &GraphControl,
         after: &DesiredTopology,
     ) -> Result<DesiredTopology> {
-        let mut graph = control.desired_snapshot().select(GraphSelection::All)?;
-        let before = &*self.basis.applied;
-        let ours = |id: &ComponentId| {
-            let mut components = before.components.iter().chain(&after.components);
-            components.any(|it| it.descriptor.id() == id)
-        };
-        graph.components.retain(|it| ours(it.descriptor.id()));
-        let resources = before.resources.iter().chain(&after.resources);
-        let resources: BTreeSet<_> = resources.map(|it| it.id.clone()).collect();
-        graph.resources.retain(|it| resources.contains(&it.id));
-        graph
-            .resource_configurations
-            .retain(|id, _| resources.contains(id));
-        graph
-            .resource_dependencies
-            .retain(|id, _| resources.contains(id));
-        let edges = [before, after].into_iter().flat_map(|topology| {
-            let edges = &topology.relationships;
-            edges.iter().chain(&topology.boundary_relationships)
-        });
-        let edges: Vec<_> = edges.map(|edge| &edge.definition).collect();
-        for its in [&mut graph.relationships, &mut graph.boundary_relationships] {
-            its.retain(|edge| edges.contains(&&edge.definition));
-        }
-        Ok(graph)
+        let graph = control.desired_snapshot().select(GraphSelection::All)?;
+        Ok(what_is_ours(graph, [&self.basis.applied, after]))
     }
 
     async fn goes_back(&mut self) -> Result<()> {
@@ -485,11 +464,19 @@ impl Driver {
         Ok(())
     }
 
-    /// The graph has gone back, so what the put-back asked of it is done.
+    /// The graph has gone back, so what the put-back asked of it is done. An erase that failed
+    /// for good is not: the component is in the graph still, and the next reconcile removes it.
     async fn is_back(&mut self) -> Result<()> {
         if !self.confirmed.load(Ordering::Acquire) {
             self.refresh_committed().await?;
         }
+        let control = self.basis.graph.get().await?.control().management_control();
+        let graph = control.desired_snapshot();
+        let is_there = |id: &ComponentId| graph.component_by_id(id).is_some();
+        let directives = self.basis.stored.pending_directives.iter();
+        let open = directives.filter(|it| is_there(&it.component_id));
+        let open: BTreeSet<_> = open.map(|it| it.operation_id.clone()).collect();
+        self.owed.retain(|operation| !open.contains(operation));
         let done = self.owed_in_the_store();
         if !done.is_empty() {
             let revision = self.basis.current.revision;
@@ -501,6 +488,15 @@ impl Driver {
             }
         }
         self.owed.clear();
+        if let Some(given) = &self.in_the_graph {
+            // What an earlier change has too left the graph with its data.
+            let nodes = given.topology.components.iter();
+            let ids = nodes.map(|node| node.descriptor.id());
+            self.built_before
+                .extend(ids.filter(|id| !is_there(id)).cloned());
+            let applied = self.what_the_graph_has(&control, &given.topology)?;
+            self.basis.applied = Arc::new(applied);
+        }
         self.in_the_graph = None;
         self.catches_up().await;
         Ok(())
