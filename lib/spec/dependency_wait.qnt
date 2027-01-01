@@ -141,7 +141,7 @@ module dependency_wait {
   // that is in the graph, the stores that stay, and the part while the
   // configuration owner has it there.
   def definition: T::Graph = {
-    components: COMPS.filter(c => inGraph(c)).map(c => entryOf(c)),
+    components: COMPS.filter(c => inGraph(c) and L::comp(c).retire != L::Removal).map(c => entryOf(c)),
     resources: if (partThere) STORES.union(STORES_THAT_GO) else STORES,
     missing: if (partThere) NO_KINDS else PLUGINS_THAT_GO,
   }
@@ -216,7 +216,7 @@ module dependency_wait {
     L::comp(c).state == L::Blocked implies (L::problemsAt(c).contains(L::DoesNotFit) == doesNotFit(c)),
     L::producersOf(c).forall(p =>
       findingsOf(c).exists(f => f.problem == T::AbsentProducer and f.part == nameOf(p))
-        implies L::causesOf(c).contains({ root: p, problem: L::NotAdded })),
+        implies L::causesOf(c).exists(k => k.root == p and Set(L::NotAdded, L::CleanUpHasFailed).contains(k.problem))),
   })
 
   // [W4] Every component with a finding is held back by an entry of the

@@ -280,7 +280,8 @@ module graph_flow_logged {
     L::requestAdd,
   }
 
-  // The requests of the user for a component.
+  // The requests of the user for a component. A request for what is already so
+  // (`component_state`, rule P9) changes nothing, so it is left out here.
   action request = any {
     all { REQUESTS.contains("start"),
       any { L::requestStart, L::requestStartAgain, L::requestStartDamaged, L::requestStartBlocked, L::requestStartUnbuilt } },
@@ -439,6 +440,8 @@ module graph_flow_logged {
     L::oneStepChangesOneComponent,
     L::callNamesTheStateBefore, L::stoppingCallsStop, L::onlyAFailureAborts, L::graphCountsItsRetries,
     L::creationFailedAfterItsCleanup, L::removalErasesSavedState,
+    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
+    L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
   }
 
   // The states change only by a step of `component_state`, by a crash, or

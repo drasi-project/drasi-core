@@ -426,5 +426,93 @@
   "instance": "component_state_pair",
   "property": "onlyAChangeOfAHostFailsAtRest",
   "note": "a failure of a producer makes its reader that is not started Failed (known defect 10)"
+ },
+ {
+  "rule": "P5",
+  "find": "not(x.awaitsChange) and not(isLeaving(x))",
+  "replace": "not(x.awaitsChange)",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesBlocksItsSubscribers",
+  "note": "a producer counts as present until it has left the graph, so its subscriber runs on while the removal goes on or waits"
+ },
+ {
+  "rule": "P5",
+  "find": "def isLeaving(x: Component): bool = x.retire == Removal",
+  "replace": "def isLeaving(x: Component): bool = x.retire == Removal and not(x.stalled)",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesBlocksItsSubscribers",
+  "note": "a producer counts as present again while its removal waits for a clean-up that failed, so its subscriber can start"
+ },
+ {
+  "rule": "P13",
+  "find": "Set[Problem] = Set(NotAdded, CleanUpHasFailed, WaitsForItsChange)",
+  "replace": "Set[Problem] = Set(NotAdded, WaitsForItsChange)",
+  "instance": "component_state_pair",
+  "property": "aRemovalThatWaitsIsACauseForItsSubscribers",
+  "note": "the clean-up that a removal waits for is not named as the cause of the Blocked subscriber"
+ },
+ {
+  "rule": "P13",
+  "find": ".filter(k => WHY_NOT_PRESENT.contains(k.problem)))",
+  "replace": ")",
+  "instance": "component_state_pair",
+  "property": "causeIsOwnOrAbsentProducerOrHeldResource",
+  "note": "every problem of a producer that leaves is a cause of its subscriber, also one that goes with the producer"
+ },
+ {
+  "rule": "P9",
+  "find": "validStartStarted(c),\n      s' = judgedAsSo(s, after(s, s.components, Set())),",
+  "replace": "validStartStarted(c),\n      s' = judgedAsSo(s, after(s, s.components, Set(call(c, StartHook, comp(c).state, \"\")))),",
+  "instance": "component_state_pair",
+  "property": "aRequestForWhatIsAlreadySoChangesNothing",
+  "note": "a start request for a component that runs calls `start` again"
+ },
+ {
+  "rule": "P9",
+  "find": "validStopNotToRun(c),\n      s' = judgedAsSo(s, after(s, s.components, Set())),",
+  "replace": "validStopNotToRun(c),\n      s' = judgedAsSo(s, after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),",
+  "instance": "component_state_pair",
+  "property": "aRequestForWhatIsAlreadySoChangesNothing",
+  "note": "a stop request for a component that is not to run records that it is to run"
+ },
+ {
+  "rule": "P9",
+  "find": "def validStopNotToRun(c: int): bool = and {\n",
+  "replace": "def validStopNotToRun(c: int): bool = and {\n    comp(c).state != Stopped,\n",
+  "instance": "component_state_pair",
+  "property": "aRequestForWhatIsAlreadySoChangesNothing",
+  "note": "a stop request for a component that is stopped and is not to run is refused"
+ },
+ {
+  "rule": "P9",
+  "find": "def validStartStarted(c: int): bool = and {\n    Set(Starting, Running,",
+  "replace": "def validStartStarted(c: int): bool = and {\n    Set(Starting, Running, Stopping,",
+  "instance": "component_state_retries",
+  "property": "noStartOrStopWhileItStops",
+  "note": "a start request while the component stops is answered as if the component ran"
+ },
+ {
+  "rule": "P9",
+  "find": "def validStopNotToRun(c: int): bool = and {\n    Set(Pending, Creating,",
+  "replace": "def validStopNotToRun(c: int): bool = and {\n    Set(Pending, Creating, CreationFailed,",
+  "instance": "component_state_retries",
+  "property": "noStartOrStopAfterFailedCreation",
+  "note": "a stop request after a failed creation is answered as if there were nothing to do"
+ },
+ {
+  "rule": "P9",
+  "find": "Set(Starting, Running, Pending, Creating, Blocked, Stopped).contains(comp(c).state),\n    comp(c).toRun,",
+  "replace": "Set(Starting, Running, Pending, Creating, Stopped).contains(comp(c).state),\n    comp(c).toRun,",
+  "instance": "component_state_chain",
+  "property": "aRequestForWhatIsAlreadySoChangesNothing",
+  "note": "a start request for a component that is Blocked and is to run already is refused"
+ },
+ {
+  "rule": "P9",
+  "find": "    comp(c).toRun,\n    not(isLeaving(comp(c))),\n",
+  "replace": "    comp(c).toRun,\n",
+  "instance": "component_state_pair",
+  "property": "aRequestForWhatIsAlreadySoChangesNothing",
+  "note": "a start request for a component that is being removed is answered as if it would run"
  }
 ]

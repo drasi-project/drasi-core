@@ -492,7 +492,8 @@ module unit_change {
     L::creationReturns, L::creationCleanupReturns, L::creationCleanupFails,
     L::startReturns, L::ranWithoutFailure, L::fails, stopReturnsAmong(free), L::stopFails, L::disposeReturns, L::disposeFails,
   }
-  // A request of the host for one component.
+  // A request of the host for one component. A request for what is already so
+  // (`component_state`, rule P9) changes nothing, so it is left out here.
   action hostRequest: bool = all {
     u.asked < HOST_REQUESTS,
     any {
@@ -860,6 +861,8 @@ module unit_change {
     L::needsFixingMatchesTheStates, L::startedHasNoCause, L::entryHoldsBackWhatWaits,
     L::fixIsAValidRequest, L::noStartOrStopAfterFailedCreation,
     L::onlyAPendingNodeWaitsForItsChange,
+    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
+    L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
   }
 
   // ------------------------------------------------------------------
@@ -1384,13 +1387,14 @@ module unit_change_added_waits {
 // damaged. A first definition removes `orders`. An all-or-nothing change then
 // gives `big-orders` a new object, which is Blocked, and its time limit puts
 // the change back: the damaged object comes back, and `big-orders` goes from
-// Blocked to Failed.
+// Blocked to Failed. Each of the two changes can be applied to both components
+// and put back, with a stop of each component each time: 8 requests.
 // check: unit_change_damaged_blocked invariant theRulesOfAChangeHold holds
 // check: unit_change_damaged_blocked invariant theBoundHoldsNothingBack holds
 // check: unit_change_damaged_blocked invariant witnessNoFailedFromBlocked violated -- witness: the component whose damaged object comes back goes from Blocked to Failed
 module unit_change_damaged_blocked {
   import unit_change(
-    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 0, MAX_REQUESTS = 7, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 0, MAX_REQUESTS = 8, MAX_FAULTS = 1,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
     ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 2, MAX_REFUSALS = 0, HOST_REQUESTS = 0
   ).*

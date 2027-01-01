@@ -30,7 +30,10 @@
 //   new revision and one journal entry. Journal entries do not change. A
 //   request that is sent twice is accepted one time, and a definition that
 //   changes nothing gets no revision. A start, a stop and a retry of one
-//   component are operations: they are not stored and get no revision.
+//   component are operations: they are not stored and get no revision. After
+//   a failed creation a start is refused, and the retry is the request. An
+//   operation that asks for what is already so is answered with success and
+//   changes nothing.
 // - U3. Carrying a change out. The plan follows from the accepted
 //   configuration and the objects that the graph has. A new component is
 //   built. A removed component is stopped, disposed and erased. A changed
@@ -60,18 +63,19 @@
 //   the change. If a part fails before the removals begin, DrasiLib puts the
 //   previous configuration back as a new revision, with a journal entry that
 //   reverses the entry of the change. The promise is about the
-//   configuration: after a put-back a component can be Failed. The removals
-//   are last, and a change is not put back after they begin, so a put-back
-//   erases no data. A component that fails after it got the settings of
-//   the change fails the change. A component that was Failed before
-//   DrasiLib began to apply the change does not: it stays Failed. A wait is
-//   not a failure: the change stays open until the part arrives, its time
-//   limit passes or the host withdraws it. Every all-or-nothing change has
-//   a time limit: DrasiLib uses a default when the request gives none. So
-//   an open change always has an end, and the status is Changing while a
-//   change is open. While a change is open DrasiLib refuses another
-//   definition. A new instance that finds an open change in the store puts
-//   it back.
+//   configuration: after a put-back a component can be Failed. A component
+//   that could not be built before the change is as it was: its creation is
+//   still failed, and a retry is the way out. The removals are last, and a
+//   change is not put back after they begin, so a put-back erases no data. A
+//   component that fails after it got the settings of the change fails the
+//   change. A component that was Failed before DrasiLib began to apply the
+//   change does not: it stays Failed. A wait is not a failure: the change
+//   stays open until the part arrives, its time limit passes or the host
+//   withdraws it. Every all-or-nothing change has a time limit: DrasiLib uses
+//   a default when the request gives none. So an open change always has an
+//   end, and the status is Changing while a change is open. While a change is
+//   open DrasiLib refuses another definition. A new instance that finds an
+//   open change in the store puts it back.
 // - U6. Active and staged objects. A node holds at most two objects of its
 //   component. The active object is the component: its state is the state of
 //   the component. The staged object is built and is not started. A switch
@@ -134,6 +138,20 @@
 //   model the later definition replaces the plan.
 // - A snapshot is restored (`restore_configuration_snapshot`); it is not
 //   exported as a definition without that.
+//
+// The list above is from the time when this model was accepted. Two more
+// differences, read in the code on 2026-12-31. That code has all-or-nothing
+// changes, and it puts them back:
+// - An operation that asks for what is already so is refused, with the answer
+//   that nothing is needed (`Fix::NotNeeded`): a start for a component that
+//   runs, and a stop for one that is at rest or not built yet and is not to
+//   run (`DrasiLib::start_component`, lib/src/lib_core/api.rs;
+//   `Runtime::stop_component`, lib/src/graph/runtime.rs).
+// - When DrasiLib has begun to apply a change, a put-back builds a component
+//   whose creation had failed before the change once more, from its settings
+//   from before the change (`plans_the_way_back`,
+//   lib/src/graph/engine/controller/open_change.rs). A put-back before that
+//   leaves the component as it was.
 //
 // The environment is the host, the components and the process. The host
 // sends definitions, operations, snapshots, starts, stops and a shutdown. A
@@ -307,9 +325,11 @@ module drasilib_unit {
     open: bool, previous: Config,
   }
 
-  // The all-or-nothing change that is open. `data` is a ghost: the
-  // components that had data when the change was accepted.
-  type Change = { phase: Phase, previous: Config, limit: bool, kind: UpdateMode, data: Set[int] }
+  // The all-or-nothing change that is open. `notBuilt` is for a put-back: the
+  // components of the change whose creation had failed when DrasiLib began to
+  // apply it. `data` is a ghost: the components that had data when the change
+  // was accepted.
+  type Change = { phase: Phase, previous: Config, limit: bool, kind: UpdateMode, notBuilt: Set[int], data: Set[int] }
 
   // Monitors of the last step.
   type Last = {
@@ -370,7 +390,9 @@ module drasilib_unit {
   pure def freshNodes(config: Config): int -> Node =
     COMPONENTS.mapBy(c => if (config.get(c) != 0) added(c, false) else NO_NODE)
 
-  pure val NO_CHANGE: Change = { phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, data: NO_COMPONENTS }
+  pure val NO_CHANGE: Change = {
+    phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, notBuilt: NO_COMPONENTS, data: NO_COMPONENTS,
+  }
   pure val NO_STORE: Stored = {
     revision: 0, config: NONE, journal: NO_JOURNAL, snapshots: NO_SNAPSHOTS, open: false, previous: NONE,
   }
@@ -429,6 +451,21 @@ module drasilib_unit {
           and COMPONENTS.exists(c => old(c).supplied and old(c).state == CreationFailed
             and not(Set(CreationFailed, NotInGraph).contains(new(c).state))))
         "aSuppliedObjectIsNotBuiltAgain" else "",
+      // U5: a component of the change that could not be built before it is so
+      // after a put-back: its creation is failed, and it has no object. A new
+      // instance builds every component anew.
+      if (outcome == PutBack and kind != "newInstance"
+          and COMPONENTS.exists(c => named(c) and before.change.previous.get(c) != 0
+            and (old(c).state == CreationFailed or before.change.notBuilt.contains(c))
+            and not(new(c).state == CreationFailed and new(c).failure == Creation
+              and new(c).active == 0 and new(c).staged == 0)))
+        "aPutBackLeavesAFailedCreationAsItWas" else "",
+      // U5: DrasiLib knows these components when it begins to apply the
+      // change, also after it has built them with the settings of the change.
+      if (kind == "beginApply"
+          and COMPONENTS.exists(c => named(c) and before.config.get(c) != 0
+            and (old(c).state == CreationFailed) != after.change.notBuilt.contains(c)))
+        "aPutBackLeavesAFailedCreationAsItWas" else "",
     ).exclude(Set(""))
   }
 
@@ -447,6 +484,30 @@ module drasilib_unit {
     ).exclude(Set(""))) }
   }
 
+  // The same for DrasiLib's answer to a request for the component `c`: a start,
+  // a stop or a retry. The monitor `last` then has the request as its kind.
+  pure def judgedRequest(request: str, c: int, before: State, after: State): State = {
+    val x = before.nodes.get(c)
+    val y = after.nodes.get(c)
+    val outcome = after.last.outcome
+    val unchanged = after.nodes == before.nodes
+    // What the request asks for is so already: the component runs, or is to
+    // run as soon as it can; or it is at rest or not built yet, and is not to
+    // run.
+    val isSo =
+      if (request == "startRequest") x.toRun and Set(Pending, Stopped, Running).contains(x.state)
+      else request == "stopRequest" and not(x.toRun) and Set(Pending, Stopped).contains(x.state)
+    { ...after, last: { ...after.last, kind: request }, broken: after.broken.union(Set(
+      if (request == "startRequest" and x.state == CreationFailed and not(outcome == RefusedRequest and unchanged))
+        "aStartAfterAFailedCreationIsRefused" else "",
+      if (request == "retryRequest" and x.state == CreationFailed and not(x.supplied)
+          and not(outcome == Done and y.state == Pending and y.failure == NoFailure))
+        "aRetryIsTheWayOutOfAFailedCreation" else "",
+      if (isSo and not(outcome == Done and unchanged))
+        "aRequestForWhatIsAlreadySoChangesNothing" else "",
+    ).exclude(Set(""))) }
+  }
+
   // The state after a step, with the monitors of the step.
   pure def record(before: State, after: State, kind: str, outcome: Outcome): State = { ...after, last: {
     kind: kind, outcome: outcome,
@@ -459,6 +520,10 @@ module drasilib_unit {
     erased: before.disk.exclude(after.disk),
   }, broken: brokenRules(before, after, kind, outcome) }
 
+  // U5: the node of a component that could not be built, with no object.
+  pure def failedCreation(x: Node): Node =
+    { ...x, state: CreationFailed, active: 0, staged: 0, failure: Creation, update: NoUpdate, agreed: false, stale: false }
+
   pure def spendFault(st: State, ok: bool): State = if (ok) st else { ...st, faults: st.faults + 1 }
   pure def withNode(st: State, c: int, x: Node): State = { ...st, nodes: st.nodes.set(c, x) }
 
@@ -470,7 +535,10 @@ module drasilib_unit {
 
   // The previous configuration is put back: a new revision, and a journal
   // entry that reverses the entry of the change. The plan of each component
-  // follows from the configuration that is put back.
+  // follows from the configuration that is put back. A component that could
+  // not be built before the change is as it was: an object that it got with
+  // the settings of the change goes, its creation is failed, and the graph
+  // does not build it by itself. A retry is the way out.
   pure def putBack(st: State): State = {
     val back = st.change.previous
     val entry = { revision: st.revision + 1, request: 0, mode: BestEffort, reverses: st.revision }
@@ -485,6 +553,7 @@ module drasilib_unit {
         if (now == was) x
         else if (was == 0) { ...x, leaving: true }
         else if (now == 0) { ...x, leaving: false }
+        else if (x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)
         else if (x.active == 0) { ...x, state: Pending, failure: NoFailure, update: NoUpdate, agreed: false, stale: false }
         else { ...x,
           // The object of the previous configuration is still there: the
@@ -716,7 +785,8 @@ module drasilib_unit {
           agreed: false, stale: false }
       }),
       change:
-        if (mode == AllOrNothing) { phase: Preparing, previous: st.config, limit: true, kind: kind, data: st.disk }
+        if (mode == AllOrNothing)
+          { phase: Preparing, previous: st.config, limit: true, kind: kind, notBuilt: NO_COMPONENTS, data: st.disk }
         else st.change,
       keeping: keeping,
       keptUntil: if (st.keeping and not(keeping)) st.revision else st.keptUntil,
@@ -822,33 +892,37 @@ module drasilib_unit {
   }
   pure def spendOperation(st: State): State = { ...st, operations: st.operations + 1 }
 
-  // A start. After a failed creation it creates again. After a failed
-  // update it is refused: that object is not started again.
+  // A start. After a failed creation it is refused: the request there is a
+  // retry, which creates again. After a failed update it is refused too: that
+  // object is not started again. A start for a component that runs, or that is
+  // to run already, is answered and changes nothing.
   action requestStart = {
     nondet c = COMPONENTS.oneOf()
     val x = node(c)
     all {
       mayOperate(c),
-      s' = if (x.failure == Update or (x.state == CreationFailed and x.supplied))
+      s' = judgedRequest("startRequest", c, s,
+        if (x.failure == Update or x.state == CreationFailed)
           record(s, spendOperation(s), "operation", RefusedRequest)
-        else if (x.state == CreationFailed)
-          record(s, spendOperation(withNode(s, c, { ...x, state: Pending, failure: NoFailure, toRun: true })), "operation", Done)
         else if (x.state == Failed)
           record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, toRun: true, stale: false })), "operation", Done)
-        else record(s, spendOperation(withNode(s, c, { ...x, toRun: true })), "operation", Done),
+        else record(s, spendOperation(withNode(s, c, { ...x, toRun: true })), "operation", Done)),
     }
   }
 
-  // A stop. It is not valid after a failed creation.
+  // A stop. It is not valid after a failed creation. A stop for a component
+  // that is at rest or not built yet, and is not to run, is answered and
+  // changes nothing.
   action requestStop = {
     nondet c = COMPONENTS.oneOf()
     val x = node(c)
     all {
       mayOperate(c),
-      s' = if (x.state == CreationFailed) record(s, spendOperation(s), "operation", RefusedRequest)
+      s' = judgedRequest("stopRequest", c, s,
+        if (x.state == CreationFailed) record(s, spendOperation(s), "operation", RefusedRequest)
         else if (x.state == Running or (x.state == Failed and x.failure != Update))
           record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, toRun: false, stale: false })), "operation", Done)
-        else record(s, spendOperation(withNode(s, c, { ...x, toRun: false })), "operation", Done),
+        else record(s, spendOperation(withNode(s, c, { ...x, toRun: false })), "operation", Done)),
     }
   }
 
@@ -859,13 +933,14 @@ module drasilib_unit {
     val x = node(c)
     all {
       mayOperate(c),
-      s' = if (x.state == CreationFailed and not(x.supplied))
+      s' = judgedRequest("retryRequest", c, s,
+        if (x.state == CreationFailed and not(x.supplied))
           record(s, spendOperation(withNode(s, c, { ...x, state: Pending, failure: NoFailure })), "operation", Done)
         else if (x.state == Failed and x.failure != Update)
           record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, stale: false })), "operation", Done)
         else if (x.stale)
           record(s, spendOperation(withNode(s, c, { ...x, stale: false })), "operation", Done)
-        else record(s, spendOperation(s), "operation", RefusedRequest),
+        else record(s, spendOperation(s), "operation", RefusedRequest)),
     }
   }
 
@@ -991,7 +1066,8 @@ module drasilib_unit {
   }
 
   // U5: from here a component of the change that has no object is built
-  // with the settings of the change, as after any definition.
+  // with the settings of the change, as after any definition. DrasiLib notes
+  // which of them could not be built before: a put-back leaves them so.
   action beginApply = all {
     canBeginApply,
     s' = record(s, { ...s,
@@ -999,7 +1075,9 @@ module drasilib_unit {
         if (changedBy(c) and cfg(c) != 0 and not(addedByChange(c)) and node(c).active == 0)
           { ...node(c), state: Pending, failure: NoFailure, update: NoUpdate, agreed: false, stale: false }
         else node(c)),
-      change: { ...s.change, phase: Applying } }, "beginApply", Done),
+      change: { ...s.change, phase: Applying,
+        notBuilt: COMPONENTS.filter(c => changedBy(c) and cfg(c) != 0 and node(c).state == CreationFailed) } },
+      "beginApply", Done),
   }
 
   // An update on the object that the component has. A component at rest whose
@@ -1162,9 +1240,12 @@ module drasilib_unit {
   val onlyAChangeGetsARevision = s.revision != s.last.revision implies
     (Set(Accepted, PutBack).contains(s.last.outcome) or s.last.kind == "newInstance")
 
+  // The kinds of a step that is a request for one component.
+  pure val OPERATIONS: Set[str] = Set("operation", "startRequest", "stopRequest", "retryRequest")
+
   // U2: a refusal, a repeated request and an operation store nothing.
   val refusalsAndOperationsStoreNothing =
-    (REFUSALS.union(Set(Repeated, Unchanged)).contains(s.last.outcome) or s.last.kind == "operation") implies and {
+    (REFUSALS.union(Set(Repeated, Unchanged)).contains(s.last.outcome) or OPERATIONS.contains(s.last.kind)) implies and {
       s.journal == s.last.entries, s.store.revision == s.last.stored, s.snapshots == s.last.snapshots,
     }
 
@@ -1349,6 +1430,21 @@ module drasilib_unit {
   // [U2] A definition that changes nothing is not accepted as a change.
   val anAcceptedDefinitionChangesSomething = not(s.broken.contains("anAcceptedDefinitionChangesSomething"))
 
+  // [U2] After a failed creation a start request for the component is refused,
+  // and it changes nothing.
+  val aStartAfterAFailedCreationIsRefused = not(s.broken.contains("aStartAfterAFailedCreationIsRefused"))
+
+  // [U2] After a failed creation the request is a retry: it is accepted, and the
+  // graph then builds the component again. (DrasiLib cannot build a supplied
+  // object again: U7.)
+  val aRetryIsTheWayOutOfAFailedCreation = not(s.broken.contains("aRetryIsTheWayOutOfAFailedCreation"))
+
+  // [U2] A request that asks for what is already so is answered with success,
+  // and it changes nothing: a start for a component that is to run and did not
+  // fail, and a stop for one that is at rest or not built yet and is not to
+  // run.
+  val aRequestForWhatIsAlreadySoChangesNothing = not(s.broken.contains("aRequestForWhatIsAlreadySoChangesNothing"))
+
   // [U4] An object that did not take its update is not used again. When a later
   // definition asks for the settings that this object has, the component is
   // still built anew.
@@ -1362,6 +1458,11 @@ module drasilib_unit {
   // [U5] A component that has the settings of the open change and then fails puts
   // the change back. One that was Failed before does not.
   val aFailureWithTheNewSettingsPutsTheChangeBack = not(s.broken.contains("aFailureWithTheNewSettingsPutsTheChangeBack"))
+
+  // [U5] After a put-back a component that could not be built before the change
+  // is as it was: its creation is failed, and it has no object. This holds also
+  // when it was built meanwhile with the settings of the change.
+  val aPutBackLeavesAFailedCreationAsItWas = not(s.broken.contains("aPutBackLeavesAFailedCreationAsItWas"))
 
   // [U6] The object of the previous configuration is kept until the open change
   // is applied, so that a put-back is a switch back.
@@ -1458,8 +1559,28 @@ module drasilib_unit {
   // An update failed, and another component runs.
   val witnessNoFailedUpdate = not(COMPONENTS.exists(c => node(c).failure == Update)
     and COMPONENTS.exists(c => node(c).state == Running))
-  val witnessNoStartRefusedAfterFailedUpdate = not(s.last.kind == "operation" and s.last.outcome == RefusedRequest
+  val witnessNoStartRefusedAfterFailedUpdate = not(s.last.kind == "startRequest" and s.last.outcome == RefusedRequest
     and COMPONENTS.exists(c => node(c).failure == Update))
+  // A start request after a failed creation is refused. (No update failed, so
+  // it is not refused for that.)
+  val witnessNoStartRefusedAfterFailedCreation = not(s.last.kind == "startRequest" and s.last.outcome == RefusedRequest
+    and COMPONENTS.exists(c => node(c).state == CreationFailed) and COMPONENTS.forall(c => node(c).failure != Update))
+  // A retry after a failed creation is accepted, and the component is to be
+  // built again. (After a retry of anything else a component has an object.)
+  val witnessNoRetryAfterFailedCreation = not(s.last.kind == "retryRequest" and s.last.outcome == Done
+    and COMPONENTS.forall(c => node(c).state == Pending))
+  // A start request for a component that runs is answered, and nothing
+  // changed. (A start request that changes something leaves a component to run
+  // that was not, or leaves none of those that it is for Running.)
+  val witnessNoStartOfARunningComponent = not(s.last.kind == "startRequest" and s.last.outcome == Done
+    and COMPONENTS.exists(c => node(c).state == Running)
+    and COMPONENTS.forall(c => node(c).toRun == AUTO_START.contains(c)))
+  // A stop request for a component that is stopped and is not to run is
+  // answered, and nothing changed. (It is the first request, and each
+  // component is still to run as its definition says.)
+  val witnessNoStopOfAStoppedComponent = not(s.last.kind == "stopRequest" and s.last.outcome == Done and s.operations == 1
+    and COMPONENTS.exists(c => node(c).state == Stopped and not(AUTO_START.contains(c)))
+    and COMPONENTS.forall(c => node(c).toRun == AUTO_START.contains(c)))
   // A later definition builds a component anew after its update failed.
   val witnessNoRebuiltAfterFailedUpdate =
     not(COMPONENTS.exists(c => node(c).failure == Update and node(c).staged != 0 and node(c).staged == cfg(c)
@@ -1510,6 +1631,21 @@ module drasilib_unit {
   // is Failed.
   val witnessNoFailedAfterPutBack = not(graphStatus == Settled and lastEntry.reverses != 0
     and COMPONENTS.exists(c => node(c).state == Failed))
+  // U5. After a put-back a component of the change that could not be built
+  // before it is as it was. (Every component is so here, and the change was of
+  // one at least.)
+  val witnessNoFailedCreationAfterPutBack = not(s.last.outcome == PutBack
+    and COMPONENTS.forall(c => node(c).state == CreationFailed))
+  // U5. The same when DrasiLib had begun to apply the change, and the
+  // component could not be built with the settings of the change either: that
+  // failure put the change back.
+  val witnessNoFailedCreationAfterItsSecondFailure = not(s.last.outcome == PutBack and s.last.kind == "build"
+    and COMPONENTS.exists(c => node(c).state == CreationFailed) and COMPONENTS.forall(c => node(c).state != Pending))
+  // U5. The same when the component was built with the settings of the change,
+  // and had started: that object goes. (Only a component that has started has
+  // data.)
+  val witnessNoFailedCreationAfterItsNewObjectRan = not(s.last.outcome == PutBack
+    and COMPONENTS.exists(c => node(c).state == CreationFailed and s.disk.contains(c)))
   // After a put-back every component runs with the previous settings.
   val witnessNoRunningAfterPutBack = not(graphStatus == Settled and lastEntry.reverses != 0 and needsFixing == Set()
     and COMPONENTS.exists(c => node(c).state == Running))
@@ -1583,6 +1719,10 @@ module drasilib_unit {
 // check: drasilib_unit_best_effort invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_best_effort invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_best_effort invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_best_effort invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_best_effort invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_best_effort invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_best_effort invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_best_effort invariant witnessNoGraphAsAccepted violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoRefusedFault violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoRefusedRevision violated -- witness
@@ -1593,6 +1733,7 @@ module drasilib_unit {
 // check: drasilib_unit_best_effort invariant witnessNoChangeWhileStopped violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoFailedUpdate violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoStartRefusedAfterFailedUpdate violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoStartRefusedAfterFailedCreation violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoRebuiltAfterFailedUpdate violated -- witness: the later definition asks for the settings that the object has, and the component is still built anew
 // check: drasilib_unit_best_effort invariant witnessNoOldSettingsKept violated -- witness
 // check: drasilib_unit_best_effort invariant witnessNoSwitch violated -- witness
@@ -1610,6 +1751,39 @@ module drasilib_unit_best_effort {
     ALLOWED = Set("apply", "refusals", "operate", "instance"),
     SNAPSHOT_NAMES = Set(),
     MAX_CHANGES = 2, MAX_OPERATIONS = 1, MAX_FAULTS = 2, MAX_INSTANCES = 1
+  ).*
+}
+
+// The requests for one component. `orders` is to run, and `big-orders` is
+// not. The host starts and stops the instance, and it starts, stops and
+// retries one component, three times in all. A build, a start and a running
+// component can fail, twice in all. No definition is sent.
+// check: drasilib_unit_requests invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_requests invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_requests invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_requests invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_requests invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_requests invariant everyGapIsInTheList holds
+// check: drasilib_unit_requests invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_requests invariant aStopKeepsTheObjects holds
+// check: drasilib_unit_requests invariant aStartStartsWhatIsToRun holds
+// check: drasilib_unit_requests invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_requests invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_requests invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_requests invariant witnessNoStartRefusedAfterFailedCreation violated -- witness: a start request after a failed creation is refused
+// check: drasilib_unit_requests invariant witnessNoRetryAfterFailedCreation violated -- witness: a retry after a failed creation is accepted, and the graph builds the component again
+// check: drasilib_unit_requests invariant witnessNoStartOfARunningComponent violated -- witness: a start request for a component that runs is answered, and nothing changes
+// check: drasilib_unit_requests invariant witnessNoStopOfAStoppedComponent violated -- witness: a stop request for a component that is stopped and is not to run is answered, and nothing changes
+// check: drasilib_unit_requests temporal theInstanceSettles holds
+module drasilib_unit_requests {
+  import drasilib_unit(
+    N = 2, VERSIONS = 1, PERSISTENT = false,
+    FIRST = Map(0 -> 1, 1 -> 1),
+    AUTO_START = Set(0), USES = Set(), SUPPLIABLE = Set(),
+    KINDS = Set("InPlace"),
+    ALLOWED = Set("operate", "instance"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 0, MAX_OPERATIONS = 3, MAX_FAULTS = 2, MAX_INSTANCES = 1
   ).*
 }
 
@@ -1660,6 +1834,10 @@ module drasilib_unit_best_effort {
 // check: drasilib_unit_all_or_nothing invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_all_or_nothing invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_all_or_nothing invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_all_or_nothing invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_all_or_nothing invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_all_or_nothing invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_all_or_nothing invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_all_or_nothing invariant witnessNoGraphAsAccepted violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoRefusedWhileOpen violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoPutBackForANewObject violated -- witness
@@ -1672,6 +1850,9 @@ module drasilib_unit_best_effort {
 // check: drasilib_unit_all_or_nothing invariant witnessNoPutBackAtTheLimit violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoSwitchBack violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoFailedAfterPutBack violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoFailedCreationAfterPutBack violated -- witness: a component that could not be built before the change is CreationFailed after the put-back
+// check: drasilib_unit_all_or_nothing invariant witnessNoFailedCreationAfterItsSecondFailure violated -- witness: it could not be built with the settings of the change either, and it is CreationFailed after the put-back
+// check: drasilib_unit_all_or_nothing invariant witnessNoFailedCreationAfterItsNewObjectRan violated -- witness: it ran with the settings of the change, and it is CreationFailed after the put-back
 // check: drasilib_unit_all_or_nothing invariant witnessNoRunningAfterPutBack violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoChangeAppliedWhole violated -- witness
 // check: drasilib_unit_all_or_nothing invariant witnessNoRemovalLast violated -- witness
@@ -1737,6 +1918,10 @@ module drasilib_unit_all_or_nothing {
 // check: drasilib_unit_wait invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_wait invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_wait invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_wait invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_wait invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_wait invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_wait invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_wait invariant witnessNoAcceptedAndWaits violated -- witness
 // check: drasilib_unit_wait invariant witnessNoPutBackAtTheLimit violated -- witness
 // check: drasilib_unit_wait invariant witnessNoWithdrawn violated -- witness
@@ -1803,6 +1988,10 @@ module drasilib_unit_wait {
 // check: drasilib_unit_store invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_store invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_store invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_store invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_store invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_store invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_store invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_store invariant witnessNoStartWithAFailedSuppliedObject violated -- witness
 // check: drasilib_unit_store invariant witnessNoSuppliedRunning violated -- witness
 // check: drasilib_unit_store invariant witnessNoChangeInMemoryOnly violated -- witness
@@ -1885,6 +2074,10 @@ module drasilib_unit_store_finish {
 // check: drasilib_unit_snapshots invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_snapshots invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_snapshots invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_snapshots invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_snapshots invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_snapshots invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_snapshots invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_snapshots invariant witnessNoSnapshotApplied violated -- witness
 // check: drasilib_unit_snapshots invariant witnessNoSnapshotInMemoryOnly violated -- witness
 // check: drasilib_unit_snapshots invariant witnessNoSnapshotRefused violated -- witness
@@ -1948,6 +2141,10 @@ module drasilib_unit_snapshots {
 // check: drasilib_unit_memory invariant onlyARemovedComponentLosesItsData holds
 // check: drasilib_unit_memory invariant aSuppliedObjectIsNotBuiltAgain holds
 // check: drasilib_unit_memory invariant noSnapshotWithASuppliedObject holds
+// check: drasilib_unit_memory invariant aStartAfterAFailedCreationIsRefused holds
+// check: drasilib_unit_memory invariant aRetryIsTheWayOutOfAFailedCreation holds
+// check: drasilib_unit_memory invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: drasilib_unit_memory invariant aPutBackLeavesAFailedCreationAsItWas holds
 // check: drasilib_unit_memory invariant witnessNoInstanceFromThePointBefore violated -- witness: the new instance starts from the builder's definition
 // check: drasilib_unit_memory invariant witnessNoShutDown violated -- witness
 // check: drasilib_unit_memory temporal everyChangeEnds holds

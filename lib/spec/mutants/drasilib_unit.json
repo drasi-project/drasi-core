@@ -217,8 +217,8 @@
   },
   {
     "rule": "U4",
-    "find": "if (x.failure == Update or (x.state == CreationFailed and x.supplied))",
-    "replace": "if (x.state == CreationFailed and x.supplied)",
+    "find": "if (x.failure == Update or x.state == CreationFailed)",
+    "replace": "if (x.state == CreationFailed)",
     "instance": "drasilib_unit_best_effort",
     "property": "everyGapIsInTheList",
     "note": "a start request starts the object that did not take its update"
@@ -545,5 +545,69 @@
     "instance": "drasilib_unit_all_or_nothing",
     "property": "nothingIsAppliedWhilePreparing",
     "note": "the acceptance of an all-or-nothing change takes the failure of a component that is not built off the record"
+  },
+  {
+    "rule": "U2",
+    "find": "        if (x.failure == Update or x.state == CreationFailed)\n          record(s, spendOperation(s), \"operation\", RefusedRequest)\n",
+    "replace": "        if (x.failure == Update)\n          record(s, spendOperation(s), \"operation\", RefusedRequest)\n        else if (x.state == CreationFailed)\n          record(s, spendOperation(withNode(s, c, { ...x, state: Pending, failure: NoFailure, toRun: true })), \"operation\", Done)\n",
+    "instance": "drasilib_unit_requests",
+    "property": "aStartAfterAFailedCreationIsRefused",
+    "note": "a start request after a failed creation builds the component again"
+  },
+  {
+    "rule": "U2",
+    "find": "        if (x.state == CreationFailed and not(x.supplied))\n          record(s, spendOperation(withNode",
+    "replace": "        if (false)\n          record(s, spendOperation(withNode",
+    "instance": "drasilib_unit_requests",
+    "property": "aRetryIsTheWayOutOfAFailedCreation",
+    "note": "a retry after a failed creation is refused too, so no request is the way out"
+  },
+  {
+    "rule": "U2",
+    "find": "        else record(s, spendOperation(withNode(s, c, { ...x, toRun: true })), \"operation\", Done)),",
+    "replace": "        else if (x.state == Running) record(s, spendOperation(s), \"operation\", RefusedRequest)\n        else record(s, spendOperation(withNode(s, c, { ...x, toRun: true })), \"operation\", Done)),",
+    "instance": "drasilib_unit_requests",
+    "property": "aRequestForWhatIsAlreadySoChangesNothing",
+    "note": "a start request for a component that runs is refused"
+  },
+  {
+    "rule": "U2",
+    "find": "        if (x.state == CreationFailed) record(s, spendOperation(s), \"operation\", RefusedRequest)\n",
+    "replace": "        if (x.state == CreationFailed or (x.state == Stopped and not(x.toRun))) record(s, spendOperation(s), \"operation\", RefusedRequest)\n",
+    "instance": "drasilib_unit_requests",
+    "property": "aRequestForWhatIsAlreadySoChangesNothing",
+    "note": "a stop request for a component that is stopped and is not to run is refused"
+  },
+  {
+    "rule": "U5",
+    "find": "        else if (x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)\n",
+    "replace": "",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackLeavesAFailedCreationAsItWas",
+    "note": "a put-back builds a component again that could not be built before the change"
+  },
+  {
+    "rule": "U5",
+    "find": "x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)",
+    "replace": "x.state == CreationFailed) failedCreation(x)",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackLeavesAFailedCreationAsItWas",
+    "note": "the same, only when DrasiLib had begun to apply the change"
+  },
+  {
+    "rule": "U5",
+    "find": "x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)",
+    "replace": "x.state == CreationFailed or (st.change.notBuilt.contains(c) and x.active == 0)) failedCreation(x)",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackLeavesAFailedCreationAsItWas",
+    "note": "the same, only when the component was built with the settings of the change: it gets its previous settings"
+  },
+  {
+    "rule": "U5",
+    "find": "notBuilt: COMPONENTS.filter(c => changedBy(c) and cfg(c) != 0 and node(c).state == CreationFailed)",
+    "replace": "notBuilt: NO_COMPONENTS",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackLeavesAFailedCreationAsItWas",
+    "note": "DrasiLib does not note which components could not be built when it begins to apply the change"
   }
 ]
