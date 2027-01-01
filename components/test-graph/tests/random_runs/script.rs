@@ -13,6 +13,15 @@ use drasi_test_graph::Hook;
 
 use crate::graphs::{Graph, Role, BUFFER, GETTING_STARTED, OBSERVABILITY};
 
+/// Which words a script has. A word more needs a draw more, which changes every later line of
+/// every seed. So the scripts with the old words stay what they were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Words {
+    Old,
+    /// Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
+    Snapshots,
+}
+
 /// How a call fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fails {
@@ -43,6 +52,8 @@ pub enum Edit {
     Kept,
     /// A new value for a setting that the running object gets.
     Live,
+    /// The component leaves, and one of another kind comes under its name.
+    Another,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +77,12 @@ pub enum Line {
     /// One best-effort change with these entries.
     // Later: `<STAGE-6: the words of an open change>` (all or nothing, withdraw, put back).
     Change(Vec<(usize, Edit)>),
+    /// The same as a full definition: everything that is to be there.
+    Define(Vec<(usize, Edit)>),
+    /// The accepted configuration is saved as the snapshot with this number.
+    Save(usize),
+    /// The snapshot with this number is applied.
+    Apply(usize),
     /// A definition with a setting that the kind does not have.
     WrongSetting(usize),
     /// A definition with an input into a port that the kind does not have.
@@ -139,6 +156,10 @@ enum What {
     Advance,
     Rest,
     Fix,
+    Save,
+    Apply,
+    /// A component leaves, and a snapshot brings it back with its ID.
+    Return,
 }
 
 /// How often a script does what. Each seed draws its own, so that one script has a slow
@@ -146,9 +167,9 @@ enum What {
 struct Mood(Vec<(What, usize)>);
 
 impl Mood {
-    fn drawn(random: &mut Random) -> Self {
+    fn drawn(random: &mut Random, words: Words) -> Self {
         let mut one = |what: What, weights: &[usize]| (what, random.one_of(weights));
-        Self(vec![
+        let mut mood = vec![
             one(What::Push, &[20, 40, 60]),
             one(What::Fail, &[0, 4, 12]),
             one(What::Hold, &[0, 4, 12]),
@@ -161,7 +182,15 @@ impl Mood {
             one(What::Advance, &[1, 5]),
             one(What::Rest, &[10, 25, 40]),
             one(What::Fix, &[4, 10]),
-        ])
+        ];
+        if words == Words::Snapshots {
+            mood.extend([
+                one(What::Save, &[4, 8]),
+                one(What::Apply, &[4, 10]),
+                one(What::Return, &[3, 6]),
+            ]);
+        }
+        Self(mood)
     }
 
     fn next(&self, random: &mut Random) -> What {
@@ -171,15 +200,17 @@ impl Mood {
 }
 
 /// The script of this seed. The same seed gives the same first lines at every length.
-pub fn script(graph: &Graph, seed: u64, length: usize) -> Vec<Line> {
+pub fn script(graph: &Graph, seed: u64, length: usize, words: Words) -> Vec<Line> {
     let mut random = Random::new(seed);
     let random = &mut random;
-    let mood = Mood::drawn(random);
+    let mood = Mood::drawn(random, words);
     let all: Vec<usize> = graph.all().collect();
     let scripted: Vec<usize> = graph.all().filter(|it| graph.is_scripted(*it)).collect();
     let sources = graph.of_role(Role::Source);
     // Who is in the graph when every change is accepted.
     let mut there = vec![true; all.len()];
+    // Who was in the graph at each save.
+    let mut saved: Vec<Vec<bool>> = Vec::new();
     // While a step is held only data comes, and then the release.
     let mut held: Option<usize> = None;
     let mut lines = Vec::new();
@@ -239,7 +270,7 @@ pub fn script(graph: &Graph, seed: u64, length: usize) -> Vec<Line> {
                 let flow = random.one_of(&[Flow::On, Flow::On, Flow::Off, Flow::Drain]);
                 Line::Switch(random.one_of(&all), flow)
             }
-            What::Change => change(random, &mut there),
+            What::Change => change(random, graph, &mut there, words),
             What::Wrong => {
                 let component = random.one_of(&scripted);
                 if random.percent(50) || sources.contains(&component) {
@@ -251,10 +282,68 @@ pub fn script(graph: &Graph, seed: u64, length: usize) -> Vec<Line> {
             What::Advance => Line::Advance(random.one_of(&[1, 400, 1500])),
             What::Rest => Line::Rest,
             What::Fix => Line::Fix,
+            What::Apply if !saved.is_empty() => {
+                let number = saved.len() - random.below(saved.len().min(3));
+                there.clone_from(&saved[number - 1]);
+                Line::Apply(number)
+            }
+            What::Save | What::Apply => {
+                saved.push(there.clone());
+                Line::Save(saved.len())
+            }
+            What::Return => {
+                saved.push(there.clone());
+                comes_back(random, graph, &there, saved.len(), &mut lines);
+                continue;
+            }
         };
         lines.push(line);
     }
+    lines.truncate(length);
     lines
+}
+
+/// A component leaves, and the snapshot from before brings it back with its ID. No rest is
+/// between, so its removal can have failed, and another one can have come under its name.
+fn comes_back(
+    random: &mut Random,
+    graph: &Graph,
+    there: &[bool],
+    number: usize,
+    lines: &mut Vec<Line>,
+) {
+    lines.push(Line::Save(number));
+    let here: Vec<usize> = graph.all().filter(|it| there[*it]).collect();
+    let read: Vec<usize> = { here.iter() }
+        .filter(|it| !graph.readers(**it).is_empty())
+        .copied()
+        .collect();
+    let from = match random.percent(50) && !read.is_empty() {
+        true => &read,
+        false => &here,
+    };
+    if from.is_empty() {
+        return;
+    }
+    let component = random.one_of(from);
+    if random.percent(50) && graph.is_scripted(component) {
+        let hook = random.one_of(&[Hook::Stop, Hook::Dispose]);
+        let how = random.one_of(&[
+            Fails::ForGood,
+            Fails::ForGood,
+            Fails::CanPass,
+            Fails::Panics,
+        ]);
+        lines.push(Line::Fail(component, hook, how));
+    }
+    lines.push(Line::Change(vec![(component, Edit::Remove)]));
+    if random.below(3) == 0 {
+        lines.push(Line::Change(vec![(component, Edit::Add)]));
+    }
+    if random.below(3) == 0 {
+        lines.push(push(random, &graph.of_role(Role::Source), 2));
+    }
+    lines.push(Line::Apply(number));
 }
 
 fn push(random: &mut Random, sources: &[usize], many: usize) -> Line {
@@ -271,7 +360,7 @@ fn push(random: &mut Random, sources: &[usize], many: usize) -> Line {
 }
 
 /// One entry, or several at once for different components.
-fn change(random: &mut Random, there: &mut [bool]) -> Line {
+fn change(random: &mut Random, graph: &Graph, there: &mut [bool], words: Words) -> Line {
     let many = random.one_of(&[1, 1, 1, 2, 3]);
     let mut edits: Vec<(usize, Edit)> = Vec::new();
     for _ in 0..many {
@@ -291,7 +380,7 @@ fn change(random: &mut Random, there: &mut [bool]) -> Line {
             // A change of a component that is not there adds it, and its removal is refused.
             random.one_of(&[Edit::Setting, Edit::Remove])
         } else {
-            random.one_of(&[
+            let mut edits = vec![
                 Edit::Remove,
                 Edit::Remove,
                 Edit::Setting,
@@ -300,18 +389,30 @@ fn change(random: &mut Random, there: &mut [bool]) -> Line {
                 Edit::Kept,
                 Edit::Live,
                 Edit::Add,
-            ])
+            ];
+            if words == Words::Snapshots && graph.is_scripted(component) {
+                edits.extend([Edit::Another; 2]);
+            }
+            random.one_of(&edits)
         };
         edits.push((component, edit));
     }
-    // A change is refused whole for a removal of what is not there.
-    let refused = { edits.iter() }.any(|(it, edit)| *edit == Edit::Remove && !there[*it]);
+    // Only a full definition can put another kind under a name.
+    let is_full = words == Words::Snapshots
+        && (edits.iter().any(|(_, edit)| *edit == Edit::Another) || random.percent(25));
+    // A change is refused whole for a removal of what is not there. A full definition only
+    // leaves it out.
+    let refused =
+        !is_full && { edits.iter() }.any(|(it, edit)| *edit == Edit::Remove && !there[*it]);
     if !refused {
         for (component, edit) in &edits {
             there[*component] = *edit != Edit::Remove;
         }
     }
-    Line::Change(edits)
+    match is_full {
+        true => Line::Define(edits),
+        false => Line::Change(edits),
+    }
 }
 
 /// The line as a person reads it.
@@ -321,6 +422,13 @@ impl fmt::Display for Text<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self(graph, line) = self;
         let name = |component: &usize| graph.name_of(*component);
+        let mut change = |what: &str, edits: &[(usize, Edit)]| {
+            f.write_str(what)?;
+            for (it, edit) in edits {
+                write!(f, " {edit:?} `{}`", name(it))?;
+            }
+            Ok(())
+        };
         match line {
             Line::Push {
                 source,
@@ -337,13 +445,10 @@ impl fmt::Display for Text<'_> {
             Line::Stop(it) => write!(f, "stop `{}`", name(it)),
             Line::Retry(it) => write!(f, "retry `{}`", name(it)),
             Line::Switch(it, flow) => write!(f, "switch of `{}`: {flow:?}", name(it)),
-            Line::Change(edits) => {
-                f.write_str("change:")?;
-                for (it, edit) in edits {
-                    write!(f, " {edit:?} `{}`", name(it))?;
-                }
-                Ok(())
-            }
+            Line::Change(edits) => change("change:", edits),
+            Line::Define(edits) => change("full definition:", edits),
+            Line::Save(number) => write!(f, "save the snapshot s{number}"),
+            Line::Apply(number) => write!(f, "apply the snapshot s{number}"),
             Line::WrongSetting(it) => write!(f, "change: a wrong setting of `{}`", name(it)),
             Line::WrongPort(it) => write!(f, "change: a wrong port of `{}`", name(it)),
             Line::Advance(ms) => write!(f, "the Graph Time goes on by {ms} ms"),
@@ -355,15 +460,17 @@ impl fmt::Display for Text<'_> {
 
 #[test]
 fn one_seed_gives_one_script() {
-    for seed in 1..=50 {
-        let whole = script(&OBSERVABILITY, seed, 60);
-        assert_eq!(whole, script(&OBSERVABILITY, seed, 60));
+    for (seed, words) in (1..=50).flat_map(|it| [(it, Words::Old), (it, Words::Snapshots)]) {
+        let whole = script(&OBSERVABILITY, seed, 60, words);
+        assert_eq!(whole, script(&OBSERVABILITY, seed, 60, words));
         // `DRASI_RANDOM_LINES` cuts a script and changes no line of it.
-        assert_eq!(whole[..25], script(&OBSERVABILITY, seed, 25));
-        assert_ne!(whole, script(&OBSERVABILITY, seed + 1, 60));
+        for length in [25, 26, 27, 28] {
+            assert_eq!(whole[..length], script(&OBSERVABILITY, seed, length, words));
+        }
+        assert_ne!(whole, script(&OBSERVABILITY, seed + 1, 60, words));
     }
     // The same on every machine and in every build.
-    let first = script(&GETTING_STARTED, 1, 4);
+    let first = script(&GETTING_STARTED, 1, 4, Words::Old);
     let first: Vec<_> = { first.iter() }
         .map(|line| Text(&GETTING_STARTED, line).to_string())
         .collect();

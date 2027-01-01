@@ -10,6 +10,8 @@
 //! [`Run::ends_with`] is where the random runs leave a case out. A repair takes the `ignore`
 //! of its test and its part of this function away.
 
+mod snapshots;
+
 use std::time::{Duration, Instant};
 
 use drasi_lib::{
@@ -28,21 +30,27 @@ use crate::run::{Checked, Run, Seen};
 impl Run<'_> {
     /// The finding that ends the script here, because what the graph does next is wrong.
     ///
-    /// Finding 21: a reader that runs on with its old object after a sender left or came back.
+    /// The finding that ends the script here, because what the graph does next is wrong.
     pub fn ends_with(&self, seen: &Seen) -> Option<&'static str> {
-        let mut components = self.graph.all();
-        components.find_map(|it| match seen.state(it) {
-            Some(LifecycleState::Running)
-                if self.since.near.contains(&it)
-                    && seen.causes.iter().any(|cause| {
-                        let is_old = matches!(cause.problem, Problem::UpdateNotBuilt { .. });
-                        is_old && cause.component == self.graph.name_of(it)
-                    }) =>
-            {
-                Some("finding 21")
-            }
-            _ => None,
-        })
+        let runs = |it: &usize| seen.state(*it) == Some(LifecycleState::Running);
+        let mut running = self.graph.all().filter(runs);
+        let has_it = running.any(|it| self.has_its_old_object(seen, it));
+        has_it.then_some("finding 21")
+    }
+
+    /// Finding 21: a reader that had not run since a sender last came gets a new object for the next
+    /// one. That object could not be built, and the old one has no place at that sender.
+    pub fn has_its_old_object(&self, seen: &Seen, reader: usize) -> bool {
+        let is_old = seen.causes.iter().any(|cause| {
+            let is_old = matches!(cause.problem, Problem::UpdateNotBuilt { .. });
+            is_old && cause.component == self.graph.name_of(reader)
+        });
+        is_old
+            && self.graph.reads(reader).iter().any(|sender| {
+                self.there[*sender]
+                    && self.has_not_read(reader, *sender)
+                    && !seen.has_a_place(self.graph, reader, *sender)
+            })
     }
 
     /// The graph is Changing while it has a step of its own to take (P12), and a `run` that goes

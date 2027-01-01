@@ -4,6 +4,9 @@
 //! The rules of `lib/spec/rules/computation-graph.md` that a host can see from outside: those
 //! that hold after each line, those that hold at each rest, and those of the end of a script.
 
+mod can_fail;
+mod snapshots;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_lib::{
@@ -11,7 +14,7 @@ use drasi_lib::{
     status::{Cannot, Cause, Flow, Problem},
 };
 use drasi_test_graph::{
-    prelude::{Activity, Change, ComponentId, StopMode},
+    prelude::{Activity, Change, ComponentId, Data, StopMode},
     Call, Hook, With,
 };
 
@@ -32,6 +35,16 @@ pub const TO_REACH: [&str; 9] = [
     "a new object that begins again",
     "a Blocked reader",
     "a panic",
+];
+
+/// What the scripts with snapshots must have shown.
+pub const WITH_SNAPSHOTS_TO_REACH: [&str; 6] = [
+    "a saved snapshot",
+    "an applied snapshot",
+    "a component that came back with its ID",
+    "another kind under a name",
+    "a full definition",
+    "a `dispose` that failed",
 ];
 
 /// How often each thing came.
@@ -106,7 +119,9 @@ impl Run<'_> {
         let mut used: BTreeMap<(usize, &str), usize> = BTreeMap::new();
         let mut loaded: BTreeMap<(usize, &str), usize> = BTreeMap::new();
         let mut last: BTreeMap<(usize, &str), Last> = BTreeMap::new();
-        let mut gone: BTreeSet<(usize, ComponentId)> = BTreeSet::new();
+        // The senders that a reader had before, each with its last record and its epoch.
+        let mut gone: BTreeMap<(usize, ComponentId), u64> = BTreeMap::new();
+        let mut erased = vec![None; above.len()];
         for (at, call) in calls.iter().enumerate() {
             let Some(reader) = places(&call.component) else {
                 continue;
@@ -117,6 +132,9 @@ impl Run<'_> {
             match call.hook {
                 Hook::Build | Hook::Start => begun[reader] = Some(at),
                 Hook::Stop => stopped[reader] = Some(at),
+                Hook::Dispose if call.succeeded && call.with == With::Dispose(Data::Erase) => {
+                    erased[reader] = Some(at);
+                }
                 _ => {}
             }
             let Some(record) = call.record().filter(|_| call.succeeded) else {
@@ -178,9 +196,17 @@ impl Run<'_> {
                 }
                 None => {}
                 Some(was) if was.sender != now.sender => {
-                    gone.insert((reader, was.sender.clone()));
-                    if gone.contains(&(reader, now.sender.clone())) {
-                        return finding("B7, A6", read("a sender that has left"));
+                    gone.insert((reader, was.sender.clone()), was.epoch);
+                    if let Some(epoch) = gone.remove(&(reader, now.sender.clone())) {
+                        if !self.snapshots.is_back(&now.sender, &was.sender, at) {
+                            return finding("B7, A6", read("a sender that has left"));
+                        }
+                        if now.epoch <= epoch {
+                            return finding(
+                                "C9, A6",
+                                read("a sender that is back, in an old epoch"),
+                            );
+                        }
                     }
                     if !has_begun_again {
                         return finding("B7, A6", read("another sender, and no new beginning"));
@@ -193,6 +219,10 @@ impl Run<'_> {
                     return finding("B7, A6", read("a new epoch, and no new beginning"));
                 }
                 Some(was) if now.epoch > was.epoch => {}
+                // Its data was erased, and a snapshot brought it back with its ID.
+                Some(was) if places(record.port()).is_some_and(|it| erased[it] > Some(was.at)) => {
+                    return finding("C9, A6", read("a sender that is back, in its old epoch"));
+                }
                 Some(was) if now.number == was.number + 1 => {}
                 Some(was) if now.number == was.number => {
                     let is_between = |mark: usize| was.at < mark && mark <= at;
@@ -235,11 +265,16 @@ impl Run<'_> {
     fn no_object_is_used_after_its_end(&self, calls: &[Call]) -> Checked {
         let mut disposed = BTreeSet::new();
         let mut damaged = BTreeSet::new();
+        let mut is_read_on = false;
         let panics = self.panics.iter().copied().chain(self.new_panics(calls));
         let panics: BTreeSet<usize> = panics.collect();
         for (at, call) in calls.iter().enumerate() {
             if call.hook == Hook::Loses {
                 continue; // It is asked of no object.
+            }
+            if disposed.contains(&call.object) && call.hook == Hook::DataEnd {
+                is_read_on = true;
+                continue;
             }
             if disposed.contains(&call.object) && call.hook != Hook::Dispose {
                 return finding("P3", format!("a call after `dispose`: {call}"));
@@ -256,7 +291,11 @@ impl Run<'_> {
                 damaged.insert(call.object);
             }
         }
-        Ok(())
+        // Finding 34: the starting data that an object gave are read to their end after its `dispose`.
+        match is_read_on {
+            true => finding("finding 34", ""),
+            false => Ok(()),
+        }
     }
 
     /// The calls that panicked since the last rest.
@@ -270,7 +309,10 @@ impl Run<'_> {
     // -----------------------------------------------------------------
 
     pub fn after_each_rest(&mut self, seen: &Seen) -> Checked {
-        if let Some(known) = self.ends_with(seen) {
+        if let Some(known) = self
+            .ends_with(seen)
+            .or_else(|| self.ends_with_a_snapshot(seen))
+        {
             return finding(known, "");
         }
         self.the_graph_has_its_components(seen)?;
@@ -283,6 +325,7 @@ impl Run<'_> {
         self.the_switch_is_the_users(seen)?;
         self.what_waits_is_what_the_change_said(seen)?;
         self.a_new_object_goes_on(seen)?;
+        self.after_each_rest_with_a_snapshot(seen)?;
         self.sees(seen);
         Ok(())
     }
@@ -345,6 +388,10 @@ impl Run<'_> {
                 LifecycleState::Stopping | LifecycleState::Disposing => {
                     seen.causes.iter().filter(own).any(is_clean_up)
                 }
+                LifecycleState::Creating => {
+                    let component = self.graph.place(name);
+                    component.is_some_and(|it| self.is_half_built(seen, it))
+                }
                 _ => false,
             };
             if !right {
@@ -390,7 +437,8 @@ impl Run<'_> {
 
     /// `needsNew`, UF5: a component goes on as it was when the object for its settings could not
     /// be built. The object of a later change has those settings too. When it begins again with
-    /// one of them, that ends the error of a lost place.
+    /// one of them, that ends the error of a lost place. A snapshot can bring back the setting
+    /// that its object has: nothing is built then, and the error stays (UF5).
     fn follows_what_is_owed(&mut self, seen: &Seen) {
         for component in self.graph.all() {
             let name = self.graph.name_of(component);
@@ -402,7 +450,8 @@ impl Run<'_> {
                 *it == component && (*edit == Edit::Setting || !is_scripted)
             };
             if !is_not_built {
-                if self.owe_a_setting.remove(&component) {
+                let has_begun_again = !is_scripted || self.has_another_setting(seen, component);
+                if self.owe_a_setting.remove(&component) && has_begun_again {
                     self.slow.remove(&component);
                 }
             } else if self.since.edits.iter().any(begins_again) {
@@ -424,26 +473,38 @@ impl Run<'_> {
                 // A failed component takes no live setting: it gets another object, which can
                 // be Blocked. It is Stopped when it is not to run, and its place stays lost
                 // (UF5). An object that has not begun has no place either, so only the next
-                // start shows whether the graph has forgotten it ([`Run::owe_an_error`]).
-                let is_live = self.since.edits.contains(&(component, Edit::Live));
+                // start shows whether the graph has forgotten it ([`Run::owe_an_error`]). The
+                // same when the new object fails by itself before the graph fails it for its
+                // place, and when the `stop` of that failure fails.
+                let mut edits = self.since.edits.iter().filter(|(it, _)| *it == component);
+                let keeps_its_data = edits.any(|(_, edit)| matches!(edit, Edit::Live | Edit::Kept));
                 let mut inputs = seen.metrics[component].iter().flat_map(|it| &it.inputs);
+                let mut own = seen.causes.iter().filter(|cause| cause.component == name);
                 let is_right = match state {
                     Some(LifecycleState::Blocked) => true,
+                    Some(LifecycleState::Failed | LifecycleState::Stopping) => {
+                        own.any(|cause| cause.cannot.is_none())
+                    }
                     Some(LifecycleState::Stopped) => {
                         self.to_run[component] == Some(false)
                             && inputs.any(|input| input.position.is_none())
                     }
                     _ => false,
                 };
-                let was_slow = is_live && is_right && self.slow.remove(&component);
-                if was_slow && state == Some(LifecycleState::Stopped) {
-                    self.owe_an_error.insert(component, seen.calls.len());
+                let is_right = is_right && self.has_another_object(seen, component);
+                let was_slow = keeps_its_data && is_right && self.slow.remove(&component);
+                if was_slow && state != Some(LifecycleState::Blocked) {
+                    self.owe_an_error.insert(component, self.since.mark);
+                    self.reached.saw("a lost place behind another failure");
                 }
-                // Finding 16: the new object ends the failure.
-                let is_back = |(it, edit): &(usize, Edit)| {
+                // Finding 16: the new object ends the failure. So does the one of its own setting,
+                // which begins again with a sender that came (B6).
+                let has_come = |(it, edit): &(usize, Edit)| {
                     *edit == Edit::Add && self.graph.reads(component).contains(it)
                 };
-                if self.since.edits.iter().any(is_back) {
+                let begins_again = self.since.edits.iter().any(has_come)
+                    && self.has_another_object(seen, component);
+                if self.had_not_run(component) || begins_again {
                     self.slow.remove(&component);
                 }
                 if self.slow.contains(&component) {
@@ -461,6 +522,12 @@ impl Run<'_> {
                 inputs.any(|it| it.from == from && it.port == from && it.buffer == buffer)
             };
             let named = self.graph.reads(component).iter().filter(|it| is_named(it));
+            // The old object was started, and its lost place is the one at the sender that left.
+            if inputs.iter().any(|it| it.port.is_empty())
+                && self.has_its_old_object(seen, component)
+            {
+                return finding("finding 21", "");
+            }
             if state != Some(LifecycleState::Failed)
                 || inputs.is_empty()
                 || named.count() != inputs.len()
@@ -469,6 +536,9 @@ impl Run<'_> {
             }
             if self.slow.insert(component) {
                 self.reached.saw("a reader that lost its place");
+            }
+            if self.owe_an_error.remove(&component).is_some() {
+                self.reached.saw("an earlier error that is told");
             }
         }
         Ok(())
@@ -487,7 +557,7 @@ impl Run<'_> {
             .collect()
     }
 
-    fn is_armed(&self, component: usize) -> bool {
+    pub fn is_armed(&self, component: usize) -> bool {
         self.arms.iter().any(|arm| arm.component == component)
     }
 
@@ -590,6 +660,9 @@ impl Run<'_> {
                 Flow::Drain => info.flow != Flow::On,
                 asked => info.flow == asked,
             };
+            if !right && info.flow == Flow::On && self.loses_its_switch(component) {
+                return finding("finding 31", "");
+            }
             if !right {
                 let read = format!(
                     "the switch of `{}`, which is {}, is {:?} after {:?}",
@@ -787,15 +860,28 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// P14, and P3 for the calls after the end.
-    pub fn after_the_shutdown(&self) -> Checked {
+    /// P14, and P3 for the calls after the end. The shutdown began at this number of calls.
+    pub fn after_the_shutdown(&self, mark: usize) -> Checked {
         let calls = self.calls();
         self.no_object_is_used_after_its_end(&calls)?;
+        self.each_object_has_one_end(&calls)?;
+        // P10: every component is in the configuration then, so each keeps its data.
+        let mut ends = calls[mark..].iter();
+        match ends.find(|call| call.with == With::Dispose(Data::Erase)) {
+            Some(call) => finding("P10, P14", format!("{call} erases at the shutdown")),
+            None => Ok(()),
+        }
+    }
+
+    /// P14. A `dispose` that failed is called again (P8), and none after one that succeeded.
+    fn each_object_has_one_end(&self, calls: &[Call]) -> Checked {
         for built in { calls.iter() }.filter(|call| call.hook == Hook::Build && call.succeeded) {
             let mine = |call: &&Call| call.object == built.object && call.hook == Hook::Dispose;
-            let disposed = calls.iter().filter(mine).count();
-            if disposed != 1 {
-                let read = format!("{disposed} calls of `dispose` for {built}");
+            let ends: Vec<bool> = calls.iter().filter(mine).map(|it| it.succeeded).collect();
+            let first = ends.iter().position(|succeeded| *succeeded);
+            if first.is_none_or(|first| first + 1 != ends.len()) {
+                let read =
+                    format!("the calls of `dispose` for {built}, and if they succeeded: {ends:?}");
                 return finding("P14", read);
             }
         }

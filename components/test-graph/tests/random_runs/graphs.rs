@@ -172,6 +172,13 @@ pub const OBSERVABILITY: Graph = Graph {
     window: None,
 };
 
+/// The components of the example: no graph of a tutorial, for the tests of the checks.
+pub const EXAMPLE: [Component; 3] = [
+    c("orders", &[]),
+    c("big-orders", &[0]),
+    reaction("email", &[1]),
+];
+
 /// How often each setting of a component was changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -181,6 +188,14 @@ pub struct Settings {
     pub kept: u64,
     /// The same object.
     pub live: u64,
+    /// The component is of the other kind (`other_kind.rs`).
+    pub is_other: bool,
+}
+
+impl Settings {
+    pub fn numbers(self) -> (u64, u64, u64) {
+        (self.setting, self.kept, self.live)
+    }
 }
 
 impl Graph {
@@ -252,16 +267,19 @@ impl Graph {
             setting,
             kept,
             live,
+            is_other,
         } = settings;
         let ins: Vec<_> = { self.reads(component).iter() }
             .map(|sender| self.name_of(*sender))
             .collect();
         let mut entry = if self.is_scripted(component) {
-            let kind = match self.role(component) {
-                Role::Source => "test.source/scripted",
-                Role::Model => "test.continuous-model/scripted",
-                Role::Reaction => "test.reaction/scripted",
+            let role = match self.role(component) {
+                Role::Source => "source",
+                Role::Model => "continuous-model",
+                Role::Reaction => "reaction",
             };
+            let kind = if is_other { "other" } else { "scripted" };
+            let kind = format!("test.{role}/{kind}");
             let mut config =
                 json!({ "setting": setting, "keptSetting": kept, "liveSetting": live });
             if !ins.is_empty() {

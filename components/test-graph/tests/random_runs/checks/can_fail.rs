@@ -1,0 +1,783 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Each check of `snapshots.rs`, and each that the snapshots changed, can fail. The same lines go
+//! through two runs on `orders` -> `big-orders` -> `email`. A real rest finds nothing in the first,
+//! and the second sees the graph through a lens that makes one thing wrong, which the rest finds.
+
+use drasi_lib::{
+    graph::LifecycleState,
+    status::{Fix, Flow, Problem},
+};
+use drasi_test_graph::{
+    prelude::{Change, ComponentId, Data, Node},
+    Call, Hook, With,
+};
+
+use crate::{
+    graphs::{Graph, Models, GETTING_STARTED},
+    run::{Checked, Lens, Return, Run, Seen, Snapshots},
+    script::{Edit, Fails, Line, Write, ROWS},
+};
+
+const ORDERS: usize = 0;
+const BIG_ORDERS: usize = 1;
+const EMAIL: usize = 2;
+
+const EXAMPLE: Graph = Graph {
+    name: "the example",
+    models: Models::Scripted,
+    components: &crate::graphs::EXAMPLE,
+    ..GETTING_STARTED
+};
+
+const WITH_A_QUERY: Graph = Graph {
+    models: Models::Queries,
+    ..EXAMPLE
+};
+
+const SETTINGS: &str = "unit 16, 17, 50";
+const IDS: &str = "unit 10, 24, 25";
+const ITS_OBJECT: &str = "P5, UF4, choice 37";
+const DATA: &str = "P10, G6, unit 13";
+const SLOW: &str = "S3, S5, G9";
+const OWED: &str = "UF5, G9";
+const CAUSE: &str = "P13, W2, W3";
+
+/// What the test expects, or the finding.
+fn holds<T>(checked: Checked<T>) -> T {
+    checked.unwrap_or_else(|finding| panic!("{}: {}", finding.rule, finding.read))
+}
+
+#[track_caller]
+fn finds(rule: &str, checked: Checked) {
+    let found = checked.expect_err("the check finds it");
+    assert_eq!(found.rule, rule, "{}", found.read);
+}
+
+/// The run after these lines. Nothing is found.
+async fn after(lines: &[Line]) -> Run<'static> {
+    let mut run = holds(Run::begin(&EXAMPLE).await);
+    for line in lines {
+        holds(run.line(line).await);
+    }
+    run
+}
+
+fn calls(wrong: fn(&mut Vec<Call>)) -> Lens {
+    Lens {
+        calls: Some(wrong),
+        seen: None,
+    }
+}
+
+fn seen(wrong: fn(&mut Seen)) -> Lens {
+    Lens {
+        calls: None,
+        seen: Some(wrong),
+    }
+}
+
+/// A rest after these lines finds nothing, and through the lens it finds this.
+async fn a_rest_finds(lines: &[Line], lens: Lens, rule: &str) {
+    holds(after(lines).await.line(&Line::Rest).await);
+    let mut run = after(lines).await;
+    run.lens = lens;
+    let found = run.line(&Line::Rest).await;
+    let found = found.expect_err(&format!("{rule} after {lines:?}"));
+    assert_eq!(found.rule, rule, "{}", found.read);
+}
+
+fn change(component: usize, edit: Edit) -> Line {
+    Line::Change(vec![(component, edit)])
+}
+
+fn another(component: usize) -> Line {
+    Line::Define(vec![(component, Edit::Another)])
+}
+
+fn push(rows: std::ops::Range<usize>) -> Line {
+    Line::Push {
+        source: ORDERS,
+        writes: rows.map(Write::Put).collect(),
+        apart: false,
+    }
+}
+
+/// `big-orders` holds a step while `orders` sends more than the buffer has room for.
+fn big_orders_is_too_slow(then: impl IntoIterator<Item = Line>) -> Vec<Line> {
+    let mut lines = vec![
+        Line::Hold(BIG_ORDERS),
+        push(0..ROWS),
+        Line::Release,
+        Line::Rest,
+    ];
+    lines.extend(then);
+    lines
+}
+
+// -----------------------------------------------------------------
+// The settings, the IDs and the kinds.
+// -----------------------------------------------------------------
+
+#[tokio::test]
+async fn u17_an_object_that_has_not_its_setting_is_found() {
+    let lens = calls(|calls| {
+        let took = calls
+            .iter_mut()
+            .filter(|it| it.hook == Hook::SettingsChanged);
+        took.for_each(|it| it.succeeded = false);
+    });
+    a_rest_finds(&[change(BIG_ORDERS, Edit::Live)], lens, SETTINGS).await;
+}
+
+#[tokio::test]
+async fn u25_another_configuration_after_a_snapshot_is_found() {
+    let lines = [Line::Save(1), change(BIG_ORDERS, Edit::Setting), Line::Rest];
+    let mut run = after(&lines).await;
+    let now = holds(run.export().await);
+    run.snapshots.saved.get_mut(&1).expect("the save").export = now;
+    finds(IDS, run.line(&Line::Apply(1)).await);
+}
+
+#[tokio::test]
+async fn u10_a_component_with_another_id_or_kind_is_found() {
+    let id = seen(|seen| {
+        let email = seen.infos[EMAIL].as_ref().map(|it| it.id.clone());
+        let orders = seen.infos[ORDERS].as_mut();
+        orders.expect("orders").id = email.expect("email");
+    });
+    let kind = seen(|seen| {
+        let orders = seen.infos[ORDERS].as_mut();
+        orders.expect("orders").kind = Some("test.source/scripted".into());
+    });
+    for lens in [id, kind] {
+        a_rest_finds(&[another(ORDERS)], lens, IDS).await;
+    }
+}
+
+/// The run compares the entry with what it has sent, and not only the graph with the entry.
+#[tokio::test]
+async fn u10_an_entry_with_another_id_or_kind_than_it_was_sent_is_found() {
+    let live = change(EMAIL, Edit::Live);
+    let mut run = after(&[]).await;
+    run.settings[ORDERS].is_other = true;
+    finds("unit 10", run.line(&live).await);
+
+    let mut run = after(&[]).await;
+    run.snapshots.ids[EMAIL] = run.snapshots.ids[ORDERS].clone();
+    finds("unit 10", run.line(&live).await);
+
+    // Another kind has an ID of its own.
+    let run = after(&[another(ORDERS)]).await;
+    let ids = run.snapshots.ids.clone();
+    let edits = [(ORDERS, Edit::Another)];
+    finds("unit 10", run.each_id_is_right(&ids, &edits, false));
+}
+
+// -----------------------------------------------------------------
+// The object of a reader, and the data of each object.
+// -----------------------------------------------------------------
+
+/// Also when `orders` was away at a rest.
+#[tokio::test]
+async fn p5_a_reader_with_a_new_object_is_found() {
+    let lens = || {
+        calls(|calls| {
+            let built = calls.iter().find(|it| it.component == "big-orders");
+            let mut another = built.expect("big-orders").clone();
+            assert_eq!(another.hook, Hook::Build);
+            another.object = 99;
+            calls.push(another);
+        })
+    };
+    let (remove, add) = (change(ORDERS, Edit::Remove), change(ORDERS, Edit::Add));
+    let at_once = [remove.clone(), add.clone()];
+    let later = [remove, Line::Rest, add];
+    a_rest_finds(&at_once, lens(), ITS_OBJECT).await;
+    a_rest_finds(&later, lens(), ITS_OBJECT).await;
+    a_rest_finds(&[another(ORDERS)], lens(), ITS_OBJECT).await;
+}
+
+fn tells(calls: &mut [Call], told: Data, wrong: Data) {
+    let ends = calls.iter_mut().filter(|it| it.with == With::Dispose(told));
+    ends.for_each(|it| it.with = With::Dispose(wrong));
+}
+
+/// A graph that never erases.
+#[tokio::test]
+async fn p10_a_removed_object_that_is_told_to_keep_is_found() {
+    let lens = || calls(|calls| tells(calls, Data::Erase, Data::Keep));
+    let remove = change(EMAIL, Edit::Remove);
+    let comes_back = [Line::Save(1), remove.clone(), Line::Apply(1)];
+    let after_another_object = [change(EMAIL, Edit::Kept), remove.clone()];
+    a_rest_finds(&[remove], lens(), DATA).await;
+    a_rest_finds(&[another(EMAIL)], lens(), DATA).await;
+    a_rest_finds(&comes_back, lens(), DATA).await;
+    a_rest_finds(&after_another_object, lens(), DATA).await;
+}
+
+#[tokio::test]
+async fn p10_an_old_object_that_is_told_to_erase_is_found() {
+    let lens = || calls(|calls| tells(calls, Data::Keep, Data::Erase));
+    for edit in [Edit::Kept, Edit::Setting] {
+        a_rest_finds(&[change(EMAIL, edit)], lens(), DATA).await;
+    }
+    let and_it_leaves = [change(EMAIL, Edit::Kept), change(EMAIL, Edit::Remove)];
+    a_rest_finds(&and_it_leaves, lens(), DATA).await;
+}
+
+#[tokio::test]
+async fn p10_an_object_that_is_left_behind_is_found() {
+    let lens = || calls(|calls| calls.retain(|it| it.hook != Hook::Dispose));
+    let lines = [
+        change(EMAIL, Edit::Remove),
+        another(EMAIL),
+        change(EMAIL, Edit::Kept),
+    ];
+    for line in lines {
+        a_rest_finds(&[line], lens(), DATA).await;
+    }
+}
+
+/// `big-orders` leaves with two objects. It is finding 32 only when the first one was told to erase,
+/// and only for the end of these two.
+#[tokio::test]
+async fn p10_a_component_that_leaves_with_two_objects_and_never_erases_is_found() {
+    let lines = [
+        Line::Fail(BIG_ORDERS, Hook::Stop, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Kept),
+        Line::Rest,
+        change(BIG_ORDERS, Edit::Remove),
+        Line::Retry(BIG_ORDERS),
+    ];
+    let mut run = after(&lines).await;
+    finds("finding 32", run.line(&Line::Rest).await);
+    let mut run = after(&lines).await;
+    run.lens = calls(|calls| tells(calls, Data::Erase, Data::Keep));
+    finds(DATA, run.line(&Line::Rest).await);
+
+    // The two end as they should, and the next `big-orders` does not.
+    let mut run = after(&lines).await;
+    holds(run.settles().await);
+    holds(run.line(&change(BIG_ORDERS, Edit::Add)).await);
+    holds(run.line(&change(BIG_ORDERS, Edit::Remove)).await);
+    run.lens = calls(|calls| {
+        let ends = calls.iter_mut().filter(|it| it.hook == Hook::Dispose);
+        let mut last = ends.rev();
+        last.next().expect("the next one").with = With::Dispose(Data::Keep);
+        last.next().expect("the last of the two").with = With::Dispose(Data::Erase);
+    });
+    finds(DATA, run.line(&Line::Rest).await);
+}
+
+// -----------------------------------------------------------------
+// A component that is back.
+// -----------------------------------------------------------------
+
+/// `orders` sends, leaves, comes back with its ID by the snapshot, and sends again. With
+/// `another`, another `orders` was there meanwhile.
+fn orders_comes_back(another: bool) -> Vec<Line> {
+    let mut lines = vec![push(1..2), Line::Rest, Line::Save(1)];
+    lines.extend([change(ORDERS, Edit::Remove), Line::Rest]);
+    if another {
+        lines.extend([change(ORDERS, Edit::Add), Line::Rest]);
+        lines.extend([push(2..3), Line::Rest]);
+    }
+    lines.extend([Line::Apply(1), Line::Rest, push(3..4)]);
+    lines
+}
+
+#[tokio::test]
+async fn c9_a_sender_that_sends_after_it_left_is_found() {
+    let mut run = after(&orders_comes_back(true)).await;
+    run.snapshots.returns.clear();
+    finds("B7, A6", run.line(&Line::Rest).await);
+}
+
+/// The first `orders` still sends when the snapshot is sent that brings it back, because another one
+/// comes first. Only a return from before that one is none.
+#[test]
+fn c9_a_return_counts_after_the_sender_that_came_between() {
+    let (first, other) = (ComponentId::generate(), ComponentId::generate());
+    let mut snapshots = Snapshots::default();
+    snapshots.came_first.insert(other.clone(), 5);
+    for (mark, is_back) in [(4, false), (5, true), (9, true), (10, false)] {
+        let id = first.clone();
+        snapshots.returns = vec![Return { id, mark }];
+        assert_eq!(snapshots.is_back(&first, &other, 9), is_back, "{mark}");
+    }
+}
+
+/// What `orders` sent before it left comes once more in place of what it sent after its return.
+#[tokio::test]
+async fn c9_a_sender_that_is_back_in_an_old_epoch_is_found() {
+    for another in [true, false] {
+        let lens = calls(|calls| {
+            let sender = |call: &Call| {
+                let record = call.record().filter(|it| !it.is_starting_data());
+                record.map(|it| it.id().component().clone())
+            };
+            let first = calls.iter().position(|it| sender(it).is_some());
+            let first = first.expect("a record before");
+            let id = sender(&calls[first]);
+            let last = calls.iter().rposition(|it| sender(it) == id);
+            calls[last.expect("a record")] = calls[first].clone();
+        });
+        a_rest_finds(&orders_comes_back(another), lens, "C9, A6").await;
+    }
+}
+
+/// The name of `orders` is not free, so no later change is carried out, and `email` is back before
+/// it had left. It stays as the user left it.
+#[tokio::test]
+async fn g3_p9_a_component_that_stayed_is_as_the_user_left_it() {
+    let lines = [
+        Line::Stop(EMAIL),
+        Line::Switch(EMAIL, Flow::Off),
+        Line::Fail(ORDERS, Hook::Stop, Fails::ForGood),
+        another(ORDERS),
+        Line::Save(1),
+        change(EMAIL, Edit::Remove),
+        Line::Apply(1),
+    ];
+    let runs = seen(|seen| {
+        let email = seen.infos[EMAIL].as_mut();
+        email.expect("email").state = LifecycleState::Running;
+    });
+    a_rest_finds(&lines, runs, CAUSE).await;
+    let is_on = seen(|seen| seen.infos[EMAIL].as_mut().expect("email").flow = Flow::On);
+    a_rest_finds(&lines, is_on, "G3").await;
+}
+
+/// One that has left is added again, so it is to run (`requestAdd`). Its switch is the user's: it
+/// belongs to the ID, and only a command changes it.
+#[tokio::test]
+async fn g3_p9_a_component_that_has_left_is_to_run_with_its_switch() {
+    let remove = change(BIG_ORDERS, Edit::Remove);
+    let back = [
+        Line::Switch(BIG_ORDERS, Flow::Off),
+        Line::Stop(BIG_ORDERS),
+        Line::Save(1),
+        remove.clone(),
+        Line::Rest,
+        Line::Apply(1),
+    ];
+    let stands = seen(|seen| {
+        let big_orders = seen.infos[BIG_ORDERS].as_mut();
+        big_orders.expect("big-orders").state = LifecycleState::Stopped;
+    });
+    a_rest_finds(&back, stands, CAUSE).await;
+    let at_once: Vec<_> = back
+        .iter()
+        .filter(|it| **it != Line::Rest)
+        .cloned()
+        .collect();
+    a_rest_finds(&at_once, stands, CAUSE).await;
+    let is_on = seen(|seen| {
+        let big_orders = seen.infos[BIG_ORDERS].as_mut();
+        big_orders.expect("big-orders").flow = Flow::On;
+        let inputs = seen.metrics.iter_mut().flatten();
+        let inputs = inputs.flat_map(|metrics| &mut metrics.inputs);
+        inputs.for_each(|input| input.position = Some(0));
+    });
+    a_rest_finds(&back, is_on, "G3").await;
+
+    let add = change(BIG_ORDERS, Edit::Add);
+    let another_id = [Line::Switch(BIG_ORDERS, Flow::Off), remove, Line::Rest, add];
+    let is_off = seen(|seen| seen.infos[BIG_ORDERS].as_mut().expect("big-orders").flow = Flow::Off);
+    a_rest_finds(&another_id, is_off, "G3").await;
+}
+
+/// Also when a rest came between, and with a drain. It is finding 31 only until the user sets the
+/// switch again, or a rest has shown it right.
+#[tokio::test]
+async fn g3_a_switch_that_does_not_stay_off_is_found() {
+    let on = || seen(|seen| seen.infos[EMAIL].as_mut().expect("email").flow = Flow::On);
+    for off in [Flow::Off, Flow::Drain] {
+        let lines = [
+            Line::Save(1),
+            Line::Switch(EMAIL, off),
+            change(EMAIL, Edit::Remove),
+            Line::Rest,
+            Line::Apply(1),
+        ];
+        let at_once: Vec<_> = { lines.iter() }
+            .filter(|it| **it != Line::Rest)
+            .cloned()
+            .collect();
+        for lines in [&lines[..], &at_once] {
+            finds("finding 31", after(lines).await.line(&Line::Rest).await);
+        }
+
+        let mut run = after(&lines).await;
+        holds(run.settles().await);
+        holds(run.line(&Line::Switch(EMAIL, off)).await);
+        run.lens = on();
+        finds("G3", run.line(&Line::Rest).await);
+
+        let mut run = after(&lines).await;
+        run.lens = seen(|seen| seen.infos[EMAIL].as_mut().expect("email").flow = Flow::Off);
+        holds(run.line(&Line::Rest).await);
+        run.lens = on();
+        finds("G3", run.line(&Line::Rest).await);
+    }
+}
+
+/// A component that came back while the `stop` of its removal has failed waits for the retry.
+#[tokio::test]
+async fn p3_a_component_waits_for_its_own_removal() {
+    let lines = [
+        Line::Save(1),
+        Line::Fail(ORDERS, Hook::Stop, Fails::ForGood),
+        change(ORDERS, Edit::Remove),
+    ];
+    let mut run = after(&lines).await;
+    holds(run.settles().await);
+    holds(run.line(&Line::Apply(1)).await);
+    holds(run.settles().await);
+    assert!(holds(run.waits_for_its_name(ORDERS).await));
+    assert!(!holds(run.waits_for_its_name(EMAIL).await));
+    holds(run.line(&Line::Rest).await);
+    assert!(!holds(run.waits_for_its_name(ORDERS).await));
+}
+
+// -----------------------------------------------------------------
+// The error of a lost place.
+// -----------------------------------------------------------------
+
+/// UF5: an entry that is there already changes nothing, and a live setting whose object cannot be
+/// built gives nothing new. So another failure takes the place of the error for nothing.
+#[tokio::test]
+async fn uf5_an_error_that_is_gone_without_a_new_object_is_found() {
+    let forgets = || {
+        seen(|seen| {
+            let causes = &mut seen.causes;
+            let mut slow = causes
+                .iter()
+                .filter(|it| matches!(it.problem, Problem::TooSlow { .. }));
+            let mut cause = slow.next().expect("it is too slow").clone();
+            let other = Problem::CreationFailed { cause: "no".into() };
+            (cause.problem, cause.fix) = (other, Fix::Retry);
+            causes.retain(|it| !matches!(it.problem, Problem::TooSlow { .. }));
+            causes.push(cause);
+        })
+    };
+    let add = big_orders_is_too_slow([change(BIG_ORDERS, Edit::Add)]);
+    a_rest_finds(&add, forgets(), SLOW).await;
+    let live = big_orders_is_too_slow([
+        Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Live),
+    ]);
+    a_rest_finds(&live, forgets(), SLOW).await;
+}
+
+/// The object for `setting: 1` could not be built, and the snapshot has the setting that its
+/// object has. Nothing begins again, so the error stays. DrasiLib differs, and without its name in
+/// `ends_with` the check finds it.
+#[tokio::test]
+async fn uf5_an_error_that_is_gone_although_nothing_begins_again_is_found() {
+    let mut lines = vec![Line::Save(1)];
+    lines.extend(big_orders_is_too_slow([
+        Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Setting),
+        Line::Rest,
+        Line::Apply(1),
+    ]));
+    let mut run = after(&lines).await;
+    let known = "finding u4_a_change_back_leaves_a_failed_component_as_it_is";
+    finds(known, run.line(&Line::Rest).await);
+    run.since.brought_back.clear();
+    finds(SLOW, run.line(&Line::Rest).await);
+}
+
+/// The new object fails by itself, and the next start or retry must tell the lost place: what
+/// `fix` asks for, and a start that does not follow the rest at once.
+#[tokio::test]
+async fn uf5_an_error_behind_another_failure_is_collected() {
+    let owes = big_orders_is_too_slow([
+        Line::Fail(BIG_ORDERS, Hook::Start, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Kept),
+        Line::Rest,
+    ]);
+    let owes_nothing = [
+        Line::Fail(BIG_ORDERS, Hook::Step, Fails::ForGood),
+        push(1..2),
+        Line::Rest,
+    ];
+    let requests = [
+        vec![Line::Fix],
+        vec![Line::Advance(1), Line::Start(BIG_ORDERS)],
+        vec![Line::Advance(1), Line::Retry(BIG_ORDERS)],
+    ];
+    for request in requests {
+        let mut run = after(&owes).await;
+        assert!(run.owe_an_error.contains_key(&BIG_ORDERS));
+        for line in &request {
+            holds(run.line(line).await);
+        }
+        assert!(!run.owe_an_error.contains_key(&BIG_ORDERS));
+
+        let mut run = after(&owes_nothing).await;
+        run.owe_an_error.insert(BIG_ORDERS, run.calls().len());
+        let (last, before) = request.split_last().expect("a request");
+        for line in before {
+            holds(run.line(line).await);
+        }
+        finds(OWED, run.line(last).await);
+    }
+}
+
+/// Only a component above that begins again ends the error (B7). The new object of `orders` for
+/// `keptSetting: 1` goes on with its data.
+#[tokio::test]
+async fn uf5_an_error_outlasts_a_new_object_that_keeps_the_data() {
+    for (edit, ends_it) in [
+        (Edit::Kept, false),
+        (Edit::Setting, true),
+        (Edit::Another, true),
+    ] {
+        let lines = big_orders_is_too_slow([
+            Line::Fail(BIG_ORDERS, Hook::Start, Fails::ForGood),
+            change(BIG_ORDERS, Edit::Kept),
+            Line::Rest,
+            Line::Define(vec![(ORDERS, edit)]),
+            Line::Rest,
+        ]);
+        let mut run = after(&lines).await;
+        let owes = holds(run.must_tell_its_error(BIG_ORDERS).await);
+        assert_eq!(owes, !ends_it, "{edit:?}");
+        holds(run.line(&Line::Start(BIG_ORDERS)).await);
+        holds(run.line(&Line::Rest).await);
+    }
+}
+
+// -----------------------------------------------------------------
+// The states, and the end.
+// -----------------------------------------------------------------
+
+/// The creation of `orders` fails, and the clean-up of its half-built object too.
+#[tokio::test]
+async fn p13_creating_at_rest_without_its_cause_is_found() {
+    let lines = [
+        change(ORDERS, Edit::Remove),
+        Line::Rest,
+        Line::Fail(ORDERS, Hook::Initialize, Fails::ForGood),
+        Line::Fail(ORDERS, Hook::Dispose, Fails::ForGood),
+        change(ORDERS, Edit::Add),
+    ];
+    let without_a_cause = seen(|seen| {
+        assert_eq!(seen.state(ORDERS), Some(LifecycleState::Creating));
+        seen.causes.retain(|it| it.component != "orders");
+    });
+    a_rest_finds(&lines, without_a_cause, CAUSE).await;
+    let with_another_fix = seen(|seen| {
+        seen.causes.iter_mut().for_each(|it| it.fix = Fix::Start);
+    });
+    a_rest_finds(&lines, with_another_fix, CAUSE).await;
+    let with_an_object_that_works = calls(|calls| {
+        calls.retain(|it| it.hook != Hook::Dispose || it.succeeded);
+        let last = calls.iter_mut().rfind(|it| it.hook == Hook::Initialize);
+        last.expect("the creation").succeeded = true;
+    });
+    a_rest_finds(&lines, with_an_object_that_works, CAUSE).await;
+}
+
+/// P14, P8: `orders` has one `dispose` that succeeds, at the shutdown.
+#[tokio::test]
+async fn p14_an_object_without_its_one_end_is_found() {
+    let lines = [
+        Line::Fail(EMAIL, Hook::Dispose, Fails::ForGood),
+        change(EMAIL, Edit::Remove),
+        Line::Fix,
+    ];
+    holds(after(&lines).await.end().await);
+    let without = calls(|calls| {
+        calls.retain(|it| it.component != "orders" || it.with != With::Dispose(Data::Keep));
+    });
+    let twice = calls(|calls| {
+        let end = |it: &&Call| it.component == "orders" && it.with == With::Dispose(Data::Keep);
+        let again = calls.iter().find(end).cloned();
+        calls.extend(again);
+    });
+    for lens in [without, twice] {
+        let mut run = after(&lines).await;
+        run.lens = lens;
+        finds("P14", run.end().await);
+    }
+}
+
+/// The end of its starting data after its `dispose` is finding 34, and any other call is not.
+#[tokio::test]
+async fn p3_an_object_that_is_used_after_its_end_is_found() {
+    fn later(calls: &mut Vec<Call>, hook: Hook) {
+        let mut ends = calls.iter().filter(|it| it.hook == Hook::Dispose);
+        let mut again = ends.next().expect("the old one").clone();
+        (again.hook, again.with) = (hook, With::Nothing);
+        calls.push(again);
+    }
+    let lines = [change(ORDERS, Edit::Setting)];
+    a_rest_finds(
+        &lines,
+        calls(|calls| later(calls, Hook::DataEnd)),
+        "finding 34",
+    )
+    .await;
+    let both = calls(|calls| {
+        later(calls, Hook::DataEnd);
+        later(calls, Hook::PresentState);
+    });
+    a_rest_finds(&lines, both, "P3").await;
+}
+
+/// Each component is in the configuration at the shutdown, so each keeps its data.
+#[tokio::test]
+async fn p10_an_object_that_erases_at_the_shutdown_is_found() {
+    let mut run = after(&[]).await;
+    run.lens = calls(|calls| tells(calls, Data::Keep, Data::Erase));
+    finds("P10, P14", run.end().await);
+}
+
+// -----------------------------------------------------------------
+// The known ends, each as narrow as its finding.
+// -----------------------------------------------------------------
+
+/// Unit rule 50: the next object of `big-orders` cannot be built, and the old one goes on. This is
+/// not finding 28, because it has read `orders`.
+#[tokio::test]
+async fn u50_an_old_object_that_reads_nothing_is_found() {
+    let lines = [
+        Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Kept),
+    ];
+    let lens = seen(|seen| {
+        let metrics = seen.metrics[BIG_ORDERS].as_mut();
+        metrics.expect("big-orders").inputs[0].position = None;
+    });
+    a_rest_finds(&lines, lens, "G7, S1, G2").await;
+}
+
+/// It is finding 21 only when the reader has no place at the sender that is back.
+#[tokio::test]
+async fn g7_an_old_object_that_reads_its_sender_again_goes_on() {
+    let lines = [
+        change(ORDERS, Edit::Remove),
+        Line::Rest,
+        Line::Fail(BIG_ORDERS, Hook::Build, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Kept),
+        Line::Rest,
+        change(ORDERS, Edit::Add),
+        Line::Rest,
+    ];
+    after(&lines).await;
+}
+
+/// The new object of finding 16 cannot be built, so the old one starts, and it tells the place that
+/// it lost at the `orders` that has left.
+#[tokio::test]
+async fn s3_an_error_that_names_no_input_is_found() {
+    let lines = [
+        Line::Save(1),
+        Line::Stop(BIG_ORDERS),
+        push(0..4),
+        change(ORDERS, Edit::Remove),
+        Line::Save(2),
+        Line::Fail(BIG_ORDERS, Hook::Initialize, Fails::Panics),
+        change(ORDERS, Edit::Add),
+        Line::Apply(1),
+        Line::Apply(2),
+        change(ORDERS, Edit::Add),
+        Line::Rest,
+        Line::Start(BIG_ORDERS),
+    ];
+    finds("finding 21", after(&lines).await.line(&Line::Rest).await);
+
+    let no_name = seen(|seen| {
+        for cause in &mut seen.causes {
+            if let Problem::TooSlow { inputs } = &mut cause.problem {
+                inputs[0].port.clear();
+            }
+        }
+    });
+    a_rest_finds(&big_orders_is_too_slow([]), no_name, SLOW).await;
+}
+
+/// The object that finding 25 gave to `big-orders` has never run, and `Kept` hides it. So it gets one
+/// more when `orders` comes (finding 16), and the script goes on.
+#[tokio::test]
+async fn p5_the_object_of_finding_25_gets_another_one() {
+    let lines = [
+        Line::Change(vec![(ORDERS, Edit::Remove), (BIG_ORDERS, Edit::Live)]),
+        change(BIG_ORDERS, Edit::Kept),
+        Line::Rest,
+        change(ORDERS, Edit::Add),
+        Line::Rest,
+    ];
+    let run = after(&lines).await;
+    let times = run.reached.0.get("finding 16, and the script goes on");
+    assert_eq!(times, Some(&1));
+}
+
+/// `email` never came, because the change waits for the name of `big-orders`, and it leaves.
+#[tokio::test]
+async fn p12_only_its_own_error_is_finding_24_or_33() {
+    let text = "state removal requires an explicitly removed member";
+    let lines = [
+        change(EMAIL, Edit::Remove),
+        Line::Rest,
+        Line::Fail(BIG_ORDERS, Hook::Stop, Fails::ForGood),
+        change(BIG_ORDERS, Edit::Remove),
+        change(BIG_ORDERS, Edit::Add),
+        change(EMAIL, Edit::Add),
+        change(EMAIL, Edit::Remove),
+    ];
+    let mut run = after(&lines).await;
+    finds("finding 24", run.ends_at_one_that_never_came(text));
+    holds(run.ends_at_one_that_never_came("the disk is full"));
+    finds("finding 24", run.line(&Line::Rest).await);
+
+    let old = "revision 3 could not be applied: observation or command targets an obsolete \
+               component generation or operation";
+    finds("finding 33", run.ends_at_a_plan_that_is_old(old));
+    holds(run.ends_at_a_plan_that_is_old("revision 3 could not be applied: the disk is full"));
+
+    // A component that was there at the last rest has come, also a query.
+    for graph in [&EXAMPLE, &WITH_A_QUERY] {
+        let mut run = holds(Run::begin(graph).await);
+        holds(run.line(&change(BIG_ORDERS, Edit::Remove)).await);
+        holds(run.ends_at_one_that_never_came(text));
+    }
+}
+
+/// The kit waits for the next `run` of a source that is gone. That is no answer of the graph.
+#[tokio::test(start_paused = true)]
+async fn s3_a_push_whose_source_is_gone_is_counted() {
+    let mut run = after(&[change(ORDERS, Edit::Remove), Line::Rest]).await;
+    let order = Node::new("Item", "orders-1").set("id", "orders-1");
+    let told = run.told(ORDERS, 1, Change::insert(order)).await;
+    assert!(holds(told).is_err());
+    let times = run.reached.0.get("a push whose source is gone");
+    assert_eq!(times, Some(&1));
+}
+
+/// What a rest leaves out at a known finding, the checks of each line find there.
+#[tokio::test]
+async fn a6_a_known_finding_does_not_hide_a_record_that_came_twice() {
+    let lines = [
+        push(1..3),
+        Line::Save(1),
+        Line::Switch(EMAIL, Flow::Off),
+        change(EMAIL, Edit::Remove),
+        Line::Apply(1),
+    ];
+    let mut run = after(&lines).await;
+    let found = run.line(&Line::Rest).await.expect_err("finding 31");
+    assert_eq!(run.counts(found).rule, "finding 31");
+    run.lens = calls(|calls| {
+        let is_sent = |it: &&Call| it.record().is_some_and(|it| !it.is_starting_data());
+        let again = calls.iter().find(is_sent).cloned();
+        calls.extend(again);
+    });
+    let found = run.line(&Line::Rest).await.expect_err("finding 31");
+    assert_eq!(run.counts(found).known(), None);
+}

@@ -22,25 +22,50 @@
 //! DRASI_RANDOM_SEED=1000 DRASI_RANDOM_SCRIPTS=2000 cargo test --locked -p drasi-test-graph \
 //!     --test random_runs observability -- --nocapture
 //! ```
+//!
+//! While the runs with snapshots are ignored, `cargo nextest run --locked -p drasi-lib -p
+//! drasi-test-graph --run-ignored only -E 'test(with_snapshots)'` runs them, with the limits below
+//! when no variable is set, and a program that is called directly needs `--include-ignored`.
 
 mod checks;
 mod findings;
 mod graphs;
+mod objects;
+mod old_seeds;
+mod other_kind;
 mod run;
 mod script;
 
 use std::{
+    collections::BTreeMap,
     fmt::Write as _,
     panic::{catch_unwind, AssertUnwindSafe},
     time::{Duration, Instant},
 };
 
-use checks::{Reached, TO_REACH};
+use checks::{Reached, TO_REACH, WITH_SNAPSHOTS_TO_REACH};
 use graphs::Graph;
 use run::{Finding, Run};
-use script::{script, Edit, Line, Text, Write};
+use script::{script, Edit, Line, Text, Words, Write};
 
-const SCRIPTS: u64 = 40;
+/// What the scripts of a test have, how many there are, and what they must have shown.
+struct Part {
+    words: Words,
+    scripts: u64,
+    to_reach: &'static [&'static str],
+}
+
+const OLD: Part = Part {
+    words: Words::Old,
+    scripts: 40,
+    to_reach: &TO_REACH,
+};
+const SNAPSHOTS: Part = Part {
+    words: Words::Snapshots,
+    scripts: 20,
+    to_reach: &WITH_SNAPSHOTS_TO_REACH,
+};
+
 const LINES: usize = 60;
 /// A campaign stops after so many seeds that fail.
 const ENOUGH: usize = 5;
@@ -55,6 +80,8 @@ fn variable(name: &str) -> Option<u64> {
 /// What a script did that ended well.
 struct Ended {
     reached: Reached,
+    /// The known finding that it came to, and not to its end.
+    known: Option<&'static str>,
     longest: Duration,
     notes: Vec<String>,
 }
@@ -119,18 +146,12 @@ async fn the_lines(graph: &Graph, lines: &[Line]) -> Result<Ended, Failed> {
         let ended = run.end().await.err();
         failed = ended.map(|finding| (finding, lines.len(), "at the end, after every line".into()));
     }
-    // The script came to a known finding.
-    let is_known = |finding: &Finding| finding.rule.starts_with("finding ");
-    let failed = failed.filter(|(finding, ..)| {
-        let is_known = is_known(finding);
-        if is_known {
-            run.reached.saw(finding.rule);
-        }
-        !is_known
-    });
-    let Some((finding, done, place)) = failed else {
+    let failed = failed.map(|(finding, done, place)| (run.counts(finding), done, place));
+    let known = failed.as_ref().and_then(|(finding, ..)| finding.known());
+    let (None, Some((finding, done, place))) = (known, failed) else {
         return Ok(Ended {
             reached: run.reached,
+            known,
             longest: run.longest,
             notes: run.notes,
         });
@@ -210,25 +231,37 @@ async fn the_graph_now(run: &Run<'_>) -> String {
 }
 
 /// Runs the scripts of a test. Returns what they did, for the output of the test.
+/// `known`: how many of the scripts can end at each known finding. No other script does, so a graph
+/// in which each one ends that way does not pass.
 #[track_caller]
-fn campaign(test: &str, graph: &Graph, first: u64) -> String {
+fn campaign(
+    test: &str,
+    graph: &Graph,
+    first: u64,
+    part: &Part,
+    known: &[(&'static str, u64)],
+) -> String {
     let is_by_hand = std::env::vars_os().any(|(name, _)| {
         let name = name.to_string_lossy();
         name.starts_with("DRASI_RANDOM_")
     });
     let first = variable("DRASI_RANDOM_SEED").unwrap_or(first);
-    let scripts = variable("DRASI_RANDOM_SCRIPTS").unwrap_or(SCRIPTS);
+    let scripts = variable("DRASI_RANDOM_SCRIPTS").unwrap_or(part.scripts);
     let length = variable("DRASI_RANDOM_LINES").map_or(LINES, |it| it as usize);
     let began = Instant::now();
     let mut reached = Reached::default();
     let (mut longest, mut notes) = (Duration::ZERO, Vec::new());
     let mut failures: Vec<String> = Vec::new();
+    let mut ends: BTreeMap<&str, u64> = BTreeMap::new();
     for seed in first..first + scripts {
-        let lines = script(graph, seed, length);
+        let lines = script(graph, seed, length, part.words);
         let failed = match one_script(graph, seed, &lines) {
             Ok(ended) => {
                 reached.join(&ended.reached);
                 longest = longest.max(ended.longest);
+                if let Some(finding) = ended.known {
+                    *ends.entry(finding).or_default() += 1;
+                }
                 notes.extend(ended.notes);
                 continue;
             }
@@ -240,7 +273,8 @@ fn campaign(test: &str, graph: &Graph, first: u64) -> String {
             "graph {name}, seed {seed}, {threads} threads: {rule} does not hold: {read}\n{}{}run it \
              again (the seed does not fix the order of the tasks inside the graph):\n  \
              DRASI_RANDOM_SEED={seed} DRASI_RANDOM_SCRIPTS=1 DRASI_RANDOM_LINES={length} cargo \
-             test --locked -p drasi-test-graph --test random_runs {test} -- --exact --nocapture\n",
+             test --locked -p drasi-test-graph --test random_runs {test} -- --exact --nocapture \
+             --include-ignored\n",
             failed.text,
             numbered(graph, &lines[..failed.lines]),
         );
@@ -255,11 +289,17 @@ fn campaign(test: &str, graph: &Graph, first: u64) -> String {
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     if !is_by_hand {
-        let missing: Vec<_> = TO_REACH
-            .iter()
+        let missing: Vec<_> = { part.to_reach.iter() }
             .filter(|what| !reached.0.contains_key(*what))
             .collect();
         assert!(missing.is_empty(), "no script reached {missing:?}");
+        let most: BTreeMap<_, _> = known.iter().copied().collect();
+        let is_over = |(it, times): &(&&str, &u64)| *times > most.get(*it).unwrap_or(&0);
+        let over: Vec<_> = ends.iter().filter(is_over).collect();
+        assert!(
+            over.is_empty(),
+            "more scripts than before end at {over:?}: the limits are {most:?}"
+        );
     }
     let mut said = format!(
         "{}: {scripts} scripts of {length} lines from seed {first} in {:?}; the longest wait for a \
@@ -273,20 +313,39 @@ fn campaign(test: &str, graph: &Graph, first: u64) -> String {
     for note in notes {
         let _ = writeln!(said, "  slow: {note}");
     }
+    // `stress.py` adds up these lines of its runs.
+    let ends = ends.iter().map(|(it, times)| format!("{it}: {times}"));
+    let ends = ends.reduce(|all, it| format!("{all}, {it}"));
+    let ends = ends.unwrap_or_else(|| "none".into());
+    let _ = writeln!(said, "known ends: {ends}, of {scripts} scripts");
     said
 }
 
 macro_rules! random_runs {
-    ($($(#[$doc:meta])* $name:ident: $graph:ident from $seed:literal;)*) => {$(
+    ($part:ident, ignore = $why:literal: $(
+        $name:ident: $graph:ident from $seed:literal known { $($finding:literal: $most:literal),* };
+    )*) => {
+        random_runs! { $part: $(
+            #[ignore = $why]
+            $name: $graph from $seed known { $($finding: $most),* };
+        )* }
+    };
+    ($part:ident: $(
+        $(#[$doc:meta])*
+        $name:ident: $graph:ident from $seed:literal $(known { $($finding:literal: $most:literal),* })?;
+    )*) => {$(
         $(#[$doc])*
         #[test]
         fn $name() {
-            println!("{}", campaign(stringify!($name), &graphs::$graph, $seed));
+            let known = &[$($(($finding, $most)),*)?];
+            println!("{}", campaign(stringify!($name), &graphs::$graph, $seed, &$part, known));
         }
     )*};
 }
 
-random_runs! {
+// `known`: how many of the scripts may end at each known finding. Whoever repairs one takes its limits
+// away.
+random_runs! { OLD:
     g7_s3_c2_random_runs_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1;
     g7_s3_c2_random_runs_of_getting_started: GETTING_STARTED from 1;
     g7_s3_c2_random_runs_of_building_comfort: BUILDING_COMFORT from 1;
@@ -297,7 +356,28 @@ random_runs! {
     /// C5: at each rest the Graph Time goes over the window, and then nothing is held back.
     c5_random_runs_with_a_window: WITH_A_WINDOW from 1;
     /// Every run above checks it too. These are other seeds.
-    b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000;
+    b2_b4_a_reaction_has_the_rows_of_its_sources: CURBSIDE_PICKUP from 1000
+        known { "25": 1 };
+}
+
+// Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
+random_runs! {
+    SNAPSHOTS,
+    ignore = "waits for the step 8.2-name, task 6: a component that is back after its `dispose` failed goes from Disposing to Failed, and `conformance.py` allows no such change":
+    u8_p5_random_runs_with_snapshots_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
+        known { "24": 1, "31": 3, "32": 1, "8.2-name task 6": 2 };
+    u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1
+        known { "24": 1, "31": 1, "8.2-name task 6": 3 };
+    u8_p5_random_runs_with_snapshots_of_building_comfort: BUILDING_COMFORT from 1
+        known { "24": 1, "8.2-engine-3b task 3": 1, "8.2-name task 6": 3 };
+    u8_p5_random_runs_with_snapshots_of_curbside_pickup: CURBSIDE_PICKUP from 1
+        known { "24": 1, "31": 2, "32": 1, "34": 1, "8.2-name task 6": 2 };
+    u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1
+        known { "24": 1, "31": 1, "8.2-name task 6": 2 };
+    u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1
+        known { "24": 1, "31": 2, "8.2-name task 6": 1 };
+    u8_p5_random_runs_with_snapshots_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
+        known { "24": 2, "31": 3, "32": 1, "8.2-name task 6": 2 };
 }
 
 /// `inactive-senders` loses its place while a stop drains it, and then gets another object. No
@@ -331,6 +411,6 @@ fn uf5_g9_a_start_that_owes_an_error_is_checked() {
             panic!("line {}: {rule}: {read}\n{}", failed.lines, failed.text)
         }
     };
-    let owed = reached.get("a start that ends in an earlier error");
+    let owed = reached.get("an earlier error that is told");
     assert_eq!(owed, Some(&1), "{reached:?}");
 }
