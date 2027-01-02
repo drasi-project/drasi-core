@@ -86,6 +86,8 @@ pub struct ReconciliationPreview {
     pub(super) epochs: BTreeMap<ComponentId, (ComponentGeneration, OperationEpoch)>,
     pub(super) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
     pub(in crate::graph::engine::controller) delete_owned_resources: BTreeSet<ComponentId>,
+    /// The components whose change says that it stops at once.
+    at_once: BTreeSet<ComponentId>,
     /// The components this plan retries, each with the count of the graph's
     /// own retries that its record gets. A retry that is asked for starts
     /// the count again at zero, which is the value a preview gives; the
@@ -143,6 +145,30 @@ impl ReconciliationPreview {
         id: &ComponentId,
     ) -> Option<&ComponentUpdateExecution> {
         self.updates.get(id)
+    }
+    /// Takes what no second look at the graph gives: who asked for this plan said it.
+    pub(super) fn takes_over(&mut self, supplied: Self) {
+        self.delete_owned_resources = supplied.delete_owned_resources;
+        self.retried = supplied.retried;
+        self.at_once = supplied.at_once;
+    }
+    /// Says the components whose change stops at once. What the plan stops of them ends its
+    /// work at once, and so does each reader that loses one of them, or an OUT port of one,
+    /// with this plan (P5, P7). Everything else that the plan stops finishes its work first.
+    pub(crate) fn stops_at_once(&mut self, components: BTreeSet<ComponentId>) {
+        self.at_once = components;
+    }
+    /// Those of `stop`, which the plan stops, that end their work at once.
+    pub(super) fn cut(&self, stop: &BTreeSet<ComponentId>) -> BTreeSet<ComponentId> {
+        let lost = self.unbind.iter().filter(|edge| {
+            let (sender, reader) = (&edge.from.component, &edge.to.component);
+            // A reader that only gets another input does not lose the one before.
+            let is_lost = self.remove.contains(sender) || self.restart.contains(reader);
+            self.at_once.contains(sender) && is_lost
+        });
+        let readers: BTreeSet<_> = lost.map(|edge| &edge.to.component).collect();
+        let cut = |id: &&ComponentId| self.at_once.contains(*id) || readers.contains(*id);
+        stop.iter().filter(cut).cloned().collect()
     }
     /// The components that keep their object while a change is put back.
     pub(super) fn stay(&self) -> impl Iterator<Item = &ComponentId> {
@@ -1168,6 +1194,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         epochs,
         updates,
         delete_owned_resources: BTreeSet::new(),
+        at_once: BTreeSet::new(),
         retried: retries.into_iter().map(|id| (id, 0)).collect(),
     })
 }

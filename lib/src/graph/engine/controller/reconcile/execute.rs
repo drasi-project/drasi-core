@@ -117,8 +117,7 @@ pub(super) async fn execute_reserved(
             "state cleanup must only target removed components",
         ));
     }
-    plan.delete_owned_resources = supplied.delete_owned_resources;
-    plan.retried = supplied.retried;
+    plan.takes_over(supplied);
     if plan
         .resources
         .iter()
@@ -201,18 +200,31 @@ pub(super) async fn execute_reserved(
         brings_them_next: false,
         has: None,
     };
+    let stop: BTreeSet<_> = plan
+        .replace
+        .iter()
+        .chain(&plan.remove)
+        .chain(&plan.restart)
+        .chain(&activate_blocked)
+        .cloned()
+        .collect();
+    let at_once = indices(graph, plan.cut(&stop).iter());
     let boundary = async {
-        for index in graph.order.clone() {
-            if plan.pause.contains(graph.nodes[index].descriptor.id())
-                && !retained_creations.contains(graph.nodes[index].descriptor.id())
-            {
-                let id = graph.nodes[index].descriptor.id();
-                let temporary = !plan.replace.contains(id)
-                    && !plan.remove.contains(id)
-                    && !plan.restart.contains(id)
-                    && !activate_blocked.contains(id);
-                pause_reconciliation(graph, operations, cancel, commands, index, temporary).await?;
-            }
+        // What stops at once waits for nobody's work, and for no other stop.
+        cut_work(graph, operations, &at_once);
+        let (first, then): (Vec<usize>, Vec<usize>) = { graph.order.iter().copied() }
+            .filter(|index| {
+                let id = graph.nodes[*index].descriptor.id();
+                plan.pause.contains(id) && !retained_creations.contains(id)
+            })
+            .partition(|index| at_once.contains(index));
+        for index in first.into_iter().chain(then) {
+            let ask = match stop.contains(graph.nodes[index].descriptor.id()) {
+                true if at_once.contains(&index) => Ask::Stop(StopMode::Abort),
+                true => Ask::Stop(StopMode::Drain),
+                false => Ask::Pause,
+            };
+            pause_reconciliation(graph, operations, cancel, commands, index, ask).await?;
         }
         Ok::<_, GraphError>(())
     }
@@ -223,18 +235,11 @@ pub(super) async fn execute_reserved(
         }
         report.failures.push(failure(error, FailurePhase::Removal));
         report.summary = OperationSummary::CompletedWithFailures;
+        operations.resume_quiescing(&at_once);
         let resumed = resume(graph, operations, &plan.pause);
         record_committed(&mut report, FailurePhase::Activation, resumed)?;
         return Ok(report);
     }
-    let stop: BTreeSet<_> = plan
-        .replace
-        .iter()
-        .chain(&plan.remove)
-        .chain(&plan.restart)
-        .chain(&activate_blocked)
-        .cloned()
-        .collect();
     // One that only stops holds nothing back: when its `stop` fails, the change goes on. Its
     // object gets new settings whatever that `stop` came to.
     let only_stops = |id: &ComponentId| {

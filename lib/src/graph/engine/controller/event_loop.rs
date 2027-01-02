@@ -262,7 +262,7 @@ pub(super) fn handle_command<'a>(
                         }
                     }
                 }
-                Some(Command::ReconcileComponents { previous, mut desired, mut bindings, activation, mut delete_owned_resources, mut updates, is_between, reply }) => {
+                Some(Command::ReconcileComponents { previous, mut desired, mut bindings, activation, mut delete_owned_resources, mut updates, at_once, is_between, reply }) => {
                     // A failure of the open change is told before the graph tries again.
                     operations.tells_failures(graph);
                     let (accepted, mut first) = (desired.clone(), BTreeSet::new());
@@ -272,6 +272,10 @@ pub(super) fn handle_command<'a>(
                         operations.stay(graph, |id| desired.has_component(id));
                     }
                     updates.retain(|id, _| !first.contains(id) && !operations.is_changed_by_the_open_change(id));
+                    let asked = match is_between || operations.open.is_some() {
+                        true => BTreeSet::new(),
+                        false => reconcile::cut_before_the_plan(graph, operations, &desired, &at_once, &updates),
+                    };
                     let (mut kept, mut waiting) = (BTreeSet::new(), BTreeMap::new());
                     let prepared = async {
                         // While a change is open the graph has other settings than its owner.
@@ -432,6 +436,7 @@ pub(super) fn handle_command<'a>(
                                 return Err(topology("state removal requires an explicitly removed member"));
                             }
                             preview.delete_owned_resources = delete_owned_resources;
+                            preview.stops_at_once(at_once);
                             // One that gets a new object is not started here, so this is no try.
                             // But when it has refused its settings, that object is the try, unless
                             // it is for newer ones.
@@ -466,6 +471,9 @@ pub(super) fn handle_command<'a>(
                         }),
                         Err(error) => Err(error),
                     };
+                    if !matches!(&result, Err(GraphError::Cancelled)) {
+                        reconcile::goes_on(graph, operations, &asked);
+                    }
                     let result = match result {
                         Ok(report) if report.committed => {
                             let has = graph.snapshot.select(GraphSelection::All)?;

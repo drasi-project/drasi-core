@@ -20,7 +20,7 @@
 
 pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
-pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
+pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, ChangeStop, PermanentValues};
 mod findings;
 pub use findings::Findings;
 pub(crate) use findings::{findings, UnmetNeeds};

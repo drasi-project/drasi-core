@@ -29,6 +29,9 @@ pub(in crate::graph::engine) enum Command {
         activation: Option<crate::graph::instance::StartupCancellation>,
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+        /// The components whose change says that it stops at once
+        /// ([`reconcile::ReconciliationPreview::stops_at_once`]).
+        at_once: BTreeSet<ComponentId>,
         /// `desired` is what the graph has between two configurations, and not the accepted
         /// one: it says nothing about who leaves.
         is_between: bool,

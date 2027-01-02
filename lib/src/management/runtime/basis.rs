@@ -462,4 +462,28 @@ impl Basis {
         }
         touched
     }
+
+    /// The components that `change` can stop by what it says of them: it adds, changes or
+    /// removes their entry, asks something for them once, or changes or removes a resource that
+    /// they use. A connection is in the entry of its reader, so it says nothing of the sender.
+    pub(super) fn changed_by(&self, change: &ConfigurationChange) -> BTreeSet<ComponentId> {
+        let topology = &self.current.desired.topology;
+        let records = change.operations.iter().flat_map(|operation| {
+            let (one, other) = match operation {
+                ConfigurationOperation::Added { record } => (record, None),
+                ConfigurationOperation::Updated { before, after, .. } => (before, Some(after)),
+                ConfigurationOperation::Deleted { before } => (before, None),
+            };
+            std::iter::once(one).chain(other)
+        });
+        let components = records.flat_map(|record| match record {
+            ChangeRecord::Component(component) => BTreeSet::from([component.id.clone()]),
+            ChangeRecord::Connection(connection) => BTreeSet::from([connection.subscriber.clone()]),
+            ChangeRecord::Resource(resource) => topology.component_resource_users(&resource.id),
+            ChangeRecord::Instance(_) | ChangeRecord::Graph(_) => BTreeSet::new(),
+        });
+        let directives = change.directives.iter();
+        let named = directives.flat_map(|directive| directive.components().iter().cloned());
+        components.chain(named).collect()
+    }
 }

@@ -3,7 +3,8 @@
 
 //! The lines that the graph writes about its components: one line for each failure, each
 //! retry that the graph makes, each reader that loses its place at an input (S3, G9) or is
-//! slow (S7), each start that ends an error, and each wait when it begins (P13).
+//! slow (S7), each start that ends an error, each wait when it begins (P13), and the work that a
+//! change ends at once (P5).
 //!
 //! This is the only place that makes them. It compares two publications of the observed
 //! graph, and reads what the runner told of its readers. Each line is in the log of its
@@ -117,6 +118,12 @@ fn inputs(inputs: &[LostInput]) -> String {
 pub(super) fn not_built(graph: &Graph, id: &ComponentId, cause: &GraphError) {
     let what = format!("goes on as it was: the object for its new settings could not be built, and the graph does not try again: {cause}");
     write(graph, id, Level::Error, &what);
+}
+
+/// A change stops the component, which has work, and the request said how.
+pub(super) fn ends_at_once(graph: &Graph, id: &ComponentId) {
+    let what = "ends its work at once, as the change says: a step that runs is cut, and what waits is not processed now";
+    write(graph, id, Level::Info, what);
 }
 
 /// The object that the new settings of a component need cannot be built yet.

@@ -100,8 +100,8 @@ impl GraphControl {
         .await
     }
 
-    /// Gives the graph `desired`. What leaves it and is in `delete_owned_resources` is told to
-    /// erase its data.
+    /// [`Self::reconcile_cutting`], and every component that stops finishes its work.
+    #[cfg(test)]
     pub(crate) async fn reconcile_components(
         &self,
         previous: super::super::DesiredTopology,
@@ -111,6 +111,29 @@ impl GraphControl {
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
     ) -> GraphResult<reconcile::ReconciliationReport> {
+        let (both, at_once) = ([previous, desired], BTreeSet::new());
+        self.reconcile_cutting(
+            both,
+            bindings,
+            activation,
+            delete_owned_resources,
+            updates,
+            at_once,
+        )
+        .await
+    }
+
+    /// Gives the graph `desired`. What leaves it and is in `delete_owned_resources` is told to
+    /// erase its data. Those in `at_once` have a change that says that it stops at once.
+    pub(crate) async fn reconcile_cutting(
+        &self,
+        [previous, desired]: [super::super::DesiredTopology; 2],
+        bindings: super::super::TopologyBindings,
+        activation: Option<crate::graph::instance::StartupCancellation>,
+        delete_owned_resources: BTreeSet<ComponentId>,
+        updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+        at_once: BTreeSet<ComponentId>,
+    ) -> GraphResult<reconcile::ReconciliationReport> {
         self.passes(|reply| Command::ReconcileComponents {
             previous,
             desired,
@@ -118,6 +141,7 @@ impl GraphControl {
             activation,
             delete_owned_resources,
             updates,
+            at_once,
             is_between: false,
             reply,
         })
@@ -139,6 +163,7 @@ impl GraphControl {
             activation,
             delete_owned_resources: BTreeSet::new(),
             updates: BTreeMap::new(),
+            at_once: BTreeSet::new(),
             is_between: true,
             reply,
         })

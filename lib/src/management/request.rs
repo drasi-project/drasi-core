@@ -21,6 +21,13 @@
 //!   puts nothing back;
 //! - all-or-nothing ([`ChangeRequest::all_or_nothing`]): the change is applied whole within a
 //!   time limit, or the configuration from before it is put back.
+//!
+//! And it says how the change stops a component, for example one that it removes:
+//!
+//! - drain then stop, the default: the component finishes the records that it has and those
+//!   that wait for it;
+//! - stop at once ([`ChangeRequest::stop_at_once`]): it ends its work at once, and what waits
+//!   is not processed.
 
 use std::{marker::PhantomData, time::Duration};
 
@@ -29,7 +36,9 @@ use drasi_contracts::{
     contract::Loss,
 };
 
-use super::{apply::Words, ApplyMode, ApplyOptions, HostChange, PermanentValues, RequestMode};
+use super::{
+    apply::Words, ApplyMode, ApplyOptions, ChangeStop, HostChange, PermanentValues, RequestMode,
+};
 use crate::builder::{Beside, Entry};
 use crate::definition::{
     ComponentEntry, DefinitionError, DefinitionIssue, GraphDefinition, RoleSection,
@@ -171,6 +180,8 @@ pub(crate) struct RequestOptions {
     pub(crate) change_mode: Option<ChangeMode>,
     /// None for the limit of the instance.
     pub(crate) time_limit: Option<Duration>,
+    /// Drain then stop when the request does not say it.
+    pub(crate) change_stop: Option<ChangeStop>,
     pub(crate) request_id: Option<String>,
     pub(crate) expected_revision: Option<u64>,
     pub(crate) words: Words,
@@ -190,13 +201,14 @@ impl RequestOptions {
         &self,
         of_instance: Duration,
     ) -> Result<RequestMode, DefinitionError> {
-        let ending_persistence = self.ending_persistence;
+        let mode = RequestMode {
+            all_or_nothing: None,
+            stop: self.change_stop.unwrap_or_default(),
+            ending_persistence: self.ending_persistence,
+        };
         if self.change_mode != Some(ChangeMode::AllOrNothing) {
             return match self.time_limit {
-                None => Ok(RequestMode {
-                    all_or_nothing: None,
-                    ending_persistence,
-                }),
+                None => Ok(mode),
                 Some(_) => Err(DefinitionError::single(
                     "time_limit",
                     "only an all-or-nothing change has a time limit, and this request is best effort",
@@ -212,7 +224,7 @@ impl RequestOptions {
         }
         Ok(RequestMode {
             all_or_nothing: Some(limit),
-            ending_persistence,
+            ..mode
         })
     }
 }
@@ -310,6 +322,52 @@ impl<'a, T> ChangeRequest<'a, T> {
         self
     }
 
+    /// What the change stops finishes its work first: the record that it works on, and every
+    /// record that waits for it. This is the default. Of this word and [`Self::stop_at_once`]
+    /// the last one counts.
+    ///
+    /// For example, `big-orders` reads `orders`, and `email` reads `big-orders`. When
+    /// `big-orders` is removed, it works through the orders that wait for it, `email` sends
+    /// what comes of them, and then both stop. Only `email` stays, and it is Blocked.
+    ///
+    /// The setting `cleanupTimeoutMs` of the instance is the limit for the work of each
+    /// component. What is not finished then is lost, as it is with [`Self::stop_at_once`]. A
+    /// step that fails ends the work of its component too, and what waits for it is lost.
+    pub fn drain_then_stop(mut self) -> Self {
+        self.options.change_stop = Some(ChangeStop::DrainThenStop);
+        self
+    }
+
+    /// What the change stops ends its work at once: a step that runs is cut, and the records
+    /// that wait are not processed. The word holds for every component that the change stops:
+    /// one that it removes, each reader that loses its sender or the OUT port that it reads, and
+    /// each component that uses a resource which the change removes or changes.
+    ///
+    /// ```no_run
+    /// # async fn example(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
+    /// // `big-orders` is behind by an hour, and nobody needs what it would still send.
+    /// core.remove_component("big-orders").stop_at_once().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// - A removed component loses everything that waits for it, and so do its readers: also
+    ///   what it had sent before the request. A reader that stays is Blocked, and keeps its
+    ///   place at each of its other senders. [`DrasiLib::preview`] lists what is lost.
+    /// - A component that keeps its data and its senders loses nothing: at its next start the
+    ///   record comes again whose step was cut, and then those that waited. So what that step
+    ///   did outside the graph can happen twice, for example a mail that was sent already.
+    /// - The word says how a component is stopped, and not when. A component that gets a new
+    ///   object works on until that object is ready, and then it finishes its work as with
+    ///   [`Self::drain_then_stop`]. So does a component of an isolation group. An
+    ///   all-or-nothing change removes last, and what it removes finishes its work too.
+    /// - A stop that is under way keeps its way: a later request with this word does not hurry
+    ///   it. Only the setting `cleanupTimeoutMs` of the instance ends its work.
+    pub fn stop_at_once(mut self) -> Self {
+        self.options.change_stop = Some(ChangeStop::StopAtOnce);
+        self
+    }
+
     /// The request's idempotency ID: the same request sent again with it
     /// gets the first answer, and another request with it is refused with
     /// [`crate::DrasiError::RequestConflict`]. Default: a new ID.
@@ -362,6 +420,7 @@ impl<'a, T> ChangeRequest<'a, T> {
             begin_again,
             change_mode,
             time_limit,
+            change_stop,
         } = options;
         if change_mode.is_some() {
             self.options.change_mode = change_mode;
@@ -369,6 +428,9 @@ impl<'a, T> ChangeRequest<'a, T> {
         }
         if time_limit.is_some() {
             self.options.time_limit = time_limit;
+        }
+        if change_stop.is_some() {
+            self.options.change_stop = change_stop;
         }
         if request_id.is_some() {
             self.options.request_id = request_id;

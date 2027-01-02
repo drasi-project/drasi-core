@@ -16,7 +16,7 @@ use drasi_contracts::contract::prelude::*;
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinition},
     graph::LifecycleState,
-    management::Request,
+    management::{ApplyOptions, ChangeStop, Request},
     status::{Cause, ChangeStatus, Fix, Problem},
     DrasiLib,
 };
@@ -647,6 +647,42 @@ async fn p6_t3_the_provider_of_a_kept_removal_stays_as_it_was() -> anyhow::Resul
     assert_eq!(count(), [2, 1]);
     assert_eq!(core.graph_control()?.desired_snapshot().resources.len(), 1);
     ends(&core).await
+}
+
+/// The removal of `email` waits, and its object has the identity provider `corp`. A later change
+/// gives `corp` a setting, and `big-orders` uses it too: that waits, and no entry of its own says
+/// so. When `email` has left, it stops for the new `corp` in the way that the change said.
+#[tokio::test(start_paused = true)]
+async fn p6_p5_one_that_waits_for_a_resource_stops_as_its_change_said() -> anyhow::Result<()> {
+    for (change_stop, told) in [
+        (ChangeStop::DrainThenStop, StopMode::Drain),
+        (ChangeStop::StopAtOnce, StopMode::Abort),
+    ] {
+        let scripts = Scripts::new();
+        let uses = "big-orders: { identity: corp, config: { needs: [identity] }, kind";
+        let both = uses_corp(DEFINITION, "email").replacen("big-orders: { kind", uses, 1);
+        let (core, corp) = with_corp(&scripts, &both).await?;
+        let model = scripts.script("big-orders");
+        is_kept(&core, &scripts, "email").await?;
+        let other = both.replacen("/corp }", "/corp, config: { realm: shop } }", 1);
+        let mut other = yaml(&other)?;
+        other.reactions.clear();
+        let change = core.apply(other).options(ApplyOptions {
+            change_stop: Some(change_stop),
+            ..ApplyOptions::default()
+        });
+        in_time("the change", change.into_future()).await?;
+        settle(&core).await?;
+        let causes = waits(&core, "another corp").await?;
+        assert!(is_a_clean_up_of("email", &causes), "{causes:?}");
+        assert_eq!(stopped_with(&model), []);
+        retries(&core, "email").await?;
+        all_run(&core, &["orders", "big-orders"], "the end").await?;
+        assert_eq!(stopped_with(&model), [told]);
+        assert_eq!(corp.made.load(Ordering::SeqCst), 2);
+        ends(&core).await?;
+    }
+    Ok(())
 }
 
 /// The removal of `email` waits, and its object has the identity provider `corp`. A later change

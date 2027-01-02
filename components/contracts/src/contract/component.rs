@@ -100,8 +100,10 @@ pub trait Component: Sized + Send + Sync + 'static {
         async { Ok(()) }
     }
 
-    /// Called at each stop, after the drain (Rules P2, G4). After a failure
-    /// there is no drain.
+    /// Called at each stop, after the drain (Rules P2, G4). With
+    /// [`StopMode::Abort`] there was no drain, or it was cut: after a failure,
+    /// at the time limit of a drain, and when a change says that it stops at
+    /// once.
     fn stop(&mut self, _mode: StopMode) -> impl Future<Output = Result<()>> + Send {
         async { Ok(()) }
     }

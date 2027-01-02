@@ -46,11 +46,14 @@ use open_change::OpenState;
 pub(crate) use open_change::{put_back_of, put_back_what_is_open};
 use serve::*;
 
-/// How a request is carried out (rule 28). The default is best effort.
+/// How a request is carried out (rule 28). The default is best effort, and what it stops
+/// finishes its work first.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct RequestMode {
     /// The time limit of the change, when it is all-or-nothing.
     pub(crate) all_or_nothing: Option<std::time::Duration>,
+    /// How the change stops what it stops (rule P5).
+    pub(crate) stop: ChangeStop,
     /// Whether the instance may keep its configuration on disk no longer after it (rule 47).
     pub(crate) ending_persistence: bool,
 }
@@ -60,6 +63,15 @@ impl RequestMode {
         match self.all_or_nothing {
             Some(_) => ChangeMode::AllOrNothing,
             None => ChangeMode::BestEffort,
+        }
+    }
+
+    /// How the change stops what it stops. What an all-or-nothing change stops finishes its
+    /// work, whatever the request says.
+    fn change_stop(self) -> ChangeStop {
+        match self.all_or_nothing {
+            Some(_) => ChangeStop::DrainThenStop,
+            None => self.stop,
         }
     }
 }

@@ -468,7 +468,8 @@ impl Driver {
                         // The component can change between the two calls, or still have the work
                         // that the accepted change started. Then the next pass asks again.
                         let revision = control.desired_snapshot().revision;
-                        let preview = control.preview(revision, vec![change]).await?;
+                        let mut preview = control.preview(revision, vec![change]).await?;
+                        preview.stops_at_once(self.at_once.clone());
                         let report = control.reconcile(preview, bindings).await?;
                         super::driver::all_in_time(&report)?;
                         anyhow::ensure!(

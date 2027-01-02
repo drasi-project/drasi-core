@@ -42,7 +42,7 @@ use crate::support::{
 
 /// `big-orders` works on order 3, and 4 and 5 wait for it. `email` works on what came of order
 /// 1, and what came of 2 waits. Each step ends when its gate is released.
-async fn both_work(graph: &Flowing) -> anyhow::Result<[Gate; 2]> {
+pub(super) async fn both_work(graph: &Flowing) -> anyhow::Result<[Gate; 2]> {
     let on_one = graph.script("email").hold_step();
     graph.come_to(&["big-orders"], "orders", 1..=2).await?;
     entered(&on_one).await?;
@@ -53,12 +53,12 @@ async fn both_work(graph: &Flowing) -> anyhow::Result<[Gate; 2]> {
 }
 
 /// Each task has done what it can when this returns, because the clock goes on only then.
-async fn a_moment() {
+pub(super) async fn a_moment() {
     tokio::time::sleep(Duration::from_millis(1)).await;
 }
 
 /// The request is accepted, and the graph has done what it can do before a gate is released.
-async fn accepted(change: ChangeRequest<'_, ApplyOutcome>) -> anyhow::Result<u64> {
+pub(super) async fn accepted(change: ChangeRequest<'_, ApplyOutcome>) -> anyhow::Result<u64> {
     let accepted = in_time("the request", change.into_future()).await?;
     a_moment().await;
     Ok(accepted.revision)
@@ -73,14 +73,14 @@ async fn finishes(graph: &Flowing, name: &str) -> anyhow::Result<()> {
 }
 
 /// The change is applied, and nobody has anything to process.
-async fn is_applied(graph: &Flowing, revision: u64) -> anyhow::Result<()> {
+pub(super) async fn is_applied(graph: &Flowing, revision: u64) -> anyhow::Result<()> {
     let ended = in_time("the change", graph.core.settled(revision)).await?;
     assert_eq!(ended.ended, ChangeEnd::Applied);
     graph.at_rest().await
 }
 
 /// The component was told this at each `stop`, and has left with its data.
-async fn has_left(graph: &Flowing, name: &str, told: &[StopMode]) {
+pub(super) async fn has_left(graph: &Flowing, name: &str, told: &[StopMode]) {
     let script = graph.script(name);
     assert_eq!(stopped_with(&script), told, "{name}");
     assert_eq!(disposed_with(&script), [Data::Erase], "{name}");
@@ -91,8 +91,18 @@ async fn has_left(graph: &Flowing, name: &str, told: &[StopMode]) {
 
 /// The reader had one `stop`, after its work, and waits for these components.
 async fn waits_for(graph: &Flowing, name: &str, absent: &[&str]) -> anyhow::Result<()> {
+    waits_after(graph, name, StopMode::Drain, absent).await
+}
+
+/// The reader had one `stop`, which was told this, and waits for these components.
+pub(super) async fn waits_after(
+    graph: &Flowing,
+    name: &str,
+    told: StopMode,
+    absent: &[&str],
+) -> anyhow::Result<()> {
     let script = graph.script(name);
-    assert_eq!(stopped_with(&script), [StopMode::Drain], "{name}");
+    assert_eq!(stopped_with(&script), [told], "{name}");
     assert_eq!(script.count(Hook::Dispose), 0, "{name}");
     let now = state(&graph.core, name).await?;
     assert_eq!(now, LifecycleState::Blocked, "{name}");
@@ -355,9 +365,9 @@ async fn p5_g4_a_drain_of_a_removal_that_reaches_its_limit_ends() -> anyhow::Res
 
 /// The identity provider of `big-orders`. It keeps the hooks that `big-orders` had got when it
 /// was closed.
-struct Corp {
-    user: Script,
-    closed_after: Mutex<Vec<Hook>>,
+pub(super) struct Corp {
+    pub(super) user: Script,
+    pub(super) closed_after: Mutex<Vec<Hook>>,
 }
 
 #[async_trait]
@@ -368,7 +378,7 @@ impl ResourceCleanup for Corp {
     }
 }
 
-struct Host(Arc<Corp>);
+pub(super) struct Host(pub(super) Arc<Corp>);
 
 #[async_trait]
 impl ManagementResourceResolver for Host {

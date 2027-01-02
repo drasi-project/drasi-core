@@ -240,6 +240,7 @@ async fn queued_reconciliation_retains_rejected_resources_through_shutdown() {
             },
             activation: None,
             delete_owned_resources: BTreeSet::new(),
+            at_once: BTreeSet::new(),
             updates: BTreeMap::new(),
             is_between: false,
             reply,

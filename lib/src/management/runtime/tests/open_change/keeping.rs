@@ -13,6 +13,7 @@ fn mode(is_whole: bool, ending_persistence: bool) -> RequestMode {
     RequestMode {
         all_or_nothing: is_whole.then_some(HOUR),
         ending_persistence,
+        ..RequestMode::default()
     }
 }
 

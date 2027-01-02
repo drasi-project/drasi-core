@@ -8,7 +8,7 @@
 use super::*;
 use crate::application::supplied::{is_version_of_supplied, ADD_AGAIN};
 use crate::definition::{CompileContext, DefinitionError, DefinitionIssue, Location};
-use crate::management::apply::{self as requests, ApplyMode, DefinitionRequest};
+use crate::management::apply::{self as requests, ApplyMode, ChangeStop, DefinitionRequest};
 use crate::management::hosted;
 
 /// A definition request compiled against the current configuration.
@@ -444,7 +444,7 @@ impl Basis {
             change.unwrap_or_else(|| requests::empty_change(self.current.revision, request_id));
         change.mode = mode.change_mode();
         change.owner = request.owner().map(str::to_owned);
-        change.erased_unread = erased_unread(&change, &control.observed());
+        change.erased_unread = erased_unread(&change, mode.change_stop(), &control.observed());
         Ok(super::Previewed {
             change,
             findings: crate::management::Findings::from_waits(
@@ -460,9 +460,11 @@ impl Basis {
 }
 
 /// The connections `change` deletes whose subscriber stays and is not running:
-/// what the subscriber has not read on them is erased with them (7.2).
+/// what the subscriber has not read on them is erased with them (7.2). A change that stops at
+/// once leaves nobody the time to read the rest, so these are all that it deletes.
 fn erased_unread(
     change: &ConfigurationChange,
+    stop: ChangeStop,
     observed: &ObservedGraph,
 ) -> Vec<drasi_contracts::configuration_change::ConnectionKey> {
     use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
@@ -481,11 +483,11 @@ fn erased_unread(
                     before: ChangeRecord::Component(component),
                 } if component.id == connection.subscriber)
             });
-            !reader_deleted
-                && observed
-                    .components
-                    .get(&connection.subscriber)
-                    .is_some_and(|reader| reader.lifecycle != ComponentLifecycle::Running)
+            let rests = || {
+                let reader = observed.components.get(&connection.subscriber);
+                reader.is_some_and(|reader| reader.lifecycle != ComponentLifecycle::Running)
+            };
+            stop == ChangeStop::StopAtOnce || !reader_deleted && rests()
         })
         .map(|connection| connection.key())
         .collect()

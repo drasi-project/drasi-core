@@ -29,7 +29,7 @@ use crate::status::ChangeStatus;
 use crate::test_fixtures::scripted;
 use crate::DrasiLib;
 use drasi_contracts::configuration_change::PutBackReason;
-use drasi_contracts::contract::{Error, Loss};
+use drasi_contracts::contract::{Change, Error, Loss, Node, StopMode};
 use drasi_scripted_components::{Hook, Script, Scripts, With, WAIT};
 use kept::Kept;
 
@@ -505,4 +505,108 @@ async fn u5_a_change_whose_acceptance_was_not_answered_has_its_limit() {
     );
     shop.settle().await;
     shop.shut_down().await;
+}
+
+/// The store has the change that removes `email`, and its answer is lost. The host sends the
+/// request again with the other word, and gets the answer to the first one, whose word counts. A
+/// request that the store refuses says nothing of a later one.
+#[tokio::test(start_paused = true)]
+async fn u2_p5_the_word_counts_when_the_answer_of_the_store_is_lost() {
+    let shop = Shop::started().await;
+    let (without, _) = SHOP.split_once("reactions:").unwrap();
+    let email = shop.script("email");
+    let send = |id: &str, stop| {
+        let mode = RequestMode {
+            stop,
+            ..RequestMode::default()
+        };
+        let id = Some(id.to_owned());
+        let sent = (shop.management()).apply_definition(request(without), None, id, mode);
+        in_time("the request", sent)
+    };
+    let drains = (ChangeStop::DrainThenStop, StopMode::Drain);
+    let at_once = (ChangeStop::StopAtOnce, StopMode::Abort);
+    let mut expected = Vec::new();
+    let mut is_told = async |told| {
+        shop.settle().await;
+        expected.push(told);
+        assert_eq!(stopped_with(&email), expected);
+        shop.send(SHOP, RequestMode::default()).await.unwrap();
+        shop.settle().await;
+    };
+    // Without the answer the instance reads the store, which can fail too.
+    for unread in [0, 1] {
+        for ((word, told), (other, _)) in [(at_once, drains), (drains, at_once)] {
+            let id = format!("{word:?} {unread}");
+            shop.store.lose_an_answer(unread);
+            send(&id, word).await.unwrap_err();
+            send(&id, other).await.unwrap();
+            is_told(told).await;
+        }
+    }
+    shop.store.refuse_commits(1);
+    send("refused", ChangeStop::StopAtOnce).await.unwrap_err();
+    send("accepted", ChangeStop::DrainThenStop).await.unwrap();
+    is_told(StopMode::Drain).await;
+    shop.shut_down().await;
+}
+
+/// A pass takes `big-orders` out at once, and it fails when that and `email` have ended their
+/// work: it is to erase the data of `orders` too, which stays. Both work again, and a record
+/// whose step was cut comes again.
+#[tokio::test(start_paused = true)]
+async fn p5_a_pass_that_fails_gives_back_the_work_that_it_cut() {
+    let shop = Shop::started().await;
+    let [orders, model, email] = ["orders", "big-orders", "email"].map(|name| shop.script(name));
+    let push = async |id: &str| {
+        let order = Change::insert(Node::new("Order", id));
+        orders.push("out", order).await.unwrap();
+    };
+    let on_one = email.hold_step();
+    push("1").await;
+    on_one.entered().await.unwrap();
+    let on_two = model.hold_step();
+    push("2").await;
+    push("3").await;
+    on_two.entered().await.unwrap();
+
+    let control = shop.core.graph_runtime.control().unwrap();
+    let control = control.management_control();
+    let has = control.desired_snapshot().select(GraphSelection::All);
+    let has = has.unwrap();
+    let id = |name: &str| {
+        let mut components = has.components.iter();
+        let component = components.find(|it| it.name.as_str() == name).unwrap();
+        BTreeSet::from([component.descriptor.id().clone()])
+    };
+    let mut without = has.clone();
+    without.holds_back(&id("big-orders"));
+    let pass = control.reconcile_cutting(
+        [has.clone(), without],
+        TopologyBindings::default(),
+        None,
+        id("orders"),
+        BTreeMap::new(),
+        id("big-orders"),
+    );
+    in_time("the pass", pass).await.unwrap_err();
+
+    for (name, script) in [("big-orders", &model), ("email", &email)] {
+        script.wait_records(3).await.unwrap();
+        let received = script.received();
+        let received: Vec<_> = received.iter().map(Change::id).collect();
+        assert_eq!(received, ["1", "2", "3"], "{name}");
+        assert_eq!(stopped_with(script), [], "{name}");
+        assert_eq!(shop.state(name).await, LifecycleState::Running, "{name}");
+    }
+    shop.shut_down().await;
+}
+
+fn stopped_with(script: &Script) -> Vec<StopMode> {
+    let calls = script.calls().into_iter();
+    let told = calls.filter_map(|call| match call.with {
+        With::Stop(mode) => Some(mode),
+        _ => None,
+    });
+    told.collect()
 }

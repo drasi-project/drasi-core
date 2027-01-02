@@ -50,7 +50,9 @@ pub use report::ReconciliationReport;
 pub(in crate::graph) use validate::validate_bootstrap_relationships;
 pub(crate) use validate::validate_definition;
 use waits::*;
-pub(super) use waits::{resume, settle_failure_stops, settle_operations, stop_again};
+pub(super) use waits::{
+    cut_before_the_plan, goes_on, resume, settle_failure_stops, settle_operations, stop_again,
+};
 
 #[cfg(test)]
 mod tests;

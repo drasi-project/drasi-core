@@ -401,9 +401,11 @@ impl DrasiLib {
     /// do. Like any request it returns when the change is accepted;
     /// [`Self::settled`] waits until the component is gone.
     ///
-    /// A component that others read is removed too. Each of them finishes what it had
-    /// got, is stopped and is Blocked, and it starts again when the graph has a component
-    /// with this name again. [`Self::needs_fixing`] says so meanwhile.
+    /// A component that others read is removed too. It finishes the records that wait for it,
+    /// and each of its readers finishes what it had got, is stopped and is Blocked. A reader
+    /// starts again when the graph has a component with this name again.
+    /// [`Self::needs_fixing`] says so meanwhile. With [`ChangeRequest::stop_at_once`] the
+    /// component and its readers end their work at once, and what waits for them is lost.
     ///
     /// # Errors
     ///

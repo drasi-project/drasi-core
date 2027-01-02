@@ -372,13 +372,82 @@ fn pause_ends(graph: &Graph, id: &ComponentId) -> impl Future<Output = GraphResu
     }
 }
 
+/// Asks the work of each of `members` to end at once. One that stops already keeps its way.
+/// Returns whom it asked.
+pub(super) fn cut_work(
+    graph: &Graph,
+    operations: &mut Operations,
+    members: &BTreeSet<usize>,
+) -> BTreeSet<ComponentId> {
+    let mut asked = BTreeSet::new();
+    for &index in members {
+        let works = { operations.active.get(&index) }
+            .is_some_and(|active| active.operation == Operation::Process);
+        let is_asked = operations.quiescing.contains(&index)
+            && !operations.resume_after_quiesce.contains(&index);
+        if works && !is_asked && !operations.drains_for_a_stop(index) {
+            operations.pause_for_drain(graph, index, Ask::Stop(StopMode::Abort));
+            let id = graph.nodes[index].descriptor.id();
+            component_log::ends_at_once(graph, id);
+            asked.insert(id.clone());
+        }
+    }
+    asked
+}
+
+/// What stops at once does not wait for the rest of the pass, for example for a `start` that
+/// goes on. So before the plan these are asked: each component that leaves with a change that
+/// says so, and each reader of it that stays as it is. Every other one comes with the plan.
+/// Returns whom it asked, for [`goes_on`].
+pub(in crate::graph::engine::controller) fn cut_before_the_plan(
+    graph: &Graph,
+    operations: &mut Operations,
+    desired: &DesiredTopology,
+    at_once: &BTreeSet<ComponentId>,
+    updates: &BTreeMap<ComponentId, ComponentUpdateExecution>,
+) -> BTreeSet<ComponentId> {
+    let leaves = |id: &ComponentId| at_once.contains(id) && !desired.has_component(id);
+    let now = crate::graph::engine::GraphOfChange {
+        topology: desired,
+        awaiting: &desired.awaiting,
+    };
+    let loses_its_sender = |edge: &EdgeDefinition| {
+        let (sender, reader) = (&edge.from.component, &edge.to.component);
+        let node = { graph.ids.get(sender) }.and_then(|index| graph.nodes.get(*index));
+        let names_it = || {
+            let port = Some(edge.from.port.as_str());
+            node.is_some_and(|node| now.waits_for(reader, node.name.as_str(), port))
+        };
+        let stays_as_it_is = || !updates.contains_key(reader) && names_it();
+        leaves(sender) && (!desired.has_component(reader) || stays_as_it_is())
+    };
+    let edges = graph.snapshot.edges.iter().map(|edge| &edge.definition);
+    let readers = { edges.filter(|edge| loses_its_sender(edge)) }.map(|edge| &edge.to.component);
+    let leaving = graph.ids.keys().filter(|id| leaves(id));
+    let members = indices(graph, leaving.chain(readers));
+    cut_work(graph, operations, &members)
+}
+
+/// The pass has ended. Those of `asked` that it did not stop work again.
+pub(in crate::graph::engine::controller) fn goes_on(
+    graph: &Graph,
+    operations: &mut Operations,
+    asked: &BTreeSet<ComponentId>,
+) {
+    operations.resume_quiescing(&indices(graph, asked.iter()));
+    if let Err(error) = resume(graph, operations, asked) {
+        // The component has the failure. It is no answer to the change.
+        log::error!("A component does not go on after a change: {error}");
+    }
+}
+
 pub(super) async fn pause_reconciliation(
     graph: &mut Graph,
     operations: &mut Operations,
     cancel: &mut watch::Receiver<bool>,
     commands: &mut CommandReceiver,
     index: usize,
-    temporary: bool,
+    ask: Ask,
 ) -> GraphResult<()> {
     // It can have failed since the change began, or a start of the graph's own goes on.
     let member = BTreeSet::from([index]);
@@ -386,18 +455,16 @@ pub(super) async fn pause_reconciliation(
     if !operations.active.contains_key(&index) {
         return Ok(());
     }
-    let ask = if temporary {
-        Ask::Pause
-    } else {
-        Ask::Stop(StopMode::Drain)
-    };
-    operations.pause_for_drain(graph, index, ask);
+    match ask {
+        Ask::Stop(StopMode::Abort) => drop(cut_work(graph, operations, &member)),
+        _ => operations.pause_for_drain(graph, index, ask),
+    }
     let id = graph.nodes[index].descriptor.id().clone();
     let limit = graph.cleanup_timeout;
     let ended = pause_ends(graph, &id);
     let mut result = drive_reconciliation(graph, operations, cancel, commands, limit, ended).await;
     if matches!(result, Err(GraphError::ReconciliationTimeout))
-        && !temporary
+        && ask == Ask::Stop(StopMode::Drain)
         && graph.data_flow.has(&id)
     {
         // A drain that reaches its limit ends with an abort, and the change goes on. The

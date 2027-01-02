@@ -39,6 +39,18 @@ pub enum ApplyMode {
     Merge,
 }
 
+/// How a change stops a component that it removes, and a reader that loses its sender with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeStop {
+    /// The component finishes the records that it has and those that wait for it
+    /// ([`super::ChangeRequest::drain_then_stop`]).
+    #[default]
+    DrainThenStop,
+    /// The component ends its work at once ([`super::ChangeRequest::stop_at_once`]).
+    StopAtOnce,
+}
+
 /// The options of an apply, a preview or making values permanent (8.2).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ApplyOptions {
@@ -63,6 +75,9 @@ pub struct ApplyOptions {
     /// The time limit of an all-or-nothing change; omitted, the one of the
     /// instance. A request with a time limit that is best effort is refused.
     pub time_limit: Option<std::time::Duration>,
+    /// How the change stops what it stops; omitted, it is as the words of the request say,
+    /// and [`ChangeStop::DrainThenStop`] without one.
+    pub change_stop: Option<ChangeStop>,
 }
 
 /// What an apply accepted: its receipt, the change it made and what then

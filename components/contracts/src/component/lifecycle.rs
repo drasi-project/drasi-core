@@ -21,8 +21,8 @@ pub enum StopMode {
     /// Complete in-flight work, then join workers. Used for shutdown and
     /// Stop-boundary updates.
     Drain,
-    /// Cancel promptly, then join workers. Used for failure recovery and forced
-    /// retirement.
+    /// Cancel promptly, then join workers. Used for failure recovery, for
+    /// forced retirement, and for a change that says that it stops at once.
     Abort,
 }
 

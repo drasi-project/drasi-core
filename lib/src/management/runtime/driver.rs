@@ -78,6 +78,12 @@ pub(super) struct Driver {
     pub(super) pending_realization: Option<PendingRealization>,
     /// The components that the graph gets only to erase what they have left.
     pub(super) erasures: Erasures,
+    /// The components whose last change says that it stops at once (P5), as long as the graph
+    /// has something of that change to do. It also holds for each reader that loses one of them.
+    pub(super) at_once: BTreeSet<ComponentId>,
+    /// How the change that is being accepted stops what it stops, and the components that it
+    /// changes, until it is known whether the store has the change.
+    pub(super) stops: Option<(ChangeStop, BTreeSet<ComponentId>)>,
     /// The components that wait for a removal whose clean-up failed for good, as the last pass
     /// of the graph said ([`ManagementStatus::waiting`]).
     pub(super) waiting: BTreeSet<ComponentId>,
@@ -231,6 +237,13 @@ impl Driver {
     pub(super) fn adopt_committed(&mut self, committed: CommittedConfiguration) -> Result<()> {
         self.validate_committed(&committed)?;
         let changed = self.basis.stored.revision != committed.revision;
+        match self.stops.take().filter(|_| changed) {
+            Some((ChangeStop::StopAtOnce, components)) => self.at_once.extend(components),
+            Some((ChangeStop::DrainThenStop, components)) => {
+                self.at_once.retain(|id| !components.contains(id));
+            }
+            None => {}
+        }
         let is_open = committed.open_change().is_some();
         let was_open = self.basis.current.open_change().is_some();
         let (opens, is_put_back) = (is_open && !was_open, was_open && !is_open && changed);
@@ -596,6 +609,8 @@ impl Driver {
             (Some(_), Some(limit)) if !retry => Some(super::open_change::end_of(limit)),
             _ => None,
         };
+        let accepts = change.as_ref().filter(|_| !retry);
+        self.stops = accepts.map(|change| (mode.change_stop(), self.basis.changed_by(change)));
         let (creation_of, change_of) = (creation.as_ref(), change.as_ref());
         let result = if ends_the_keeping && !retry {
             // The store is confirmed, so it has everything from before this request. It gets
@@ -860,6 +875,7 @@ impl Driver {
             let updates = self.update_bindings(desired).await?;
             self.bind_resources(&next, &old, &observed, &mut bindings);
             let request_control = control.clone();
+            let at_once = self.at_once.clone();
             let current_bindings = control.registry_snapshot();
             let previous = self.basis.applied.as_ref().clone();
             let activation = self
@@ -870,13 +886,13 @@ impl Driver {
                 desired: next.clone(),
                 request: Box::pin(async move {
                     request_control
-                        .reconcile_components(
-                            previous,
-                            next,
+                        .reconcile_cutting(
+                            [previous, next],
                             bindings,
                             Some(activation),
                             leaves,
                             updates,
+                            at_once,
                         )
                         .await
                 }),
@@ -917,6 +933,7 @@ impl Driver {
             }
             self.finish_ready_updates().await?;
             self.finish_directives().await?;
+            self.forget_what_has_stopped();
             let last = if transition.is_some() {
                 self.push_shares(full, true).await
             } else {
@@ -956,6 +973,19 @@ impl Driver {
             self.tries = 0;
         }
         (status, goes_on)
+    }
+
+    /// A pass has committed: only a component with an update or a directive that is still to be
+    /// done can be stopped for its change, and one that waits for the removal of another one. A
+    /// change of a resource gives its users no update.
+    fn forget_what_has_stopped(&mut self) {
+        let current = &self.basis.current;
+        let updates = current.pending_updates.iter().map(|it| &it.component_id);
+        let directives = current.pending_directives.iter();
+        let directives = directives.map(|it| &it.component_id);
+        let to_do: BTreeSet<&ComponentId> = updates.chain(directives).collect();
+        self.at_once
+            .retain(|id| to_do.contains(id) || self.waiting.contains(id));
     }
 
     /// Resolves the references of the stored configuration with the values

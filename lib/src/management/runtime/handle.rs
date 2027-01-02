@@ -141,6 +141,8 @@ impl Management {
             store,
             pending_realization: None,
             erasures: Erasures::default(),
+            at_once: BTreeSet::new(),
+            stops: None,
             waiting: BTreeSet::new(),
             pending_activation_guard: None,
             desired,

@@ -58,6 +58,7 @@ mod rules_plumbing;
 mod running_changes;
 mod settled;
 mod starting_data;
+mod stop_at_once;
 mod stores;
 mod stories;
 mod supplied;
