@@ -104,7 +104,7 @@ pub(super) use observations::{
     failure, initial_observations, mark_cleanup_required, publish_creating_if_pending,
     publish_disposing, publish_stopping_if_started, update,
 };
-use open_change::OpenChange;
+use open_change::{ComesBack, OpenChange};
 pub(crate) use open_change::{OpenChangePhase, OpenChangeStatus};
 use operations::*;
 use retire::*;

@@ -104,10 +104,16 @@ pub(super) struct Active {
     pub(super) asked: watch::Sender<Option<Ask>>,
     /// New settings for an object that works.
     pub(super) settings: mpsc::UnboundedSender<NewSettings>,
-    /// The update whose settings this work was given last. The object has them, or is still to
-    /// answer.
-    pub(super) given: Option<Arc<str>>,
+    /// The settings that this work was given last. The object has them, or is still to answer.
+    pub(super) given: Option<GivenSettings>,
     pub(super) reply: Option<oneshot::Sender<GraphResult<()>>>,
+}
+
+/// New settings that an object was given while it works.
+pub(super) struct GivenSettings {
+    pub(super) update: Arc<str>,
+    /// The answer, once the graph has stopped waiting for it.
+    pub(super) late: Option<oneshot::Receiver<Option<anyhow::Error>>>,
 }
 
 pub(in crate::graph::engine) struct Completion {

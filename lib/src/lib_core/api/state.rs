@@ -76,6 +76,7 @@ pub(crate) fn is_changing(publication: &GraphRegistrySnapshot, id: &ComponentId)
                 .new_objects
                 .get(id)
                 .is_some_and(|object| object.under_way)
+            || publication.to_answer.contains_key(id)
             || graph_will_act(publication, component)
     })
 }

@@ -64,6 +64,11 @@ pub(super) struct Operations {
     /// reconciliation ends. Their start is due until it begins (`canRetryStart` and
     /// `canAutoStart` in `spec/component_state.qnt`).
     pub(super) retrying: BTreeSet<usize>,
+    /// The components whose object from before a change that was put back is still to come back.
+    /// When their `stop` has failed for good, a request brings that, after the change has ended.
+    pub(super) come_back: BTreeMap<ComponentId, ComesBack>,
+    /// The resources of a change that was put back, when an object of it could not be stopped.
+    pub(super) left_resources: BTreeSet<crate::graph::ResourceId>,
     /// The components whose last `stop` hook failed, and that stay Stopping.
     pub(super) stop_failed: BTreeSet<usize>,
     /// The failure for which a component stops, while the `stop` hook that it leads to has
@@ -225,7 +230,7 @@ impl Operations {
     /// The update whose settings the object at `index` was given while it works, until it
     /// answers.
     pub(super) fn to_answer(&self, graph: &Graph, index: usize) -> Option<&Arc<str>> {
-        let given = self.active.get(&index)?.given.as_ref()?;
+        let given = &self.active.get(&index)?.given.as_ref()?.update;
         (!graph.components[index].has_taken(given)).then_some(given)
     }
 

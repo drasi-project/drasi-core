@@ -197,13 +197,18 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
         } else {
             Operation::Stop
         };
-        // A `dispose` that failed is called again as it was asked for at first.
-        let begun = graph.components[index]
-            .take()
-            .ok()
-            .and_then(|lease| lease.retirement);
-        let retirement = dispose
-            .then(|| begun.unwrap_or(Retirement::preserve(crate::graph::DisposeReason::Shutdown)));
+        // A `dispose` that failed is called again as it was asked for at first. One that has not
+        // begun, because the `stop` of a removal failed, still erases (decision 111).
+        let slot = &graph.components[index];
+        let begun = slot.take().ok().and_then(|lease| lease.retirement);
+        let retirement = dispose.then(|| match begun {
+            Some(begun) => begun,
+            None if graph.to_erase.contains(&slot.id) => Retirement {
+                intent: crate::graph::StateIntent::Erase,
+                ..Retirement::preserve(crate::graph::DisposeReason::Removal)
+            },
+            None => Retirement::preserve(crate::graph::DisposeReason::Shutdown),
+        });
         if let Err(error) = operations.launch_cleanup(graph, index, operation, retirement) {
             errors.push(error);
         }

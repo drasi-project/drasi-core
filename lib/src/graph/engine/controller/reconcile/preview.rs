@@ -1018,10 +1018,14 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     }
     restart.extend(loses_a_sender.iter().cloned());
     for id in &resources {
+        // A resource that the graph did not have is no part of an object that takes its settings
+        // in place: the graph reads the values for it (UF4).
+        let is_new = !had(&id);
+        let users = resource_users(&desired, id).into_iter();
         replace.extend(
-            resource_users(&desired, id)
-                .into_iter()
-                .filter(|id| old_nodes.contains_key(id)),
+            users.filter(|user| {
+                old_nodes.contains_key(user) && !(is_new && updating.contains(user))
+            }),
         );
     }
     for id in new_nodes.keys() {

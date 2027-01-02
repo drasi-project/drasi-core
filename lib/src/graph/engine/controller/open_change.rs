@@ -110,8 +110,10 @@ struct Preparation {
 }
 
 /// An object that comes back, with the damage that it had when it was replaced.
-struct ComesBack {
-    damaged: Option<(Arc<GraphError>, Option<ComponentFailure>)>,
+pub(super) struct ComesBack {
+    /// The update that brings it.
+    update: Arc<str>,
+    damaged: Option<switch::Damage>,
 }
 
 /// The change that is open. It is the only copy in the graph.
@@ -147,8 +149,8 @@ pub(super) struct OpenChange {
     in_place: BTreeSet<ComponentId>,
     /// The components whose object the graph builds at the apply, and not beside another.
     built_at_the_apply: BTreeSet<ComponentId>,
-    /// The components whose object from before is to come back, until it is there.
-    come_back: BTreeMap<ComponentId, Option<ComesBack>>,
+    /// The components whose object from before the put-back brings back.
+    come_back: BTreeSet<ComponentId>,
     /// The put-back was committed, and what is left are its last steps.
     is_put_back: bool,
     /// When a step that did not go is tried again, with the number of tries.
@@ -226,13 +228,14 @@ pub(super) async fn open(
     }
     let ToOpen {
         revision,
-        previous,
+        mut previous,
         accepted,
         desired,
         mut bindings,
         mut updates,
     } = to_open;
     let current = graph.snapshot.select(GraphSelection::All)?;
+    operations.gives_what_was_left(graph, &mut previous, &desired);
     let planned: BTreeSet<_> = updates.keys().cloned().collect();
     let configurations =
         Configurations::open(current.clone(), previous, accepted, desired, &planned)?;
@@ -276,7 +279,7 @@ pub(super) async fn open(
         earlier: BTreeMap::new(),
         in_place: BTreeSet::new(),
         built_at_the_apply: BTreeSet::new(),
-        come_back: BTreeMap::new(),
+        come_back: BTreeSet::new(),
         is_put_back: false,
         again: None,
         tries: 0,
@@ -430,15 +433,25 @@ pub(super) async fn advance(
             applies(graph, operations, cancel, commands).await
         }
         (OpenChangePhase::Applying | OpenChangePhase::Applied, _) => {
-            let is_applied = operations.is_applied(graph);
-            if let Some(open) = &mut operations.open {
-                open.was_applied |= is_applied;
-                open.status.phase = match is_applied {
-                    true => OpenChangePhase::Applied,
-                    false => OpenChangePhase::Applying,
-                };
+            let again = operations.to_give_again(graph);
+            if again.is_empty() {
+                let is_applied = operations.is_applied(graph);
+                if let Some(open) = &mut operations.open {
+                    open.was_applied |= is_applied;
+                    open.status.phase = match is_applied {
+                        true => OpenChangePhase::Applied,
+                        false => OpenChangePhase::Applying,
+                    };
+                }
+                return Ok(false);
             }
-            return Ok(false);
+            let current = graph.snapshot.select(GraphSelection::All)?;
+            let changes = vec![DesiredMutation::SetTopology(current)];
+            let erases = BTreeSet::new();
+            commits(
+                graph, operations, cancel, commands, changes, again, erases, None,
+            )
+            .await
         }
     };
     let Some(open) = operations.open.as_mut() else {
@@ -654,6 +667,17 @@ async fn puts_back(
             .filter_map(|id| graph.ids.get(id).copied())
             .filter(|index| !operations.stop_failed.contains(index))
             .collect();
+        // The `start` of an object that goes is cut, as by any other stop (P9).
+        let goes = open.added.iter().chain(&open.come_back).chain(&rebuild);
+        let mut starts: BTreeSet<_> = goes.filter_map(|id| graph.ids.get(id).copied()).collect();
+        starts.retain(|index| {
+            let active = operations.active.get(index);
+            active.is_some_and(|active| active.operation == Operation::Start)
+        });
+        if !starts.is_empty() {
+            let (reply, _) = tokio::sync::oneshot::channel();
+            operations.begin_stop_of_the_instance(graph, starts, reply);
+        }
         reconcile::settle_failure_stops(graph, operations, cancel, commands, &affected).await?;
         // For its readers a component that is to leave again has left, whatever its clean-up
         // has come to meanwhile.
@@ -679,7 +703,8 @@ async fn puts_back(
     Ok(())
 }
 
-/// No object of the change is left, so its resources go too, and the change is over.
+/// No object of the change is left, so its resources go too, and the change is over. When one
+/// cannot be stopped or disposed, they leave later ([`Operations::gives_what_was_left`]).
 async fn finishes_the_put_back(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -695,7 +720,17 @@ async fn finishes_the_put_back(
     let same = crate::management::equivalent(&current, &back);
     let same =
         same.map_err(|error| GraphError::internal_cause("cannot compare definitions", error));
-    if !same? {
+    let mut changed = open.changed.iter().filter_map(|id| graph.ids.get(id));
+    let is_left = |index: &usize| {
+        let old = operations.old_objects.get(index);
+        operations.stop_failed.contains(index) || old.is_some_and(|old| old.has_failed())
+    };
+    if changed.any(is_left) {
+        let has = |id: &ResourceId| back.resources.iter().any(|it| it.id == *id);
+        let left = current.resources.iter().map(|resource| &resource.id);
+        let left = left.filter(|id| !has(id)).cloned();
+        operations.left_resources.extend(left);
+    } else if !same? {
         let changes = vec![DesiredMutation::SetTopology(back)];
         let (updates, erases) = (BTreeMap::new(), BTreeSet::new());
         commits(
@@ -728,6 +763,30 @@ async fn finishes_the_put_back(
 }
 
 impl Operations {
+    /// What a change that was put back had brought goes with the next configuration that does not
+    /// have it, as all that the driver gave the graph in `previous`. While an object that a
+    /// component is to lose has it, it stays (P6), and nothing waits for that.
+    pub(super) fn gives_what_was_left(
+        &mut self,
+        graph: &Graph,
+        previous: &mut DesiredTopology,
+        desired: &DesiredTopology,
+    ) {
+        let resources = &graph.snapshot.resources;
+        self.left_resources.retain(|id| resources.contains_key(id));
+        let slots = graph.components.iter();
+        let used = slots.flat_map(|slot| [slot.active_resources(), slot.staged_resources()]);
+        let mut used: BTreeSet<_> = used.flatten().flatten().collect();
+        let dependencies = &graph.snapshot.resource_dependencies;
+        crate::graph::engine::resources::include_dependencies(dependencies, &mut used);
+        let has = |id: &ResourceId| desired.resources.iter().any(|it| it.id == *id);
+        let left = &self.left_resources;
+        previous.resources.retain(|it| !left.contains(&it.id));
+        let goes = left.iter().filter(|id| has(id) || !used.contains(*id));
+        let goes = goes.filter_map(|id| resources.get(id));
+        previous.resources.extend(goes.cloned());
+    }
+
     /// The driver asks for the apply, which begins when all is prepared.
     ///
     /// # Errors
@@ -808,11 +867,11 @@ impl Operations {
         Ok(())
     }
 
-    /// Whether the next exchange of the component gives it its kept object back.
+    /// Whether the exchange for `update` gives the component its kept object back.
     #[cfg(feature = "test-support")]
-    pub(super) fn comes_back(&self, id: &ComponentId) -> bool {
-        let open = self.open.as_ref();
-        open.is_some_and(|open| open.come_back.get(id).is_some_and(Option::is_some))
+    pub(super) fn comes_back(&self, id: &ComponentId, update: &str) -> bool {
+        let back = self.come_back.get(id);
+        back.is_some_and(|back| &*back.update == update)
     }
 
     pub(super) fn open_change_status(&self) -> Option<&OpenChangeStatus> {
@@ -830,7 +889,10 @@ impl Operations {
 
     pub(super) fn next_try_of_the_change(&self) -> Option<Instant> {
         let open = self.open.as_ref().filter(|_| !self.terminal_stop)?;
-        open.again
+        // A pass can wait for something while this time comes, and the step is tried after it. A
+        // time that has passed would wake that wait without end.
+        let soonest = Instant::now() + AGAIN_INITIAL;
+        open.again.map(|again| again.max(soonest))
     }
 
     /// Whether an update in place that the object refuses leaves it as it is (choice 52).
@@ -1154,23 +1216,23 @@ impl Operations {
             }
             Some(Commits::PutBack) => {
                 open.status.waits.clear();
-                for (id, comes_back) in &mut open.come_back {
-                    let Some(&index) = graph.ids.get(id) else {
+                for id in std::mem::take(&mut open.come_back) {
+                    let Some(&index) = graph.ids.get(&id) else {
                         continue;
                     };
-                    let (Some(update), Some(old), Some(had)) = (
-                        self.switches.get(&index).map(|it| it.update.clone()),
+                    let (Some(switch), Some(old), Some(had)) = (
+                        self.switches.get(&index),
                         self.old_objects.remove(&index),
-                        open.had.get(id),
+                        open.had.get(&id),
                     ) else {
                         continue;
                     };
-                    let slot = &graph.components[index];
-                    slot.comes_back(update.operation_id, had.clone());
+                    let update = switch.update.operation_id.clone();
+                    graph.components[index].comes_back(update.clone(), had.clone());
                     let damaged = old.damage();
                     // The object from before comes first.
                     self.pending_auto_start.remove(&index);
-                    *comes_back = Some(ComesBack { damaged });
+                    self.come_back.insert(id, ComesBack { update, damaged });
                 }
             }
             None => {}
@@ -1188,19 +1250,16 @@ impl Operations {
         graph: &Graph,
         index: usize,
         update: &str,
-    ) -> (
-        Option<switch::Kept>,
-        Option<(Arc<GraphError>, Option<ComponentFailure>)>,
-    ) {
+    ) -> (Option<switch::Kept>, Option<switch::Damage>) {
         let slot = &graph.components[index];
+        // A newer change can have come since, and this is its object.
+        let back = self.come_back.remove(&slot.id);
+        if let Some(back) = back.filter(|back| &*back.update == update) {
+            return (None, back.damaged);
+        }
         let Some(open) = &mut self.open else {
             return (None, None);
         };
-        let comes_back = open.come_back.get(&slot.id).is_some_and(Option::is_some);
-        if comes_back {
-            let back = open.come_back.remove(&slot.id).flatten();
-            return (None, back.and_then(|back| back.damaged));
-        }
         let its = open.updates.get(&slot.id);
         let is_of_the_change = matches!(
             open.status.phase,
@@ -1210,13 +1269,16 @@ impl Operations {
         let kept = is_of_the_change.then(|| {
             let observed = graph.observed();
             let node = observed.components.get(&slot.id);
-            switch::Kept::new(slot.damage(), node.and_then(|node| node.failure.clone()))
+            switch::Kept::new(slot, node.and_then(|node| node.failure.clone()))
         });
         (kept, None)
     }
 
     /// Tells the first failure for which the change is put back (`failsTheChange`).
     pub(super) fn tells_failures(&mut self, graph: &Graph) {
+        if self.open.is_some() {
+            self.hears_late_refusals(graph);
+        }
         let Some(mut open) = self.open.take() else {
             return;
         };
@@ -1259,6 +1321,59 @@ impl Operations {
             }
         }
         self.open = Some(open);
+    }
+
+    /// The object that works has answered that it does not take its settings. Returns whether it
+    /// goes on with those that it has.
+    pub(super) fn has_refused_in_place(
+        &mut self,
+        graph: &Graph,
+        index: usize,
+        refusal: anyhow::Error,
+    ) -> bool {
+        if let Some(active) = self.active.get_mut(&index) {
+            active.given = None;
+        }
+        let error = GraphError::Component {
+            component: graph.components[index].id.clone(),
+            operation: "take its new settings",
+            source: refusal,
+        };
+        self.refuses_in_place(graph, index, error).is_none()
+    }
+
+    /// Hears the refusals that came after the graph had stopped waiting for the answer.
+    fn hears_late_refusals(&mut self, graph: &Graph) {
+        for &index in &graph.order {
+            let given = self.active.get_mut(&index).map(|it| &mut it.given);
+            let late = given.and_then(|it| it.as_mut()?.late.as_mut()?.try_recv().ok()?);
+            if let Some(refusal) = late {
+                self.has_refused_in_place(graph, index, refusal);
+            }
+        }
+    }
+
+    /// The update of the change whose settings the object of this component has still to get.
+    fn owes_the_change(&self, graph: &Graph, id: &ComponentId) -> Option<ComponentUpdateExecution> {
+        let slot = &graph.components[*graph.ids.get(id)?];
+        let its = self.open.as_ref()?.updates.get(id)?;
+        let owed = slot.owed_update()?;
+        (owed.operation_id == its.operation_id && slot.is_constructed()).then_some(owed)
+    }
+
+    /// The updates of the change that nobody gives any more, because a stop cut the call
+    /// (`updateDue`).
+    fn to_give_again(&self, graph: &Graph) -> BTreeMap<ComponentId, ComponentUpdateExecution> {
+        let open = self.open.iter();
+        let open = open.filter(|open| open.status.failure.is_none());
+        let due = open.flat_map(|open| &open.changed).filter_map(|id| {
+            let (index, owed) = (*graph.ids.get(id)?, self.owes_the_change(graph, id)?);
+            let active = self.active.get(&index);
+            let is_given = active.is_some_and(|it| it.operation != Operation::Process)
+                || self.to_answer(graph, index) == Some(&owed.operation_id);
+            (!is_given).then(|| (id.clone(), owed))
+        });
+        due.collect()
     }
 
     /// The object did not take its settings, and goes on with those that it has.
@@ -1317,6 +1432,7 @@ impl Operations {
                 .get(&index)
                 .is_some_and(|active| active.operation != Operation::Process);
             let is_earlier = open.failed_before.get(id) == Some(&node.generation);
+            let owes = self.owes_the_change(graph, id).is_some();
             let passes = matches!(
                 node.lifecycle,
                 ComponentLifecycle::Starting
@@ -1325,6 +1441,7 @@ impl Operations {
             );
             let fails = node.lifecycle == ComponentLifecycle::Running && has_failed(id);
             !self.switches.contains_key(&index)
+                && !owes
                 && !fails
                 && !starts
                 && !works
@@ -1383,11 +1500,11 @@ impl Operations {
                 && its.is_some_and(|its| slot.is_ready_for(its) || slot.is_prepared_for(its))
                 || switches
             {
-                drop(self.discard(graph, index, DisposeReason::Replacement));
+                self.disposes_the_second(graph, index);
             } else if !was_applied && !self.switches.contains_key(&index) {
                 // A build that goes on is cut.
                 if self.staging.contains_key(&index) && !self.old_objects.contains_key(&index) {
-                    drop(self.discard(graph, index, DisposeReason::Replacement));
+                    self.disposes_the_second(graph, index);
                 }
             }
         }
@@ -1397,7 +1514,11 @@ impl Operations {
 
     /// How each changed component gets the settings from before the change again: the updates
     /// of those that get them, those that have them still, and those whose object goes before
-    /// another one is built, because the object from before is gone (P6).
+    /// another one is built. There the object from before is gone, or has refused an update
+    /// (`needsNew`), or there was none and the change had built the one that is there
+    /// (decision 110). When the new one cannot be built, nothing of the change works on. An
+    /// object that cannot be stopped does not go before a request (P12), so the next one is
+    /// built beside it. One that cannot be disposed stays too, and its retry builds the next.
     #[allow(clippy::type_complexity)]
     fn plans_the_way_back(
         &mut self,
@@ -1413,6 +1534,7 @@ impl Operations {
             return (updates, stay, rebuild);
         };
         open.come_back.clear();
+        let observed = graph.observed();
         for id in &open.changed {
             let Some(&index) = graph.ids.get(id) else {
                 continue;
@@ -1430,20 +1552,33 @@ impl Operations {
                     loses_its_store: false,
                 })
             };
-            let loses = its.map_or(Loss::Object, |its| its.plan.loses.max(Loss::Object));
-            let has_kept = self.old_objects.get(&index).is_some_and(|it| it.is_kept());
-            if has_kept {
+            let kept = self.old_objects.get_mut(&index);
+            let kept = kept.filter(|it| it.is_kept());
+            let has_switched = kept.is_some() || open.built_at_the_apply.contains(id);
+            let cannot_be_stopped = self.stop_failed.contains(&index);
+            let is_disposed = observed.components.get(id).is_some_and(|node| {
+                node.state() == crate::graph::LifecycleState::Disposing && node.clean_up_failed()
+            });
+            if is_disposed && !cannot_be_stopped {
+                stay.insert(id.clone());
+            } else if has_switched || slot.refusal().is_some() {
+                let its = its.filter(|_| has_switched);
+                let loses = its.map_or(Loss::Object, |its| its.plan.loses.max(Loss::Object));
                 let Some(update) = back(loses) else { continue };
                 updates.insert(id.clone(), update);
-                if slot.staged.is_taken() {
-                    open.come_back.insert(id.clone(), None);
-                } else {
+                let comes_back = kept.as_ref().is_some_and(|it| !it.has_refused());
+                if comes_back && slot.staged.is_taken() {
+                    open.come_back.insert(id.clone());
+                } else if !cannot_be_stopped {
                     rebuild.insert(id.clone());
+                } else if let Some(kept) = kept {
+                    // Its place is for the next one.
+                    kept.is_let_go();
                 }
             } else if open.in_place.contains(id) && !self.switches.contains_key(&index) {
                 // One that refused the settings of the change is not among them.
                 updates.extend(back(Loss::None).map(|update| (id.clone(), update)));
-            } else if slot.is_constructed() && !open.built_at_the_apply.contains(id) {
+            } else if slot.is_constructed() {
                 stay.insert(id.clone());
             }
         }
@@ -1454,11 +1589,16 @@ impl Operations {
         let Some(open) = &self.open else {
             return false;
         };
-        let index = |id| graph.ids.get(id).copied();
-        open.come_back.is_empty()
+        let index = |id: &ComponentId| graph.ids.get(id).copied();
+        // One whose `stop` has failed for good waits for a request (P12).
+        let waits = |id: &ComponentId| index(id).is_none_or(|it| self.stop_failed.contains(&it));
+        let mut come_back = open
+            .changed
+            .iter()
+            .filter(|id| self.come_back.contains_key(*id));
+        come_back.all(waits)
             && open.changed.iter().filter_map(index).all(|index| {
                 let works = self.active.get(&index);
-                // One whose `stop` keeps failing has its old object, and waits for a request.
                 (!self.is_given_up(index) || self.stop_failed.contains(&index))
                     && !self.switch_goes_on(graph, index)
                     && !self.staging.contains_key(&index)

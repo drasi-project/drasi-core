@@ -588,6 +588,7 @@ impl GraphBuilder {
             to_answer: im::OrdMap::new(),
             open_change: None,
             left_data: Arc::default(),
+            to_erase: BTreeSet::new(),
             held_back: Arc::default(),
             management_protected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             allow_external_component_ids: true,

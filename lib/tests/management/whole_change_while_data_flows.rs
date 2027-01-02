@@ -443,9 +443,9 @@ async fn u5_uf2_a_switch_back_after_lost_data_begins_again() -> anyhow::Result<(
     .await
 }
 
-/// Rules 33 and 52 (`timeLimit`, `everyChangeEnds`): the new `pod-containers` does not start
-/// before the limit. `high-risk-containers` waits for it meanwhile, also with what `devops`
-/// sends (S1), and misses nothing.
+/// Rules 33 and 52 (`timeLimit`, `everyChangeEnds`): the new `pod-containers` does not start, and
+/// the put-back at the limit cuts its `start`. `high-risk-containers` waits for it meanwhile, also
+/// with what `devops` sends (S1), and misses nothing.
 #[tokio::test(start_paused = true)]
 async fn u5_uf2_the_time_limit_puts_a_switch_back_under_flow() -> anyhow::Result<()> {
     let graph = Flowing::containers().await?;
@@ -464,12 +464,11 @@ async fn u5_uf2_the_time_limit_puts_a_switch_back_under_flow() -> anyhow::Result
     graph.waits("devops", "high-risk-containers").await?;
     graph.is_open(revision).await?;
     assert!(began.elapsed() < limit);
-    graph.goes_back(revision).await;
-    assert!(began.elapsed() >= limit);
     for name in reactions {
         assert_eq!(graph.script(name).records().len(), 3, "{name}");
     }
-    start.release();
+    graph.goes_back(revision).await;
+    assert!(began.elapsed() >= limit);
     graph
         .is_put_back(revision, PutBackReason::TimeLimit)
         .await?;
@@ -478,12 +477,9 @@ async fn u5_uf2_the_time_limit_puts_a_switch_back_under_flow() -> anyhow::Result
     graph.flow_from("devops", 14..=14).await?;
 
     graph.is_whole(&ALL_CONTAINERS).await?;
-    // The new object can work on what waited, between the end of its `start` and its `stop`.
     assert_eq!(graph.got(changed, "in"), sent(FIRST, 1, orders(1..=5)));
     let [old, new] = graph.both_objects(changed);
-    let of_old = steps_of(&graph.script(changed), old);
-    assert_eq!(of_old[..2], orders(1..=2));
-    assert_eq!(of_old.last().map(String::as_str), Some("5"));
+    assert_eq!(steps_of(&graph.script(changed), old), orders(1..=5));
     assert_eq!(graph.hooks_of(changed, new)[..3], STARTED);
     graph.got_no_hook(&["k8s", "devops", "high-risk-containers", "dashboard", "discord-alerts"]);
     graph.containers_got(orders(1..=5), orders(11..=14), &reactions);

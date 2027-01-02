@@ -2756,6 +2756,12 @@ impl Wired<'_> {
             slot.refuses(update, failure);
             Some(cause)
         };
+        let changes = &self.link.changes;
+        let answers = |reply: SettingsReply, told| {
+            let _ = reply.send(told);
+            // The graph can have stopped waiting for it, and looks again.
+            changes.notify();
+        };
         // An error on the way out leaves the object with the runner, as a cancelled
         // operation does, and `recover` gets it back.
         let mut refused = None;
@@ -2775,11 +2781,7 @@ impl Wired<'_> {
                     let Some((update, goes_on, reply)) = settings.given.take() else { continue };
                     let mut told = None;
                     match answer {
-                        SettingsAnswer::Taken => {
-                            slot.takes(update.operation_id);
-                            // The change can have ended before that, at its time limit.
-                            self.link.changes.notify();
-                        }
+                        SettingsAnswer::Taken => slot.takes(update.operation_id),
                         SettingsAnswer::Refused(error) if goes_on => told = Some(hook_error(error)),
                         SettingsAnswer::Refused(error) => {
                             refused = refuses(update.operation_id, hook_error(error));
@@ -2790,7 +2792,7 @@ impl Wired<'_> {
                     if refused.is_some() {
                         self.link.ask(Ask::Stop(StopMode::Abort)).await?;
                     }
-                    let _ = reply.send(told);
+                    answers(reply, told);
                 }
                 Some(new) = settings.requests.recv(), if settings.given.is_none() && refused.is_none() => {
                     match new.settings {
@@ -2814,7 +2816,7 @@ impl Wired<'_> {
                                 refused = refuses(new.update.operation_id, error);
                                 self.link.ask(Ask::Stop(StopMode::Abort)).await?;
                             }
-                            let _ = new.reply.send(told);
+                            answers(new.reply, told);
                         }
                     }
                 }

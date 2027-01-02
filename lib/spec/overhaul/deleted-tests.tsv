@@ -1676,3 +1676,6 @@ drasi-lib lib_core::tests::lifecycle_events::test_stop_already_stopped_source_fa
 #   part-is-gone         the test held that a logged graph is refused until it can run; it can run now
 unit definition::compatibility::tests::m1_a_logged_graph_is_refused_at_both_check_points_until_it_can_run	src/definition/compatibility/tests.rs	part-is-gone	M1	a host can have a logged graph. `m1_a_logged_graph_needs_a_kept_configuration` has what both check points still refuse of one
 management graph_kind::m1_a_logged_graph_is_refused_until_it_can_run	tests/management/graph_kind.rs	part-is-gone	M1	a host can have a logged graph. `m1_the_builder_and_the_yaml_say_the_same` builds one, and `m1_a_logged_graph_is_refused_with_a_configuration_in_memory` has the refusal that is left
+# The forty-second group left when a put-back ended also with an object that cannot be stopped (step 8.2-put-back):
+#   changed-rule         the test held that the change stays open until the object has stopped; the one in the reason has the same case
+unit graph::engine::controller::tests::open_change::u6_a_put_back_waits_for_a_new_object_that_does_not_stop	src/graph/engine/controller/tests/open_change.rs	changed-rule	P12	`u5_p12_a_put_back_ends_when_the_new_object_does_not_stop`

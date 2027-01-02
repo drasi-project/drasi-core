@@ -208,7 +208,7 @@ async fn give_settings(
     let settings = async { Ok(settings.await) };
     let settings =
         drive_reconciliation(graph, operations, cancel, commands, limit, settings).await?;
-    let (reply, answered) = oneshot::channel();
+    let (reply, mut answered) = oneshot::channel();
     let request = NewSettings {
         update: update.clone(),
         settings,
@@ -218,23 +218,26 @@ async fn give_settings(
     let active = operations.active.get_mut(&index);
     let active = active.filter(|active| active.settings.send(request).is_ok());
     if let Some(active) = active {
-        active.given = Some(update.operation_id.clone());
-        let answered = async { Ok(answered.await) };
-        // The work can end without an answer.
-        let answered =
-            drive_reconciliation(graph, operations, cancel, commands, limit, answered).await?;
-        if let Ok(Some(refusal)) = answered {
-            if let Some(active) = operations.active.get_mut(&index) {
-                active.given = None;
+        active.given = Some(GivenSettings {
+            update: update.operation_id.clone(),
+            late: None,
+        });
+        let waited = async { Ok((&mut answered).await) };
+        let waited = drive_reconciliation(graph, operations, cancel, commands, limit, waited).await;
+        let given = operations.active.get_mut(&index).map(|it| &mut it.given);
+        let answer = match (waited, given) {
+            (Ok(answer), _) => answer,
+            (Err(error), given) => {
+                if let Some(Some(given)) = given {
+                    given.late = Some(answered);
+                }
+                return Err(error);
             }
-            let id = graph.nodes[index].descriptor.id();
-            let error = GraphError::Component {
-                component: id.clone(),
-                operation: "take its new settings",
-                source: refusal,
-            };
+        };
+        // The work can end without an answer.
+        if let Ok(Some(refusal)) = answer {
             // The object goes on as it was.
-            if operations.refuses_in_place(graph, index, error).is_none() {
+            if operations.has_refused_in_place(graph, index, refusal) {
                 return Ok(true);
             }
         }

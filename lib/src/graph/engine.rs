@@ -166,6 +166,9 @@ pub struct Graph {
     /// The components that the graph does not have and whose data can be there: an earlier
     /// program can have built each, or its object left the graph and was not told `Erase`.
     left_data: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
+    /// The components that were still to leave when the controller ended, and whose removal
+    /// erases their data.
+    to_erase: BTreeSet<ComponentId>,
     /// What the registry has of the components that wait for a removal which cannot end.
     held_back: Arc<BTreeMap<ComponentId, registry::HeldBack>>,
     metadata_changes: registry::MetadataChanges,

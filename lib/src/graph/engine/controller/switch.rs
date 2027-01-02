@@ -107,12 +107,16 @@ pub(super) type Damage = (Arc<GraphError>, Option<ComponentFailure>);
 /// one is kept too.
 pub(super) struct Kept {
     damage: Option<Damage>,
+    /// It has refused an update, so it is not used again (`needsNew`).
+    has_refused: bool,
 }
 
 impl Kept {
-    pub(super) fn new(damage: Option<Arc<GraphError>>, failure: Option<ComponentFailure>) -> Self {
+    /// Of the active object of `slot`, whose component has this failure.
+    pub(super) fn new(slot: &InstanceSlot, failure: Option<ComponentFailure>) -> Self {
         Self {
-            damage: damage.map(|cause| (cause, failure)),
+            damage: slot.damage().map(|cause| (cause, failure)),
+            has_refused: slot.refusal().is_some(),
         }
     }
 }
@@ -141,16 +145,26 @@ impl OldObject {
         self.kept.is_some()
     }
 
+    pub(super) fn has_refused(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| kept.has_refused)
+    }
+
     /// The damage that it had when another object replaced it.
     pub(super) fn damage(self) -> Option<Damage> {
         self.kept.and_then(|kept| kept.damage)
     }
 
-    /// The change has ended, so the object goes as after every other switch.
+    /// The change has ended, or nobody goes back to the object, so it goes as after every other
+    /// switch.
     pub(super) fn is_let_go(&mut self) {
         if let Some(kept) = self.kept.take() {
             self.at_once = kept.damage.is_some();
         }
+    }
+
+    /// Whether its `dispose` has failed.
+    pub(super) fn has_failed(&self) -> bool {
+        self.failure.is_some()
     }
 
     fn again(&mut self) {
@@ -264,6 +278,7 @@ impl Operations {
         slot.clear_failed_build();
         self.old_objects.remove(&index);
         self.switches.remove(&index);
+        self.come_back.remove(&slot.id);
     }
 
     /// The new object that takes the place of the active one when the stop that begins now
@@ -333,6 +348,20 @@ impl Operations {
                         || self.waits_to_build(graph, index).is_empty())
             }
         }
+    }
+
+    /// The object in the second place is not wanted any more. A failure of its `dispose` is named
+    /// and waits for a request, as the one of an object that was replaced.
+    pub(super) fn disposes_the_second(&mut self, graph: &Graph, index: usize) {
+        let answer = self.discard(graph, index, DisposeReason::Replacement);
+        self.old_objects.entry(index).or_insert(OldObject {
+            kept: None,
+            at_once: true,
+            answer: Some(answer),
+            failure: None,
+            retries: 0,
+            next_try: None,
+        });
     }
 
     /// The change is put back, and the component keeps the object that it has.
@@ -876,7 +905,7 @@ impl Operations {
             }
         }
         #[cfg(feature = "test-support")]
-        let comes_back = self.comes_back(id);
+        let comes_back = self.comes_back(id, &applied);
         let (kept, damaged) = self.is_exchanged_in_the_change(graph, index, &applied);
         let at_once = kept.is_none() && slot.damage().is_some();
         let is_there = slot.has_the_old_object();

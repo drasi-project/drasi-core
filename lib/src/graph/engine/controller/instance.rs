@@ -244,6 +244,12 @@ impl InstanceSlot {
         self.built_with.lock_recover().active.clone()
     }
 
+    /// The resources of the object in the second place, if there is one.
+    pub(super) fn staged_resources(&self) -> Option<BTreeSet<ResourceId>> {
+        let is_taken = self.staged.is_taken();
+        is_taken.then(|| self.built_with.lock_recover().staged.clone())
+    }
+
     /// Whether the object in the second place, if there is one, has one of `resources`.
     pub(super) fn stages_one_of(&self, resources: &BTreeSet<ResourceId>) -> bool {
         self.staged.is_taken() && !self.built_with.lock_recover().staged.is_disjoint(resources)

@@ -311,7 +311,9 @@ async fn u5_a_stop_is_tried_again_during_a_put_back() {
 async fn u5_requests_while_the_graph_goes_back() {
     for is_whole in [false, true] {
         let shop = Shop::started().await;
-        let (revision, gate) = shop.is_held_in_its_apply(HOUR).await;
+        let (revision, _start) = shop.is_held_in_its_apply(HOUR).await;
+        // The put-back cuts the `start`, and waits for the `stop` that comes after it.
+        let gate = shop.script("big-orders").hold(Hook::Stop);
         shop.withdraw(revision).await.unwrap();
         // One that is put back before the graph has seen it.
         let second = shop.applies(HOUR).await;

@@ -1563,32 +1563,48 @@ async fn u6_a_stopped_component_stays_stopped() {
     shop.shut_down().await;
 }
 
-/// The new object cannot be stopped, so the one from before waits until it can.
+/// The new object cannot be stopped, and only a person can go on. So the put-back ends, also when
+/// the change brought a store that the object still has, and the one from before waits.
 #[tokio::test]
-async fn u6_a_put_back_waits_for_a_new_object_that_does_not_stop() {
-    let shop = Shop::running().await;
-    let (old, _) = shop.last_built("big-orders");
-    shop.applied(new_settings).await;
-    shop.script("big-orders")
-        .fail_next(Hook::Stop, fails("it holds on"));
-    shop.control.put_back_change().await.expect("it is open");
-    let holds = |now: &GraphRegistrySnapshot| {
-        let node = &now.observed.components[&id(BIG_ORDERS)];
-        node.state() == LifecycleState::Stopping && node.failure.is_some()
+async fn u5_p12_a_put_back_ends_when_the_new_object_does_not_stop() {
+    let with_a_store = |change: &mut DesiredTopology| {
+        add_disk(change);
+        put(
+            change,
+            on_disk(json!({ "keptSetting": "new", "needs": ["indexStore"] })),
+        );
     };
-    shop.waits_for("held", holds).await;
-    shop.control.caught_up().await.expect("the graph");
-    assert_eq!(shop.open().phase, OpenChangePhase::PuttingBack);
-    assert_eq!(shop.disposed(old), 0);
-    shop.handle(BIG_ORDERS).stop().await.expect("it stops");
-    shop.has_ended().await;
-    assert_eq!(shop.disposed(old), 0);
-    shop.handle(BIG_ORDERS).start().await.expect("it starts");
-    let calls = shop.script("big-orders").calls();
-    let started = calls.iter().rfind(|call| call.hook == Hook::Start);
-    assert_eq!(started.expect("a start").object, old);
-    shop.order_reaches("email", "second").await;
-    shop.shut_down().await;
+    for has_a_store in [false, true] {
+        let mut shop = Shop::running().await;
+        let (old, _) = shop.last_built("big-orders");
+        match has_a_store {
+            false => shop.applied(new_settings).await,
+            true => shop.applied(with_a_store).await,
+        }
+        shop.script("big-orders")
+            .fail_next(Hook::Stop, fails("it holds on"));
+        shop.puts_back().await;
+        let node = shop.observed(BIG_ORDERS);
+        assert_eq!(node.state(), LifecycleState::Stopping);
+        assert!(node.failure.is_some());
+        assert_eq!(shop.disposed(old), 0);
+        let has_the_store = |shop: &Shop| {
+            let now = shop.publication();
+            now.desired.resources.contains_key(&disk())
+        };
+        assert_eq!(has_the_store(&shop), has_a_store);
+        shop.handle(BIG_ORDERS).stop().await.expect("it stops");
+        shop.reaches(BIG_ORDERS, LifecycleState::Stopped).await;
+        assert_eq!(shop.disposed(old), 0);
+        shop.handle(BIG_ORDERS).start().await.expect("it starts");
+        let calls = shop.script("big-orders").calls();
+        let started = calls.iter().rfind(|call| call.hook == Hook::Start);
+        assert_eq!(started.expect("a start").object, old);
+        shop.order_reaches("email", "second").await;
+        shop.passes().await;
+        assert!(!has_the_store(&shop));
+        shop.shut_down().await;
+    }
 }
 
 /// The recorder of the steps has words for a change that is open, and its checks hold.

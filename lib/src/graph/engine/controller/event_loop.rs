@@ -26,14 +26,28 @@ enum Next {
 pub(in crate::graph::engine) async fn run(
     graph: &mut Graph,
     cancel: &mut watch::Receiver<bool>,
+    commands: CommandReceiver,
+    auto_start: bool,
+) -> GraphResult<()> {
+    let mut operations = Operations::default();
+    let ended = controls(graph, &mut operations, cancel, commands, auto_start).await;
+    let kept = std::mem::take(&mut operations.kept).into_iter();
+    let to_erase = kept.filter_map(|(id, erases)| erases.then_some(id));
+    graph.to_erase = to_erase.collect();
+    ended
+}
+
+async fn controls(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
     mut commands: CommandReceiver,
     auto_start: bool,
 ) -> GraphResult<()> {
     if *cancel.borrow() {
         return Err(GraphError::Cancelled);
     }
-    let mut operations = Operations::default();
-    deploy(graph, cancel, &mut operations).await?;
+    deploy(graph, cancel, operations).await?;
     let metadata_changes = graph.metadata_changes.clone();
     if auto_start {
         operations.begin_start(
@@ -51,7 +65,7 @@ pub(in crate::graph::engine) async fn run(
             return Err(GraphError::Cancelled);
         }
         if let Some(command) = graph.pending_exclusive_commands.pop_front() {
-            handle_command(graph, &mut operations, cancel, command, &mut commands).await?;
+            handle_command(graph, operations, cancel, command, &mut commands).await?;
             continue;
         }
         if operations.resources_dirty
@@ -80,11 +94,11 @@ pub(in crate::graph::engine) async fn run(
                 // The completed group may have blocked deferred connection binding.
                 continue 'controller;
             }
-            if !begin_handle_requests(graph, &mut operations, cancel).await? {
+            if !begin_handle_requests(graph, operations, cancel).await? {
                 break;
             }
         }
-        if open_change::advance(graph, &mut operations, cancel, &mut commands).await? {
+        if open_change::advance(graph, operations, cancel, &mut commands).await? {
             continue;
         }
         if auto_start
@@ -127,7 +141,7 @@ pub(in crate::graph::engine) async fn run(
         let log = next_of_the_log(graph);
         tokio::select! {
             _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-            () = log => log_goes_on(graph, &mut operations, cancel).await?,
+            () = log => log_goes_on(graph, operations, cancel).await?,
             _ = metadata_changes.notified() => publish_changes(graph),
             job = graph.tasks.resources.next(), if !graph.tasks.resources.is_empty() => {
                 if let Err(error) = super::super::resource_tasks::complete(graph, &job) {
@@ -149,7 +163,7 @@ pub(in crate::graph::engine) async fn run(
             }
             command = commands.recv() => {
                 let command = command.ok_or(GraphError::ControllerClosed)?;
-                handle_command(graph, &mut operations, cancel, command, &mut commands).await?;
+                handle_command(graph, operations, cancel, command, &mut commands).await?;
             }
         }
     }
@@ -262,7 +276,7 @@ pub(super) fn handle_command<'a>(
                         }
                     }
                 }
-                Some(Command::ReconcileComponents { previous, mut desired, mut bindings, activation, mut delete_owned_resources, mut updates, at_once, is_between, reply }) => {
+                Some(Command::ReconcileComponents { mut previous, mut desired, mut bindings, activation, mut delete_owned_resources, mut updates, at_once, is_between, reply }) => {
                     // A failure of the open change is told before the graph tries again.
                     operations.tells_failures(graph);
                     let (accepted, mut first) = (desired.clone(), BTreeSet::new());
@@ -290,6 +304,7 @@ pub(super) fn handle_command<'a>(
                         // What such a component does next comes with a later retry.
                         let stopped_again = reconcile::stop_again(graph, operations, cancel, commands, &known).await?;
                         let current = graph.snapshot.select(GraphSelection::All)?;
+                        operations.gives_what_was_left(graph, &mut previous, &desired);
                         let mut target = match operations.keeps_the_change(graph, &previous, &desired, is_between)? {
                             Some(target) => {
                                 known = target.clone();
@@ -368,10 +383,14 @@ pub(super) fn handle_command<'a>(
                             }
                             // A panic damaged the object, so a start that a person
                             // asks for takes a new one. The graph cannot build an
-                            // object that a program supplied.
+                            // object that a program supplied. One that was to go, and
+                            // whose `dispose` has failed, is not started again either.
+                            let is_to_go = |it: &ObservedComponent| {
+                                it.state() == crate::graph::LifecycleState::Disposing && it.clean_up_failed()
+                            };
                             if requested.contains(node.descriptor.id())
                                 && !node.construction.is_supplied()
-                                && observed.components.get(node.descriptor.id()).is_some_and(ObservedComponent::is_damaged)
+                                && observed.components.get(node.descriptor.id()).is_some_and(|it| it.is_damaged() || is_to_go(it))
                             {
                                 retry_counts.insert(node.descriptor.id().clone(), 0);
                                 changes.push(reconcile::DesiredMutation::ReplaceComponent(node.clone()));
