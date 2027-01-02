@@ -400,6 +400,71 @@ async fn u1_a_start_of_the_instance_leaves_a_failed_component_failed() -> anyhow
     ends(&core).await
 }
 
+/// [`TWO`] without a retry of the graph, and `email` starts only when a person asks for it.
+fn two_where_email_rests() -> String {
+    let rests = "bootstrap: none, autoStart: false";
+    two_with_retries(0).replace("bootstrap: none", rests)
+}
+
+/// `start` tries each failed creation again. `email` is not to run, so it is built and rests.
+#[tokio::test]
+async fn u1_a_start_tries_the_creation_again_of_a_component_that_is_not_to_run(
+) -> anyhow::Result<()> {
+    for fails_again in [false, true] {
+        let scripts = Scripts::new();
+        let email = scripts.script("email");
+        for _ in 0..=usize::from(fails_again) {
+            email.fail_next(Hook::Initialize, Error::retryable("no mail server"));
+        }
+        let core = builder(&scripts, &two_where_email_rests()).build().await?;
+        settle(&core).await?;
+        is_in(&core, "email", LifecycleState::CreationFailed).await?;
+
+        let state = if fails_again {
+            in_time("the start", starts_without(&core, &["email"])).await;
+            LifecycleState::CreationFailed
+        } else {
+            in_time("the start", core.start()).await?;
+            assert_eq!(core.needs_fixing().await?, []);
+            LifecycleState::Stopped
+        };
+        settle(&core).await?;
+        is_in(&core, "email", state).await?;
+        is_in(&core, "orders", LifecycleState::Running).await?;
+        assert_eq!(email.objects().len(), 2);
+        assert_eq!(email.count(Hook::Start), 0);
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// Unit rule 4: a start names each component that it leaves Failed, also one that is not to run.
+/// A component that only waits is no error.
+#[tokio::test]
+async fn u4_a_start_names_a_failed_component_that_is_not_to_run() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = started(&scripts, &two_where_email_rests()).await?;
+    let email = scripts.script("email");
+    email.fail_next(Hook::Start, no_mail_server());
+    let answer = in_time("the start of email", core.start_component("email")).await;
+    assert!(answer.is_err(), "{answer:?}");
+    in_time("the stop", core.stop()).await?;
+    in_time("the start", starts_without(&core, &["email"])).await;
+    settle(&core).await?;
+    has_failed(&core).await?;
+    is_in(&core, "orders", LifecycleState::Running).await?;
+    assert_eq!(email.count(Hook::Start), 1);
+
+    in_time("the start of email", core.start_component("email")).await?;
+    settle(&core).await?;
+    is_in(&core, "email", LifecycleState::Running).await?;
+    changes(&core, Request::removal("orders")).await?;
+    is_in(&core, "email", LifecycleState::Blocked).await?;
+    in_time("the stop", core.stop()).await?;
+    in_time("the start", core.start()).await?;
+    ends(&core).await
+}
+
 /// P8 with `wantsRun`: the graph tries nothing again there. The next start tries it at once, and
 /// names it when it fails again.
 #[tokio::test]

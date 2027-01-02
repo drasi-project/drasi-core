@@ -296,13 +296,13 @@ pub enum DrasiError {
     #[error("the revision is not an open all-or-nothing change, so there is nothing to withdraw; `settled(revision)` says how a change ended")]
     NoOpenChange,
 
-    /// The instance started, but these components did not: each one's
-    /// failure is in [`crate::DrasiLib::needs_fixing`]. The components that
-    /// started run, and [`crate::DrasiLib::stop`] and
+    /// The instance started, and these components have failed: each one's failure
+    /// is in [`crate::DrasiLib::needs_fixing`]. One with `auto_start = false` counts
+    /// too. The components that started run, and [`crate::DrasiLib::stop`] and
     /// [`crate::DrasiLib::shutdown`] stay available.
     #[error("the instance started without {}: {cause}", .failed.join(", "))]
     PartialStart {
-        /// The names of the components that failed to start.
+        /// The names of the failed components.
         failed: Vec<String>,
         /// The failure, with one cause per component or resource.
         #[source]

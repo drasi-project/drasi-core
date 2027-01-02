@@ -27,7 +27,12 @@ async fn instance_start_does_not_activate_a_failed_manual_query() {
         .await
         .unwrap();
     assert!(handle.wait_created().await.is_err());
-    core.start().await.unwrap();
+    // It is not to run. The start names it all the same: it leaves it failed.
+    let started = core.start().await;
+    assert!(
+        matches!(&started, Err(crate::DrasiError::PartialStart { failed, .. }) if *failed == ["manual"]),
+        "{started:?}"
+    );
     assert!(core.status().await.expect("status").running);
     let handle = core
         .graph_control()

@@ -16,8 +16,8 @@ use drasi_lib::{
 use drasi_scripted_components::{Hook, Script, Scripts};
 
 use crate::support::scripted_instance::{
-    builder, called, disposed_with, entered, hooks, in_time, settle, started, state, yaml, ALL,
-    DEFINITION, ONLY_ORDERS, STARTED,
+    builder, called, disposed_with, entered, hooks, in_time, settle, started, starts_without,
+    state, yaml, ALL, DEFINITION, ONLY_ORDERS, STARTED,
 };
 use crate::support::wait_status;
 
@@ -120,9 +120,9 @@ fn failed_initialization_disposes_partial_resources_without_start_or_stop() {
         let orders = scripts.script("orders");
         orders.fail_next(Hook::Initialize, Error::permanent("initialization failed"));
         let core = builder(&scripts, ONLY_ORDERS).build().await?;
-        // `orders` is not to run, and an object that cannot be built is no error of a
-        // start of the others.
-        core.start().await?;
+        // `orders` is not to run, and the start names it all the same: it leaves it failed
+        // (unit rule 4).
+        starts_without(&core, &["orders"]).await;
         settle(&core).await?;
         let info = core.component("orders").await?;
         assert_eq!(info.state, LifecycleState::CreationFailed);
@@ -239,8 +239,8 @@ fn initialization_timeout_disposes_the_retained_object_and_fences_start() {
             "version: 1\ninstance: {constructionTimeoutMs: 20}\n",
         );
         let core = builder(&scripts, &limited).build().await?;
-        core.start().await?;
         wait_status(&core, "orders", LifecycleState::CreationFailed).await;
+        starts_without(&core, &["orders"]).await;
         // The `dispose` can begin after that: finding 16.
         called(&orders, Hook::Dispose, 1).await?;
         assert_eq!(events(&orders), [Hook::Initialize, Hook::Dispose]);

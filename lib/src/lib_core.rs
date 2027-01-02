@@ -323,7 +323,8 @@ impl DrasiLib {
     /// A value that differs from the stored one is assessed as an apply
     /// would assess it, then stored and applied before anything starts.
     ///
-    /// Components with `auto_start = false` stay stopped, also after a restart.
+    /// Components with `auto_start = false` stay stopped, also after a restart. One that could
+    /// not be created is tried again, as every other one, and rests then.
     /// Every eligible component is attempted. A component whose producer must
     /// be running (for example a reaction whose query is stopped) waits for it
     /// and starts when it starts. After the graph components start, managed
@@ -344,11 +345,13 @@ impl DrasiLib {
     ///   values this start resolves make a change that is refused; the error
     ///   names each field and its reference.
     /// * An error with a [`crate::error::PartialStartError`] cause when a
-    ///   component with `autoStart` or a managed resource is failed when the
-    ///   start ends, or the deadline expired. A start ends no failure: a component that failed
-    ///   earlier stays failed until [`start_component`](Self::start_component)
-    ///   or [`retry_component`](Self::retry_component), and the start names it
-    ///   too. A failure that can pass is tried again first, within the retry limit.
+    ///   component or a managed resource is failed when the start ends, or the
+    ///   deadline expired. It names each failed component, also one with
+    ///   `auto_start = false`, and none that only waits. A start ends no failure: a
+    ///   component that failed earlier stays failed until
+    ///   [`start_component`](Self::start_component) or
+    ///   [`retry_component`](Self::retry_component). A failure that can pass is
+    ///   tried again first, within the retry limit.
     ///   For managed components its cause is an
     ///   [`OperationFailures`](crate::error::OperationFailures) that keeps each
     ///   failed component's and resource's typed cause. Independent components
@@ -377,7 +380,7 @@ impl DrasiLib {
     pub async fn start(&self) -> crate::error::Result<()> {
         match self.start_instance().await {
             Err(error) => {
-                let failed = self.failed_components(&error);
+                let failed = self.failed_components(&error).await;
                 if failed.is_empty() {
                     Err(error)
                 } else {
@@ -395,7 +398,7 @@ impl DrasiLib {
     /// Stopped after a start that failed in the start report that `error`
     /// carries. The state alone does not say it: a component that fails is in
     /// Stopping before it is Failed.
-    fn failed_components(&self, error: &DrasiError) -> Vec<String> {
+    async fn failed_components(&self, error: &DrasiError) -> Vec<String> {
         // A start that was refused has started nothing.
         if !matches!(error, DrasiError::Internal(cause) if cause.is::<crate::error::PartialStartError>())
         {
@@ -422,11 +425,19 @@ impl DrasiLib {
         let Ok(control) = self.graph_runtime.control() else {
             return Vec::new();
         };
+        let mut erasing = std::collections::BTreeSet::new();
+        if let Some(management) = self.management.get() {
+            if let Ok(status) = management.status().await {
+                erasing = status.erasing;
+            }
+        }
         let snapshot = control.registry_snapshot();
         snapshot
             .desired
             .nodes
             .iter()
+            // What the graph has only to erase is no component of the configuration.
+            .filter(|node| !erasing.contains(node.descriptor.id()))
             .filter(|node| {
                 let id = node.descriptor.id();
                 let component = snapshot.observed.components.get(id);
@@ -666,7 +677,7 @@ impl DrasiLib {
     }
 
     /// Typed causes of a startup that left something failed, in a stable
-    /// order: the failed auto-start components, and after a reconciliation that did not
+    /// order: the failed components, and after a reconciliation that did not
     /// converge the failed resources, then the reconcile error when no
     /// component or resource failure explains it.
     fn startup_failures(
@@ -675,6 +686,10 @@ impl DrasiLib {
     ) -> Vec<anyhow::Error> {
         let mut failures: Vec<anyhow::Error> = Vec::new();
         for (id, node) in &publication.observed.components {
+            // What the graph has only to erase is no component of the configuration.
+            if report.is_some_and(|report| report.erasing.contains(id)) {
+                continue;
+            }
             // Why it did not get its new object says more than why the old one failed.
             let not_built = publication.new_objects.get(id);
             let not_built = not_built.and_then(|object| object.not_built.as_ref());
@@ -685,11 +700,6 @@ impl DrasiLib {
             else {
                 continue;
             };
-            // The start is not of one that a definition does not start.
-            let policy = publication.desired.lifecycle_policies.get(id);
-            if !policy.is_some_and(|policy| policy.auto_start) {
-                continue;
-            }
             let name = publication
                 .desired
                 .nodes
@@ -742,7 +752,8 @@ impl DrasiLib {
     /// A component that has failed stays failed, with its cause.
     ///
     /// Stopping interrupts an unfinished [`start`](Self::start) and joins it
-    /// first. On the next `start()`, only components with `auto_start = true`
+    /// first. A change that was accepted before is carried out all the same. On
+    /// the next `start()`, only components with `auto_start = true`
     /// are started again. The operation is bounded by the shutdown timeout
     /// (`shutdownTimeoutMs` of the `instance` section of the definition).
     ///

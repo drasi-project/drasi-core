@@ -515,17 +515,28 @@ impl Runtime {
         control.instance_starts().await?;
         let publication = control.registry_snapshot();
         let desired = &publication.desired;
-        let selected: Vec<_> = desired
-            .nodes
-            .iter()
-            .map(|node| node.descriptor.id().clone())
-            .filter(|id| {
-                desired
-                    .lifecycle_policies
-                    .get(id)
-                    .is_some_and(|policy| policy.auto_start)
-            })
-            .collect();
+        let ids = desired.nodes.iter().map(|node| node.descriptor.id());
+        // A start request is not valid after a failed creation: the request there is a retry. The
+        // start of the instance makes it for each failure that can pass, although the graph's
+        // own retries are used up, and also for a component that is not to run: that one is
+        // built, and rests. The reconciliation that follows this sweep carries it out.
+        if managed {
+            for id in ids.clone() {
+                let node = publication.observed.components.get(id);
+                let can_pass = node.is_some_and(|node| {
+                    node.realization == RealizationState::CreationFailed
+                        && node.retried_by_reconciliation()
+                });
+                if can_pass && !desired.has_a_supplied_object(id) {
+                    control.request_retry(id);
+                }
+            }
+        }
+        let starts = |id: &ComponentId| {
+            let policy = desired.lifecycle_policies.get(id);
+            policy.is_some_and(|policy| policy.auto_start)
+        };
+        let selected: Vec<_> = ids.filter(|id| starts(id)).cloned().collect();
         let mut ready = Vec::new();
         let mut failures = Vec::new();
         for id in selected {
@@ -542,18 +553,12 @@ impl Runtime {
                 failures.push(failure.context(About(id)));
                 continue;
             }
-            // A start request is not valid after a failed creation: the
-            // request there is a retry. The start of the instance makes that
-            // retry for a failure that can pass: the reconciliation that
-            // follows this sweep retries a managed component, and this sweep
-            // retries any other.
             if initial.realization == RealizationState::CreationFailed
                 && initial.retried_by_reconciliation()
             {
+                // The retry of a managed component is asked for already. This sweep makes the
+                // one of any other.
                 if managed {
-                    // The start of the instance is a request: the retry is
-                    // made although the graph's own retries are used up.
-                    control.request_retry(&id);
                     continue;
                 }
                 let preview = control

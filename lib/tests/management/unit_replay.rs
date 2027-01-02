@@ -326,17 +326,28 @@ async fn u1_a_start_tries_a_failed_creation_again_when_another_start_fails() -> 
 
 /// `start` of the model tries each failed creation again. `email` is built and then not started.
 #[tokio::test]
-#[ignore = "DrasiLib differs: a start of the instance leaves the failed creation of a component that is not to run"]
 async fn u1_a_start_tries_the_failed_creation_of_a_component_that_is_not_to_run(
 ) -> anyhow::Result<()> {
-    differs(Left::AStartWithAFailedCreationThatIsNotToRun).await
+    agrees(|stretch| {
+        let started = &stretch.states[0].nodes;
+        let mut nodes = stretch.before.nodes.iter().zip(started);
+        stretch.first().action == "start"
+            && nodes.any(|(node, started)| node.state == "CreationFailed" && !started.to_run)
+    })
+    .await
 }
 
 /// `failedComponents` of the model: the error of a start names each component that is Failed.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the start succeeds when only a component that is not to run is Failed"]
 async fn u1_a_start_names_a_failed_component_that_is_not_to_run() -> anyhow::Result<()> {
-    differs(Left::AStartThatOnlyLeavesFailedWhatIsNotToRun).await
+    agrees(|stretch| {
+        let started = &stretch.states[0].nodes;
+        let failed = &stretch.seen.failed;
+        stretch.first().action == "start"
+            && !failed.is_empty()
+            && failed.iter().all(|c| !started[*c].to_run)
+    })
+    .await
 }
 
 /// `runsOnlyInARunningInstance`.

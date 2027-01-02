@@ -22,8 +22,6 @@ pub(super) enum Left {
     ANoToTheQuestion,
     ARemovalWithoutAnObjectThatFails,
     AMoveOfThePartWhileAChangeIsOpen,
-    AStartWithAFailedCreationThatIsNotToRun,
-    AStartThatOnlyLeavesFailedWhatIsNotToRun,
     AChangeBackToTheSettingsOfAnObject,
     APartThatLeavesAFailedCreation,
     AnApplyThatWaitsForAPart,
@@ -186,27 +184,6 @@ pub(super) const LEFT_OUT: &[LeftOut] = &[
 /// The steps that DrasiLib does not take as the model does. Each has an ignored test, and goes with
 /// it when DrasiLib is repaired.
 pub(super) const DIFFERS: &[LeftOut] = &[
-    (
-        Left::AStartWithAFailedCreationThatIsNotToRun,
-        |stretch| {
-            let started = &stretch.states[0].nodes;
-            let mut nodes = stretch.before.nodes.iter().zip(started);
-            stretch.first().action == "start"
-                && nodes.any(|(node, started)| node.state == "CreationFailed" && !started.to_run)
-        },
-        "a repair: a start of the instance does not try the failed creation again of a component that is not to run",
-    ),
-    (
-        Left::AStartThatOnlyLeavesFailedWhatIsNotToRun,
-        |stretch| {
-            let started = &stretch.states[0].nodes;
-            let failed = &stretch.seen.failed;
-            stretch.first().action == "start"
-                && !failed.is_empty()
-                && failed.iter().all(|c| !started[*c].to_run)
-        },
-        "a repair: a start of the instance names a Failed component that is not to run only beside one that is",
-    ),
     (
         Left::AChangeBackToTheSettingsOfAnObject,
         |stretch| {

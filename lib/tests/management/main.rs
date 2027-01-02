@@ -7,6 +7,7 @@
 mod support;
 
 mod a_query_in_a_whole_change;
+mod a_stop_during_a_change;
 mod a_taken_name;
 mod active_and_staged;
 mod already_so;

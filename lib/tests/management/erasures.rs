@@ -43,7 +43,8 @@ use crate::support::{
     kept_store::KeptStore,
     query::Plugins,
     scripted_instance::{
-        called, disposed_with, entered, in_time, push, settle, state, yaml, DEFINITION,
+        called, disposed_with, entered, in_time, push, settle, starts_without, state, yaml,
+        DEFINITION,
     },
     HostAccess as _,
 };
@@ -1015,5 +1016,25 @@ async fn p8_p13_a_failed_erase_is_retried_under_its_own_name() -> anyhow::Result
     assert_eq!(open_erases(&store)?, 0);
     assert_eq!(names(&core).await?, ["big-orders", "email", "orders"]);
     assert_eq!(core.needs_fixing().await?, []);
+    ends(&core).await
+}
+
+/// A start names what it leaves failed of the configuration (unit rule 4), and not what is there
+/// only to be erased.
+#[tokio::test(start_paused = true)]
+async fn u4_p10_a_start_does_not_name_an_erase_that_failed() -> anyhow::Result<()> {
+    let (store, id) = an_open_erase(DEFINITION).await?;
+    let scripts = Scripts::new();
+    let no = || Error::permanent("no");
+    scripts.script("email").fail_next(Hook::Dispose, no());
+    scripts.script("orders").fail_next(Hook::Start, no());
+    let program = program(&scripts, &store, &vault(), true);
+    let core = in_time("the build", program.build()).await?;
+    in_time("the start", starts_without(&core, &["orders"])).await;
+    settle(&core).await?;
+    let causes = core.needs_fixing().await?;
+    let mut names: Vec<_> = causes.iter().map(|cause| &cause.component[..]).collect();
+    names.sort_unstable();
+    assert_eq!(names, [&format!("email-{id}"), "orders"]);
     ends(&core).await
 }

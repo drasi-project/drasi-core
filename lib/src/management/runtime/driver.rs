@@ -1101,8 +1101,9 @@ impl Driver {
                 .await
                 .map_err(refused)?;
         }
-        let status = self.reconcile().await.map_err(refused)?;
-        match status.error {
+        let activation = self.basis.graph.startup_cancellation();
+        let status = self.reconcile_cancellable(activation).await;
+        match status.map_err(refused)?.error {
             Some(error) => Err(refused(anyhow::anyhow!(error))),
             None => Ok(()),
         }
@@ -1143,11 +1144,21 @@ impl Driver {
         Ok(())
     }
 
+    /// Has the graph follow the configuration. What was accepted is carried out also when the
+    /// instance stops meanwhile (`stop` in `lib/spec/drasilib_unit.qnt`).
     pub(super) async fn reconcile(&mut self) -> Result<ManagementStatus> {
-        self.reconcile_cancellable(self.basis.graph.startup_cancellation())
-            .await
+        loop {
+            let activation = self.basis.graph.startup_cancellation();
+            match self.reconcile_cancellable(activation).await {
+                Err(error) if self.is_interrupted(&error) => {}
+                result => return result,
+            }
+        }
     }
 
+    /// [`Self::reconcile`] for a start of the instance, which ends with an error when a stop
+    /// interrupts it. The next turn has the graph follow the configuration then
+    /// ([`Self::act_on_open_change`]).
     pub(super) async fn reconcile_cancellable(
         &mut self,
         mut cancellation: crate::graph::instance::StartupCancellation,
@@ -1157,13 +1168,23 @@ impl Driver {
             .await
             .and_then(|result| result);
         if let Err(error) = &result {
+            let is_interrupted = self.is_interrupted(error);
+            if is_interrupted {
+                self.again = Some(tokio::time::Instant::now());
+            }
+            let text = drasi_contracts::ErrorChain(error).to_string();
             self.status.send_modify(|status| {
-                status.reconciling = false;
+                status.reconciling = is_interrupted;
                 status.topology_converged = false;
-                status.error = Some(drasi_contracts::ErrorChain(error).to_string());
+                status.error = (!is_interrupted).then_some(text);
             });
         }
         result
+    }
+
+    /// Whether a stop of the instance has ended the pass. After a shutdown there is no other.
+    fn is_interrupted(&self, error: &anyhow::Error) -> bool {
+        error.is::<crate::graph::StartupSupersededError>() && !self.shutdown.load(Ordering::Acquire)
     }
 
     pub(super) async fn reconcile_active(&mut self) -> Result<ManagementStatus> {
