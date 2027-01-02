@@ -8,8 +8,8 @@ use drasi_lib::contract::prelude::*;
 use drasi_scripted_components::{Script, Scripts};
 
 use super::host::{
-    all_printed, file, needs_fixing, printed, program, settled, shows, shut_down, sorted, started,
-    ConfigurationFile, Database,
+    all_printed, at_rest, file, needs_fixing, printed, program, settled, shows, shut_down, sorted,
+    started, ConfigurationFile, Database,
 };
 use crate::stores::on_disk;
 
@@ -109,7 +109,6 @@ async fn story_9_a_room_is_fixed_while_the_instance_is_stopped() -> anyhow::Resu
 
 /// The process ends, and a new one goes on from what `disk` has.
 #[tokio::test]
-#[ignore = "waits for the logged graph under the engine (stage 7 of the plan)"]
 async fn story_9_a_room_is_fixed_while_the_server_is_down() -> anyhow::Result<()> {
     let folder = tempfile::tempdir()?;
     let configuration = ConfigurationFile::default();
@@ -123,6 +122,7 @@ async fn story_9_a_room_is_fixed_while_the_server_is_down() -> anyhow::Result<()
         anyhow::Ok(program.with_definition_file(file("building-comfort/server-config-logged.yaml")))
     };
     let core = started(server()?).await?;
+    at_rest(&core).await?;
     two_rooms_are_broken(&mut facilities, &log).await?;
     shut_down(core).await?;
 

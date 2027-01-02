@@ -1083,7 +1083,6 @@ async fn story_7_the_whole_graph_moves_to_disk() -> anyhow::Result<()> {
 
 /// The graph logs its data: each component goes on from what `disk` has.
 #[tokio::test]
-#[ignore = "waits for the logged graph under the engine (stage 7 of the plan)"]
 async fn story_8_a_row_that_came_while_the_server_was_down() -> anyhow::Result<()> {
     let folder = tempfile::tempdir()?;
     let configuration = ConfigurationFile::default();
@@ -1097,6 +1096,8 @@ async fn story_8_a_row_that_came_while_the_server_was_down() -> anyhow::Result<(
         anyhow::Ok(program.with_definition_file(file("getting-started/step-8-logged.yaml")))
     };
     let core = started(server()?).await?;
+    // The join has its place at the input of the program only when it has loaded.
+    at_rest(&core).await?;
     let brian = location("brian", "Brian Kernighan", "Building A, Floor 3", "online");
     core.input("location-tracker")?
         .send(Change::insert(brian))
@@ -1104,6 +1105,11 @@ async fn story_8_a_row_that_came_while_the_server_was_down() -> anyhow::Result<(
     table.insert(message(5, "Alice", "Hello World")).await?;
     printed(&log, 2).await?;
     shut_down(core).await?;
+    for name in ["my-postgres", "log-reaction"] {
+        let script = scripts.script(name);
+        assert_eq!(script.count(Hook::Build), 1, "{name}");
+        assert_eq!(script.count(Hook::Dispose), 1, "{name}");
+    }
 
     table.write(Change::insert(message(6, "Frank", "Hello World")));
     let core = started(server()?).await?;
@@ -1120,6 +1126,14 @@ async fn story_8_a_row_that_came_while_the_server_was_down() -> anyhow::Result<(
         r#"ADD {"Id":6,"Sender":"Frank"}"#,
     ];
     assert_eq!(sorted(got[2..].to_vec()), frank);
+    // The queries go on with their numbers.
+    for port in ["messages", "senders"] {
+        let numbers = numbers(&log, port);
+        let [(before, first), (after, second)] = numbers[..] else {
+            panic!("{port}: {numbers:?}");
+        };
+        assert_eq!((after, second), (before, first + 1), "{port}");
+    }
     Ok(())
 }
 

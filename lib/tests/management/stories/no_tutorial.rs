@@ -18,8 +18,9 @@ use drasi_scripted_components::{Hook, Script, Scripts, With};
 use super::host::{
     all_printed, all_run, at_rest, definition, done, file, is_untouched, needs_fixing,
     nothing_is_missing, numbers, printed, program, settled, shows, shut_down, sorted, started,
-    state, Database,
+    state, ConfigurationFile, Database,
 };
+use crate::stores::on_disk;
 
 const READERS: [&str; 2] = ["hello-world-senders", "log-reaction"];
 
@@ -248,14 +249,37 @@ async fn story_16_the_flow_of_a_query_is_stopped_and_goes_on() -> anyhow::Result
 /// user must say that it begins again.
 #[tokio::test]
 async fn story_16_a_query_is_stopped_for_too_long() -> anyhow::Result<()> {
+    is_stopped_for_too_long("").await
+}
+
+/// The same in a graph that logs its data: the buffer of a port has a size there too.
+#[tokio::test]
+async fn story_16_a_query_of_a_logged_graph_is_stopped_for_too_long() -> anyhow::Result<()> {
+    is_stopped_for_too_long(
+        "
+graph: { kind: logged, stateStore: disk }
+stateStores: { disk: { kind: drasi.state-store/application } }
+",
+    )
+    .await
+}
+
+/// `graph` stands at the end of the definition.
+async fn is_stopped_for_too_long(graph: &str) -> anyhow::Result<()> {
     /// The time of the clock. The epochs of the outputs are the even numbers from twice this time
     /// (`drasi_graph_runner`, `Epochs`), so a component that begins again is two further.
     const TIME: u64 = 1_900_000_000_000;
     let scripts = Scripts::new();
     let mut table = Database::behind(&scripts, "my-postgres", [hello(1)]);
-    let program = program(&scripts).with_definition_file(file("no-tutorial/small-buffer.yaml"));
+    let folder = tempfile::tempdir()?;
+    let definition = std::fs::read_to_string(file("no-tutorial/small-buffer.yaml"))?;
+    let program = program(&scripts)
+        .with_configuration_store(ConfigurationFile::default().open())
+        .with_state_store("disk", on_disk(folder.path(), true)?)
+        .with_definition_yaml(definition + graph);
     let clock = Arc::new(|| GraphTime::from_millis(TIME));
     let core = started(program.with_graph_clock(clock)).await?;
+    at_rest(&core).await?;
     let log = scripts.script("log-reaction");
     table.insert(hello(2)).await?;
     printed(&log, 2).await?;

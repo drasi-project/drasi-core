@@ -8,7 +8,8 @@ use drasi_lib::{contract::prelude::*, Entry};
 use drasi_scripted_components::{Script, Scripts};
 
 use super::host::{
-    done, file, printed, program, settled, shows, shut_down, started, ConfigurationFile, Database,
+    at_rest, done, file, printed, program, settled, shows, shut_down, started, ConfigurationFile,
+    Database,
 };
 use crate::stores::on_disk;
 
@@ -118,7 +119,6 @@ async fn story_10_a_timer_is_pending_while_the_instance_is_stopped() -> anyhow::
 
 /// The same when the process ends while the timer is pending.
 #[tokio::test]
-#[ignore = "waits for the logged graph under the engine (stage 7 of the plan)"]
 async fn story_10_a_timer_is_pending_while_the_server_is_down() -> anyhow::Result<()> {
     let folder = tempfile::tempdir()?;
     let configuration = ConfigurationFile::default();
@@ -134,6 +134,7 @@ async fn story_10_a_timer_is_pending_while_the_server_is_down() -> anyhow::Resul
     let reaction = Entry::kind("test.reaction/scripted").input("delay");
     done(&core, core.add_reaction("alerts", reaction)).await?;
     let alerts = scripts.script("alerts");
+    at_rest(&core).await?;
     vehicles.update(toyota("Curbside")).await?;
     shut_down(core).await?;
     assert_eq!(told(&alerts), [""; 0]);
