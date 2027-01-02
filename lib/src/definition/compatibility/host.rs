@@ -38,6 +38,10 @@ pub struct HostFacts {
     /// Step 16 of stage 7 of the overhaul (`lib/spec/overhaul/plan.md`) takes both out.
     #[cfg(test)]
     pub(crate) runs_a_logged_graph: bool,
+    /// Lets such a test have the configuration of a logged graph in a store in memory that it
+    /// hands to the next instance. It goes with the permission above.
+    #[cfg(test)]
+    pub(crate) has_the_ids_in_memory: bool,
 }
 
 impl HostFacts {
@@ -68,6 +72,23 @@ impl HostFacts {
     pub fn with_predictable_component_ids(mut self, predictable: bool) -> Self {
         self.predictable_component_ids = predictable;
         self
+    }
+
+    pub(super) fn may_log(&self) -> bool {
+        #[cfg(test)]
+        if self.runs_a_logged_graph {
+            return true;
+        }
+        false
+    }
+
+    /// Whether the next start of the instance finds the components under the IDs that they have.
+    pub(super) fn keeps_the_ids(&self) -> bool {
+        #[cfg(test)]
+        if self.has_the_ids_in_memory {
+            return true;
+        }
+        self.persistent_configuration
     }
 
     /// An application store the program supplies.

@@ -75,6 +75,7 @@ use predictable::placeholder_id;
 pub(crate) use values::for_check;
 pub(crate) use values::CONFIGURATION_RESOURCE;
 pub(super) use values::{naming_references, ResolvedReference};
+pub(crate) use whole_graph::{another_graph, fits_what_is_kept, is_logged};
 
 /// What is wrong with `kind` written in the section of `role`: it is not
 /// written `<publisher>.<role>/<name>`, or it names another role.
@@ -459,7 +460,8 @@ fn merge(
     }
     let mut issues = Vec::new();
     if let Some(written) = &definition.graph {
-        issues.extend(whole_graph::not_as_stored(written, current.graph.as_ref()));
+        let stored = current.graph.as_ref();
+        issues.extend(whole_graph::not_as_stored(Some(written), stored));
     }
     if definition.instance.is_some() && desired.instance != current.instance {
         issues.push(DefinitionIssue::new(

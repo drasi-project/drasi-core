@@ -22,7 +22,7 @@ struct Faults {
 }
 
 #[derive(Clone)]
-pub(super) struct Kept(Arc<Parts>);
+pub(in super::super) struct Kept(Arc<Parts>);
 
 struct Parts {
     is_persistent: bool,
@@ -35,7 +35,7 @@ struct Parts {
 }
 
 impl Kept {
-    pub(super) fn new() -> Self {
+    pub(in super::super) fn new() -> Self {
         Self::with(StoredConfiguration::new(None, true))
     }
 
@@ -59,7 +59,7 @@ impl Kept {
         }))
     }
 
-    pub(super) fn stored(&self) -> MutexGuard<'_, StoredConfiguration> {
+    pub(in super::super) fn stored(&self) -> MutexGuard<'_, StoredConfiguration> {
         self.0.stored.lock().unwrap()
     }
 
@@ -71,6 +71,16 @@ impl Kept {
     pub(super) fn open(&self) -> Option<u64> {
         let stored = self.stored().load().unwrap();
         stored.open_change().map(|open| open.revision)
+    }
+
+    /// The stored snapshot `name` has this change, as one of another program could.
+    pub(in super::super) fn edits_the_snapshot(
+        &self,
+        name: &str,
+        edit: impl FnOnce(&mut DesiredInstance),
+    ) {
+        let mut snapshots = self.0.snapshots.lock().unwrap();
+        edit(&mut snapshots.get_mut(name).unwrap().desired);
     }
 
     /// The next commit is stored, its answer is lost, and the store cannot be read for the

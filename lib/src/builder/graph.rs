@@ -13,8 +13,9 @@ impl DrasiLibBuilder {
     ///
     /// It joins the definition as an entry of [`Self::with_source`] does,
     /// whichever is called first, or makes one when none is given. `build`
-    /// refuses it beside a `graph` in the definition. Until the logged graph
-    /// can run, `build` refuses [`Graph::logged`] too.
+    /// refuses it beside a `graph` in the definition, and another kind than
+    /// the one of the configuration that the instance keeps already. Until
+    /// the logged graph can run, `build` refuses [`Graph::logged`] too.
     ///
     /// ```
     /// use drasi_lib::{DrasiLib, Graph};

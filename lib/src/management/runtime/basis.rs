@@ -72,7 +72,8 @@ impl Basis {
     }
 
     /// Whether the acceptance of `request` ends the keeping of the configuration on disk: it
-    /// brings an object of the program, which no store can keep (rule 47).
+    /// brings an object of the program, which no store can keep (rule 47). A logged graph
+    /// keeps it for good: it refuses the object (L5).
     ///
     /// # Errors
     ///
@@ -83,7 +84,8 @@ impl Basis {
         request: &super::super::DefinitionRequest,
         mode: RequestMode,
     ) -> Result<bool> {
-        let Some(component) = request.supplied_component().filter(|_| self.keeps()) else {
+        let may_end = self.keeps() && self.current.desired.topology.log.is_none();
+        let Some(component) = request.supplied_component().filter(|_| may_end) else {
             return Ok(false);
         };
         anyhow::ensure!(
@@ -286,6 +288,7 @@ impl Basis {
         #[cfg(test)]
         {
             host.runs_a_logged_graph = self.runtime.runs_a_logged_graph();
+            host.has_the_ids_in_memory = self.runtime.runs_a_logged_graph();
         }
         host
     }
@@ -341,6 +344,24 @@ impl Basis {
             .map(|it| it.id.clone())
             .filter(|id| !stays(id))
             .collect()
+    }
+
+    /// What a proposed configuration is checked against, with these facts ([`Self::host_facts`]).
+    /// An instance that was built without a definition has no configuration before its first
+    /// one.
+    pub(super) fn check_context<'a>(
+        &'a self,
+        host: &'a crate::definition::HostFacts,
+    ) -> crate::definition::CheckContext<'a> {
+        let context = crate::definition::CheckContext::new(
+            &self.component_types,
+            &self.temporary.providers,
+            host,
+        );
+        match self.current.revision {
+            0 => context,
+            _ => context.with_current(&self.current.desired),
+        }
     }
 
     /// The change that a request makes when the configuration becomes `desired`; None when

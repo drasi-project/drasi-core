@@ -29,7 +29,7 @@ pub enum SeedOutcome {
     },
     /// The store already held the instance's configuration, which the
     /// instance uses; the builder's definition, `instance` included, was
-    /// ignored.
+    /// ignored. It named no other kind of `graph`: that is refused.
     Stored {
         /// The stored revision.
         revision: u64,
@@ -138,6 +138,9 @@ async fn seeded(
         }
     };
     let committed = session.load().await?;
+    if let (SeedOutcome::Stored { .. }, Some(definition)) = (outcome, seed.definition) {
+        crate::definition::fits_what_is_kept(definition, &committed.desired)?;
+    }
     let committed = super::put_back_what_is_open(session.as_ref(), committed).await?;
     let outcome = match outcome {
         SeedOutcome::Stored { .. } => SeedOutcome::Stored {

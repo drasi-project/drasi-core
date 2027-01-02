@@ -120,13 +120,7 @@ impl Basis {
         // Check point 1: the whole proposed state, and the plugin's own
         // rules for what the change adds or updates (5.5).
         let host = self.host_facts();
-        let context = crate::definition::CheckContext::new(
-            &self.component_types,
-            &self.temporary.providers,
-            &host,
-        )
-        .with_current(current)
-        .with_owner(match request {
+        let context = self.check_context(&host).with_owner(match request {
             DefinitionRequest::Host(change) => Some(change.owner.as_str()),
             _ => None,
         });

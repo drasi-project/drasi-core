@@ -408,3 +408,64 @@ fn m1_a_logged_graph_is_refused_at_both_check_points_until_it_can_run() {
     }
     accepted(&text.replace("logged, stateStore: disk", "memory"), &host);
 }
+
+/// The running example with this `graph` and this `stateStores`.
+fn orders(graph: &str, stores: &str) -> String {
+    format!(
+        "version: 1\ngraph: {graph}\nstateStores: {{{stores}}}\nsources:\n  orders: {{kind: test.source/source}}\n"
+    )
+}
+
+const LOGGED: &str = "{kind: logged, stateStore: disk}";
+const DISK: &str = "disk: {kind: test.state-store/indexes, config: {path: /data}}";
+
+/// Each start of an instance that keeps nothing gives new IDs, and the first write would erase
+/// the whole log. What the store says of itself counts.
+#[test]
+fn m1_a_logged_graph_needs_a_kept_configuration() {
+    let (component_types, providers) = (component_types(), providers());
+    for is_kept in [true, false] {
+        let mut host = host().with_configuration_store(is_kept);
+        host.runs_a_logged_graph = true;
+        let context = CheckContext::new(&component_types, &providers, &host);
+        let logged = compiled(&orders(LOGGED, DISK), &host).unwrap();
+        let answers = [
+            check_configuration(&logged, &context).err(),
+            super::check_creation(&logged, &context).err(),
+        ];
+        for answer in answers {
+            assert_eq!(answer.is_none(), is_kept, "{answer:?}");
+            let Some(error) = answer else { continue };
+            assert_eq!(error.issues.len(), 1, "{error}");
+            let message = &error.at("graph.kind").expect("at the kind").message;
+            for why_and_what in ["new IDs", "`with_configuration_store`", "`kind: memory`"] {
+                assert!(message.contains(why_and_what), "{message}");
+            }
+        }
+        accepted(&orders("{kind: memory}", DISK), &host);
+    }
+}
+
+/// T2: the store that `graph` names may be absent, and it may come. From then on it stays.
+#[test]
+fn t4_t2_a_store_of_the_log_that_was_never_there_is_waited_for() {
+    let (component_types, providers) = (component_types(), providers());
+    let mut host = host();
+    host.runs_a_logged_graph = true;
+    let [without, with] = ["", DISK].map(|stores| accepted(&orders(LOGGED, stores), &host));
+    let of_memory = ["", DISK].map(|stores| accepted(&orders("{kind: memory}", stores), &host));
+    for (before, after, is_taken) in [
+        (&without, &without, true),
+        (&without, &with, true),
+        (&with, &with, true),
+        (&with, &without, false),
+        (&of_memory[1], &of_memory[0], true),
+    ] {
+        let context = CheckContext::new(&component_types, &providers, &host).with_current(before);
+        let checked = check_configuration(after, &context);
+        assert_eq!(checked.is_ok(), is_taken, "{checked:?}");
+        let Err(error) = checked else { continue };
+        assert_eq!(error.issues.len(), 1, "{error}");
+        assert!(error.at("stateStores.disk").is_some(), "{error}");
+    }
+}

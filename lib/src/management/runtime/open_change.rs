@@ -16,7 +16,7 @@ use tokio::time::{Duration, Instant};
 
 use super::update_planning::{changed_resource_recipes, moved_components, own_resources};
 use super::*;
-use crate::definition::DefinitionIssue;
+use crate::definition::{is_logged, DefinitionIssue};
 use crate::management::apply::{component_location, Words};
 use drasi_contracts::{configuration_change::PutBackReason, contract::Loss};
 
@@ -396,7 +396,21 @@ impl Basis {
     ) -> Vec<DefinitionIssue> {
         let mut issues = self.others_under_a_name(proposed);
         issues.extend(self.resources_built_again(proposed, control));
+        issues.extend(self.first_logged_graph(proposed));
         issues
+    }
+
+    /// A logged graph in the first definition of an instance. Its put-back would leave a
+    /// memory graph, which the instance keeps from then on (M1).
+    fn first_logged_graph(&self, proposed: &DesiredInstance) -> Option<DefinitionIssue> {
+        if self.current.revision > 0 || !is_logged(proposed.graph.as_ref()) {
+            return None;
+        }
+        let message = "the first definition of an instance chooses its graph for good, and an \
+                       all-or-nothing change that is put back would leave a memory graph: name \
+                       the logged graph when the instance is built (`with_graph`), or send this \
+                       definition as a best-effort request";
+        Some(DefinitionIssue::new("graph.kind", message))
     }
 
     /// The components of `proposed` of another kind, or with another ID, than the one that the

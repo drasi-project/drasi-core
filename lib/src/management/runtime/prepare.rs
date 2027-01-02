@@ -381,13 +381,7 @@ impl Basis {
     /// updates.
     pub(super) fn check_configuration(&self, desired: &DesiredInstance) -> Result<()> {
         let host = self.host_facts();
-        let context = crate::definition::CheckContext::new(
-            &self.component_types,
-            &self.temporary.providers,
-            &host,
-        )
-        .with_current(&self.current.desired);
-        crate::definition::check_configuration(desired, &context)?;
+        crate::definition::check_configuration(desired, &self.check_context(&host))?;
         Ok(())
     }
 }

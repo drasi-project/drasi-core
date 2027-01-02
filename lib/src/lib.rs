@@ -124,7 +124,8 @@
 //! [`ending_persistence`](management::ChangeRequest::ending_persistence), and
 //! keeps its configuration in memory from then on: the store has it as it was
 //! just before, and [`DrasiLib::status`] says which revision that is
-//! ([`status::Persistence::Ended`]).
+//! ([`status::Persistence::Ended`]). A logged graph takes none at all: after a
+//! crash DrasiLib must build every component again.
 //!
 //! ## Managed configuration
 //!

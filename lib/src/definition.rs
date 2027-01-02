@@ -37,8 +37,9 @@ pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileCont
 pub(crate) use compatibility::{check_build, refusals as compatibility_refusals, Scope};
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, default_store, for_check, losing_a_store_in_memory, match_with_plugins,
-    BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
+    compile_merge, default_store, fits_what_is_kept, for_check, is_logged,
+    losing_a_store_in_memory, match_with_plugins, BRIDGE_FIELD, BRIDGE_REACTION_KIND,
+    BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};

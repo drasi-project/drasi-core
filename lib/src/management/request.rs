@@ -397,6 +397,7 @@ impl<'a, T> ChangeRequest<'a, T> {
     ///
     /// The word changes nothing for a request without an object, for one that is refused, and
     /// for an instance that keeps its configuration in memory, also since an earlier object.
+    /// A logged graph takes no object, with the word or without it.
     ///
     /// ```no_run
     /// # use drasi_lib::{contract::Component, status::Persistence, Bootstrap, DrasiLib, Entry};

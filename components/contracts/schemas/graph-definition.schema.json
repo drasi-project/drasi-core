@@ -101,7 +101,7 @@
           "type": "array"
         },
         "isolation": {
-          "description": "The isolation group the component runs in: a child DrasiLib instance\nin its own process, shared by every component of the group. Default:\nthe instance itself.",
+          "description": "The isolation group the component runs in: a child DrasiLib instance\nin its own process, shared by every component of the group. Default:\nthe instance itself. A logged graph, which runs in one process, takes none.",
           "type": [
             "string",
             "null"

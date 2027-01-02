@@ -37,10 +37,9 @@ const BUFFER_AND_BOOTSTRAP: &str = "write `ports.<port>.buffer` at the producer 
 const BOOTSTRAP: &str = "write `bootstrap` at the component: it says for all its inputs how the \
                          component starts";
 const DEFAULT_BUFFER: &str = "write `defaults.buffer`";
-// It does not name the key `graph`: an instance refuses `kind: logged` until the logged graph
-// can run (step 16 of stage 7 of the overhaul).
 const WHOLE_GRAPH: &str = "take it out: what a graph keeps across a failure is one choice for \
-                           the whole graph, not a setting of a component";
+                           the whole graph, not a setting of a component. To keep all of it, \
+                           write `graph: { kind: logged, stateStore: <store> }`";
 const READ_AS_INPUT: &str = "write the component that it reads in `inputs`, with \
                              `bootstrap: inputs`";
 

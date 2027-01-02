@@ -434,6 +434,20 @@ fn m1_the_choice_written_in_code_is_the_entry_of_a_definition() {
     );
 }
 
+/// What a component said of a failure, each for itself, the whole graph says.
+#[cfg(feature = "schema")]
+#[test]
+fn m1_the_removed_keys_name_graph() {
+    for key in ["publication", "admission", "delivery", "recovery"] {
+        let text = format!("version: 1\nreactions:\n  email: {{kind: k, {key}: durable}}\n");
+        let issues = check_structure(&yaml_serde::from_str(&text).unwrap());
+        assert_eq!(issues.len(), 1, "{issues:#?}");
+        assert_eq!(issues[0].pointer, format!("/reactions/email/{key}"));
+        let message = &issues[0].message;
+        assert!(message.contains("`graph: { kind: logged"), "{message}");
+    }
+}
+
 #[cfg(feature = "schema")]
 #[test]
 fn m1_a_wrong_choice_for_the_whole_graph_is_reported_at_its_place() {

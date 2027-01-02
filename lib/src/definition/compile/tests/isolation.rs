@@ -280,3 +280,18 @@ fn an_authored_name_with_a_reserved_prefix_is_refused_at_the_name() {
     let error = compile(&definition, &context).unwrap_err();
     assert!(refused_at(&error, "sources.drasi-server.orders").contains("reserved"));
 }
+
+/// M1: a logged graph has one line of writes, which one process makes. A group that nothing
+/// runs in is no fault.
+#[test]
+fn m1_a_logged_graph_has_no_isolated_component() {
+    let logged = format!("{ISOLATED}graph: {{kind: logged, stateStore: main}}\n");
+    let error = compile_isolated(&logged, None).unwrap_err();
+    let places: Vec<_> = error.issues.iter().map(|it| it.location.as_str()).collect();
+    let isolated = ["sources.frames.isolation", "continuousModels.heavy.isolation"];
+    assert_eq!(places, isolated, "{error}");
+    for issue in &error.issues {
+        assert!(issue.message.contains("one process"), "{}", issue.message);
+    }
+    compile_isolated(&logged.replace(", isolation: gpu", ""), None).unwrap();
+}

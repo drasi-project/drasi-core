@@ -268,7 +268,9 @@ impl DrasiLibBuilder {
     /// instance. With a durable store it seeds the instance only when the
     /// store holds no configuration for it; otherwise the stored
     /// configuration is used and the whole definition, `instance` included,
-    /// is ignored. [`DrasiLib::seed_outcome`] reports which happened. The
+    /// is ignored. [`DrasiLib::seed_outcome`] reports which happened. Only a
+    /// definition that names another kind of `graph` than the stored
+    /// configuration has is refused. The
     /// definition is not kept, and the builder never changes configuration
     /// that already exists.
     ///
@@ -349,7 +351,7 @@ impl DrasiLibBuilder {
     ///
     /// An object that the program built itself ([`Entry::object`]) is taken by an instance
     /// that keeps its configuration in memory. One that keeps it on disk is refused here: add
-    /// the object after the build.
+    /// the object after the build. A logged graph takes none: give it a function or a kind.
     pub fn with_source<W>(self, name: impl Into<String>, source: impl IntoEntry<W>) -> Self {
         self.add(crate::definition::RoleSection::Sources, name, source)
     }
@@ -784,12 +786,17 @@ impl DrasiLibBuilder {
                 || Arc::new(crate::management::memory::MemoryConfigStore::default()),
             )
             .clone();
+        let graph = definition.as_ref().and_then(|it| it.graph.as_ref());
+        let is_logged = crate::definition::is_logged(graph);
         for (place, object) in std::mem::take(&mut builder.supplied) {
-            if store.is_persistent() {
+            // A logged graph takes none after the build either, and says so itself (L5).
+            if store.is_persistent() && !is_logged {
                 return Err(definition_error(crate::definition::DefinitionError::single(
                     place,
                     "the program supplies its object, which the configuration store cannot keep; \
-                     add it after the build, with `.ending_persistence()`",
+                     add it after the build, with `.ending_persistence()`. But a logged graph \
+                     takes none: hand over a function of the program (`on_change`, \
+                     `with_component_fn`), or write the kind of a registered type",
                 )));
             }
             management
@@ -823,6 +830,7 @@ impl DrasiLibBuilder {
         #[cfg(test)]
         {
             host.runs_a_logged_graph = builder.runs_a_logged_graph;
+            host.has_the_ids_in_memory = builder.runs_a_logged_graph;
         }
         let opened = crate::management::seed::open(
             &store,

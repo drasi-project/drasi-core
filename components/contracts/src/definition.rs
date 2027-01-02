@@ -276,7 +276,7 @@ pub struct ComponentEntry {
     pub reorder_window_ms: Option<u64>,
     /// The isolation group the component runs in: a child DrasiLib instance
     /// in its own process, shared by every component of the group. Default:
-    /// the instance itself.
+    /// the instance itself. A logged graph, which runs in one process, takes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<String>,
 }

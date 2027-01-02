@@ -10,7 +10,8 @@
 //! cannot answer: the rules that the kind of a store or a provider has for its settings
 //! (R7), and what a component needs of its scope (M1.j to M1.n): the secret store that its
 //! settings read, and what `isolation` and the configuration store ask of the host
-//! ([`HostFacts`]).
+//! ([`HostFacts`]). It also checks the one choice for the whole graph against the instance
+//! (M1, T4).
 //!
 //! [`check_configuration`] is check point 1: it checks the whole proposed state before it
 //! is stored. [`check_creation`] and `check_build` are check point 2: a start and each
@@ -25,12 +26,10 @@ use drasi_contracts::{Capability, ConfigurationRefusal};
 
 pub use host::HostFacts;
 
-use super::compile::{for_check, naming_references, ResolvedReference};
+use super::compile::{another_graph, for_check, is_logged, naming_references, ResolvedReference};
 use super::error::Location;
 use super::registry::ProviderRegistry;
-use super::{
-    is_application_kind, DefinitionError, DefinitionIssue, GraphKind, ResourceRole, RoleSection,
-};
+use super::{is_application_kind, DefinitionError, DefinitionIssue, ResourceRole, RoleSection};
 use crate::graph::{self as g, ComponentTypeRegistry};
 use crate::management::DesiredInstance;
 
@@ -44,7 +43,8 @@ pub struct CheckContext<'a> {
     /// What the host contributes to the environment.
     pub host: &'a HostFacts,
     /// The state before the change: a component it already has, unchanged,
-    /// is not asked again for its own rules (R7).
+    /// is not asked again for its own rules (R7), and its `graph` stays (M1). None when the
+    /// instance has no configuration yet.
     pub current: Option<&'a DesiredInstance>,
     /// For a host's change of its own components (4.7): the owner, whose
     /// entries are written under `put`.
@@ -291,21 +291,31 @@ impl<'d, 'c> Check<'d, 'c> {
         }
     }
 
-    /// Refuses a logged graph, so that no host gets a memory graph where it asked for a
-    /// logged one. This is the only place that does. Step 16 of stage 7 of the overhaul
-    /// (`lib/spec/overhaul/plan.md`), which makes the logged graph run, takes it out.
+    /// The one choice for the whole graph: the instance keeps the one that it has, and a
+    /// logged graph needs an instance that keeps its configuration, which has the IDs of the
+    /// components whose data is in the log.
     fn graph(&mut self) {
-        #[cfg(test)]
-        if self.context.host.runs_a_logged_graph {
-            return;
+        let is_logged = is_logged(self.desired.graph.as_ref());
+        let host = self.context.host;
+        let kind = Location::root().key("graph").key("kind");
+        // So no host gets a memory graph where it asked for a logged one. This is the only
+        // place that refuses it. Step 16 of stage 7 of the overhaul
+        // (`lib/spec/overhaul/plan.md`), which makes the logged graph run, takes it out.
+        if is_logged && !host.may_log() {
+            let message = "a logged graph is not built yet: `kind: memory` is what runs";
+            return self.issue(None, &kind, message);
         }
-        let graph = self.desired.graph.as_ref();
-        if graph.is_some_and(|graph| graph.kind == GraphKind::Logged) {
-            let location = Location::root().key("graph").key("kind");
+        if let Some(current) = self.context.current {
+            let issues = another_graph(self.desired, current);
+            self.issues.extend(issues.into_iter().map(|it| (None, it)));
+        } else if is_logged && !host.keeps_the_ids() {
             self.issue(
                 None,
-                &location,
-                "a logged graph is not built yet: `kind: memory` is what runs",
+                &kind,
+                "a logged graph needs an instance that keeps its configuration: this one has it \
+                 in memory, so each start gives the components new IDs, and the graph would \
+                 erase the log, where their data has the old ones. Give the builder a store that \
+                 keeps it (`with_configuration_store`), or write `kind: memory`",
             );
         }
     }
