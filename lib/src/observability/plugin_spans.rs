@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The spans that a loaded plugin has ended. A plugin has a `tracing` of its own, so they come as
+//! data and not as spans, and the host gives them to its processor.
+
 use super::{
     decode_telemetry, CollectedSpan, CompletedSpan, CompletedSpanProcessor, PluginTelemetryConfig,
     RootSpanDecision, RootSpanRequest, TelemetryDiagnostics, TelemetryError, TelemetryLimits,

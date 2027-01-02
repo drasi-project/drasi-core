@@ -40,19 +40,15 @@ impl GraphControl {
     pub(in crate::graph) fn observe_control(
         &self,
         operation: &str,
-    ) -> GraphResult<crate::observability::OperationObservation> {
+    ) -> crate::observability::OperationObservation {
         let owner = crate::observability::ComponentObservations::new(self.telemetry.clone(), 0);
-        let observation = owner
-            .begin(
-                crate::observability::ObservedOperation::Control,
-                &ExecutionContext::current(),
-                Default::default(),
-            )
-            .map_err(|error| {
-                GraphError::internal_cause("cannot observe control operation", error)
-            })?;
+        let observation = owner.begin(
+            crate::observability::ObservedOperation::Control,
+            &ExecutionContext::current(),
+            Default::default(),
+        );
         observation.record("operation", operation);
-        Ok(observation)
+        observation
     }
 
     /// The immutable identity-admission policy selected by the graph's owner.

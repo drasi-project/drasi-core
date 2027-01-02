@@ -1,6 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The calls of a component that the graph makes at its boundaries: each start, stop and
+//! reconfiguration is counted and timed once, and has a span. A request to the graph has a span
+//! only (`control.apply`), and so has what `worker` opens for the work of a component itself.
+//!
+//! What moves through the component is in `flow`. An observation always begins: when the adapter of
+//! the host refuses the span, the call goes on without it.
+
 use super::{
     BatchTraceParent, ExecutionContext, ExecutionScope, GraphTelemetry, TelemetryError,
     TelemetryScope, TELEMETRY_TARGET,
@@ -329,11 +336,16 @@ impl ComponentObservations {
     /// objects, so neither happens in the middle of the other. A count that comes with the end of
     /// the object is a count of the component.
     pub(super) fn update(&self, work: impl FnOnce()) {
-        match self.lifetime.is_active() {
-            Ok(true) => work(),
-            Ok(false) => {}
-            Err(error) => log::error!("Updating component telemetry: {error}"),
+        if self.is_active() {
+            work();
         }
+    }
+
+    fn is_active(&self) -> bool {
+        self.lifetime.is_active().unwrap_or_else(|error| {
+            log::error!("Updating component telemetry: {error}");
+            false
+        })
     }
 
     pub(crate) fn begin(
@@ -341,7 +353,7 @@ impl ComponentObservations {
         operation: ObservedOperation,
         parent: &ExecutionContext,
         fields: OperationFields,
-    ) -> Result<OperationObservation, TelemetryError> {
+    ) -> OperationObservation {
         self.begin_operation(operation, parent, fields, &[], false)
     }
 
@@ -350,7 +362,7 @@ impl ComponentObservations {
         operation: ObservedOperation,
         contexts: impl IntoIterator<Item = &'a ExecutionContext>,
         fields: OperationFields,
-    ) -> Result<OperationObservation, TelemetryError> {
+    ) -> OperationObservation {
         let selected = if self.config.policy().allows_span(operation.span_name()) {
             BatchTraceParent::select(contexts, self.config.link_limits())
         } else {
@@ -369,8 +381,6 @@ impl ComponentObservations {
         )
     }
 
-    // INVARIANT: only ratio sampling needs a local draw; UUID prefix
-    #[allow(clippy::expect_used, clippy::unreachable)]
     fn begin_operation(
         self: &Arc<Self>,
         operation: ObservedOperation,
@@ -378,24 +388,15 @@ impl ComponentObservations {
         fields: OperationFields,
         links: &[super::TraceContext],
         truncated: bool,
-    ) -> Result<OperationObservation, TelemetryError> {
-        let eligible =
-            self.config.policy().allows_span(operation.span_name()) && self.lifetime.is_active()?;
-        let sampled = !eligible
-            || self.config.context_adapter().is_some()
-            || self.config.policy().sampling().decide(
-                parent.trace().map(|trace| trace.sampled()),
-                |policy| {
-                    let super::RootSampling::Ratio(ratio) = policy else {
-                        unreachable!("only ratio sampling needs a local draw");
-                    };
-                    let random = uuid::Uuid::new_v4();
-                    let value =
-                        u64::from_be_bytes(random.as_bytes()[..8].try_into().expect("UUID prefix"));
-                    ratio.value() == 1.0 || (value as f64) / (u64::MAX as f64) < ratio.value()
-                },
-            );
-        let span = if eligible && sampled {
+    ) -> OperationObservation {
+        let is_sampled = || match parent.trace() {
+            // With an adapter it has a span also when its parent is not sampled. So what the code of
+            // the component opens in it is not sampled either.
+            Some(trace) => trace.sampled() || self.config.context_adapter().is_some(),
+            None => self.config.samples_a_root(),
+        };
+        let has_span = self.config.policy().allows_span(operation.span_name()) && self.is_active();
+        let mut span = if has_span && is_sampled() {
             operation_span(
                 operation,
                 self.config.scope(),
@@ -407,17 +408,11 @@ impl ComponentObservations {
         } else {
             Span::none()
         };
-        let mut context = parent.clone();
-        if !span.is_disabled() {
-            if let Some(adapter) = self.config.context_adapter() {
-                adapter.prepare_operation(&span, parent, links, self.config.policy().sampling())?;
-                let operation_context = adapter.span_context(&span);
-                // Another layer can enable a span filtered out of the trace layer.
-                if operation_context.trace().is_some() {
-                    context = context.with_trace_from(&operation_context);
-                }
-            }
-        }
+        let context = self.config.puts_into_trace(&span, parent, links);
+        let context = context.unwrap_or_else(|| {
+            span = Span::none();
+            parent.clone()
+        });
         let record_metrics = operation.records_callback_metrics();
         if let Some(metrics) = self.metrics.get(&operation).filter(|_| record_metrics) {
             self.update(|| metrics.calls.increment(1));
@@ -435,7 +430,7 @@ impl ComponentObservations {
                 scope = scope.with_component(identity.clone(), self.generation());
             }
         }
-        Ok(OperationObservation {
+        OperationObservation {
             owner: self.clone(),
             operation,
             span,
@@ -444,7 +439,7 @@ impl ComponentObservations {
             deadline: None,
             finished: false,
             record_metrics,
-        })
+        }
     }
 }
 

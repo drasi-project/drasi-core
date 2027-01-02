@@ -1,6 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! What the code of a component reports of its own work: the spans and the numbers that it opens for
+//! a unit of it, as a service that takes requests does. The graph opens those of its steps itself
+//! (`flow`).
+
 use super::{
     ComponentObservations, ExecutionContext, ExecutionScope, ObservedOperation, OperationFields,
     OperationObservation, TelemetryError,
@@ -49,17 +53,15 @@ impl WorkerTelemetry {
         change_count: usize,
     ) -> Result<WorkerObservation, TelemetryError> {
         self.scope.in_scope(|| {
-            self.owner
-                .begin(
-                    ObservedOperation::Reaction,
-                    context,
-                    OperationFields {
-                        input_count: Some(1),
-                        change_count: Some(change_count),
-                        completion: Some("handled"),
-                    },
-                )
-                .map(WorkerObservation)
+            Ok(WorkerObservation(self.owner.begin(
+                ObservedOperation::Reaction,
+                context,
+                OperationFields {
+                    input_count: Some(1),
+                    change_count: Some(change_count),
+                    completion: Some("handled"),
+                },
+            )))
         })
     }
 
@@ -70,17 +72,15 @@ impl WorkerTelemetry {
         change_count: usize,
     ) -> Result<WorkerObservation, TelemetryError> {
         self.scope.in_scope(|| {
-            self.owner
-                .batch_operation(
-                    ObservedOperation::ReactionBatch,
-                    contexts,
-                    OperationFields {
-                        input_count: Some(input_count),
-                        change_count: Some(change_count),
-                        completion: Some("handled"),
-                    },
-                )
-                .map(WorkerObservation)
+            Ok(WorkerObservation(self.owner.batch_operation(
+                ObservedOperation::ReactionBatch,
+                contexts,
+                OperationFields {
+                    input_count: Some(input_count),
+                    change_count: Some(change_count),
+                    completion: Some("handled"),
+                },
+            )))
         })
     }
 
@@ -90,9 +90,9 @@ impl WorkerTelemetry {
         context: &ExecutionContext,
     ) -> Result<WorkerObservation, TelemetryError> {
         self.scope.in_scope(|| {
-            self.owner
-                .begin(ObservedOperation::ServiceWork, context, Default::default())
-                .map(WorkerObservation)
+            let operation = ObservedOperation::ServiceWork;
+            let work = self.owner.begin(operation, context, Default::default());
+            Ok(WorkerObservation(work))
         })
     }
 }

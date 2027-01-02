@@ -26,7 +26,7 @@ use drasi_lib::{
         TelemetrySettings,
     },
     status::Flow,
-    ComponentId, DrasiLib, Entry,
+    ComponentId, DrasiError, DrasiLib, Entry,
 };
 use drasi_scripted_components::{Gate, Hook, Script, ScriptedBootstrapProvider, Scripts};
 use metrics::Recorder;
@@ -256,6 +256,17 @@ async fn s7_the_counters_are_the_numbers_of_component_metrics() -> anyhow::Resul
     let expected = [of("audit", 310.0, 310.0), of("big-orders", 0.0, 310.0), of("email", 0.0, 0.0)];
     assert_eq!(numbers, expected);
     step.release();
+    shop.ends().await
+}
+
+#[tokio::test]
+async fn s7_a_component_that_is_not_in_the_graph_has_no_numbers() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    let numbers = shop.core.component_metrics("small-orders").await;
+    assert!(
+        matches!(numbers, Err(DrasiError::NotFound { .. })),
+        "{numbers:?}"
+    );
     shop.ends().await
 }
 

@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! What a program installs for its logs and traces, and what DrasiLib leaves alone. Each test has a
+//! process of its own, because a program has one logger and one subscriber.
+
 use drasi_lib::ComponentRole;
 use drasi_lib::{
     graph::ComponentId,

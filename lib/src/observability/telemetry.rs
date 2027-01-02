@@ -1,8 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Runtime-only collection settings. These never install logging, a recorder,
-//! an exporter, or a global context adapter, and are not part of graph snapshots.
+//! What a host gives an instance to observe it ([`TelemetryOptions`]), and what the parts of one
+//! graph share of it ([`GraphTelemetry`]): the registration of each series, whether a trace begins
+//! here, and the way into the trace of a parent. None of it installs a logger, a recorder, an
+//! exporter or an adapter for the program, and none is in a snapshot of the graph.
 
 pub use drasi_contracts::telemetry::facade::*;
 pub use drasi_contracts::telemetry::*;
@@ -10,8 +12,9 @@ pub use drasi_contracts::telemetry::*;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
+    hash::{BuildHasher, RandomState},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -163,6 +166,9 @@ impl TelemetryOptions {
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
             misses_a_series: Arc::default(),
+            misses_a_span: Arc::default(),
+            host_cannot_sample: Arc::default(),
+            draws: Arc::default(),
         })
     }
 }
@@ -195,6 +201,28 @@ pub struct GraphTelemetry {
     component_names: Arc<Mutex<ComponentNames>>,
     /// The log said that the graph has not all of its series.
     misses_a_series: Arc<AtomicBool>,
+    /// The adapter of the host has refused a span, and the log said so.
+    misses_a_span: Arc<AtomicBool>,
+    /// The adapter of the host cannot do a ratio, and the log said so.
+    host_cannot_sample: Arc<AtomicBool>,
+    draws: Arc<Draws>,
+}
+
+/// Draws the traces that a ratio samples. Each push can begin one, so this asks the system for
+/// randomness once, and not for each.
+#[derive(Debug, Default)]
+struct Draws {
+    keys: RandomState,
+    last: AtomicU64,
+}
+
+impl Draws {
+    /// For 0.3 it is true for about three of ten traces.
+    fn is_below(&self, ratio: f64) -> bool {
+        let number = self.last.fetch_add(1, Ordering::Relaxed);
+        let drawn = self.keys.hash_one(number) as f64 / u64::MAX as f64;
+        ratio >= 1.0 || drawn < ratio
+    }
 }
 
 /// The objects of one component that have metrics.
@@ -246,6 +274,9 @@ impl Default for GraphTelemetry {
             owners: Arc::new(Mutex::new(BTreeMap::new())),
             component_names: Arc::default(),
             misses_a_series: Arc::default(),
+            misses_a_span: Arc::default(),
+            host_cannot_sample: Arc::default(),
+            draws: Arc::default(),
         }
     }
 }
@@ -403,6 +434,81 @@ impl GraphTelemetry {
             log::warn!(
                 "The metrics of the graph {graph} are not complete: {name} is missing, and so is \
                  each later one that is refused: {error}"
+            );
+        }
+    }
+
+    /// Whether a trace that begins here is sampled. A ratio is up to the host when it has an adapter,
+    /// which is asked with the span ([`Self::puts_into_trace`]).
+    pub(super) fn samples_a_root(&self) -> bool {
+        match self.policy.sampling() {
+            RootSampling::Always => true,
+            RootSampling::Never => false,
+            RootSampling::Ratio(_) if self.host_samples() => true,
+            RootSampling::Ratio(ratio) => self.draws.is_below(ratio.value()),
+        }
+    }
+
+    fn host_samples(&self) -> bool {
+        self.context_adapter.is_some() && !self.host_cannot_sample.load(Ordering::Relaxed)
+    }
+
+    /// Puts a span that nobody has entered yet into the trace of `parent`, and returns the context
+    /// of it. None: the adapter of the host refuses it, so nothing that belongs to it is sampled.
+    /// Telemetry stops no work, so the log says that once for a graph.
+    pub(super) fn puts_into_trace(
+        &self,
+        span: &tracing::Span,
+        parent: &ExecutionContext,
+        links: &[TraceContext],
+    ) -> Option<ExecutionContext> {
+        let adapter = self.context_adapter().filter(|_| !span.is_disabled());
+        let Some(adapter) = adapter else {
+            return Some(parent.clone());
+        };
+        // Only a ratio is up to the host. What has a parent takes its decision, and about every
+        // other root it is decided already.
+        let sampling = match (parent.trace(), self.policy.sampling()) {
+            (None, ratio @ RootSampling::Ratio(_)) if self.host_samples() => ratio,
+            _ => RootSampling::Always,
+        };
+        match adapter.prepare_operation(span, parent, links, sampling) {
+            Ok(()) => {}
+            // From here on DrasiLib draws. This span is there already, and a root needs no more.
+            Err(error @ TelemetryError::Unsupported(_)) if sampling != RootSampling::Always => {
+                self.draws_for_the_host(&error);
+            }
+            Err(error) => {
+                self.misses_spans(&error);
+                return None;
+            }
+        }
+        let own = adapter.span_context(span);
+        // Another layer can take a span that the one of the traces does not.
+        Some(match own.trace() {
+            Some(_) => parent.clone().with_trace_from(&own),
+            None => parent.clone(),
+        })
+    }
+
+    #[cold]
+    fn draws_for_the_host(&self, error: &TelemetryError) {
+        if !self.host_cannot_sample.swap(true, Ordering::Relaxed) {
+            let graph = self.scope.as_ref().map_or("", TelemetryScope::graph_id);
+            log::warn!(
+                "DrasiLib itself draws the traces of the graph {graph}, because the adapter of the \
+                 host cannot do the ratio of the setting `sampling`: {error}"
+            );
+        }
+    }
+
+    #[cold]
+    fn misses_spans(&self, error: &TelemetryError) {
+        if !self.misses_a_span.swap(true, Ordering::Relaxed) {
+            let graph = self.scope.as_ref().map_or("", TelemetryScope::graph_id);
+            log::warn!(
+                "The traces of the graph {graph} are not complete: the adapter of the host refuses \
+                 a span, and so nothing that belongs to it is sampled: {error}"
             );
         }
     }

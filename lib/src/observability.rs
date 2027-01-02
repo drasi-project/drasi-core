@@ -12,10 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Component logs and tracing integration.
+//! What an operator sees of a graph: the logs of its components, its metrics and its traces.
 //!
-//! These utilities observe components; they do not own component membership,
-//! processing or lifecycle.
+//! - `component_log`, `log_runtime` and `tracing_layer`: the log lines of each component.
+//! - `operations`: the calls, the times, the failures and the spans of the hooks, and the span of a
+//!   request.
+//! - `flow`: what moves through a component (records, steps, loads, refused pushes) with its spans,
+//!   and once a second what goes up and down.
+//! - `worker`, `plugin_telemetry` and `plugin_spans`: what the code of a component reports itself.
+//! - `telemetry`: the settings, and what the others share.
+//!
+//! All of this observes the components. It changes nothing of what they do, and no failure of it
+//! stops one.
 
 mod component_log;
 mod flow;

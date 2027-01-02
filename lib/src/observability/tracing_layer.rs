@@ -15,7 +15,9 @@
 //! Tracing layer for routing logs to component-specific streams.
 //!
 //! This module provides a custom `tracing_subscriber::Layer` that captures log events
-//! and routes them to the appropriate component's log stream based on span context.
+//! and routes them to the appropriate component's log stream. The code of a component that the
+//! graph runs has the identity of the component in its scope (`ExecutionScope`), which comes first.
+//! Other code says it with a span.
 //!
 //! # How It Works
 //!

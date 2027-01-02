@@ -315,9 +315,7 @@ pub fn valid_category(key: &str, value: &str) -> bool {
                 | "dependency"
                 | "processing"
                 | "storage"
-                | "transport"
                 | "timeout"
-                | "cancelled"
                 | "too_slow"
                 | "other"
         ),

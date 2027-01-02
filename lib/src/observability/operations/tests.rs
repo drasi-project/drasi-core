@@ -33,13 +33,11 @@ fn processing_span_names_follow_component_identity() {
                         .resolve("graph", None)
                         .unwrap();
                 let owner = graph.observations(scoped("component", role, continuous_query), 1);
-                let observation = owner
-                    .begin(
-                        ObservedOperation::ServiceWork,
-                        &ExecutionContext::default(),
-                        Default::default(),
-                    )
-                    .unwrap();
+                let observation = owner.begin(
+                    ObservedOperation::ServiceWork,
+                    &ExecutionContext::default(),
+                    Default::default(),
+                );
                 assert_eq!(
                     observation.span.metadata().map(|metadata| metadata.name()),
                     (profile != TelemetryProfile::Off).then_some("component.process"),
@@ -122,9 +120,8 @@ fn an_operation_span_replaces_the_trace_of_its_parent() {
             .resolve("graph", None)
             .unwrap();
             let owner = graph.observations(scoped("source", ComponentRole::Source, false), 1);
-            let observation = owner
-                .begin(ObservedOperation::Start, &context(1), Default::default())
-                .unwrap();
+            let observation =
+                owner.begin(ObservedOperation::Start, &context(1), Default::default());
             assert_eq!(
                 observation.scope.context().trace(),
                 context(if enabled { 2 } else { 1 }).trace()

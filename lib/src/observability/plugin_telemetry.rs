@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The metrics and the spans that the code of a component makes itself, and its log lines: they get
+//! the identity of the component here, and end with its object.
+
 use super::*;
 use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Weak};

@@ -49,7 +49,7 @@ impl GraphControl {
         deadline: &crate::graph::OperationDeadline,
         command: impl FnOnce(oneshot::Sender<GraphResult<T>>) -> Command,
     ) -> GraphResult<T> {
-        self.observe_control(deadline.operation())?
+        self.observe_control(deadline.operation())
             .run_control(async {
                 let answer = deadline
                     .wait(
@@ -174,7 +174,7 @@ impl GraphControl {
         &self,
         pass: impl FnOnce(oneshot::Sender<GraphResult<reconcile::ReconciliationReport>>) -> Command,
     ) -> GraphResult<reconcile::ReconciliationReport> {
-        self.observe_control("reconcile_components")?
+        self.observe_control("reconcile_components")
             .run_control(async { self.commands.ask(pass).await? })
             .await
     }

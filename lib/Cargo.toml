@@ -74,6 +74,11 @@ harness = false
 name = "logged_graph"
 harness = false
 
+# What telemetry costs a graph. It has the components of the bench of `drasi-graph-runner`.
+[[bench]]
+name = "flow_speed"
+harness = false
+
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-contracts = { workspace = true, features = ["schema", "component-contract"] }

@@ -76,7 +76,7 @@ impl GraphControl {
         preview: ReconciliationPreview,
         bindings: TopologyBindings,
     ) -> GraphResult<ReconciliationReport> {
-        self.observe_control("reconcile")?
+        self.observe_control("reconcile")
             .run_control(async {
                 self.require_configuration_write()?;
                 let reconciles = |reply| Command::Reconcile {

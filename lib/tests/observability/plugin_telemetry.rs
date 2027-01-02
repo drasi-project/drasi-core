@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The metrics and the log lines that a component makes itself have its identity, in each instance
+//! and after an exchange of its object.
+
 use crate::support::metrics;
 
 use drasi_lib::internals::Graph;

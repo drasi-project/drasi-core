@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The traces as the adapter of OpenTelemetry gives them to an exporter. Only with the feature
+//! `otel-context`.
+
 #![cfg(all(test, feature = "otel-context"))]
 
 use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContext};
@@ -15,7 +18,7 @@ fn context(id: u8, sampled: bool) -> ExecutionContext {
 mod traces {
     use super::*;
     use crate::data_flow_spans::{
-        sends_a_big_and_a_small_order, tree, Shown, A_BIG_AND_A_SMALL_ORDER, IDENTITY,
+        sends_a_big_and_a_small_order, tree, Shown, A_BIG_ORDER, A_SMALL_ORDER, IDENTITY,
     };
     use crate::support::declared_id;
     use drasi_contracts::contract::{self, component, Build, Error, Settings};
@@ -107,7 +110,8 @@ mod traces {
         let of_the_data = spans.iter().filter(|span| !of_a_hook(span));
         let of_the_data: Vec<_> = of_the_data.filter_map(shown).collect();
         let core = sent.get().unwrap();
-        assert_eq!(tree(&of_the_data, core), A_BIG_AND_A_SMALL_ORDER);
+        let expected = format!("{A_BIG_ORDER}{A_SMALL_ORDER}");
+        assert_eq!(tree(&of_the_data, core), expected);
         core.shutdown().await.result.unwrap();
     }
 

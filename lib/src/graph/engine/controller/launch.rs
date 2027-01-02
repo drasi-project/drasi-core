@@ -379,11 +379,10 @@ impl Operations {
                             context.starts_with(link.as_ref(), configured, true).await?;
                         }
                         super::super::observe(
-                            &node,
                             crate::observability::ObservedOperation::Reconfigure,
                             &lifecycle_parent,
                             deadline,
-                        )?
+                        )
                         .run(apply_component_update(
                             &mut lease,
                             &node,
@@ -594,11 +593,10 @@ impl Operations {
                     }
                     lease.attempted = true;
                     super::super::observe(
-                        &node,
                         crate::observability::ObservedOperation::Start,
                         &lifecycle_parent,
                         starts_until,
-                    )?
+                    )
                     .run(lease.component.start())
                     .await
                     .map_err(|source| component_error(&node, "start", source))?;
@@ -678,11 +676,10 @@ impl Operations {
                                 StopMode::Drain
                             };
                             super::super::observe(
-                                &node,
                                 crate::observability::ObservedOperation::Stop,
                                 &lifecycle_parent,
                                 stops_until,
-                            )?
+                            )
                             .run(lease.component.stop(mode))
                             .await
                             .map_err(|source| component_error(&node, "stop", source))?;

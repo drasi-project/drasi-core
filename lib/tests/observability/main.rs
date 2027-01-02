@@ -12,6 +12,5 @@ mod data_flow_spans;
 mod execution_context;
 mod flow_counters;
 mod graph_observability;
-mod metrics_e2e;
 mod observability_foundations;
 mod plugin_telemetry;

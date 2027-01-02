@@ -1704,3 +1704,8 @@ unit config::schema::tests::normalize_table_label_strips_schema_prefix	src/confi
 unit schema::tests::test_normalize_table_label_strips_schema	src/schema.rs	part-is-gone	gone	the same test has moved to `drasi-core-types`, with its name
 graph topology::exact_dependency_dependent_and_all_selections_preserve_boundary_relationships	tests/graph/topology.rs	part-is-gone	gone	nobody selects the senders or the readers of a component. `exact_and_all_selections_preserve_boundary_relationships` has the rest
 unit management::runtime::tests::recovery::detached_dependent_resources_leave_no_dangling_recipes_or_dependencies	src/management/runtime/tests/recovery.rs	part-is-gone	gone	the policies of a removal in a request to the graph, which DrasiLib never sent. `resources_of_nobody_keep_their_recipes_and_dependencies_when_the_components_leave` has the first half
+# The forty-eighth group left when what an operator sees of the data was complete (stage 8, step 6, `last`):
+#   part-is-gone         the function that it tests has no caller any more
+#   moved                the test goes on under the name in the reason
+drasi-contracts telemetry::tests::sampling_inherits_without_consulting_root_policy	../components/contracts/src/telemetry.rs	part-is-gone	gone	`RootSampling::decide`: one place in DrasiLib decides about a trace now (`data_flow_spans::an_adapter_that_cannot_sample_follows_a_request` and `a_ratio_samples_whole_traces`); the rest of the test is `a_ratio_is_a_part_of_all_and_no_metric_is_sampled`
+observability metrics_e2e::query_output_metrics_error_for_nonexistent	tests/observability/metrics_e2e.rs	moved	S7	`flow_counters::s7_a_component_that_is_not_in_the_graph_has_no_numbers`

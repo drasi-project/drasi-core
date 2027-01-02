@@ -56,12 +56,16 @@ reactions:
   audit: { kind: test.reaction/scripted, bootstrap: none, inputs: [orders] }
 ";
 
-/// The spans of an order of 150 and of one of 50 after it.
-pub const A_BIG_AND_A_SMALL_ORDER: &str = "\
+/// The spans of an order of 150.
+pub const A_BIG_ORDER: &str = "\
 source.publish orders change_count=1 outcome=success port=out
   query.process big-orders change_count=1 late=false outcome=success output_count=1 port=orders started_by=record
     reaction.handle email change_count=1 late=false outcome=success output_count=0 port=in started_by=record
   reaction.handle audit change_count=1 late=false outcome=success output_count=0 port=in started_by=record
+";
+
+/// The spans of an order of 50.
+pub const A_SMALL_ORDER: &str = "\
 source.publish orders change_count=1 outcome=success port=out
   query.process big-orders change_count=1 late=false outcome=success output_count=0 port=orders started_by=record
   reaction.handle audit change_count=1 late=false outcome=success output_count=0 port=in started_by=record
@@ -171,6 +175,8 @@ struct Written {
     spans: Vec<Shown>,
     /// By the id that `tracing` has for it until it ends.
     open: HashMap<Id, u64>,
+    /// What the log said.
+    lines: Vec<String>,
 }
 
 impl Written {
@@ -240,11 +246,13 @@ impl<S: Subscriber> Layer<S> for Traces {
     }
 
     fn on_event(&self, event: &Event<'_>, context: Context<'_, S>) {
+        let mut values = Texts::default();
+        event.record(&mut values);
         if event.metadata().target() == OF_AN_AUTHOR {
-            let mut values = Texts::default();
-            event.record(&mut values);
             let number = self.writes("line", values.0, context.current_span().id().cloned());
             self.written().spans[number as usize - 1].has_ended = true;
+        } else if let Some(line) = values.0.remove("message") {
+            self.written().lines.push(line);
         }
     }
 
@@ -333,6 +341,38 @@ impl TraceContextAdapter for Traces {
     ) -> Result<(), TelemetryError> {
         self.set_parent(span, parent)
     }
+}
+
+/// The adapter of a host that has only what an adapter must have, and so cannot sample.
+#[derive(Debug)]
+struct WithoutSampling(Traces);
+
+impl TraceContextAdapter for WithoutSampling {
+    fn enter(&self, context: &ExecutionContext) -> Box<dyn TraceContextGuard> {
+        self.0.enter(context)
+    }
+
+    fn current_context(&self) -> ExecutionContext {
+        self.0.current_context()
+    }
+
+    fn span_context(&self, span: &Span) -> ExecutionContext {
+        self.0.span_context(span)
+    }
+
+    fn set_parent(&self, span: &Span, parent: &ExecutionContext) -> Result<(), TelemetryError> {
+        self.0.set_parent(span, parent)
+    }
+
+    fn add_link(&self, span: &Span, context: &TraceContext) -> Result<(), TelemetryError> {
+        self.0.add_link(span, context)
+    }
+}
+
+/// What a source does in the trace of a request from the web. `sampled` is the end of its header.
+fn of_a_request(run: &ExecutionScope, sampled: &str) -> ExecutionScope {
+    let parent = format!("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-{sampled}");
+    run.with_w3c_headers(Some(parent.as_bytes()), None)
 }
 
 fn order(id: &str, total: i64) -> Change {
@@ -455,7 +495,8 @@ async fn one_trace_leads_from_a_push_to_each_reaction() -> anyhow::Result<()> {
         }
         let core = sends_a_big_and_a_small_order(telemetry).await?;
         let spans = traces.of_the_data();
-        assert_eq!(tree(&spans, &core), A_BIG_AND_A_SMALL_ORDER);
+        let expected = format!("{A_BIG_ORDER}{A_SMALL_ORDER}");
+        assert_eq!(tree(&spans, &core), expected);
         let step = spans.iter().find(|span| span.name == "query.process");
         let step = &step.expect("a step of the query").values;
         let big_orders = declared_id(&core, "big-orders")?;
@@ -481,11 +522,10 @@ async fn a_push_takes_the_context_of_its_request() -> anyhow::Result<()> {
     for (number, adapter) in [(1, None), (2, Some(adapter))] {
         let run = ExecutionScope::capture().with_adapter(adapter);
         for sampled in ["01", "00"] {
-            let parent = format!("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-{sampled}");
-            let request = run.with_w3c_headers(Some(parent.as_bytes()), None);
             let orders = shop.script("orders");
             let push = orders.push("out", order("1", 50));
-            request.scope(push).await.map_err(anyhow::Error::msg)?;
+            let pushed = of_a_request(&run, sampled).scope(push).await;
+            pushed.map_err(anyhow::Error::msg)?;
             shop.idle().await?;
             // The second one is not sampled, so nothing that comes from it is.
             let spans = shop.traces.of_the_data();
@@ -519,14 +559,9 @@ async fn a_notice_and_a_load_begin_a_new_trace() -> anyhow::Result<()> {
     sleep(Duration::from_secs(30)).await;
     audit.wait_records(2).await.map_err(anyhow::Error::msg)?;
     shop.idle().await?;
-    let expected = "\
-component.load audit change_count=3 outcome=success
-source.publish orders change_count=1 outcome=success port=out
-  query.process big-orders change_count=1 late=false outcome=success output_count=0 port=orders started_by=record
-  reaction.handle audit change_count=1 late=false outcome=success output_count=0 port=in started_by=record
-reaction.handle audit change_count=1 late=false outcome=success output_count=0 port=soon started_by=notice
-";
-    assert_eq!(shop.tree(), expected);
+    let load = "component.load audit change_count=3 outcome=success\n";
+    let notice = "reaction.handle audit change_count=1 late=false outcome=success output_count=0 port=soon started_by=notice\n";
+    assert_eq!(shop.tree(), format!("{load}{A_SMALL_ORDER}{notice}"));
     shop.ends().await
 }
 
@@ -557,12 +592,8 @@ async fn the_debug_profile_adds_the_commit_and_the_evaluation() -> anyhow::Resul
     ] {
         let shop = Shop::of(SHOP, traces_at(profile)).await?;
         shop.sends(order("1", 150)).await?;
-        let big = "    reaction.handle email";
-        let small = A_BIG_AND_A_SMALL_ORDER
-            .match_indices("source.publish")
-            .nth(1);
-        let (small, _) = small.expect("two orders");
-        let expected = A_BIG_AND_A_SMALL_ORDER[..small].replace(big, &format!("{added}{big}"));
+        let email = "    reaction.handle email";
+        let expected = A_BIG_ORDER.replace(email, &format!("{added}{email}"));
         assert_eq!(shop.tree(), expected);
         shop.ends().await?;
     }
@@ -643,12 +674,8 @@ async fn what_an_author_opens_in_a_step_belongs_to_it() -> anyhow::Result<()> {
     let shop = Shop::of(&definition, traces_at(TelemetryProfile::Basic)).await?;
     shop.sends(order("1", 150)).await?;
     let email = "reaction.handle email change_count=1 late=false outcome=success output_count=0 port=in started_by=record\n";
-    let small = A_BIG_AND_A_SMALL_ORDER
-        .match_indices("source.publish")
-        .nth(1);
-    let (small, _) = small.expect("two orders");
     let letter = format!("{email}      letter\n        line sender=reaction.handle\n");
-    let expected = A_BIG_AND_A_SMALL_ORDER[..small].replace(email, &letter);
+    let expected = A_BIG_ORDER.replace(email, &letter);
     assert_eq!(shop.tree(), expected);
     shop.ends().await
 }
@@ -669,23 +696,34 @@ async fn a_push_that_is_not_sampled_opens_no_span() -> anyhow::Result<()> {
     shop.ends().await
 }
 
-/// No adapter of the host decides here, so DrasiLib draws: each push has all its spans or none.
+/// Without an adapter of the host, and with one that cannot do a ratio, DrasiLib draws: each push
+/// has all its spans or none.
 #[tokio::test]
 async fn a_ratio_samples_whole_traces() -> anyhow::Result<()> {
-    let ratio = RootSampling::Ratio(SamplingRatio::new(0.5)?);
-    let settings = traces_at(TelemetryProfile::Basic).with_sampling(ratio);
-    let telemetry = TelemetryOptions::new(settings);
-    let shop = Shop::with(Scripts::new(), SHOP, Traces::default(), telemetry).await?;
-    let mut sampled = 0;
-    for number in 0..200 {
-        let before = shop.traces.count("source.publish");
-        shop.sends(order(&number.to_string(), 150)).await?;
-        sampled += shop.traces.count("source.publish") - before;
-        assert_eq!(shop.traces.count("query.process"), sampled);
-        assert_eq!(shop.traces.count("reaction.handle"), 2 * sampled);
+    for has_adapter in [false, true] {
+        let traces = Traces::default();
+        let ratio = RootSampling::Ratio(SamplingRatio::new(0.5)?);
+        let settings = traces_at(TelemetryProfile::Basic).with_sampling(ratio);
+        let mut telemetry = TelemetryOptions::new(settings);
+        if has_adapter {
+            telemetry = telemetry.with_context_adapter(Arc::new(WithoutSampling(traces.clone())));
+        }
+        let shop = Shop::with(Scripts::new(), SHOP, traces, telemetry).await?;
+        let mut sampled = 0;
+        for number in 0..200 {
+            let before = shop.traces.count("source.publish");
+            shop.sends(order(&number.to_string(), 150)).await?;
+            sampled += shop.traces.count("source.publish") - before;
+            assert_eq!(shop.traces.count("query.process"), sampled);
+            assert_eq!(shop.traces.count("reaction.handle"), 2 * sampled);
+        }
+        assert!((50..=150).contains(&sampled), "{sampled}");
+        if has_adapter {
+            assert_eq!(shop.tree(), A_BIG_ORDER.repeat(sampled));
+        }
+        shop.ends().await?;
     }
-    assert!((50..=150).contains(&sampled), "{sampled}");
-    shop.ends().await
+    Ok(())
 }
 
 /// The adapter shows each push to the sampler of the host, which has the last word.
@@ -722,4 +760,53 @@ async fn the_trace_directives_can_leave_the_spans_out() -> anyhow::Result<()> {
         shop.ends().await?;
     }
     Ok(())
+}
+
+/// The adapter has no sampling of its own, and the settings ask for no trace. So none begins here,
+/// and a request from outside that is sampled is followed: its push and each step are one tree.
+#[tokio::test]
+async fn an_adapter_that_cannot_sample_follows_a_request() -> anyhow::Result<()> {
+    let traces = Traces::default();
+    let settings = traces_at(TelemetryProfile::Basic).with_sampling(RootSampling::Never);
+    let telemetry = TelemetryOptions::new(settings);
+    let telemetry = telemetry.with_context_adapter(Arc::new(WithoutSampling(traces.clone())));
+    let shop = Shop::with(Scripts::new(), SHOP, traces, telemetry).await?;
+    shop.sends(order("1", 150)).await?;
+    assert_eq!(shop.script("email").records().len(), 1);
+    assert_eq!(shop.traces.written().spans.len(), 0);
+    let request = of_a_request(&ExecutionScope::capture(), "01");
+    let orders = shop.script("orders");
+    let push = request.scope(orders.push("out", order("2", 50)));
+    push.await.map_err(anyhow::Error::msg)?;
+    shop.idle().await?;
+    assert_eq!(shop.tree(), A_SMALL_ORDER);
+    assert_eq!(
+        shop.traces.of_the_data()[0].parent,
+        Some(0x00f067aa0ba902b7)
+    );
+    shop.ends().await
+}
+
+/// The same adapter, and the settings ask for one trace in a hundred. The first span shows that the
+/// adapter cannot do it, and the log says it once.
+#[tokio::test]
+async fn a_ratio_that_the_adapter_cannot_do_is_drawn_here() -> anyhow::Result<()> {
+    let traces = Traces::default();
+    let ratio = RootSampling::Ratio(SamplingRatio::new(0.01)?);
+    let settings = traces_at(TelemetryProfile::Basic).with_sampling(ratio);
+    let telemetry = TelemetryOptions::new(settings);
+    let telemetry = telemetry.with_context_adapter(Arc::new(WithoutSampling(traces.clone())));
+    let shop = Shop::with(Scripts::new(), SHOP, traces, telemetry).await?;
+    for number in 0..300 {
+        shop.sends(order(&number.to_string(), 50)).await?;
+    }
+    assert_eq!(shop.script("audit").records().len(), 300);
+    let pushes = shop.traces.count("source.publish");
+    assert!(pushes < 30, "{pushes}");
+    let lines = shop.traces.written().lines.clone();
+    let said = lines
+        .iter()
+        .filter(|line| line.contains("DrasiLib itself draws"));
+    assert_eq!(said.count(), 1, "{lines:?}");
+    shop.ends().await
 }

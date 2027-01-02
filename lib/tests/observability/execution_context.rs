@@ -1,6 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! What a record says of its cause does not depend on the trace that it was sent in.
+
 #![cfg(test)]
 
 use crate::support::graph_fixtures as graph_support;

@@ -308,18 +308,6 @@ impl SamplingRatio {
     }
 }
 
-impl RootSampling {
-    /// Returns whether a span is sampled: a child inherits its parent's
-    /// decision, and only a new root under a ratio asks `choose_root`.
-    pub fn decide(self, parent: Option<bool>, choose_root: impl FnOnce(Self) -> bool) -> bool {
-        parent.unwrap_or_else(|| match self {
-            Self::Always => true,
-            Self::Never => false,
-            Self::Ratio(_) => choose_root(self),
-        })
-    }
-}
-
 /// Telemetry settings: a profile and its refinements, resolved into a
 /// [`ResolvedTelemetry`] policy.
 ///
@@ -729,7 +717,6 @@ impl TelemetryScope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
     fn profile_and_signal_matrix() {
@@ -822,22 +809,8 @@ mod tests {
     }
 
     #[test]
-    fn sampling_inherits_without_consulting_root_policy() {
+    fn a_ratio_is_a_part_of_all_and_no_metric_is_sampled() {
         let sampling = RootSampling::Ratio(SamplingRatio::new(0.5).unwrap());
-        for parent in [false, true] {
-            assert_eq!(
-                sampling.decide(Some(parent), |_| panic!("child sampled twice")),
-                parent
-            );
-        }
-
-        let calls = Cell::new(0);
-        let decision = sampling.decide(None, |_| {
-            calls.set(calls.get() + 1);
-            true
-        });
-        assert!(decision);
-        assert_eq!(calls.get(), 1);
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
             assert!(SamplingRatio::new(invalid).is_err());
         }
