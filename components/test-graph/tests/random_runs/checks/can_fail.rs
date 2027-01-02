@@ -423,11 +423,15 @@ async fn p9_a_query_that_has_left_is_to_run_while_a_removal_is_kept() {
     finds(CAUSE, run.line(&Line::Rest).await);
 }
 
-/// Also when a rest came between, and with a drain. It is finding 31 only until the user sets the
-/// switch again, or a rest has shown it right.
+/// Also when a rest came between, and with a drain.
 #[tokio::test]
 async fn g3_a_switch_that_does_not_stay_off_is_found() {
-    let on = || seen(|seen| seen.infos[EMAIL].as_mut().expect("email").flow = Flow::On);
+    let is_on = seen(|seen| {
+        seen.infos[EMAIL].as_mut().expect("email").flow = Flow::On;
+        let inputs = seen.metrics.iter_mut().flatten();
+        let inputs = inputs.flat_map(|metrics| &mut metrics.inputs);
+        inputs.for_each(|input| input.position = Some(0));
+    });
     for off in [Flow::Off, Flow::Drain] {
         let lines = [
             Line::Save(1),
@@ -441,20 +445,8 @@ async fn g3_a_switch_that_does_not_stay_off_is_found() {
             .cloned()
             .collect();
         for lines in [&lines[..], &at_once] {
-            finds("finding 31", after(lines).await.line(&Line::Rest).await);
+            a_rest_finds(lines, is_on, "G3").await;
         }
-
-        let mut run = after(&lines).await;
-        holds(run.settles().await);
-        holds(run.line(&Line::Switch(EMAIL, off)).await);
-        run.lens = on();
-        finds("G3", run.line(&Line::Rest).await);
-
-        let mut run = after(&lines).await;
-        run.lens = seen(|seen| seen.infos[EMAIL].as_mut().expect("email").flow = Flow::Off);
-        holds(run.line(&Line::Rest).await);
-        run.lens = on();
-        finds("G3", run.line(&Line::Rest).await);
     }
 }
 
@@ -644,15 +636,17 @@ async fn p14_an_object_without_its_one_end_is_found() {
     }
 }
 
+/// The first object gets this call after its `dispose`.
+fn later(calls: &mut Vec<Call>, hook: Hook) {
+    let mut ends = calls.iter().filter(|it| it.hook == Hook::Dispose);
+    let mut again = ends.next().expect("the old one").clone();
+    (again.hook, again.with) = (hook, With::Nothing);
+    calls.push(again);
+}
+
 /// The end of its starting data after its `dispose` is finding 34, and any other call is not.
 #[tokio::test]
 async fn p3_an_object_that_is_used_after_its_end_is_found() {
-    fn later(calls: &mut Vec<Call>, hook: Hook) {
-        let mut ends = calls.iter().filter(|it| it.hook == Hook::Dispose);
-        let mut again = ends.next().expect("the old one").clone();
-        (again.hook, again.with) = (hook, With::Nothing);
-        calls.push(again);
-    }
     let lines = [change(ORDERS, Edit::Setting)];
     a_rest_finds(
         &lines,
@@ -705,15 +699,6 @@ async fn s3_an_error_that_names_no_input_is_found() {
 // The known ends, each as narrow as its finding.
 // -----------------------------------------------------------------
 
-#[tokio::test]
-async fn p12_only_its_own_error_is_finding_33() {
-    let run = after(&[]).await;
-    let old = "revision 3 could not be applied: observation or command targets an obsolete \
-               component generation or operation";
-    finds("finding 33", run.ends_at_a_plan_that_is_old(old));
-    holds(run.ends_at_a_plan_that_is_old("revision 3 could not be applied: the disk is full"));
-}
-
 /// The kit waits for the next `run` of a source that is gone. That is no answer of the graph.
 #[tokio::test(start_paused = true)]
 async fn s3_a_push_whose_source_is_gone_is_counted() {
@@ -728,21 +713,16 @@ async fn s3_a_push_whose_source_is_gone_is_counted() {
 /// What a rest leaves out at a known finding, the checks of each line find there.
 #[tokio::test]
 async fn a6_a_known_finding_does_not_hide_a_record_that_came_twice() {
-    let lines = [
-        push(1..3),
-        Line::Save(1),
-        Line::Switch(EMAIL, Flow::Off),
-        change(EMAIL, Edit::Remove),
-        Line::Apply(1),
-    ];
-    let mut run = after(&lines).await;
-    let found = run.line(&Line::Rest).await.expect_err("finding 31");
-    assert_eq!(run.counts(found).rule, "finding 31");
+    let mut run = after(&[push(1..3), change(ORDERS, Edit::Setting)]).await;
+    run.lens = calls(|calls| later(calls, Hook::DataEnd));
+    let found = run.line(&Line::Rest).await.expect_err("finding 34");
+    assert_eq!(run.counts(found).rule, "finding 34");
     run.lens = calls(|calls| {
+        later(calls, Hook::DataEnd);
         let is_sent = |it: &&Call| it.record().is_some_and(|it| !it.is_starting_data());
         let again = calls.iter().find(is_sent).cloned();
         calls.extend(again);
     });
-    let found = run.line(&Line::Rest).await.expect_err("finding 31");
+    let found = run.line(&Line::Rest).await.expect_err("finding 34");
     assert_eq!(run.counts(found).known(), None);
 }

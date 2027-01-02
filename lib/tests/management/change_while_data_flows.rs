@@ -9,7 +9,7 @@
 //! each change, and a test says every record that each reader got, with its epoch and its
 //! number.
 
-use std::future::IntoFuture as _;
+use std::{future::IntoFuture as _, time::Duration};
 
 use drasi_contracts::contract::prelude::*;
 use drasi_lib::{graph::LifecycleState, management::Request, status::Problem};
@@ -572,4 +572,41 @@ async fn uf5_a_new_beginning_ends_the_error() -> anyhow::Result<()> {
         again: vec![(4, SECOND)],
     })
     .await
+}
+
+// ---------------------------------------------------------------------
+// A change that the graph cannot take yet (P12).
+// ---------------------------------------------------------------------
+
+/// Three readers of `orders` fail one after the other, and the `stop` of each takes nearly its
+/// whole limit. So the graph waits longer for them than one look at the change may wait. The
+/// change is accepted, so the graph looks at it again.
+#[tokio::test(start_paused = true)]
+async fn p12_a_change_that_comes_too_early_is_carried_out_later() -> anyhow::Result<()> {
+    let limits = "instance: { activationTimeoutMs: 100, constructionTimeoutMs: 100, \
+                  resourceConstructionTimeoutMs: 100, cleanupTimeoutMs: 1000 }";
+    let shop = Flowing::open(Scripts::new(), &format!("{DEFINITION}{limits}\n")).await?;
+    let fail = ["big-orders", "rush-orders", "audit"];
+    let stops = fail.map(|name| shop.script(name).hold(Hook::Stop));
+    for (at, name) in fail.iter().enumerate() {
+        let reader = shop.script(name);
+        reader.fail_step(1, Error::permanent("no"));
+        push(&shop.script("orders"), at + 1).await?;
+        entered(&stops[at]).await?;
+        match at {
+            0 => shop.change("email", "liveSetting").await?,
+            _ => stops[at - 1].release(),
+        }
+        tokio::time::sleep(Duration::from_millis(900)).await;
+    }
+    stops[2].release();
+    shop.at_rest().await?;
+    let email = shop.script("email");
+    assert_eq!(email.count(Hook::SettingsChanged), 1);
+    shop.all_run(&["orders", "all-orders", "email"]).await?;
+    for name in fail {
+        let state = state(&shop.core, name).await?;
+        assert_eq!(state, LifecycleState::Failed, "{name}");
+    }
+    shop.shut_down().await
 }

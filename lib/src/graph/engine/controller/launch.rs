@@ -34,6 +34,7 @@ pub(super) async fn apply_component_update(
         .settings_changed(settings)
         .await
         .map_err(|source| component_error(node, "apply update", source))?;
+    lease.slot.owes_no_more(&update.operation_id);
     lease.applied_update = Some(update.operation_id);
     if !update.require_confirmation {
         lease.pending_update = None;
@@ -538,6 +539,7 @@ impl Operations {
                     // The object is built from the accepted configuration, so it has the
                     // update already.
                     if let Some(update) = lease.pending_update.clone() {
+                        lease.slot.owes_no_more(&update.operation_id);
                         lease.applied_update = Some(update.operation_id);
                         if !update.require_confirmation {
                             lease.pending_update = None;

@@ -248,6 +248,9 @@ struct Running {
     /// The components as they were when the runner heard last which of them are Failed
     /// ([`DataFlow::tells_who_is_failed`]), without those that it got after that.
     seen: Mutex<Components>,
+    /// The components whose switch the user has off (G3), also while they have no object or are
+    /// not in the graph. Only [`Running::command`] changes it.
+    switched_off: Mutex<BTreeSet<ComponentId>>,
     changes: MetadataChanges,
     counters: Counters,
     /// None while the metrics are off.
@@ -362,6 +365,7 @@ impl Running {
             told,
             exchanged: Mutex::default(),
             seen: Mutex::default(),
+            switched_off: Mutex::default(),
             changes,
             counters,
             gauges,
@@ -393,6 +397,41 @@ impl Running {
         };
         // The call that comes next says what is wrong with the runner.
         let _ = self.calls(waits).await;
+    }
+
+    /// The user sets the switch of the component. The runner takes no command for one that has
+    /// left, and that has no object since: it hears of it with the next one
+    /// ([`Self::gives_its_switch`]).
+    fn command(&self, id: &ComponentId, command: Command) -> Result<(), RunnerError> {
+        let mut off = self.switched_off.lock_recover();
+        let done = match self.runner.command(id, command) {
+            Err(RunnerError::HasLeft(_)) => Ok(()),
+            done => done,
+        };
+        if matches!(done, Ok(()) | Err(RunnerError::SwitchIsThere { .. })) {
+            match command {
+                Command::Start => off.remove(id),
+                Command::Stop | Command::Drain => off.insert(id.clone()),
+            };
+        }
+        done
+    }
+
+    fn is_switched_on(&self, id: &ComponentId) -> bool {
+        !self.switched_off.lock_recover().contains(id)
+    }
+
+    /// The component has an object again, and its switch is as the user set it last.
+    fn gives_its_switch(&self, id: &ComponentId) {
+        let off = self.switched_off.lock_recover();
+        let command = match off.contains(id) {
+            true => Command::Stop,
+            false => Command::Start,
+        };
+        match self.runner.command(id, command) {
+            Ok(()) | Err(RunnerError::SwitchIsThere { .. }) => {}
+            Err(error) => log::debug!("the switch of {id} stays as it was: {error}"),
+        }
     }
 
     /// Forgets a component without a reader. Returns why the runner does not.
@@ -928,7 +967,7 @@ impl Places {
         inputs.retain(|input| known.contains(&input.reader) && known.contains(&input.sender));
         let names_again = self.unnames_providers_of_place_holders(runner, &wanted, &held);
         let renamed = self.unnames_providers(runner, &wanted, &held, waiting);
-        self.has_again(runner, &wanted);
+        self.has_again(&wanted);
         self.without_room.clear();
 
         // What has left the graph or gets other ports, another way to start or other
@@ -1037,7 +1076,7 @@ impl Places {
             });
             let mailbox = Arc::new(Mailbox::default());
             if problem.is_none() {
-                let (plan, planned) = component_stores::plan(
+                let (mut plan, planned) = component_stores::plan(
                     id.clone(),
                     name.clone(),
                     role,
@@ -1045,6 +1084,7 @@ impl Places {
                     &flow,
                     self.is_logged,
                 );
+                plan.switched_on = running.is_switched_on(&id);
                 match runner.add(plan) {
                     Ok(()) => {
                         (store, is_taken) = (planned, true);
@@ -1378,8 +1418,9 @@ impl Places {
     }
 
     /// A component that has left, and that a reader still names, is in the graph again under
-    /// the same id: it gets a new object in its old place (G5, B6).
-    fn has_again(&mut self, runner: &Runner, wanted: &[Wanted]) {
+    /// the same id: it gets a new object in its old place (G5, B6), with its switch as the user
+    /// left it (G3).
+    fn has_again(&mut self, wanted: &[Wanted]) {
         for (id, _, _, ports, flow) in wanted {
             let Some(member) = self.members.get_mut(id) else {
                 continue;
@@ -1387,16 +1428,8 @@ impl Places {
             let same = ports.as_ref() == Ok(&member.ports) && *flow == member.flow;
             // Nothing is left of a place holder that was removed.
             let is_whole = member.is_taken && member.place_holder.is_none();
-            if !(member.has_left && same && is_whole) {
-                continue;
-            }
-            member.has_left = false;
-            // It comes as any new component does, with its switch on.
-            let flow = runner.flow_of(id);
-            if flow.is_ok_and(|flow| !flow.switched_on) {
-                if let Err(error) = runner.command(id, Command::Start) {
-                    log::debug!("the switch of {id} stays off: {error}");
-                }
+            if member.has_left && same && is_whole {
+                member.has_left = false;
             }
         }
     }
@@ -1938,7 +1971,7 @@ impl FlowView {
         command: Command,
     ) -> Option<Result<(), RunnerError>> {
         let running = self.0.upgrade()?;
-        let done = running.runner.command(id, command);
+        let done = running.command(id, command);
         // What the component does changes with it.
         running.changes.notify();
         match done {
@@ -1963,7 +1996,10 @@ impl FlowView {
 
     /// S7: what the component does; None for one that is not in the flow.
     pub(crate) fn flow_of(&self, id: &ComponentId) -> Option<ComponentFlow> {
-        self.0.upgrade()?.runner.flow_of(id).ok()
+        let running = self.0.upgrade()?;
+        let mut flow = running.runner.flow_of(id).ok()?;
+        flow.switched_on = running.is_switched_on(id);
+        Some(flow)
     }
 
     /// G7, G10: the senders without an object that the component waits for before it takes its
@@ -2322,6 +2358,7 @@ impl Wired<'_> {
                         object: Returned::Whole(object),
                         ended_by: None,
                     };
+                    running.gives_its_switch(&self.link.id);
                     return self.gets_its_index(index);
                 }
                 Err(refused) => refused,

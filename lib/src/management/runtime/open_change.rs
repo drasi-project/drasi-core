@@ -225,8 +225,8 @@ impl Driver {
         });
     }
 
-    /// When the driver has to do something for an all-or-nothing change by itself. A shutdown
-    /// leaves the change as it is.
+    /// When the driver has to do something for a change by itself ([`Self::act_on_open_change`]). A
+    /// shutdown leaves the change as it is.
     pub(super) fn open_change_due(&self) -> Option<Instant> {
         if self.shutdown.load(Ordering::Acquire) {
             return None;
@@ -247,13 +247,12 @@ impl Driver {
     }
 
     /// Does what is due: the time limit of the change passed, its put-back is written again, or
-    /// a step that did not go can be taken again ([`Self::next_step`]).
+    /// a step that did not go can be taken again ([`Self::next_step`]). Without an open change the
+    /// graph looks again at a configuration that it could not take yet ([`Self::realize`]).
     pub(super) async fn act_on_open_change(&mut self) {
         self.again = None;
-        if self.open.is_none() {
-            if self.look_at.is_none() && self.confirmed.load(Ordering::Acquire) {
-                return;
-            }
+        let is_known = self.look_at.is_none() && self.confirmed.load(Ordering::Acquire);
+        if self.open.is_none() && !is_known {
             // The answer to its acceptance was lost, so the store says whether it is open.
             if let Err(error) = self.refresh_committed().await {
                 log::warn!("The store does not confirm the configuration: {error:#}");
@@ -262,6 +261,9 @@ impl Driver {
             }
             self.tries = 0;
             self.look_at = None;
+        } else if self.open.is_none() && !self.status.borrow().reconciling {
+            // A pass that came between has carried out what was too early before.
+            return;
         }
         let now = Instant::now();
         let is_due = |open: &OpenState| open.putting_back.is_some() || open.ends <= now;

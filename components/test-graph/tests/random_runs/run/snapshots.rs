@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinition, GraphDefinitionExt},
-    graph::LifecycleState,
     management::Request,
     status::{ComponentInfo, Flow, Problem},
 };
@@ -62,9 +61,6 @@ pub struct Snapshots {
     switches: BTreeMap<ComponentId, Flow>,
     /// Whether the user wants a component to run, as if none had left since the last rest.
     wanted: BTreeMap<usize, Option<bool>>,
-    /// The components that are back with the ID whose switch the user had set, and whose place no
-    /// reader has kept (finding 31).
-    lose_their_switch: BTreeSet<usize>,
     /// The readers that have run since one of their senders last came. Another one begins again with
     /// all its inputs, and has no place at any (B6, P5).
     pub have_run: BTreeSet<usize>,
@@ -170,19 +166,6 @@ impl Run<'_> {
         has_failed && has_its_id && self.is_back_as_it_was(component, &self.calls())
     }
 
-    /// Finding 33: a component fails between the plan of a change and its execution. The graph does
-    /// not plan the change again, so it is never carried out. In an all-or-nothing change it does.
-    pub fn ends_at_a_plan_that_is_old(&self, error: &str) -> Checked {
-        let says_so = [
-            "could not be applied: observation or command targets an obsolete component generation",
-            "could not be applied: reconciliation impact changed at revision",
-        ];
-        match says_so.iter().any(|it| error.contains(it)) {
-            true => finding("finding 33", ""),
-            false => Ok(()),
-        }
-    }
-
     /// A `dispose` of its removal failed before the component came back. The graph takes it for
     /// one that it has not built yet, and it can neither start nor leave.
     pub(super) fn ends_at_a_known_return(&self) -> Checked {
@@ -221,11 +204,9 @@ impl Run<'_> {
             .switches
             .extend(had.clone().map(|had| (had, flow)));
         if had.is_none() || had == id {
-            self.snapshots.lose_their_switch.remove(&component);
             self.flow[component] = flow;
         } else if let Some(info) = has.filter(|info| Some(&info.id) == id.as_ref()) {
             // It came meanwhile, so the graph says whose switch it was.
-            self.snapshots.lose_their_switch.remove(&component);
             self.flow[component] = info.flow;
             self.snapshots.switches.insert(info.id, info.flow);
         }
@@ -238,28 +219,8 @@ impl Run<'_> {
         for (component, _) in came {
             let id = self.snapshots.ids[*component].as_ref();
             let set = id.and_then(|id| self.snapshots.switches.get(id));
-            let set = set.copied().unwrap_or(Flow::On);
-            self.flow[*component] = set;
-            let mut readers = self.graph.readers(*component).into_iter();
-            let mut left = self.snapshots.left.iter().rev();
-            let last = left.find(|it| it.component == *component);
-            // A reader that got a setting of its own meanwhile can have another object.
-            let has_its_own = |reader: usize| self.edits_since(reader).next().is_some();
-            let keeps_its_place = last.is_some_and(|it| Some(&it.id) == id)
-                && readers.any(|it| {
-                    self.there[it] && self.snapshots.have_run.contains(&it) && !has_its_own(it)
-                });
-            if set == Flow::On || keeps_its_place {
-                self.snapshots.lose_their_switch.remove(component);
-            } else {
-                self.snapshots.lose_their_switch.insert(*component);
-            }
+            self.flow[*component] = set.copied().unwrap_or(Flow::On);
         }
-    }
-
-    /// Finding 31.
-    pub fn loses_its_switch(&self, component: usize) -> bool {
-        self.snapshots.lose_their_switch.contains(&component)
     }
 
     /// Whether a component that left and came is to run. One that has really left is added again,
@@ -277,12 +238,7 @@ impl Run<'_> {
             let wanted = self.snapshots.wanted.get(&component).copied();
             let wanted = wanted.unwrap_or(Some(true));
             let to_run = self.to_run[component];
-            let has_left = self.has_left(component, &calls);
-            let is_back_at_once = self.left_since(component).next().is_some();
-            if is_back_at_once && has_left == Some(false) {
-                self.snapshots.lose_their_switch.remove(&component);
-            }
-            let to_run = match has_left {
+            let to_run = match self.has_left(component, &calls) {
                 _ if !is_there => Some(true),
                 Some(true) => to_run,
                 Some(false) => wanted,
@@ -344,8 +300,6 @@ impl Run<'_> {
 
     /// What the next lines find, after the checks of a rest.
     pub(super) fn remembers_the_rest(&mut self, seen: &Seen) {
-        // Each switch was right.
-        self.snapshots.lose_their_switch.clear();
         for left in &mut self.snapshots.left {
             // A removal that is kept can still be undone.
             let is_kept = !self.there[left.component] && seen.infos[left.component].is_some();
@@ -375,15 +329,6 @@ impl Run<'_> {
             again.insert(*component);
         }
         self.snapshots.have_run.retain(|it| !again.contains(it));
-    }
-
-    /// Whether the component is back with its ID, and its creation failed since.
-    pub(super) async fn is_back_and_not_built(&self, component: usize) -> Checked<bool> {
-        let id = self.snapshots.ids[component].as_ref();
-        let has_left = self.snapshots.left.iter().any(|it| Some(&it.id) == id);
-        let info = self.info(component).await?;
-        let not_built = [LifecycleState::CreationFailed, LifecycleState::Creating];
-        Ok(has_left && info.is_some_and(|it| not_built.contains(&it.state)))
     }
 
     pub async fn export(&self) -> Checked<GraphDefinition> {

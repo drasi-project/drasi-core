@@ -467,44 +467,16 @@ impl Driver {
                         _ => None,
                     };
                     if let Some(change) = change {
-                        let component_types = self.effective_types().await?;
-                        // The work the accepted change started (a start, a
-                        // drain) may still hold the component: the directive
-                        // waits for the graph's next publication, as
-                        // `settle_lifecycle` does, and tries again.
-                        let deadline = tokio::time::Instant::now() + LIFECYCLE_SETTLE;
-                        let mut observed = control.subscribe_observed();
-                        let report = loop {
-                            observed.borrow_and_update();
-                            let attempt = async {
-                                let preview = control
-                                    .preview(
-                                        control.desired_snapshot().revision,
-                                        vec![change.clone()],
-                                    )
-                                    .await?;
-                                let bindings = TopologyBindings {
-                                    component_types: component_types.clone(),
-                                    ..Default::default()
-                                };
-                                control.reconcile(preview, bindings).await
-                            }
-                            .await;
-                            match attempt {
-                                Err(crate::graph::GraphError::OperationInProgress)
-                                    if tokio::time::Instant::now() < deadline =>
-                                {
-                                    if let Ok(Err(_)) =
-                                        tokio::time::timeout_at(deadline, observed.changed()).await
-                                    {
-                                        return Err(
-                                            crate::graph::GraphError::ControllerClosed.into()
-                                        );
-                                    }
-                                }
-                                other => break other?,
-                            }
+                        let bindings = TopologyBindings {
+                            component_types: self.effective_types().await?,
+                            ..Default::default()
                         };
+                        // The component can change between the two calls, or still have the work
+                        // that the accepted change started. Then the next pass asks again.
+                        let revision = control.desired_snapshot().revision;
+                        let preview = control.preview(revision, vec![change]).await?;
+                        let report = control.reconcile(preview, bindings).await?;
+                        super::driver::all_in_time(&report)?;
                         anyhow::ensure!(
                             report.committed,
                             "the restart of component {id} did not complete: {:?}",

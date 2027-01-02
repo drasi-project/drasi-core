@@ -219,4 +219,17 @@ impl GraphError {
             error => error,
         }
     }
+
+    /// Whether the same call can go later: something was under way, or the graph has changed
+    /// since the call was prepared.
+    pub(crate) fn is_only_early(&self) -> bool {
+        matches!(
+            self.underlying(),
+            Self::OperationInProgress
+                | Self::StaleGeneration
+                | Self::StaleRevision { .. }
+                | Self::StalePreview { .. }
+                | Self::ReconciliationTimeout
+        )
+    }
 }

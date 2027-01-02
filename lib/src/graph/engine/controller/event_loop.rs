@@ -293,6 +293,9 @@ pub(super) fn handle_command<'a>(
                         known.components.retain(|node| !operations.kept.contains_key(node.descriptor.id()));
                         kept = operations.keeps_removals(graph, &current, &mut target, &mut delete_owned_resources);
                         waiting = target.waits_for_what_is_kept(&desired, &current, &kept);
+                        for (id, update) in operations.owed_updates(graph, &target.components) {
+                            if !kept.contains(&id) { updates.entry(id).or_insert(update); }
+                        }
                         updates.retain(|id, _| !waiting.contains(id));
                         // One that waits is built again as it is, and not as it is to be.
                         known.components.retain(|node| !waiting.contains(node.descriptor.id()));

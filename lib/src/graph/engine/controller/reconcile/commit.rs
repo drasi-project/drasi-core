@@ -307,6 +307,11 @@ pub(super) fn commit_desired(
         operations.forget_switch(graph, index);
     }
     drop(leases);
+    for id in &plan.update {
+        if let Some((&index, update)) = graph.ids.get(id).zip(plan.updates.get(id)) {
+            graph.components[index].owes(update);
+        }
+    }
     for id in &plan.beside {
         let (Some(&index), Some(update), Some(generation)) = (
             graph.ids.get(id),

@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the random runs with snapshots, full definitions and other kinds found, on the example of
-//! the other findings. The findings 26, 31 and 32 are left here, each with an `ignore`. The findings
-//! 33 and 34 have no test. A fault that a brief of plan 8.2 knows already has the name of its step
-//! where a script ends at it, and no test here.
+//! the other findings. Finding 32 is left here, with an `ignore`, and finding 34 has no test. A
+//! fault that a brief of plan 8.2 knows already has the name of its step where a script ends at it,
+//! and no test here.
 
 use drasi_test_graph::{prelude::Data, With};
 
@@ -79,25 +79,49 @@ async fn uf4_a_reader_keeps_its_object_when_its_setting_comes_as_its_sender_is_b
     Ok(())
 }
 
-// After an addition without the snapshot the same command is carried out.
+/// The component has a new object and its switch is off. So it gets nothing, and begins when the
+/// user sets it on.
+async fn begins_when_it_is_switched_on(
+    graph: &TestGraph,
+    name: &str,
+    orders: [u32; 2],
+) -> Result<()> {
+    let (core, script) = (graph.core(), graph.script(name));
+    assert_eq!(state(graph, name).await?, LifecycleState::Running, "{name}");
+    assert_eq!(core.component(name).await?.flow, Flow::Off, "{name}");
+    let got = script.records().len();
+    push(graph, [orders[0]]).await?;
+    graph.settled().await?;
+    assert_eq!(script.records().len(), got, "{name}");
+    core.set_flow(name, Flow::On).await?;
+    graph.settled().await?;
+    push(graph, [orders[1]]).await?;
+    graph.settled().await?;
+    assert!(script.records().len() > got, "{name}");
+    Ok(())
+}
+
+// After an addition without the snapshot the same command is carried out. The switch is that of the
+// next object too.
 #[tokio::test]
-#[ignore = "finding 26: the switch of a component that a snapshot brought back and whose creation failed answers that it has left the graph"]
 async fn g3_the_switch_of_a_component_that_is_back_and_could_not_be_built_is_set() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
     core.save_snapshot("before-sale").await?;
-    core.apply(without("orders")).await?;
+    core.apply(without("big-orders")).await?;
     let no = Error::permanent("no");
-    graph.script("orders").fail_next(Hook::Initialize, no);
+    graph.script("big-orders").fail_next(Hook::Initialize, no);
     core.apply_snapshot("before-sale").await?;
     settles(&graph).await?;
     assert_eq!(
-        state(&graph, "orders").await?,
+        state(&graph, "big-orders").await?,
         LifecycleState::CreationFailed
     );
-    core.set_flow("orders", Flow::Off).await?;
-    assert_eq!(core.component("orders").await?.flow, Flow::Off);
-    Ok(())
+    core.set_flow("big-orders", Flow::Off).await?;
+    assert_eq!(core.component("big-orders").await?.flow, Flow::Off);
+    core.retry_component("big-orders").await?;
+    settles(&graph).await?;
+    begins_when_it_is_switched_on(&graph, "big-orders", [1, 2]).await
 }
 
 /// The example, which can have another kind under a name.
@@ -173,18 +197,22 @@ async fn g7_a_reader_with_its_old_object_reads_a_sender_that_it_never_had() -> R
 // The switch is the user's, and only a command changes it (`theSwitchIsTheUsers` in
 // `graph_flow.qnt`). `big-orders` keeps it, because `email` has its place.
 #[tokio::test]
-#[ignore = "finding 31: a component whose switch is off, and that a snapshot brings back, has it on when no reader has kept its place"]
 async fn g3_a_component_that_nobody_reads_is_back_with_its_switch() -> Result<()> {
     let graph = graph().await?;
     let core = graph.core();
     core.save_snapshot("before-sale").await?;
-    for name in ["big-orders", "email"] {
-        core.set_flow(name, Flow::Off).await?;
+    for (name, flow, orders) in [
+        ("big-orders", Flow::Off, [1, 2]),
+        ("email", Flow::Off, [3, 4]),
+        ("big-orders", Flow::Drain, [5, 6]),
+        ("email", Flow::Drain, [7, 8]),
+    ] {
+        core.set_flow(name, flow).await?;
         core.apply(without(name)).await?;
         graph.settled().await?;
         core.apply_snapshot("before-sale").await?;
         graph.settled().await?;
-        assert_eq!(core.component(name).await?.flow, Flow::Off, "{name}");
+        begins_when_it_is_switched_on(&graph, name, orders).await?;
     }
     Ok(())
 }

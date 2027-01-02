@@ -631,9 +631,6 @@ impl Run<'_> {
                 Flow::Drain => info.flow != Flow::On,
                 asked => info.flow == asked,
             };
-            if !right && info.flow == Flow::On && self.loses_its_switch(component) {
-                return finding("finding 31", "");
-            }
             if !right {
                 let read = format!(
                     "the switch of `{}`, which is {}, is {:?} after {:?}",

@@ -64,6 +64,26 @@ pub(in crate::graph::engine::controller) fn connects_after_a_stop(graph: &mut Gr
 }
 
 impl Operations {
+    /// The updates that the objects of these components have still to get in place, without those
+    /// of the open change. A removal can have ended such an update in the store, and the component
+    /// has not left.
+    pub(in crate::graph::engine::controller) fn owed_updates(
+        &self,
+        graph: &Graph,
+        nodes: &[DesiredComponent],
+    ) -> BTreeMap<ComponentId, ComponentUpdateExecution> {
+        let owed = nodes.iter().filter_map(|node| {
+            let id = node.descriptor.id();
+            let owed = graph.components[*graph.ids.get(id)?].owed_update()?;
+            let ComponentConstruction::Factory(settings) = &node.construction else {
+                return None;
+            };
+            let is_due = *settings == *owed.proposed && !self.is_changed_by_the_open_change(id);
+            is_due.then(|| (id.clone(), owed))
+        });
+        owed.collect()
+    }
+
     /// Puts each component of `current` that `target` does not have, and that is stalled,
     /// into `target`, and returns them. `erases` are the removals that erase.
     pub(in crate::graph::engine::controller) fn keeps_removals(

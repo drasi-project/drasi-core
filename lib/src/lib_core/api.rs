@@ -749,8 +749,9 @@ impl DrasiLib {
     /// Sets the switch of the component `name`, in any state of it: whether data flows
     /// through it. Its object stays as it is, and a component whose switch is off keeps
     /// its state and its place at its inputs. A stop, a failure and a new start leave the
-    /// switch as it is set here. It is a command and no change of the graph, so it makes
-    /// no revision, and a new instance on the same store has every switch on.
+    /// switch as it is set here, and so does a snapshot that brings the component back. It is
+    /// a command and no change of the graph, so it makes no revision, and a new instance on
+    /// the same store has every switch on.
     ///
     /// [`Flow::Off`] has its effect at once, also while a drain that was asked for here goes
     /// on: the drain ends, and what the component has not processed waits until the switch is

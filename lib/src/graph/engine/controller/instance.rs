@@ -15,7 +15,7 @@
 //! Component instance slots and the exclusive lease that lifecycle operations take on them.
 
 use super::*;
-use crate::graph::ResourceId;
+use crate::graph::{ComponentUpdateExecution, ResourceId};
 use drasi_contracts::sync::MutexExt;
 
 pub(in crate::graph::engine) struct InstanceSlot {
@@ -48,6 +48,10 @@ pub(in crate::graph::engine) struct InstanceSlot {
     refused_update: Mutex<Option<(Arc<str>, ComponentFailure)>>,
     /// The update that the object took while it worked, when nobody can take the lease.
     pub(super) taken_update: Mutex<Option<Arc<str>>>,
+    /// The update that the active object has still to get in place. The graph has its settings
+    /// already, and the store can have ended it: a removal does that, and the component can stay
+    /// after all.
+    owed_update: Mutex<Option<ComponentUpdateExecution>>,
     /// The last update that the store has as complete. It is a fact of the component and not of
     /// an object, so it stays when there is another one.
     confirmed_update: Mutex<Option<Arc<str>>>,
@@ -180,13 +184,35 @@ impl InstanceSlot {
         self.processing_ready.store(true, Release);
         *self.refused_update.lock_recover() = None;
         *self.taken_update.lock_recover() = None;
+        *self.owed_update.lock_recover() = None;
         let _changed = MetadataChange(self);
+    }
+
+    /// The graph has the settings of this update from now on. When it gives the update again, the
+    /// store does not wait for it any more.
+    pub(super) fn owes(&self, update: &ComponentUpdateExecution) {
+        *self.owed_update.lock_recover() = Some(ComponentUpdateExecution {
+            require_confirmation: false,
+            ..update.clone()
+        });
+    }
+
+    pub(super) fn owed_update(&self) -> Option<ComponentUpdateExecution> {
+        self.owed_update.lock_recover().clone()
+    }
+
+    /// The object has got the settings of this update or has refused them, or another object gets
+    /// them.
+    pub(super) fn owes_no_more(&self, update: &str) {
+        let mut owed = self.owed_update.lock_recover();
+        owed.take_if(|it| &*it.operation_id == update);
     }
 
     /// The component is to get an object with the settings of this update, or of none.
     pub(super) fn switches_to(&self, update: Option<(Arc<str>, ComponentGeneration)>) {
-        if update.is_none() {
-            self.built_with.lock_recover().active = None;
+        match &update {
+            Some((update, _)) => self.owes_no_more(update),
+            None => self.built_with.lock_recover().active = None,
         }
         *self.switching.lock_recover() = update;
     }
@@ -240,6 +266,7 @@ impl InstanceSlot {
     /// The object did not take the settings of this update, so the update has ended (U4). A stop
     /// can cut the end of the work before `failure` is on record.
     pub(super) fn refuses(&self, update: Arc<str>, failure: ComponentFailure) {
+        self.owes_no_more(&update);
         *self.refused_update.lock_recover() = Some((update, failure));
     }
 
@@ -258,6 +285,7 @@ impl InstanceSlot {
 
     /// The object took the settings of this update while it worked.
     pub(super) fn takes(&self, update: Arc<str>) {
+        self.owes_no_more(&update);
         *self.taken_update.lock_recover() = Some(update);
     }
 
@@ -270,6 +298,7 @@ impl InstanceSlot {
     ///
     /// Returns whether the object was paused until now.
     pub(super) fn confirms(self: &Arc<Self>, update: &str) -> bool {
+        self.owes_no_more(update);
         *self.confirmed_update.lock_recover() = Some(update.into());
         let Ok(lease) = self.take() else {
             return false;
@@ -356,6 +385,7 @@ impl InstanceSlot {
             stop_aborts: std::sync::atomic::AtomicBool::new(false),
             refused_update: Mutex::new(None),
             taken_update: Mutex::new(None),
+            owed_update: Mutex::new(None),
             confirmed_update: Mutex::new(None),
             processing_ready: std::sync::atomic::AtomicBool::new(true),
             value: Mutex::new(Some(Instance::new(component))),

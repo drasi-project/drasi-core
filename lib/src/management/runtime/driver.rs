@@ -159,6 +159,21 @@ pub(super) fn compiled(
     (topology, bindings)
 }
 
+/// Whether the graph can take the same configuration later.
+fn is_only_early(error: &anyhow::Error) -> bool {
+    let error = error.downcast_ref::<GraphError>();
+    error.is_some_and(GraphError::is_only_early)
+}
+
+/// An error when a part of the change came too early, before or after the commit.
+pub(super) fn all_in_time(report: &ReconciliationReport) -> Result<()> {
+    let mut causes = report.failures.iter().map(|failure| &failure.cause);
+    match causes.find(|cause| cause.is_only_early()).cloned() {
+        Some(cause) => Err(GraphError::Reported { cause }.into()),
+        None => Ok(()),
+    }
+}
+
 impl Driver {
     /// Shows the basis to the reads that are answered while a turn has the driver.
     fn publish(&self) {
@@ -819,6 +834,8 @@ impl Driver {
         to_erase: Option<&ToErase>,
         lifecycle: tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>,
     ) -> (ManagementStatus, bool) {
+        // This is the look that was to come later. One that comes too early again says so.
+        self.again = None;
         let mut goes_on = false;
         let mut status = ManagementStatus {
             revision: self.basis.current.revision,
@@ -923,6 +940,7 @@ impl Driver {
                 .await?
                 .context("submitted reconciliation")?;
             status.resource_errors = resource_errors(&control.observed(), desired);
+            let in_time = all_in_time(&report);
             if report.committed {
                 // What is there only to be erased is no part of the configuration.
                 waiting.extend(report.waiting);
@@ -942,6 +960,7 @@ impl Driver {
                 status.waits_for_a_clean_up = true;
                 return Ok(());
             } else {
+                in_time?;
                 anyhow::bail!("component transition did not commit: {:?}", report.failures);
             }
             self.finish_ready_updates().await?;
@@ -953,6 +972,8 @@ impl Driver {
             };
             isolated.and(last)?;
             self.finish_isolated(full).await?;
+            // An object could not take its settings yet, for one.
+            in_time?;
             // The status of this pass shows what the pass asked the controller to do.
             public_control.caught_up().await?;
             let observed = control.observed();
@@ -963,9 +984,23 @@ impl Driver {
             Ok(())
         }
         .await;
-        if let Err(error) = result {
-            status.error = Some(drasi_contracts::ErrorChain(&error).to_string());
-            status.topology_converged = false;
+        match result {
+            // The change is accepted, so the graph looks at it again (P12). That has an end: each
+            // time something was under way, and a hook has its limit.
+            Err(error) if is_only_early(&error) => {
+                log::info!("The graph looks at the configuration again: {error:#}");
+                status.reconciling = true;
+                self.tries_again();
+                return (status, goes_on);
+            }
+            Err(error) => {
+                status.error = Some(drasi_contracts::ErrorChain(&error).to_string());
+                status.topology_converged = false;
+            }
+            Ok(()) => {}
+        }
+        if self.open.is_none() {
+            self.tries = 0;
         }
         (status, goes_on)
     }
@@ -1128,7 +1163,11 @@ impl Driver {
                     ..status
                 });
             }
-            self.settle_realization().await?;
+            match self.settle_realization().await {
+                // An earlier pass came too early, and this one looks again.
+                Err(error) if is_only_early(&error) => {}
+                settled => drop(settled?),
+            }
             self.refresh_committed().await?;
             self.match_with_plugins().await?;
             let graph = self.basis.graph.clone();

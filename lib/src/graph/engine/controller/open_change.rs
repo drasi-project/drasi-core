@@ -194,18 +194,6 @@ fn new_operation() -> Arc<str> {
     uuid::Uuid::new_v4().to_string().into()
 }
 
-/// An error after which the same step can go later.
-fn is_only_early(error: &GraphError) -> bool {
-    matches!(
-        error.underlying(),
-        GraphError::OperationInProgress
-            | GraphError::StaleGeneration
-            | GraphError::StaleRevision { .. }
-            | GraphError::StalePreview { .. }
-            | GraphError::ReconciliationTimeout
-    )
-}
-
 /// What opens a change.
 pub(in crate::graph::engine) struct ToOpen {
     pub(in crate::graph::engine) revision: u64,
@@ -472,7 +460,7 @@ pub(super) async fn advance(
             );
             open.tries += 1;
             open.again = Some(Instant::now() + pause);
-            if is_only_early(&error) {
+            if error.is_only_early() {
                 log::debug!("A step of the open change is tried again: {error}");
             } else {
                 log::error!("A step of the open change did not go, and is tried again: {error}");

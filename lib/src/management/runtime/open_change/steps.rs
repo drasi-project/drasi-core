@@ -65,18 +65,6 @@ type ToGive = (
     BTreeMap<ComponentId, ComponentUpdateExecution>,
 );
 
-/// Whether the graph can take the same call later.
-fn is_only_early(error: &GraphError) -> bool {
-    matches!(
-        error.underlying(),
-        GraphError::OperationInProgress
-            | GraphError::StaleGeneration
-            | GraphError::StaleRevision { .. }
-            | GraphError::StalePreview { .. }
-            | GraphError::ReconciliationTimeout
-    )
-}
-
 impl Driver {
     /// Whether the graph is on its way between two configurations, so that it takes none
     /// from the driver: from the begin of an apply until the change has ended or is put back.
@@ -327,7 +315,7 @@ impl Driver {
             self.goes_on();
             return;
         };
-        let is_early = is_only_early(&error);
+        let is_early = error.is_only_early();
         let error = anyhow::Error::new(error);
         let is_open = self
             .in_the_graph

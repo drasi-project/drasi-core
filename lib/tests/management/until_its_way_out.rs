@@ -15,7 +15,7 @@ use drasi_lib::{
     status::{Cause, ChangeEnd, ChangeStatus, Problem, Settled, Started},
     Bootstrap, DrasiLib, Entry,
 };
-use drasi_scripted_components::{Hook, Outcome, Scripts};
+use drasi_scripted_components::{Hook, Outcome, Scripts, With};
 use futures::poll;
 
 use super::new_data_path::{builder, in_time, push, running, settle, ALL, DEFINITION};
@@ -767,4 +767,67 @@ async fn p9_a_start_of_a_damaged_component_outlives_a_build_that_failed() -> any
     settle(&core).await?;
     is_in(&core, "orders", LifecycleState::Running).await?;
     ends(&core).await
+}
+
+/// The step of `big-orders` does not end, so a removal cuts it at the limit, and the component has
+/// still to take its update. Its `stop` fails for good, and a snapshot brings it back before it has
+/// left. It has the accepted setting when it runs again: on the object that it has, or on a new one.
+#[tokio::test(start_paused = true)]
+async fn t3_a_component_that_is_back_before_it_left_has_the_accepted_settings() -> anyhow::Result<()>
+{
+    let limit = format!("{DEFINITION}instance: {{ cleanupTimeoutMs: 500 }}\n");
+    for setting in ["liveSetting", "keptSetting"] {
+        let scripts = Scripts::new();
+        let core = builder(&scripts, &limit).build().await?;
+        in_time("the start", core.start()).await?;
+        settle(&core).await?;
+        let script = scripts.script("big-orders");
+        let step = script.hold_step();
+        push(&scripts.script("orders"), 1).await?;
+        entered(&step).await?;
+        let change = core.update_component("big-orders", move |entry| entry.setting(setting, 1));
+        in_time("the change", change.into_future()).await?;
+        core.save_snapshot("before-sale").await?;
+        script.fail_next(Hook::Stop, Error::permanent("no answer"));
+        let removal = core.remove_component("big-orders").into_future();
+        let removal = in_time("the removal", removal).await?;
+        let settled = in_time("the graph", core.settled(removal.revision)).await?;
+        let causes = settled.needs_fixing;
+        assert!(
+            causes.iter().any(|it| is_clean_up(it, "big-orders")),
+            "{causes:?}"
+        );
+
+        let back = in_time(
+            "the change",
+            core.apply_snapshot("before-sale").into_future(),
+        )
+        .await?;
+        in_time("the graph", core.settled(back.revision)).await?;
+        in_time("the retry", core.retry_component("big-orders")).await?;
+        settle(&core).await?;
+        in_time("the data", core.idle()).await?;
+        is_in(&core, "big-orders", LifecycleState::Running).await?;
+        let calls = script.calls();
+        let running = calls.iter().rfind(|call| call.hook == Hook::Start);
+        let running = running.map(|call| call.object);
+        let of_it = calls
+            .iter()
+            .rev()
+            .filter(|call| Some(call.object) == running);
+        let mut settings = of_it.filter_map(|call| match &call.with {
+            With::Build { settings, .. } | With::Settings(settings) => Some(settings),
+            _ => None,
+        });
+        let has = settings
+            .next()
+            .map(|it| (&it.live_setting, &it.kept_setting));
+        let given = Some(1.into());
+        match setting {
+            "liveSetting" => assert_eq!(has, Some((&given, &None))),
+            _ => assert_eq!(has, Some((&None, &given))),
+        }
+        ends(&core).await?;
+    }
+    Ok(())
 }

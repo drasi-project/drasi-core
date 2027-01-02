@@ -891,12 +891,6 @@ impl<'a> Run<'a> {
         match answer {
             // It leaves the graph, or it has left.
             Err(_) if self.is_there(component) != Some(true) => Ok(()),
-            Err(error)
-                if error.to_string().contains("has left the graph")
-                    && self.is_back_and_not_built(component).await? =>
-            {
-                finding("finding 26", "")
-            }
             // G3: a command is valid in any state.
             Err(error) => finding("G3", format!("{flow:?} for `{name}`: {error}")),
             Ok(()) => {
@@ -1191,10 +1185,8 @@ impl<'a> Run<'a> {
         let Err(error) = settled else {
             return Ok(());
         };
-        let error = error.to_string();
-        self.ends_at_a_plan_that_is_old(&error)?;
         self.ends_at_a_known_return()?;
-        finding("P12", error)
+        finding("P12", error.to_string())
     }
 
     /// Does once what `fix` of each cause says. Each of these requests is valid (P13).
