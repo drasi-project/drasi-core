@@ -54,7 +54,7 @@ impl Shop {
             builder = builder
                 .with_state_store("disk", Arc::new(disk))
                 .with_definition_yaml(text + LOGGED);
-            builder.runs_a_logged_graph = true;
+            builder.has_the_ids_in_memory = true;
         } else {
             builder = builder.with_definition_yaml(text);
         }

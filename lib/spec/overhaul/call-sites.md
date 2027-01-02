@@ -833,7 +833,7 @@ let core = DrasiLib::builder()
 
 ## 2. Testing a component
 
-Two ways: one component alone, which exists, and a whole graph, which is planned.
+Two ways: one component alone, and a whole graph.
 
 ### 2.1 One component alone
 
@@ -907,7 +907,7 @@ query.side().set_input_schema("big-orders", [Schema::row("BigOrder")]);
 
 ### 2.2 A whole graph
 
-An author names one crate, `drasi-test-graph`. It runs the real graph through the public API of DrasiLib only, as a host does. The crate is built for a graph that logs nothing. What needs a logged graph comes with it (stage 7 of the plan) and is marked "planned" below. A test file begins with `use drasi_test_graph::prelude::*;`.
+An author names one crate, `drasi-test-graph`. It runs the real graph through the public API of DrasiLib only, as a host does. A test file begins with `use drasi_test_graph::prelude::*;`.
 
 ```rust
 #[tokio::test]
@@ -952,15 +952,16 @@ async fn counts_and_goes_on_after_a_stop() -> Result<()> {
 }
 ```
 
-Planned, the same source in a logged graph after a restart:
+The same source in a logged graph, after a restart. `.logged()` gives the graph a store for its log that follows a script, and `restart()` is the next process of a host: it ends the instance, and begins another one with what the store has.
 
-<!-- not compiled -->
 ```rust
 #[tokio::test]
 async fn goes_on_counting_after_a_restart() -> Result<()> {
-    let graph = TestGraph::of::<Counter>(json!({ "everyMs": 1 })).logged().await?;
+    let graph = TestGraph::of::<Counter>(json!({ "everyMs": 1 }))
+        .logged()
+        .await?;
 
-    graph.wait_for("orders", 3).await?;                     // three records
+    graph.wait_for("orders", 3).await?; // three records
     graph.restart().await?;
     graph.wait_for("orders", 4).await?;
 
@@ -979,18 +980,16 @@ const THE_DEFINITION_ABOVE: &str = r#"
 "#;
 ```
 
-Planned, the two lines that make it a logged graph with a store that the test scripts:
+Two lines make it a logged graph, with a store of the same kind:
 
-<!-- not compiled -->
 ```rust
-let graph = TestGraph::from_yaml(r#"
+const A_LOGGED_GRAPH: &str = r#"
     version: 1
     graph:       { kind: logged, stateStore: disk }
     stateStores: { disk: { kind: test.state-store/scripted } }
     sources:     { orders: { kind: test.source/scripted, ports: { out: { buffer: 2 } } } }
     reactions:   { audit: { kind: test.reaction/scripted, inputs: [orders] } }
-"#)
-.await?;
+"#;
 ```
 
 The types of the author and real components come in with `with_component`, as on the builder of a host. Here the definition `SHOP` has four real queries:
@@ -1042,19 +1041,23 @@ graph.advance(Duration::from_secs(1800)).await?;
 
 The Graph Time of a test graph begins at a fixed moment, 2020-01-01T00:00:00Z, and moves only when the test moves it, forward and never back. So no test depends on the day or on the speed of the machine. A record that a join holds back for its window waits until the test moves the time, and so does a drain of that component.
 
-Planned, with the logged graph:
+The store of a logged graph has a script too, under its name:
 
-<!-- not compiled -->
+<!-- each line is in the tests -->
 ```rust
 let disk = graph.script("disk");
+
 disk.fail_write(2);                                          // the second write from now
 disk.crash_at_write(3);                                      // the graph ends there, as in a crash: the store does not have write 3
 disk.crash_after_write(3);                                   // the store has write 3, and the graph never heard it
+disk.wait_crash().await?;                                    // for a source that sends by itself
 let gate = disk.hold_write();                                // the next write waits: gate.entered().await?, gate.release()
 let gate = disk.hold_stored();                               // the next answer "stored" waits: the store is behind
-assert_eq!(disk.writes(), 5);                                // the writes that the store has applied
+let writes = disk.writes();                                  // how many writes the store has applied
 graph.restart().await?;
 ```
+
+After a crash nothing goes on, so each wait of the test ends with an error at once, and `restart()` begins the next process. So a test can run one script once for each write: with `crash_at_write(1)`, then with `crash_at_write(2)`, and so on until a run has fewer writes. The old objects get their hooks also after a crash, so a test does not show what a component loses that it does only in `stop` or `dispose`. A restart keeps the scripts and what the test components have received. The Graph Time goes on, and can be some milliseconds later after each restart.
 
 A reader that is too slow:
 
@@ -1586,7 +1589,8 @@ graph: { kind: logged, stateStore: disk, stepsBehind: 0 }     # every step is st
 - A logged graph names its store: `stateStore` is needed. `stepsBehind` left out is 0 (question 31).
 - A memory graph takes neither `stateStore` nor `stepsBehind` in `graph`: a key that does nothing is refused.
 - Nothing in `graph` takes a `${...}`.
-- Until the logged graph can run (stage 7, step 16), an instance refuses `kind: logged` and says so at `graph.kind`.
+- A logged graph runs in one process, so it refuses `isolation` of a component (question 4).
+- The first definition of an instance chooses the graph. It brings a logged graph with the builder (`with_graph`, or the definition) or as a best-effort request. An all-or-nothing request is refused then: put back, it would leave a memory graph.
 
 In a memory graph a component can still keep its state on disk:
 

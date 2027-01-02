@@ -295,23 +295,15 @@ impl<'d, 'c> Check<'d, 'c> {
     /// logged graph needs an instance that keeps its configuration, which has the IDs of the
     /// components whose data is in the log.
     fn graph(&mut self) {
-        let is_logged = is_logged(self.desired.graph.as_ref());
-        let host = self.context.host;
-        let kind = Location::root().key("graph").key("kind");
-        // So no host gets a memory graph where it asked for a logged one. This is the only
-        // place that refuses it. Step 16 of stage 7 of the overhaul
-        // (`lib/spec/overhaul/plan.md`), which makes the logged graph run, takes it out.
-        if is_logged && !host.may_log() {
-            let message = "a logged graph is not built yet: `kind: memory` is what runs";
-            return self.issue(None, &kind, message);
-        }
         if let Some(current) = self.context.current {
             let issues = another_graph(self.desired, current);
             self.issues.extend(issues.into_iter().map(|it| (None, it)));
-        } else if is_logged && !host.keeps_the_ids() {
+            return;
+        }
+        if is_logged(self.desired.graph.as_ref()) && !self.context.host.keeps_the_ids() {
             self.issue(
                 None,
-                &kind,
+                &Location::root().key("graph").key("kind"),
                 "a logged graph needs an instance that keeps its configuration: this one has it \
                  in memory, so each start gives the components new IDs, and the graph would \
                  erase the log, where their data has the old ones. Give the builder a store that \

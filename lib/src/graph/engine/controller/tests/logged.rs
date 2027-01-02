@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A logged graph has all its data in one store (M1, L1, L2): `orders` -> `big-orders` ->
-//! `email`, with the store `disk`. No host can have one yet, so each instance here has the
-//! permission of `HostFacts::runs_a_logged_graph`.
+//! `email`, with the store `disk`. The configuration of each instance here is in memory, with
+//! the permission of `HostFacts::has_the_ids_in_memory`.
 
 use std::{
     future::{Future, IntoFuture as _},
@@ -210,7 +210,7 @@ fn builder(scripts: &Scripts, disk: Arc<dyn StateStore>, text: &str) -> DrasiLib
         .with_component::<Counted>()
         .with_state_store("disk", disk)
         .with_definition_yaml(text);
-    builder.runs_a_logged_graph = true;
+    builder.has_the_ids_in_memory = true;
     builder
 }
 
@@ -1149,7 +1149,7 @@ impl Shop {
             .with_id(self.scripts.instance().as_str())
             .with_state_store("disk", self.store.clone())
             .with_definition_yaml(&self.text);
-        builder.runs_a_logged_graph = true;
+        builder.has_the_ids_in_memory = true;
         builder
     }
 

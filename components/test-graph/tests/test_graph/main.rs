@@ -6,6 +6,7 @@
 
 mod components;
 mod larger;
+mod logged;
 mod page;
 mod scripts;
 mod setups;

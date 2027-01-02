@@ -7,12 +7,13 @@ use drasi_contracts::{
     contract::{Change, Changes, Error, Loss, OutPort, Outputs, PushError, Record, Result},
     sync::MutexExt,
 };
+use tokio::time::timeout;
 
 use crate::{
     kept,
     state_store::Disk,
     world::{Handles, Lines},
-    Call, Gate, Hook, Outcome, Scripts,
+    Call, Gate, Hook, Outcome, Scripts, WAIT,
 };
 
 /// What a source or a continuous model keeps in its state, and gives as its present state.
@@ -439,7 +440,8 @@ impl Script {
     }
 
     /// The next answer that a write is stored waits at the gate that this returns: the
-    /// store is behind, and writes go on.
+    /// store is behind, and writes go on. A graph makes no more of them meanwhile: it
+    /// waits for the answer before its next write.
     ///
     /// A log that waits for a write reaches the gate. The answer is for the writes
     /// that were applied when the wait began. What the store has said before stays
@@ -464,6 +466,19 @@ impl Script {
     /// a new one.
     pub fn crashed(&self) -> bool {
         self.disk().crashed()
+    }
+
+    /// Waits until the process has ended at a write.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error that says what it waited for, after [`crate::WAIT`].
+    pub async fn wait_crash(&self) -> Result<()> {
+        let waited = timeout(WAIT, self.disk().wait_crash()).await;
+        waited.map_err(|_| {
+            let disk = &self.component;
+            Error::permanent(format!("waited {WAIT:?} for a crash of `{disk}`"))
+        })
     }
 
     /// Begins a new process. The one before it ends here, when no crash has ended it.

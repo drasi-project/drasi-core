@@ -59,6 +59,7 @@
 //! | `test.continuous-model/scripted` | passes on each record, from the port `in` to the port `out` |
 //! | `test.reaction/scripted` | takes each record, from the port `in` |
 //! | `test.bootstrap-provider/scripted` | gives no starting data |
+//! | `test.state-store/scripted` | stores each write of a logged graph at once, and keeps them over a restart |
 //!
 //! ```
 //! use drasi_test_graph::prelude::*;
@@ -84,6 +85,19 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! # A logged graph
+//!
+//! With [`Setup::logged`] the graph stores each step of every component in the test store
+//! `disk`. [`TestGraph::restart`] ends the instance and begins the next one on what the store
+//! has, also after a crash that the script of `disk` plays.
+//!
+//! Nothing goes on after a crash, so each wait of the [`TestGraph`] ends with an error at once.
+//! A component has to be right whichever write is the last one. A test sees that when it runs
+//! its script once for each write: with `crash_at_write(1)`, then with `crash_at_write(2)`, and
+//! so on until [`Script::writes`] says that a run has fewer writes. The old objects get their
+//! hooks also after a crash, so a test does not show what a component loses that it does only in
+//! `stop` or `dispose`.
 //!
 //! # The time
 //!
@@ -112,6 +126,7 @@ mod clock;
 mod graph;
 mod sent;
 mod setup;
+mod stores;
 
 pub use clock::BEGINNING;
 pub use drasi_scripted_components::{Call, Gate, Hook, Keep, Outcome, Script, With, WAIT};

@@ -388,27 +388,6 @@ fn persistent_configuration_requires_reconstructible_components() {
 
 // --- The kind of the graph -----------------------------------------------
 
-/// M1: the compiler takes a logged graph, and both check points refuse it until it can run.
-/// At a start it refuses the instance, not one component. Step 16 of stage 7 deletes this.
-#[test]
-fn m1_a_logged_graph_is_refused_at_both_check_points_until_it_can_run() {
-    let text = "version: 1\ngraph: {kind: logged, stateStore: disk}\nsources:\n  orders: {kind: test.source/source}\n";
-    let logged = compiled(text, &host()).unwrap_or_else(|error| panic!("{error}"));
-    let (component_types, providers) = (component_types(), providers());
-    let host = host();
-    let context = CheckContext::new(&component_types, &providers, &host);
-    for error in [
-        check_configuration(&logged, &context).unwrap_err(),
-        super::check_creation(&logged, &context).unwrap_err(),
-    ] {
-        assert_eq!(error.issues.len(), 1, "{error}");
-        let message = &error.at("graph.kind").expect("at the kind").message;
-        assert!(message.contains("not built yet"), "{message}");
-        assert!(message.contains("kind: memory"), "{message}");
-    }
-    accepted(&text.replace("logged, stateStore: disk", "memory"), &host);
-}
-
 /// The running example with this `graph` and this `stateStores`.
 fn orders(graph: &str, stores: &str) -> String {
     format!(
@@ -425,8 +404,7 @@ const DISK: &str = "disk: {kind: test.state-store/indexes, config: {path: /data}
 fn m1_a_logged_graph_needs_a_kept_configuration() {
     let (component_types, providers) = (component_types(), providers());
     for is_kept in [true, false] {
-        let mut host = host().with_configuration_store(is_kept);
-        host.runs_a_logged_graph = true;
+        let host = host().with_configuration_store(is_kept);
         let context = CheckContext::new(&component_types, &providers, &host);
         let logged = compiled(&orders(LOGGED, DISK), &host).unwrap();
         let answers = [
@@ -450,8 +428,7 @@ fn m1_a_logged_graph_needs_a_kept_configuration() {
 #[test]
 fn t4_t2_a_store_of_the_log_that_was_never_there_is_waited_for() {
     let (component_types, providers) = (component_types(), providers());
-    let mut host = host();
-    host.runs_a_logged_graph = true;
+    let host = host();
     let [without, with] = ["", DISK].map(|stores| accepted(&orders(LOGGED, stores), &host));
     let of_memory = ["", DISK].map(|stores| accepted(&orders("{kind: memory}", stores), &host));
     for (before, after, is_taken) in [

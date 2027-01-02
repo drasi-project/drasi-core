@@ -84,13 +84,10 @@ impl Stores {
         }
     }
 
-    /// A builder on these stores that may build a logged graph.
     fn builder(&self) -> DrasiLibBuilder {
-        let mut builder = scripted::builder(&self.scripts)
+        scripted::builder(&self.scripts)
             .with_configuration_store(Arc::new(self.configuration.clone()))
-            .with_state_store("disk", self.disk.clone());
-        builder.runs_a_logged_graph = true;
-        builder
+            .with_state_store("disk", self.disk.clone())
     }
 
     async fn built(&self, text: &str) -> DrasiLib {

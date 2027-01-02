@@ -92,12 +92,7 @@ async fn c10_a_move_of_the_time_wakes_who_waits_for_it() -> Result<()> {
     Ok(())
 }
 
-/// C5: a join with a window holds a record back for the other input, and only the time or
-/// a record of that input lets it go.
-#[tokio::test]
-async fn c5_a_record_waits_its_window_until_the_test_moves_the_time() -> Result<()> {
-    let graph = TestGraph::from_yaml(
-        "
+const JOINED: &str = "
 version: 1
 sources:
   orders: { kind: test.source/scripted }
@@ -108,10 +103,18 @@ reactions:
     config: { inputs: [orders, payments] }
     inputs: [{ from: orders, toPort: orders }, { from: payments, toPort: payments }]
     reorderWindowMs: 60000
-",
-    )
-    .await?;
-    let at = |seconds: u64| SourceTime::from_millis(BEGIN.as_millis() + 1000 * seconds);
+";
+
+/// The moment this many seconds after the beginning.
+fn at(seconds: u64) -> SourceTime {
+    SourceTime::from_millis(BEGIN.as_millis() + 1000 * seconds)
+}
+
+/// C5: a join with a window holds a record back for the other input, and only the time or
+/// a record of that input lets it go.
+#[tokio::test]
+async fn c5_a_record_waits_its_window_until_the_test_moves_the_time() -> Result<()> {
+    let graph = TestGraph::from_yaml(JOINED).await?;
     graph.send("orders", order("2", 1).at(at(2))).await?;
     graph.settled().await?;
     assert!(graph.sent("audit").is_empty());
@@ -121,5 +124,37 @@ reactions:
     graph.advance(MINUTE).await?;
     graph.settled().await?;
     assert_eq!(ids(&graph, "audit"), ["1", "2"]);
+    Ok(())
+}
+
+/// C5: what the order waited in the process before does not count, when `payments` is back
+/// before `audit` works again.
+#[tokio::test]
+async fn c5_a_record_waits_its_window_again_after_a_crash() -> Result<()> {
+    let graph = TestGraph::from_yaml(JOINED).logged().await?;
+    graph.send("orders", order("2", 1).at(at(2))).await?;
+    graph.advance(MINUTE / 2).await?;
+    graph.settled().await?;
+    graph.script("disk").crash_at_write(1);
+    let lost = graph.send("payments", order("lost", 1)).await;
+    assert!(lost.is_err());
+
+    let gate = graph.script("audit").hold(Hook::Start);
+    let (restarted, back) = tokio::join!(graph.restart(), async {
+        gate.entered().await?;
+        for source in ["orders", "payments"] {
+            graph.script(source).wait_run().await?;
+        }
+        gate.release();
+        Ok::<_, Error>(())
+    });
+    back?;
+    restarted?;
+    graph.advance(MINUTE / 2).await?;
+    graph.settled().await?;
+    assert!(graph.sent("audit").is_empty());
+    graph.advance(MINUTE).await?;
+    graph.settled().await?;
+    assert_eq!(ids(&graph, "audit"), ["2"]);
     Ok(())
 }

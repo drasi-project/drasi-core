@@ -187,9 +187,9 @@ pub struct DrasiLibBuilder {
     limits: crate::definition::InstanceSettings,
     state_stores: HashMap<String, Arc<dyn StateStore>>,
     graph_clock: Option<crate::GraphClock>,
-    /// See `HostFacts::runs_a_logged_graph`.
+    /// See `HostFacts::has_the_ids_in_memory`.
     #[cfg(test)]
-    pub(crate) runs_a_logged_graph: bool,
+    pub(crate) has_the_ids_in_memory: bool,
     definition: Option<DefinitionSource>,
     temporary_directory: Option<PathBuf>,
     /// What the program gave for its own components.
@@ -595,7 +595,7 @@ impl DrasiLibBuilder {
             state_stores: HashMap::new(),
             graph_clock: None,
             #[cfg(test)]
-            runs_a_logged_graph: false,
+            has_the_ids_in_memory: false,
             definition: None,
             temporary_directory: None,
             program: Program::default(),
@@ -829,8 +829,7 @@ impl DrasiLibBuilder {
         }
         #[cfg(test)]
         {
-            host.runs_a_logged_graph = builder.runs_a_logged_graph;
-            host.has_the_ids_in_memory = builder.runs_a_logged_graph;
+            host.has_the_ids_in_memory = builder.has_the_ids_in_memory;
         }
         let opened = crate::management::seed::open(
             &store,
@@ -972,7 +971,7 @@ impl DrasiLibBuilder {
             change_time_limit_ms: limit(limits.change_time_limit_ms),
             graph_clock: self.graph_clock.take(),
             #[cfg(test)]
-            runs_a_logged_graph: self.runs_a_logged_graph,
+            has_the_ids_in_memory: self.has_the_ids_in_memory,
         };
         runtime_config.validate()?;
         let runtime_config = Arc::new(runtime_config);

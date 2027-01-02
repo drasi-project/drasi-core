@@ -1286,6 +1286,43 @@ async fn c10_a_stored_notice_comes_once_after_a_crash() {
 
 // ---- A16, C9, L3: the ids and the answers
 
+/// C5, A14: what a record has waited is not stored. So `left`, which is back when `joined` works
+/// again, has a whole window to give its first record.
+#[tokio::test(start_paused = true)]
+async fn c5_the_window_begins_again_after_a_crash() {
+    const WINDOW: Duration = Duration::from_millis(200);
+    for steps_behind in [0, 1, 3] {
+        let mut graph = Logged::new(steps_behind).await;
+        for name in ["left", "right"] {
+            graph.source(name, 100).await;
+        }
+        let settings = json!({"inputs": ["l", "r"]});
+        let host = &mut graph.host;
+        host.add_with::<ScriptedModel>("joined", 100, settings, |plan| {
+            plan.start = Start::Empty;
+            plan.reorder_window = WINDOW;
+        });
+        host.connect_to("joined", "l", "left");
+        host.connect_to("joined", "r", "right");
+        graph.begins("joined").await;
+        graph.host.push_at("right", "20", 20).await;
+        graph.is_stored().await;
+        sleep(WINDOW * 3 / 4).await;
+        assert!(graph.host.received("joined").is_empty());
+
+        graph.crashes(steps_behind).await;
+        graph.all_go_on(&["left", "right", "joined"]).await;
+        sleep(WINDOW * 3 / 4).await;
+        assert!(graph.host.received("joined").is_empty());
+        graph.host.push_at("left", "10", 10).await;
+        quiet().await;
+        assert_eq!(graph.host.received("joined"), ["10"]);
+        sleep(WINDOW / 2).await;
+        assert_eq!(graph.host.received("joined"), ["10", "20"]);
+        assert_eq!(graph.host.flow_of("joined").late, 0);
+    }
+}
+
 /// The ids of the records that `orders` made, in their order.
 fn made_by_orders(host: &mut Host) -> Vec<RecordId> {
     let mut made = Vec::new();

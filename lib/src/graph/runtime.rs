@@ -125,10 +125,10 @@ pub(crate) struct Runtime {
 }
 
 impl Runtime {
-    /// See `HostFacts::runs_a_logged_graph`.
+    /// See `HostFacts::has_the_ids_in_memory`.
     #[cfg(test)]
-    pub(crate) fn runs_a_logged_graph(&self) -> bool {
-        self.config.runs_a_logged_graph
+    pub(crate) fn has_the_ids_in_memory(&self) -> bool {
+        self.config.has_the_ids_in_memory
     }
 
     /// Installs check point 2, which each build of a component makes (5.5).

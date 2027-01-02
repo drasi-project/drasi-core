@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     future::{Future, IntoFuture},
     pin::Pin,
+    sync::Arc,
 };
 
 use drasi_contracts::{
@@ -14,18 +15,29 @@ use drasi_contracts::{
     },
     Role,
 };
-use drasi_lib::{DrasiLib, DrasiLibBuilder};
+use drasi_lib::{
+    definition::{GraphDefinition, GraphDefinitionExt, GraphKind, StoreEntry},
+    DrasiLib, DrasiLibBuilder, Graph,
+};
 use drasi_scripted_components::{
-    ScriptedBootstrapProvider, ScriptedModel, ScriptedReaction, ScriptedSource, Scripts,
+    ScriptedBootstrapProvider, ScriptedModel, ScriptedReaction, ScriptedSource, ScriptedStateStore,
+    Scripts,
 };
 use serde_json::{json, Map, Value};
 
-use crate::{clock::TestClock, TestGraph};
+use crate::{
+    clock::TestClock,
+    stores::{KeptConfiguration, TestStores},
+    TestGraph,
+};
 
 /// The name of the component under test in the graph of [`TestGraph::of`].
 pub const UNDER_TEST: &str = "under-test";
 
-type HostStep = Box<dyn FnOnce(DrasiLibBuilder) -> DrasiLibBuilder + Send>;
+/// The name of the store in which [`Setup::logged`] has the log of the graph.
+const DISK: &str = "disk";
+
+type HostStep = Box<dyn Fn(DrasiLibBuilder) -> DrasiLibBuilder + Send + Sync>;
 
 /// How a [`TestGraph`] is built. `.await` builds and starts it, and waits until it is
 /// settled.
@@ -62,6 +74,7 @@ pub struct Setup {
     around: Around,
     host: Vec<HostStep>,
     is_started: bool,
+    is_logged: bool,
 }
 
 /// What the graph is made of.
@@ -93,6 +106,7 @@ impl Setup {
             around,
             host: Vec::new(),
             is_started: true,
+            is_logged: false,
         }
     }
 
@@ -102,11 +116,12 @@ impl Setup {
     }
 
     /// Does what a host does with the builder of DrasiLib, such as give it a state store:
-    /// `.with_host(|builder| builder.with_state_store("disk", store))`. The instance ID and
-    /// the clock are those of the test graph.
+    /// `.with_host(move |builder| builder.with_state_store("disk", store.clone()))`. The
+    /// instance ID and the clock are those of the test graph. [`TestGraph::restart`] calls
+    /// it again.
     pub fn with_host(
         mut self,
-        step: impl FnOnce(DrasiLibBuilder) -> DrasiLibBuilder + Send + 'static,
+        step: impl Fn(DrasiLibBuilder) -> DrasiLibBuilder + Send + Sync + 'static,
     ) -> Self {
         self.host.push(Box::new(step));
         self
@@ -118,6 +133,65 @@ impl Setup {
         if let Around::Component { inputs, .. } = &mut self.around {
             *inputs = names.into_iter().map(Into::into).collect();
         }
+        self
+    }
+
+    /// The graph is a logged graph: it stores each step of every component, and after
+    /// [`TestGraph::restart`] the component under test goes on from there.
+    ///
+    /// The log is in the test store `disk`, whose [`Script`](crate::Script) says which write
+    /// fails, which one is the end of the process, and which one waits:
+    /// `graph.script("disk").crash_at_write(3)`.
+    ///
+    /// ```
+    /// use drasi_test_graph::prelude::*;
+    ///
+    /// /// Counts the orders, and sends how many it has seen.
+    /// struct Counts;
+    ///
+    /// #[derive(Settings)]
+    /// struct NoSettings {}
+    ///
+    /// #[component("example/counts")]
+    /// impl ContinuousModel for Counts {
+    ///     type Settings = NoSettings;
+    ///
+    ///     fn ports(_: &NoSettings, ports: &mut Ports) -> Result<()> {
+    ///         ports.input("in");
+    ///         ports.output("out");
+    ///         Ok(())
+    ///     }
+    ///
+    ///     fn build(_: NoSettings, _: &Build) -> Result<Self> {
+    ///         Ok(Self)
+    ///     }
+    ///
+    ///     async fn step(&self, _: Record, step: &mut Step<'_>) -> Result<()> {
+    ///         let orders = step.state().get("orders").await?.unwrap_or(0) + 1;
+    ///         step.state().put("orders", orders).await?;
+    ///         step.push("out", Change::insert(Node::new("Count", orders.to_string())))?;
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<()> {
+    /// let graph = TestGraph::of::<Counts>(json!({})).logged().await?;
+    /// graph.send("in", Change::insert(Node::new("Order", "7"))).await?;
+    /// graph.settled().await?;
+    /// graph.restart().await?;
+    /// graph.send("in", Change::insert(Node::new("Order", "8"))).await?;
+    /// graph.settled().await?;
+    /// assert_eq!(graph.sent("out")[1].id(), "2");
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// A definition can say the same itself, with `graph: { kind: logged, stateStore: disk }`
+    /// and a store of the kind `test.state-store/scripted`. It can also let the graph go ahead
+    /// of its store, with `stepsBehind`.
+    pub fn logged(mut self) -> Self {
+        self.is_logged = true;
         self
     }
 
@@ -137,24 +211,87 @@ impl Setup {
                 inputs,
             } => around(&component?, settings, &inputs)?.to_string(),
         };
-        let (scripts, clock) = (Scripts::new(), TestClock::new());
-        let mut builder = DrasiLib::builder()
-            .with_component::<ScriptedSource>()
-            .with_component::<ScriptedModel>()
-            .with_component::<ScriptedReaction>()
-            .with_component::<ScriptedBootstrapProvider>()
-            .with_definition_yaml(definition);
-        for step in self.host {
-            builder = step(builder);
-        }
-        let builder = builder
-            .with_id(scripts.instance().as_str())
-            .with_graph_clock(clock.for_the_graph());
-        let graph = TestGraph::new(builder.build().await?, scripts, clock);
+        let recipe = Recipe::new(definition, self.is_logged, self.host)?;
+        let graph = TestGraph::new(recipe).await?;
         if self.is_started {
             graph.start().await?;
         }
         Ok(graph)
+    }
+}
+
+/// How an instance of the graph is built, which is the same for each process.
+pub(crate) struct Recipe {
+    definition: String,
+    host: Vec<HostStep>,
+    pub(crate) scripts: Scripts,
+    pub(crate) clock: TestClock,
+    pub(crate) log: Option<Log>,
+}
+
+/// What outlives the instance of a logged graph.
+pub(crate) struct Log {
+    /// The name of the store that has it.
+    pub(crate) store: String,
+    pub(crate) configuration: KeptConfiguration,
+}
+
+impl Recipe {
+    /// `asks_for_a_log`: the graph is to be a logged one, and the definition does not say it.
+    fn new(mut definition: String, asks_for_a_log: bool, host: Vec<HostStep>) -> Result<Self> {
+        let mut graph = None;
+        // DrasiLib says what is wrong with one that cannot be read.
+        if let Ok(mut read) = GraphDefinition::from_yaml(&definition) {
+            if asks_for_a_log {
+                if read.graph.is_some() {
+                    return Err(Error::permanent(
+                        "the definition has `graph` already: take it out, or take `.logged()` out",
+                    ));
+                }
+                read.graph = Some(Graph::logged(DISK).into());
+                let disk = || StoreEntry {
+                    kind: ScriptedStateStore::KIND.to_owned(),
+                    ..StoreEntry::default()
+                };
+                read.state_stores
+                    .entry(DISK.to_owned())
+                    .or_insert_with(disk);
+                definition = read.to_yaml();
+            }
+            graph = read.graph.filter(|graph| graph.kind == GraphKind::Logged);
+        }
+        let scripts = Scripts::new();
+        let log = graph.and_then(|graph| graph.state_store).map(|store| Log {
+            configuration: KeptConfiguration::new(scripts.script(&store)),
+            store,
+        });
+        Ok(Self {
+            definition,
+            host,
+            scripts,
+            clock: TestClock::new(),
+            log,
+        })
+    }
+
+    pub(crate) async fn builds(&self) -> Result<DrasiLib> {
+        let mut builder = DrasiLib::builder()
+            .with_plugins(&TestStores(self.scripts.clone()))
+            .with_component::<ScriptedSource>()
+            .with_component::<ScriptedModel>()
+            .with_component::<ScriptedReaction>()
+            .with_component::<ScriptedBootstrapProvider>()
+            .with_definition_yaml(&self.definition);
+        if let Some(log) = &self.log {
+            builder = builder.with_configuration_store(Arc::new(log.configuration.clone()));
+        }
+        for step in &self.host {
+            builder = step(builder);
+        }
+        let builder = builder
+            .with_id(self.scripts.instance().as_str())
+            .with_graph_clock(self.clock.for_the_graph());
+        Ok(builder.build().await?)
     }
 }
 

@@ -8,11 +8,13 @@ repository.workspace = true
 description = "Tests a Drasi component in a real Computation Graph: it builds the graph, sends records, waits until the work is done and moves the Graph Time"
 
 [dependencies]
+anyhow = "1.0"
+async-trait = "0.1"
 drasi-contracts = { workspace = true, features = ["component-contract"] }
 drasi-lib = { workspace = true }
 drasi-scripted-components = { workspace = true }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "time"] }
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 
 [dev-dependencies]
 # The real Continuous Query. It has no version here, so that no publish cycle comes from it.

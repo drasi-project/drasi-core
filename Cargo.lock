@@ -2458,6 +2458,8 @@ dependencies = [
 name = "drasi-test-graph"
 version = "0.11.3"
 dependencies = [
+ "anyhow",
+ "async-trait",
  "drasi-continuous-model-query",
  "drasi-contracts",
  "drasi-lib",

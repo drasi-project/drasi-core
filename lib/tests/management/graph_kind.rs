@@ -14,7 +14,7 @@ use drasi_lib::{
     DrasiError, DrasiLib, DrasiLibBuilder, Graph,
 };
 
-use crate::support::query;
+use crate::support::{kept_store::KeptStore, query};
 
 /// `orders`, `big-orders` and `email`, with this text before them and these fields of
 /// `big-orders`.
@@ -147,11 +147,30 @@ async fn m1_the_builder_and_the_yaml_say_the_same() -> anyhow::Result<()> {
     assert_eq!(stored(&alone)?, Some(Graph::memory().into()));
     shut_down(alone).await?;
 
-    let in_yaml = build_refused(builder().with_definition_yaml(text(LOGGED, ""))).await?;
-    let in_code = builder()
+    let logged = || Graph::logged("disk").steps_behind(100);
+    let kept = || builder().with_configuration_store(Arc::new(KeptStore::default()));
+    let in_yaml = kept()
+        .with_definition_yaml(text(LOGGED, ""))
+        .build()
+        .await?;
+    let in_code = kept()
         .with_definition_yaml(text("", ""))
-        .with_graph(Graph::logged("disk").steps_behind(100));
-    assert_eq!(build_refused(in_code).await?, in_yaml);
+        .with_graph(logged());
+    let in_code = in_code.build().await?;
+    assert_eq!(exported(&in_code).await?, exported(&in_yaml).await?);
+    assert_eq!(stored(&in_code)?, Some(logged().into()));
+    shut_down(in_yaml).await?;
+    shut_down(in_code).await
+}
+
+/// The log has the data of each component under its ID, and only a configuration that is kept
+/// has the same IDs at the next start.
+#[tokio::test]
+async fn m1_a_logged_graph_is_refused_with_a_configuration_in_memory() -> anyhow::Result<()> {
+    let faults = build_refused(builder().with_definition_yaml(text(LOGGED, ""))).await?;
+    assert_eq!(places(&faults), ["graph.kind"], "{faults:?}");
+    let message = &faults[0].message;
+    assert!(message.contains("`with_configuration_store`"), "{message}");
     Ok(())
 }
 
@@ -264,31 +283,5 @@ async fn m1_a_memory_graph_takes_no_store_and_no_steps() -> anyhow::Result<()> {
         let message = one_fault(&core, &text(&first, ""), place).await?;
         assert!(message.contains("memory graph"), "{message}");
     }
-    shut_down(core).await
-}
-
-/// Until the logged graph can run no host gets a memory graph where it asked for a logged
-/// one. Step 16 of stage 7 deletes this test.
-#[tokio::test]
-async fn m1_a_logged_graph_is_refused_until_it_can_run() -> anyhow::Result<()> {
-    let check = |faults: Vec<DefinitionIssue>| {
-        assert_eq!(places(&faults), ["graph.kind"], "{faults:?}");
-        let message = &faults[0].message;
-        assert!(message.contains("not built yet"), "{message}");
-        assert!(message.contains("`kind: memory`"), "{message}");
-    };
-    let logged = text(LOGGED, "");
-    check(build_refused(builder().with_definition_yaml(&logged)).await?);
-
-    let core = built(&text("", "")).await?;
-    let before = core.configuration()?;
-    let error = core.apply(yaml(&logged)?).await;
-    check(faults(&error.err().context("`apply` is refused")?));
-    let error = core.preview(yaml(&logged)?).await;
-    check(faults(&error.err().context("`preview` is refused")?));
-    check(core.validate(&yaml(&logged)?).await?.faults);
-    let after = core.configuration()?;
-    assert_eq!(after.revision, before.revision);
-    assert_eq!(after.desired, before.desired);
     shut_down(core).await
 }

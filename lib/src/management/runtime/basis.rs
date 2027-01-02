@@ -287,8 +287,7 @@ impl Basis {
         }
         #[cfg(test)]
         {
-            host.runs_a_logged_graph = self.runtime.runs_a_logged_graph();
-            host.has_the_ids_in_memory = self.runtime.runs_a_logged_graph();
+            host.has_the_ids_in_memory = self.runtime.has_the_ids_in_memory();
         }
         host
     }

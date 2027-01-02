@@ -46,11 +46,10 @@ impl Programs {
     }
 
     async fn opens(&self, store: &Kept) -> DrasiLib {
-        let mut builder = scripted::builder(&self.scripts)
+        let builder = scripted::builder(&self.scripts)
             .with_configuration_store(Arc::new(store.clone()))
             .with_state_store("disk", self.disk.clone())
             .with_definition_yaml(LOGGED);
-        builder.runs_a_logged_graph = true;
         // In a box: each helper around this one has its own copy on the stack of the test.
         let built = Box::pin(builder.build());
         in_time("the build", built).await.unwrap()

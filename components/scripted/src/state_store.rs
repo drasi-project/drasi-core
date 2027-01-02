@@ -237,6 +237,11 @@ impl Disk {
         self.plan().process.has_ended()
     }
 
+    pub async fn wait_crash(&self) {
+        let process = self.plan().process.clone();
+        process.has_come_to_its_end().await;
+    }
+
     pub fn restart(&self) {
         let mut plan = self.plan();
         plan.end_the_process();
@@ -295,6 +300,12 @@ impl Process {
         *self.ended.borrow()
     }
 
+    async fn has_come_to_its_end(&self) {
+        let mut ended = self.ended.subscribe();
+        // The sender is here, so there is no error.
+        let _ = ended.wait_for(|ended| *ended).await;
+    }
+
     fn goes_on(&self) -> Result<(), GraphLogError> {
         if self.has_ended() {
             return Err(GraphLogError::Closed(ENDED.to_owned()));
@@ -322,10 +333,9 @@ impl Process {
 
     /// Does this work, or drops it when the process ends.
     async fn unless_it_ends<T>(&self, work: impl Future<Output = T>) -> Result<T, GraphLogError> {
-        let mut ended = self.ended.subscribe();
         select! {
             biased;
-            _ = ended.wait_for(|ended| *ended) => Err(GraphLogError::Closed(ENDED.to_owned())),
+            () = self.has_come_to_its_end() => Err(GraphLogError::Closed(ENDED.to_owned())),
             done = work => Ok(done),
         }
     }

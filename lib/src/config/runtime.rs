@@ -52,9 +52,9 @@ pub struct RuntimeConfig {
     pub change_time_limit_ms: Option<u64>,
     /// The clock that the Graph Time follows; `None` for the one of the system.
     pub graph_clock: Option<GraphClock>,
-    /// See `HostFacts::runs_a_logged_graph`.
+    /// See `HostFacts::has_the_ids_in_memory`.
     #[cfg(test)]
-    pub(crate) runs_a_logged_graph: bool,
+    pub(crate) has_the_ids_in_memory: bool,
 }
 
 impl std::fmt::Debug for RuntimeConfig {
