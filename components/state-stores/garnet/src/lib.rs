@@ -14,12 +14,12 @@
 
 //! Garnet/Redis state store for Drasi queries (`drasi.state-store/garnet`).
 //!
-//! The crate stores a query's element, result and future indexes, its
-//! checkpoints, outbox and live result rows in a Garnet or Redis server. The
-//! graph-scoped provider is [`provider::GarnetGraphStateStore`]; its
-//! static-only provider plugin is [`provider::plugin`] (state stores are
-//! never loaded dynamically). A commit's writes share one session buffer and
-//! one `MULTI`/`EXEC`. The provider declares no storage durability until
+//! The crate stores a query's element, result and future indexes in a Garnet
+//! or Redis server. The graph-scoped provider is
+//! [`provider::GarnetGraphStateStore`]; its static-only provider plugin is
+//! [`provider::plugin`] (state stores are never loaded dynamically). A
+//! commit's writes share one session buffer and one `MULTI`/`EXEC`. The
+//! provider declares no storage durability until
 //! [`provider::GarnetGraphStateStore::with_durability`] states what the
 //! server's persistence guarantees, so persistent queries refuse it until
 //! then. The provider lists and erases its owners for orphan pruning; the
@@ -54,16 +54,12 @@
         clippy::print_stderr
     )
 )]
-pub mod checkpoint;
 /// The element index: elements, inbound and outbound relations and
 /// partial-join indexes.
 pub mod element_index;
 mod failure;
 /// The future queue of time-scheduled re-evaluations.
 pub mod future_queue;
-pub mod live_results;
-pub mod outbox;
-mod output_scope;
 mod owners;
 mod plugin;
 /// The accumulator (result) index of aggregations.
@@ -77,8 +73,5 @@ mod storage_models;
 pub mod provider;
 
 // Re-export the plugin provider for easy access
-pub use checkpoint::GarnetCheckpointStore;
-pub use live_results::GarnetLiveResultsWriter;
-pub use outbox::GarnetOutboxWriter;
 pub use plugin::GarnetStateStore;
 pub use session_state::{GarnetSessionControl, GarnetSessionState};

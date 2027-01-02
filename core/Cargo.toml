@@ -24,7 +24,6 @@ test-support = []
 [dependencies]
 drasi-core-types = { workspace = true }
 async-trait = "0.1.68"
-bytes = "1"
 drasi-query-ast.workspace = true
 ordered-float = { version = "3.7.0", features = ["serde"] }
 serde_json = "1"

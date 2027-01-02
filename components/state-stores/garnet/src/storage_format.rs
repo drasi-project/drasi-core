@@ -5,23 +5,12 @@ use drasi_core::interface::IndexError;
 use redis::{aio::MultiplexedConnection, AsyncCommands};
 
 const FORMAT_KEY: &str = "drasi:storage-identity-format";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 
 /// The prefixes of the keys this crate writes. Every such key is
 /// `<prefix>:{<partition>}…`, where the hash tag is the owner's storage key
 /// ([`drasi_core::interface::StorageScope::component_key`]).
-const KEY_PREFIXES: [&str; 10] = [
-    "ei",
-    "eai",
-    "archive",
-    "ari",
-    "fqi",
-    "ss",
-    "outbox",
-    "outbox_data",
-    "live",
-    "metadata",
-];
+const KEY_PREFIXES: [&str; 6] = ["ei", "eai", "archive", "ari", "fqi", "metadata"];
 
 /// The partition (hash tag) of a key this crate writes, or `None` for any
 /// other key.
@@ -95,15 +84,15 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
 
 #[cfg(test)]
 mod tests {
-    use super::partition_of;
+    use super::{ensure_current, partition_of, FORMAT_KEY};
 
     #[test]
     fn only_keys_this_crate_writes_have_a_partition() {
         for (key, partition) in [
             ("ei:{p}:0:a", Some("p")),
-            ("outbox_data:{p}:query:61", Some("p")),
-            ("live:{p}", Some("p")),
-            ("ss:{p}:seq:source", Some("p")),
+            ("archive:{p}:0:a", Some("p")),
+            ("fqi:{p}", Some("p")),
+            ("metadata:{p}:sequence", Some("p")),
             ("other:{p}", None),
             ("ei:p", None),
             ("ei:{p", None),
@@ -111,5 +100,18 @@ mod tests {
         ] {
             assert_eq!(partition_of(key), partition, "{key}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_database_of_an_older_format_is_refused() {
+        let mut connection = crate::server_in_memory::connect().await;
+        let written: redis::RedisResult<()> =
+            redis::AsyncCommands::set(&mut connection, FORMAT_KEY, 2).await;
+        written.unwrap();
+        let refused = ensure_current(&connection).await.unwrap_err().to_string();
+        assert!(
+            refused.contains("unsupported Garnet identity storage format"),
+            "{refused}"
+        );
     }
 }

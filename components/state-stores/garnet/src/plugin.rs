@@ -24,11 +24,8 @@ use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, Inde
 use drasi_core::{interface::StorageScope, ComponentId};
 use std::sync::Arc;
 
-use crate::checkpoint::GarnetCheckpointStore;
 use crate::element_index::GarnetElementIndex;
 use crate::future_queue::GarnetFutureQueue;
-use crate::live_results::GarnetLiveResultsWriter;
-use crate::outbox::GarnetOutboxWriter;
 use crate::result_index::GarnetResultIndex;
 use crate::session_state::{GarnetSessionControl, GarnetSessionState};
 
@@ -107,10 +104,7 @@ impl GarnetStateStore {
         self.enable_archive
     }
 
-    /// Creates indexes under a storage scope while binding output to a logical query.
-    ///
-    /// The primary query keeps the scope's existing output keys. Other output
-    /// identities are isolated within that scope's Redis Cluster hash tag.
+    /// Creates the indexes of a query under a storage scope.
     pub async fn create_scoped_indexes(
         &self,
         storage_scope: &StorageScope,
@@ -143,23 +137,9 @@ impl GarnetStateStore {
         let future_queue = Arc::new(GarnetFutureQueue::new(
             storage_scope,
             query_id,
-            connection.clone(),
-            session_state.clone(),
+            connection,
+            session_state,
         ));
-        let checkpoint_store = Arc::new(GarnetCheckpointStore::new(
-            storage_scope,
-            query_id,
-            connection.clone(),
-            session_state.clone(),
-        ));
-        let outbox_writer = Arc::new(
-            GarnetOutboxWriter::new(storage_scope, query_id, connection.clone())
-                .with_session_state(session_state.clone()),
-        );
-        let live_results_writer = Arc::new(
-            GarnetLiveResultsWriter::new(storage_scope, query_id, connection)
-                .with_session_state(session_state),
-        );
 
         Ok(CreatedIndexes {
             set: IndexSet {
@@ -169,9 +149,6 @@ impl GarnetStateStore {
                 future_queue,
                 session_control,
             },
-            checkpoint_store: Some(checkpoint_store),
-            outbox_writer: Some(outbox_writer),
-            live_results_writer: Some(live_results_writer),
         })
     }
 }
@@ -195,10 +172,6 @@ impl IndexBackendPlugin for GarnetStateStore {
     /// backend does not know.
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         drasi_core::interface::StorageDurability::UNKNOWN
-    }
-
-    fn supports_atomic_query_output(&self) -> bool {
-        true
     }
 }
 
@@ -238,7 +211,6 @@ mod tests {
             drasi_core::interface::StorageDurability::UNKNOWN
         );
         assert!(provider.durability().is_volatile());
-        assert!(provider.supports_atomic_query_output());
     }
 
     #[test]

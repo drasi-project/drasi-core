@@ -80,20 +80,7 @@ impl QueryTestConfig for InMemorySessionConfig {
 
 mod unit_tests {
     use crate::sequence_counter;
-    use drasi_core::in_memory_index::in_memory_checkpoint_store::InMemoryCheckpointStore;
     use drasi_core::in_memory_index::in_memory_result_index::InMemoryResultIndex;
-
-    #[tokio::test]
-    pub async fn sequence_counter() {
-        let subject = InMemoryCheckpointStore::new();
-        sequence_counter::sequence_counter(&subject).await;
-    }
-
-    #[tokio::test]
-    pub async fn checkpoint_round_trip() {
-        let subject = InMemoryCheckpointStore::new();
-        sequence_counter::checkpoint_round_trip(&subject).await;
-    }
 
     #[tokio::test]
     pub async fn result_sequence_counter() {
@@ -305,85 +292,6 @@ mod index {
             .await
             .unwrap();
         index::future_queue::an_undone_push_is_forgotten(&*evaluator.future_queue(), &sc).await;
-    }
-
-    mod output {
-        use crate::index::output::{self, other_query, query};
-        use drasi_core::in_memory_index::{
-            in_memory_live_results_writer::InMemoryLiveResultsWriter,
-            in_memory_outbox_writer::InMemoryOutboxWriter,
-        };
-
-        #[tokio::test]
-        async fn outbox_append_and_read() {
-            output::outbox_append_and_read(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_read_latest_sequence() {
-            output::outbox_read_latest_sequence(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_clear() {
-            output::outbox_clear(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_trim_to_capacity() {
-            output::outbox_trim_to_capacity(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_trim_no_op() {
-            output::outbox_trim_no_op(&InMemoryOutboxWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn outbox_isolation_between_queries() {
-            let writer = InMemoryOutboxWriter::new();
-            output::outbox_isolation_between_queries(
-                (&writer, &query()),
-                (&writer, &other_query()),
-            )
-            .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_apply_upserts() {
-            output::live_results_apply_upserts(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_apply_delete() {
-            output::live_results_apply_delete(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_upsert_overwrites() {
-            output::live_results_upsert_overwrites(&InMemoryLiveResultsWriter::new(), &query())
-                .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_clear() {
-            output::live_results_clear(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
-
-        #[tokio::test]
-        async fn live_results_isolation_between_queries() {
-            let writer = InMemoryLiveResultsWriter::new();
-            output::live_results_isolation_between_queries(
-                (&writer, &query()),
-                (&writer, &other_query()),
-            )
-            .await;
-        }
-
-        #[tokio::test]
-        async fn live_results_read_page() {
-            output::live_results_read_page(&InMemoryLiveResultsWriter::new(), &query()).await;
-        }
     }
 }
 

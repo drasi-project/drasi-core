@@ -152,8 +152,7 @@ impl Default for ResultSequence {
 ///
 /// Each time a query emits a result batch, the sequence is incremented and
 /// persisted so that downstream consumers (reactions) can detect ordering
-/// and gaps. This is separate from the source checkpoint tracking in
-/// [`CheckpointStore`](super::CheckpointStore).
+/// and gaps.
 #[async_trait]
 pub trait ResultSequenceCounter: Send + Sync {
     /// Records the sequence and the source change that produced it.

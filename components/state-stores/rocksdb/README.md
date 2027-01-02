@@ -3,8 +3,8 @@
 `drasi-state-store-rocksdb` keeps the state of the components bound to a
 `drasi.state-store/rocksdb` store in RocksDB databases on local disk: the
 element, result, archive and future indexes of queries and stateful continuous
-models, their checkpoints, outbox and live result rows, and the key-value state
-the Host serves from the store. A host links it with `provider::plugin()` (or
+models, the key-value state the Host serves from the store, and the log of a
+logged graph. A host links it with `provider::plugin()` (or
 `provider::plugin_with(budget)` to share a memory budget it owns); it is not a
 loadable library. Its fields and an example are in
 [CONFIGURATION.md](CONFIGURATION.md).
@@ -61,8 +61,8 @@ The store lists and erases its owners for DrasiLib's orphan pruning:
   hashed one the manifest does not know) is reported unmapped and never
   pruned.
 - `erase_owner` deletes one database directory and its manifest entry. It is
-  idempotent, and it refuses a database open in this process; one that is
-  closing is erased once it has closed.
+  idempotent, and it refuses a root of another format and a database open in
+  this process; one that is closing is erased once it has closed.
 
 ## Engine and upgrades
 

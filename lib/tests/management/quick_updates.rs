@@ -21,14 +21,8 @@ use std::{
 
 use drasi_contracts::contract::prelude::*;
 use drasi_core::{
-    graph::{
-        BundleResource, IndexBundle, StateStore, StorageDurability, StorageOwner, TransactionDomain,
-    },
-    in_memory_index::{
-        in_memory_checkpoint_store::InMemoryCheckpointStore,
-        in_memory_live_results_writer::InMemoryLiveResultsWriter,
-        in_memory_outbox_writer::InMemoryOutboxWriter, in_memory_session::in_memory_index_set,
-    },
+    graph::{IndexBundle, StateStore, StorageDurability, StorageOwner},
+    in_memory_index::in_memory_session::in_memory_index_set,
     interface::IndexError,
 };
 use drasi_lib::{
@@ -74,19 +68,7 @@ impl StateStore for Disk {
                 return Err(IndexError::other(std::io::Error::other("disk is busy")));
             }
         }
-        let set = in_memory_index_set(false);
-        let whole = TransactionDomain::new(set.session_control.clone());
-        let checkpoints = Arc::new(InMemoryCheckpointStore::new());
-        let outbox = Arc::new(InMemoryOutboxWriter::new());
-        let results = Arc::new(InMemoryLiveResultsWriter::new());
-        let bundle = IndexBundle::try_new(
-            set,
-            Some(whole.clone()),
-            Some(BundleResource::participating(checkpoints, &whole)),
-            Some(BundleResource::participating(outbox, &whole)),
-            Some(BundleResource::participating(results, &whole)),
-        );
-        bundle.map_err(IndexError::other)
+        Ok(IndexBundle::atomic(in_memory_index_set(false)))
     }
 
     fn durability(&self) -> StorageDurability {

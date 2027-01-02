@@ -50,20 +50,13 @@ impl Store {
         functions.register_function("sum", Function::Aggregating(Arc::new(Sum {})));
         let builder = QueryBuilder::new(text, Arc::new(CypherParser::new(functions.clone())))
             .with_function_registry(functions);
-        let resources = IndexBundle::try_new(
-            IndexSet {
-                element_index: self.elements.clone(),
-                archive_index: self.elements.clone(),
-                result_index: self.results.clone(),
-                future_queue: self.futures.clone(),
-                session_control: Arc::new(NoOpSessionControl),
-            },
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap();
+        let resources = IndexBundle::new(IndexSet {
+            element_index: self.elements.clone(),
+            archive_index: self.elements.clone(),
+            result_index: self.results.clone(),
+            future_queue: self.futures.clone(),
+            session_control: Arc::new(NoOpSessionControl),
+        });
         QueryExecution::try_build(builder, resources).await.unwrap()
     }
 }
@@ -700,20 +693,13 @@ impl Store {
                 builder.with_namespace_pipeline(namespace, &["stamp".to_string()])
             }
         };
-        let resources = IndexBundle::try_new(
-            IndexSet {
-                element_index: self.elements.clone(),
-                archive_index: self.elements.clone(),
-                result_index: self.results.clone(),
-                future_queue: self.futures.clone(),
-                session_control: Arc::new(NoOpSessionControl),
-            },
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap();
+        let resources = IndexBundle::new(IndexSet {
+            element_index: self.elements.clone(),
+            archive_index: self.elements.clone(),
+            result_index: self.results.clone(),
+            future_queue: self.futures.clone(),
+            session_control: Arc::new(NoOpSessionControl),
+        });
         QueryExecution::try_build(builder, resources).await.unwrap()
     }
 }
@@ -730,7 +716,7 @@ async fn stamped_row(
         batch = batch.with_input_scope(scope);
     }
     let results = query
-        .process_source_changes_with_result_hook(batch, None, |_| async { Ok(()) })
+        .process_source_changes_with_result_hook(batch, |_| async { Ok(()) })
         .await
         .unwrap();
     let results = results.to_vec();
@@ -850,7 +836,6 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
                 vec![SourceChange::Insert { element: first }],
                 ChangeOrdering::EventTime,
             ),
-            None,
             |_| async { Ok(()) },
         )
         .await
@@ -865,7 +850,6 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
     query
         .process_source_changes_with_result_hook(
             run(vec![patch], ChangeOrdering::ProducerSequence),
-            None,
             |_| async { Ok(()) },
         )
         .await
@@ -882,7 +866,6 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
     query
         .process_source_changes_with_result_hook(
             run(vec![replacement], ChangeOrdering::ProducerSequence),
-            None,
             |_| async { Ok(()) },
         )
         .await
@@ -901,7 +884,6 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
     query
         .process_source_changes_with_result_hook(
             run(vec![stale], ChangeOrdering::EventTime),
-            None,
             |_| async { Ok(()) },
         )
         .await

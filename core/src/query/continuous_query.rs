@@ -109,9 +109,8 @@ impl ContinuousQuery {
     /// Process a source change with a pre-commit hook that runs inside the session.
     ///
     /// The hook executes after index updates but before the session commits,
-    /// allowing callers to stage additional writes (e.g. checkpoint data, outbox,
-    /// live results, result sequence) into the same atomic transaction. The hook
-    /// receives the evaluation results so output can be staged before commit.
+    /// so a write of the caller commits or rolls back with them. The hook
+    /// receives the evaluation results.
     /// The change_lock is held for the entire duration, preserving serialization.
     #[cfg(test)]
     #[tracing::instrument(skip_all, level = "debug")]
@@ -149,9 +148,8 @@ impl ContinuousQuery {
 
     /// Process a due future with a pre-commit hook that runs inside the session.
     ///
-    /// Same atomic pop-and-process semantics as [`Self::process_due_futures`], but the
-    /// hook can stage output (result sequence, outbox, live results) before commit.
-    /// There is no source checkpoint — futures are not source events.
+    /// Same atomic pop-and-process semantics as [`Self::process_due_futures`], but a
+    /// write of the hook commits or rolls back with them.
     #[tracing::instrument(skip_all, level = "debug")]
     pub async fn process_due_futures_with_hook<F, Fut>(
         &self,

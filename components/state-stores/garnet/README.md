@@ -3,8 +3,8 @@
 `drasi-state-store-garnet` keeps the state of the components bound to a
 `drasi.state-store/garnet` store in a Garnet or Redis server: the element,
 result, archive and future indexes of queries and stateful continuous models,
-their checkpoints, outbox and live result rows, and the key-value state the
-Host serves from the store. A host links it with `provider::plugin()`; it is
+and the key-value state the Host serves from the store. A host links it with
+`provider::plugin()`; it is
 not a loadable library. Its fields and an example are in
 [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -51,9 +51,10 @@ The store lists and erases its owners for DrasiLib's orphan pruning:
   ID) is reported unmapped and never pruned. Keys of other applications are
   ignored.
 - `erase_owner` deletes every key of one partition. It is idempotent, and it
-  refuses a partition that a bundle of this process holds open. It cannot see
-  a bundle of another process, so a server shared by several Drasi processes
-  relies on DrasiLib erasing only owners its own records say it created.
+  refuses a database of another format and a partition that a bundle of this
+  process holds open. It cannot see a bundle of another process, so a server
+  shared by several Drasi processes relies on DrasiLib erasing only owners its
+  own records say it created.
 
 ## Credentials
 

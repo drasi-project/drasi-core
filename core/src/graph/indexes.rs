@@ -17,92 +17,49 @@ use std::sync::Arc;
 use crate::ComponentId;
 use async_trait::async_trait;
 
-use crate::interface::{
-    CheckpointStore, GraphLogStore, IndexError, IndexSet, LiveResultsWriter, OutboxWriter,
-};
+use crate::interface::{GraphLogStore, IndexError, IndexSet};
 
-use super::{
-    AtomicResultTransaction, QueryExecutionError, Result, StorageDurability, TransactionDomain,
-};
+use super::StorageDurability;
 
-/// A constructed resource and its explicit, optional transaction participation.
-///
-/// It does not extend the index backend traits of [`crate::interface`].
-pub struct BundleResource<T: ?Sized> {
-    resource: Arc<T>,
-    domain: Option<TransactionDomain>,
-}
-
-impl<T: ?Sized> BundleResource<T> {
-    pub fn independent(resource: Arc<T>) -> Self {
-        Self {
-            resource,
-            domain: None,
-        }
-    }
-
-    /// The provider asserts that this resource stages mutations in this domain.
-    pub fn participating(resource: Arc<T>, domain: &TransactionDomain) -> Self {
-        Self {
-            resource,
-            domain: Some(domain.clone()),
-        }
-    }
-
-    pub fn resource(&self) -> &Arc<T> {
-        &self.resource
-    }
-
-    fn participates_in(&self, domain: &TransactionDomain) -> bool {
-        self.domain.as_ref() == Some(domain)
-    }
-}
-
-/// One graph-owned stateful component's indexes and explicit output resources.
+/// The indexes of one graph-owned stateful component.
 ///
 /// A query or [`super::Transaction`] consumes the bundle. Its index
-/// fields cannot subsequently be replaced behind an already validated transaction.
+/// fields cannot subsequently be replaced behind it.
 pub struct IndexBundle {
     set: IndexSet,
-    domain: Option<TransactionDomain>,
-    checkpoint: Option<BundleResource<dyn CheckpointStore>>,
-    outbox: Option<BundleResource<dyn OutboxWriter>>,
-    live_results: Option<BundleResource<dyn LiveResultsWriter>>,
-    identity: Arc<()>,
+    is_atomic: bool,
     cleanup: Option<Arc<dyn BundleCleanup>>,
     durability: StorageDurability,
-    pub(super) group_session: Option<Arc<super::transaction_group::GroupSession>>,
 }
 
 impl IndexBundle {
-    pub fn try_new(
-        set: IndexSet,
-        domain: Option<TransactionDomain>,
-        checkpoint: Option<BundleResource<dyn CheckpointStore>>,
-        outbox: Option<BundleResource<dyn OutboxWriter>>,
-        live_results: Option<BundleResource<dyn LiveResultsWriter>>,
-    ) -> Result<Self> {
-        if domain
-            .as_ref()
-            .is_some_and(|domain| !domain.belongs_to(&set.session_control))
-        {
-            return Err(QueryExecutionError::TransactionMismatch);
-        }
-        Ok(Self {
+    /// The indexes of a store that cannot undo a session: what a step wrote before it failed
+    /// stays.
+    pub fn new(set: IndexSet) -> Self {
+        Self {
             set,
-            domain,
-            checkpoint,
-            outbox,
-            live_results,
-            identity: Arc::new(()),
+            is_atomic: false,
             cleanup: None,
             durability: StorageDurability::UNKNOWN,
-            group_session: None,
-        })
+        }
     }
 
-    /// Declare the commit boundary of this constructed bundle. This does not
-    /// establish atomic participation; `atomic_result_transaction` checks that.
+    /// The indexes of a store that commits or undoes a session as one transaction. The store
+    /// says so for every index of the set.
+    pub fn atomic(set: IndexSet) -> Self {
+        Self {
+            is_atomic: true,
+            ..Self::new(set)
+        }
+    }
+
+    /// Whether a session is one transaction, so that a step that fails leaves nothing behind.
+    pub fn is_atomic(&self) -> bool {
+        self.is_atomic
+    }
+
+    /// Declare the commit boundary of this constructed bundle. This does not make a session
+    /// one transaction; [`Self::atomic`] does.
     pub fn with_durability(mut self, durability: StorageDurability) -> Self {
         self.durability = durability;
         self
@@ -110,49 +67,6 @@ impl IndexBundle {
 
     pub fn durability(&self) -> StorageDurability {
         self.durability
-    }
-
-    // INVARIANT: atomic checkpoint; atomic outbox; atomic projection
-    #[allow(clippy::expect_used)]
-    pub(super) fn for_group_member(
-        &self,
-        session: Arc<super::transaction_group::GroupSession>,
-        journal: Option<&str>,
-    ) -> Result<Self> {
-        self.atomic_result_transaction()?;
-        let control: Arc<dyn crate::interface::SessionControl> = session.clone();
-        let domain = TransactionDomain::new(control.clone());
-        let mut resources = Self::try_new(
-            IndexSet {
-                element_index: self.set.element_index.clone(),
-                archive_index: self.set.archive_index.clone(),
-                result_index: self.set.result_index.clone(),
-                future_queue: self.set.future_queue.clone(),
-                session_control: control,
-            },
-            Some(domain.clone()),
-            Some(BundleResource::participating(
-                self.checkpoint_store().expect("atomic checkpoint").clone(),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                Arc::new(super::group_outbox::GroupOutbox::new(
-                    self.outbox_writer().expect("atomic outbox").clone(),
-                    journal,
-                )),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                self.live_results_writer()
-                    .expect("atomic projection")
-                    .clone(),
-                &domain,
-            )),
-        )?
-        .with_cleanup(session.clone())
-        .with_durability(self.durability);
-        resources.group_session = Some(session);
-        Ok(resources)
     }
 
     pub fn with_cleanup(mut self, cleanup: Arc<dyn BundleCleanup>) -> Self {
@@ -166,44 +80,6 @@ impl IndexBundle {
 
     pub fn indexes(&self) -> &IndexSet {
         &self.set
-    }
-
-    pub fn checkpoint_store(&self) -> Option<&Arc<dyn CheckpointStore>> {
-        self.checkpoint.as_ref().map(BundleResource::resource)
-    }
-    pub fn outbox_writer(&self) -> Option<&Arc<dyn OutboxWriter>> {
-        self.outbox.as_ref().map(BundleResource::resource)
-    }
-
-    pub fn live_results_writer(&self) -> Option<&Arc<dyn LiveResultsWriter>> {
-        self.live_results.as_ref().map(BundleResource::resource)
-    }
-
-    /// Validate all output resources and the actual core session as one scope.
-    /// No partial bundle or independent writer is upgraded to atomic output.
-    pub fn atomic_result_transaction(&self) -> Result<AtomicResultTransaction> {
-        let Some(domain) = &self.domain else {
-            return Err(QueryExecutionError::AtomicOutputUnsupported);
-        };
-        let complete = self
-            .checkpoint
-            .as_ref()
-            .is_some_and(|resource| resource.participates_in(domain))
-            && self
-                .outbox
-                .as_ref()
-                .is_some_and(|resource| resource.participates_in(domain))
-            && self
-                .live_results
-                .as_ref()
-                .is_some_and(|resource| resource.participates_in(domain));
-        if !complete {
-            return Err(QueryExecutionError::AtomicOutputUnsupported);
-        }
-        Ok(AtomicResultTransaction {
-            domain: domain.clone(),
-            bundle: self.identity.clone(),
-        })
     }
 }
 
@@ -233,7 +109,7 @@ pub enum StoreInventory {
 /// index bundle in a graph scope.
 ///
 /// An [`IndexBackendPlugin`](crate::interface::IndexBackendPlugin) is never
-/// inferred to implement this interface or to support atomic query output.
+/// inferred to implement this interface.
 #[async_trait]
 pub trait StateStore: Send + Sync {
     /// Construct isolated resources for one component in the supplied graph scope.
@@ -260,17 +136,6 @@ pub trait StateStore: Send + Sync {
     /// archive when [`has_archive`](Self::has_archive) says so. A store that does not say
     /// it cannot keep one.
     fn graph_log_store(&self) -> Option<&dyn GraphLogStore> {
-        None
-    }
-
-    /// The actual prerequisite of a namespace-only wrapper. This is a declared
-    /// ownership link, never a matching path or a shared transaction guarantee.
-    fn state_store_dependency(&self) -> Option<&Arc<dyn StateStore>> {
-        None
-    }
-
-    /// Actual shared-session owner, when the provider exposes grouped resources.
-    fn transaction_group(&self) -> Option<&super::TransactionGroup> {
         None
     }
 
@@ -319,21 +184,14 @@ impl StateStore for InMemoryStateStore {
             in_memory_result_index::InMemoryResultIndex,
         };
         let elements = Arc::new(InMemoryElementIndex::new());
-        IndexBundle::try_new(
-            IndexSet {
-                element_index: elements.clone(),
-                archive_index: elements,
-                result_index: Arc::new(InMemoryResultIndex::new()),
-                future_queue: Arc::new(InMemoryFutureQueue::new()),
-                session_control: Arc::new(crate::interface::NoOpSessionControl),
-            },
-            None,
-            None,
-            None,
-            None,
-        )
-        .map(|indexes| indexes.with_durability(StorageDurability::VOLATILE))
-        .map_err(IndexError::other)
+        let set = IndexSet {
+            element_index: elements.clone(),
+            archive_index: elements,
+            result_index: Arc::new(InMemoryResultIndex::new()),
+            future_queue: Arc::new(InMemoryFutureQueue::new()),
+            session_control: Arc::new(crate::interface::NoOpSessionControl),
+        };
+        Ok(IndexBundle::new(set).with_durability(StorageDurability::VOLATILE))
     }
     fn durability(&self) -> StorageDurability {
         StorageDurability::VOLATILE

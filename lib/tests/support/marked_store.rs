@@ -316,8 +316,7 @@ impl StateStore for MarkedStore {
                 fault: self.fault.clone(),
             }),
         };
-        let wrapped = IndexBundle::try_new(set, None, None, None, None);
-        let wrapped = wrapped.map_err(IndexError::other)?;
+        let wrapped = IndexBundle::new(set);
         Ok(match bundle.cleanup() {
             Some(cleanup) => wrapped.with_cleanup(cleanup.clone()),
             None => wrapped,

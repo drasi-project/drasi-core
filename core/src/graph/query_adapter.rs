@@ -12,19 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use async_trait::async_trait;
-use std::{
-    future::Future,
-    sync::{Arc, Weak},
-};
+use std::{future::Future, sync::Arc};
 
 use crate::{
     evaluation::context::QueryPartEvaluationContext,
-    graph::{
-        AtomicResultTransaction, FutureResult, IndexBundle, QueryExecutionError, Result,
-        Transaction,
-    },
-    interface::{FutureElementRef, FutureQueue, IndexError, PushType},
+    graph::{FutureResult, IndexBundle, QueryExecutionError, Result, Transaction},
+    interface::IndexError,
     models::{ChangeOrdering, SourceChange},
     query::{QueryBuilder, QueryEvaluator},
 };
@@ -33,12 +26,11 @@ use crate::{
 ///
 /// Construction consumes a graph resource bundle and binds every evaluator index
 /// through the query builder. An arbitrary prebuilt query cannot be paired with
-/// unrelated indexes or a descriptive transaction token.
+/// unrelated indexes.
 pub struct QueryExecution {
     observer: Option<Arc<dyn super::QueryObserver>>,
     inner: QueryEvaluator,
-    transaction: Arc<Transaction>,
-    scheduling: Arc<dyn FutureQueue>,
+    transaction: Transaction,
 }
 
 /// One already-ordered input batch. `ProducerSequence` is appropriate only after
@@ -149,44 +141,6 @@ impl QueryEvaluator {
     }
 }
 
-struct ScheduledQueue {
-    transaction: Weak<Transaction>,
-    queue: Arc<dyn FutureQueue>,
-}
-
-#[async_trait]
-impl FutureQueue for ScheduledQueue {
-    async fn peek_due_time(
-        &self,
-    ) -> std::result::Result<Option<crate::models::ElementTimestamp>, IndexError> {
-        let transaction = self.transaction.upgrade().ok_or(IndexError::NotSupported)?;
-        transaction
-            .inspect(async { Ok(self.queue.peek_due_time().await?) })
-            .await
-            .map_err(IndexError::other)
-    }
-    async fn push(
-        &self,
-        _: PushType,
-        _: usize,
-        _: u64,
-        _: &crate::models::ElementReference,
-        _: crate::models::ElementTimestamp,
-        _: crate::models::ElementTimestamp,
-    ) -> std::result::Result<bool, IndexError> {
-        Err(IndexError::NotSupported)
-    }
-    async fn pop(&self) -> std::result::Result<Option<FutureElementRef>, IndexError> {
-        Err(IndexError::NotSupported)
-    }
-    async fn remove(&self, _: usize, _: u64) -> std::result::Result<(), IndexError> {
-        Err(IndexError::NotSupported)
-    }
-    async fn clear(&self) -> std::result::Result<(), IndexError> {
-        Err(IndexError::NotSupported)
-    }
-}
-
 impl QueryExecution {
     pub async fn try_build(builder: QueryBuilder, resources: IndexBundle) -> Result<Self> {
         Self::try_build_with_observer(builder, resources, None).await
@@ -208,37 +162,15 @@ impl QueryExecution {
         if !Arc::ptr_eq(inner.element_index(), &set.element_index) {
             return Err(QueryExecutionError::TransactionMismatch);
         }
-        let transaction = Arc::new(Transaction::for_query_with_observer(
-            resources,
-            observer.clone(),
-        ));
-        let scheduling = Arc::new(ScheduledQueue {
-            transaction: Arc::downgrade(&transaction),
-            queue: inner.future_queue(),
-        });
         Ok(Self {
-            observer,
+            observer: observer.clone(),
             inner,
-            transaction,
-            scheduling,
+            transaction: Transaction::for_query_with_observer(resources, observer),
         })
     }
 
     pub fn resources(&self) -> &IndexBundle {
         self.transaction.resources()
-    }
-
-    /// Bind observations before activation/processing, including for queries
-    /// constructed before their hosting runtime's telemetry scope exists.
-    pub fn set_observer(&mut self, observer: Option<Arc<dyn super::QueryObserver>>) -> Result<()> {
-        self.transaction.set_observer(observer.clone())?;
-        self.observer = observer;
-        Ok(())
-    }
-
-    /// Observe this actual execution owner without extending its storage lifetime.
-    pub fn retirement_owner(&self) -> Weak<Transaction> {
-        Arc::downgrade(&self.transaction)
     }
 
     /// Run graph-owned metadata/reset staging under the same serialized resource
@@ -248,21 +180,12 @@ impl QueryExecution {
         F: FnOnce() -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
-        self.in_operation(async {
-            operation().await?;
-            Ok(())
-        })
-        .await
-    }
-
-    /// The queue of delayed work that the query was built with.
-    pub fn future_queue(&self) -> Arc<dyn FutureQueue> {
-        self.inner.future_queue()
-    }
-
-    /// Read-only committed scheduling view; it cannot pop or mutate due work.
-    pub fn scheduling_queue(&self) -> Arc<dyn FutureQueue> {
-        self.scheduling.clone()
+        self.transaction
+            .run(async {
+                operation().await?;
+                Ok(())
+            })
+            .await
     }
 
     /// Dropped evaluation, failed commit/rollback, or failed non-atomic processing
@@ -272,29 +195,10 @@ impl QueryExecution {
         self.transaction.recovery_required()
     }
 
-    pub fn shares_transaction_group(&self, transaction: &Transaction) -> bool {
-        self.transaction.shares_transaction_group(transaction)
-    }
-
     /// Await provider-registered work before retiring this query's resources.
     /// This seals the constructed query; it is not a restart or a rollback claim.
     pub async fn shutdown(&self) -> Result<()> {
         self.transaction.shutdown().await
-    }
-
-    pub async fn quiesce(&self) -> Result<()> {
-        self.transaction.quiesce().await
-    }
-
-    async fn in_operation<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        self.transaction.run(operation).await
-    }
-
-    async fn evaluate_source_change(
-        &self,
-        change: SourceChange,
-    ) -> Result<Vec<QueryPartEvaluationContext>> {
-        self.evaluate_source_changes(vec![change].into()).await
     }
 
     async fn evaluate_source_changes(
@@ -306,203 +210,59 @@ impl QueryExecution {
             .await
     }
 
-    async fn evaluate_source_transaction(
-        &self,
-        input: QueryInputBatch,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>> {
-        Ok(self
-            .inner
-            .evaluate_input_batch_observed::<true>(input, self.observer.as_ref())
-            .await?
-            .into())
-    }
-
     pub async fn process_source_change(
         &self,
         change: SourceChange,
     ) -> Result<Vec<QueryPartEvaluationContext>> {
-        self.in_operation(self.evaluate_source_change(change)).await
+        self.transaction
+            .run(self.evaluate_source_changes(vec![change].into()))
+            .await
     }
 
-    /// Stages results while the query's session is still uncommitted.
-    ///
-    /// With a `transaction`, the results commit atomically with it: a
-    /// capability mismatch is rejected before middleware, evaluation or the
-    /// hook. Without one, staging makes no output atomicity claim; rollback
-    /// and cancellation safety remain properties of the supplied resources.
+    /// Stages results while the query's session is still uncommitted. Rollback
+    /// and cancellation safety are properties of the supplied resources
+    /// ([`IndexBundle::is_atomic`]).
     pub async fn process_source_changes_with_result_hook<F, Fut>(
         &self,
         changes: impl Into<QueryInputBatch> + Send,
-        transaction: Option<&AtomicResultTransaction>,
         pre_commit_hook: F,
     ) -> Result<Arc<[QueryPartEvaluationContext]>>
     where
         F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
-        if let Some(transaction) = transaction {
-            self.validate_transaction(transaction)?;
-        }
         let changes = changes.into();
-        self.in_operation(async {
-            let results: Arc<[QueryPartEvaluationContext]> =
-                self.evaluate_source_changes(changes).await?.into();
-            pre_commit_hook(results.clone()).await?;
-            Ok(results)
-        })
-        .await
-    }
-
-    pub async fn process_source_changes_with_transaction_group<F, Fut>(
-        &self,
-        changes: impl Into<QueryInputBatch> + Send,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<
-                Output = std::result::Result<
-                    Vec<Box<dyn super::TransactionGroupMutation>>,
-                    IndexError,
-                >,
-            > + Send,
-    {
-        let changes = changes.into();
-        self.validate_transaction(transaction)?;
         self.transaction
-            .run_with_mutations(async {
+            .run(async {
                 let results: Arc<[QueryPartEvaluationContext]> =
                     self.evaluate_source_changes(changes).await?.into();
-                let mutations = pre_commit_hook(results.clone()).await?;
-                Ok((results, mutations))
+                pre_commit_hook(results.clone()).await?;
+                Ok(results)
             })
-            .await
-    }
-
-    /// Stage only the final row changes of one complete source transaction.
-    ///
-    /// The caller owns source framing, identity, size/time admission limits and
-    /// acknowledgement. This method does not infer completeness from a vector.
-    /// Ordinary batch methods retain their per-change results and fast path.
-    /// Incompatible storage is rejected before middleware or evaluation runs.
-    pub async fn process_source_transaction_with_result_hook<F, Fut>(
-        &self,
-        changes: impl Into<QueryInputBatch> + Send,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
-    {
-        let changes = changes.into();
-        self.validate_transaction(transaction)?;
-        self.in_operation(async {
-            let results = self.evaluate_source_transaction(changes).await?;
-            pre_commit_hook(results.clone()).await?;
-            Ok(results)
-        })
-        .await
-    }
-
-    /// The complete-source-transaction counterpart of
-    /// [`Self::process_source_changes_with_transaction_group`].
-    /// Final results and participating journal mutations share the same commit.
-    pub async fn process_source_transaction_with_transaction_group<F, Fut>(
-        &self,
-        changes: impl Into<QueryInputBatch> + Send,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<
-                Output = std::result::Result<
-                    Vec<Box<dyn super::TransactionGroupMutation>>,
-                    IndexError,
-                >,
-            > + Send,
-    {
-        let changes = changes.into();
-        self.validate_transaction(transaction)?;
-        self.transaction
-            .run_with_mutations(async {
-                let results = self.evaluate_source_transaction(changes).await?;
-                let mutations = pre_commit_hook(results.clone()).await?;
-                Ok((results, mutations))
-            })
-            .await
-    }
-
-    pub async fn process_due_futures(&self) -> Result<Option<Arc<FutureResult>>> {
-        self.process_due_futures_with_result_hook(None, |_| async { Ok(()) })
             .await
     }
 
     /// Process one due item using its original source provenance. An empty queue
-    /// commits an empty session without invoking the hook. A `transaction`
-    /// is checked as in [`Self::process_source_changes_with_result_hook`].
+    /// commits an empty session without invoking the hook.
     pub async fn process_due_futures_with_result_hook<F, Fut>(
         &self,
-        transaction: Option<&AtomicResultTransaction>,
         pre_commit_hook: F,
     ) -> Result<Option<Arc<FutureResult>>>
     where
         F: FnOnce(Arc<FutureResult>) -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
-        if let Some(transaction) = transaction {
-            self.validate_transaction(transaction)?;
-        }
-        self.in_operation(async {
-            let Some(results) = self.evaluate_due_future().await? else {
-                return Ok(None);
-            };
-            pre_commit_hook(results.clone()).await?;
-            Ok(Some(results))
-        })
-        .await
-    }
-
-    async fn evaluate_due_future(&self) -> Result<Option<Arc<FutureResult>>> {
-        self.inner
-            .evaluate_next_future_observed(self.observer.as_ref())
-            .await
-    }
-
-    pub async fn process_due_futures_with_transaction_group<F, Fut>(
-        &self,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Option<Arc<FutureResult>>>
-    where
-        F: FnOnce(Arc<FutureResult>) -> Fut + Send,
-        Fut: Future<
-                Output = std::result::Result<
-                    Vec<Box<dyn super::TransactionGroupMutation>>,
-                    IndexError,
-                >,
-            > + Send,
-    {
-        self.validate_transaction(transaction)?;
         self.transaction
-            .run_with_mutations(async {
-                let Some(results) = self.evaluate_due_future().await? else {
-                    return Ok((None, Vec::new()));
-                };
-                let mutations = pre_commit_hook(results.clone()).await?;
-                Ok((Some(results), mutations))
+            .run(async {
+                let results = self
+                    .inner
+                    .evaluate_next_future_observed(self.observer.as_ref())
+                    .await?;
+                if let Some(results) = &results {
+                    pre_commit_hook(results.clone()).await?;
+                }
+                Ok(results)
             })
             .await
-    }
-
-    fn validate_transaction(&self, transaction: &AtomicResultTransaction) -> Result<()> {
-        let expected = self.resources().atomic_result_transaction()?;
-        if transaction.matches(&expected, &self.resources().indexes().session_control) {
-            Ok(())
-        } else {
-            Err(QueryExecutionError::TransactionMismatch)
-        }
     }
 }

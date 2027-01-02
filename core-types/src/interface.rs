@@ -3,10 +3,9 @@
 
 //! Data and errors exchanged with providers; no storage implementation.
 
-pub use crate::storage_identity::{CheckpointKey, OutputPartition, StorageScope, StorePartition};
+pub use crate::storage_identity::StorageScope;
 
 mod checkpoint;
-mod checkpoint_store;
 /// Declarations of what committed data survives.
 pub mod durability;
 mod element_index;
@@ -14,14 +13,12 @@ mod future_queue;
 mod future_reference;
 mod graph_log;
 mod index_set;
-mod live_results_writer;
 mod middleware_error;
-mod outbox_writer;
+mod query_output;
 mod result_index;
 mod session_control;
 mod source_middleware;
 pub use checkpoint::SourceCheckpoint;
-pub use checkpoint_store::CheckpointStore;
 pub use durability::*;
 pub use element_index::{
     index_joins_by_label, ElementArchiveIndex, ElementIndex, ElementResult, ElementStream,
@@ -31,9 +28,8 @@ pub use future_queue::{FutureQueue, FutureQueueConsumer, PushType};
 pub use future_reference::FutureElementRef;
 pub use graph_log::{GraphLog, GraphLogError, GraphLogStore, GraphWrite, LogChange, LogPart};
 pub use index_set::IndexSet;
-pub use live_results_writer::{LiveResultsWriter, RowMutation};
 pub use middleware_error::{MiddlewareError, MiddlewareSetupError};
-pub use outbox_writer::{OutboxPageLimits, OutboxWriter};
+pub use query_output::{OutboxPageLimits, RowMutation};
 pub use result_index::{
     AccumulatorIndex, LazySortedSetStore, ResultIndex, ResultKey, ResultOwner, ResultSequence,
     ResultSequenceCounter, ValueAccumulator,

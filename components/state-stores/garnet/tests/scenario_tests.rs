@@ -776,8 +776,8 @@ mod session {
     use drasi_core::{
         evaluation::functions::aggregation::ValueAccumulator,
         interface::{
-            AccumulatorIndex, CheckpointStore, ElementIndex, FutureQueue, LazySortedSetStore,
-            PushType, ResultKey, ResultOwner, SessionControl,
+            AccumulatorIndex, ElementIndex, FutureQueue, LazySortedSetStore, PushType, ResultKey,
+            ResultOwner, ResultSequenceCounter, SessionControl,
         },
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
     };
@@ -1503,106 +1503,34 @@ mod session {
 
         let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
         let session_control = GarnetSessionControl::new(session_state.clone());
-        let checkpoint_store = drasi_state_store_garnet::GarnetCheckpointStore::new(
+        let result_index = GarnetResultIndex::new(
             &drasi_core::interface::StorageScope::default(),
             &query_id,
             connection,
             session_state.clone(),
         );
 
-        checkpoint_store.clear_checkpoints().await.unwrap();
-
         // Commit sequence 5
         session_control.begin().await.unwrap();
-        checkpoint_store
-            .stage_checkpoint(
-                &drasi_core::interface::CheckpointKey::Source(
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033b")
-                        .expect("fixture UUID"),
-                ),
-                5,
-                None,
-            )
-            .await
-            .unwrap();
+        result_index.apply_sequence(5, "change-1").await.unwrap();
         session_control.commit().await.unwrap();
 
-        // Verify it persisted
+        // Apply sequence 10, then roll back
         session_control.begin().await.unwrap();
-        let cp = checkpoint_store
-            .read_checkpoint(&drasi_core::interface::CheckpointKey::Source(
-                drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033b")
-                    .expect("fixture UUID"),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(cp.as_ref().unwrap().sequence, 5);
-
-        // Stage sequence 10 then rollback
-        checkpoint_store
-            .stage_checkpoint(
-                &drasi_core::interface::CheckpointKey::Source(
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033c")
-                        .expect("fixture UUID"),
-                ),
-                10,
-                None,
-            )
-            .await
-            .unwrap();
+        result_index.apply_sequence(10, "change-2").await.unwrap();
         session_control.rollback().unwrap();
 
-        // Verify rollback preserved the old value (change-2 should not exist)
         session_control.begin().await.unwrap();
-        let cp = checkpoint_store
-            .read_checkpoint(&drasi_core::interface::CheckpointKey::Source(
-                drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033c")
-                    .expect("fixture UUID"),
-            ))
-            .await
-            .unwrap();
-        assert!(
-            cp.is_none(),
-            "change-2 checkpoint should not exist after rollback"
-        );
-        // change-1 still has sequence 5
-        let cp = checkpoint_store
-            .read_checkpoint(&drasi_core::interface::CheckpointKey::Source(
-                drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033b")
-                    .expect("fixture UUID"),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(
-            cp.as_ref().unwrap().sequence,
-            5,
-            "sequence should not change after rollback"
-        );
+        let kept = result_index.sequence().await.unwrap();
+        assert_eq!((kept.sequence, &*kept.source_change_id), (5, "change-1"));
 
         // Now commit sequence 10
-        checkpoint_store
-            .stage_checkpoint(
-                &drasi_core::interface::CheckpointKey::Source(
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033c")
-                        .expect("fixture UUID"),
-                ),
-                10,
-                None,
-            )
-            .await
-            .unwrap();
+        result_index.apply_sequence(10, "change-2").await.unwrap();
         session_control.commit().await.unwrap();
 
-        // Verify it persisted
         session_control.begin().await.unwrap();
-        let cp = checkpoint_store
-            .read_checkpoint(&drasi_core::interface::CheckpointKey::Source(
-                drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000033c")
-                    .expect("fixture UUID"),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(cp.as_ref().unwrap().sequence, 10);
+        let kept = result_index.sequence().await.unwrap();
+        assert_eq!((kept.sequence, &*kept.source_change_id), (10, "change-2"));
         session_control.rollback().unwrap();
     }
 
@@ -1951,54 +1879,9 @@ mod source_update_upsert {
     }
 }
 
-mod checkpoint_tests {
+mod sequence_tests {
     use super::*;
     use drasi_core::interface::{AccumulatorIndex, SessionControl};
-    use drasi_state_store_garnet::checkpoint::GarnetCheckpointStore;
-
-    #[allow(clippy::unwrap_used)]
-    #[tokio::test]
-    async fn sequence_counter() {
-        let redis = shared_redis().await;
-        let client = redis::Client::open(redis.url()).unwrap();
-        let connection = client.get_multiplexed_async_connection().await.unwrap();
-        let query_id = drasi_core::ComponentId::generate();
-
-        let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
-        let session_control = GarnetSessionControl::new(session_state.clone());
-        let subject = GarnetCheckpointStore::new(
-            &drasi_core::interface::StorageScope::default(),
-            &query_id,
-            connection,
-            session_state,
-        );
-
-        session_control.begin().await.unwrap();
-        shared_tests::sequence_counter::sequence_counter(&subject).await;
-        session_control.commit().await.unwrap();
-    }
-
-    #[allow(clippy::unwrap_used)]
-    #[tokio::test]
-    async fn checkpoint_round_trip() {
-        let redis = shared_redis().await;
-        let client = redis::Client::open(redis.url()).unwrap();
-        let connection = client.get_multiplexed_async_connection().await.unwrap();
-        let query_id = drasi_core::ComponentId::generate();
-
-        let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
-        let session_control = GarnetSessionControl::new(session_state.clone());
-        let subject = GarnetCheckpointStore::new(
-            &drasi_core::interface::StorageScope::default(),
-            &query_id,
-            connection,
-            session_state,
-        );
-
-        session_control.begin().await.unwrap();
-        shared_tests::sequence_counter::checkpoint_round_trip(&subject).await;
-        session_control.commit().await.unwrap();
-    }
 
     #[allow(clippy::unwrap_used)]
     #[tokio::test]

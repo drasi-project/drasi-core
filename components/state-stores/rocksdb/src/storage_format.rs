@@ -14,9 +14,9 @@ use crate::IndexDb;
 
 const ROOT_MARKER: &str = ".drasi-rocksdb-identity-format";
 const STAGED_PREFIX: &str = ".drasi-rocksdb-identity-format.staged-";
-const ROOT_FORMAT: &[u8] = b"drasi-rocksdb-identity-v2\n";
+const ROOT_FORMAT: &[u8] = b"drasi-rocksdb-identity-v3\n";
 const DATABASE_MARKER: &[u8] = b"\0drasi:storage-identity-format";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 fn incompatible(message: &'static str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, message)
@@ -30,7 +30,10 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(), IndexError> {
             if bytes == ROOT_FORMAT {
                 Ok(())
             } else {
-                Err(incompatible("unsupported RocksDB root identity format"))
+                Err(incompatible(
+                    "unsupported RocksDB root identity format; use an empty directory or matching \
+                     binaries",
+                ))
             }
         };
         match std::fs::read(&marker) {
@@ -175,12 +178,14 @@ mod tests {
 
     #[test]
     fn a_different_root_format_is_still_refused() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(
-            root.path().join(ROOT_MARKER),
-            b"drasi-rocksdb-identity-v1\n",
-        )
-        .unwrap();
-        assert!(prepare_root(root.path()).is_err());
+        for older in ["drasi-rocksdb-identity-v1\n", "drasi-rocksdb-identity-v2\n"] {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join(ROOT_MARKER), older).unwrap();
+            let refused = prepare_root(root.path()).unwrap_err().to_string();
+            assert!(
+                refused.contains("unsupported RocksDB root identity format"),
+                "{refused}"
+            );
+        }
     }
 }

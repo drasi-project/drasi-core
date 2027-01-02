@@ -2,9 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use bytes::Bytes;
-use drasi_core::interface::{
-    CheckpointKey, CheckpointStore, IndexError, OutputPartition, SourceCheckpoint,
-};
+use drasi_core::interface::SourceCheckpoint;
 use serde::{Deserialize, Serialize};
 
 pub const PENDING_QUERY_OUTPUT: &str = "\0computation:pending-output:v1";
@@ -33,17 +31,6 @@ impl QueryPublicationCheckpoint {
     pub fn is_incomplete(checkpoint: Option<&SourceCheckpoint>) -> bool {
         checkpoint.is_some_and(|marker| marker.sequence > 0 || marker.source_position.is_some())
     }
-
-    pub async fn stage(self, store: &dyn CheckpointStore) -> Result<(), IndexError> {
-        let marker = self.checkpoint();
-        store
-            .stage_checkpoint(
-                &CheckpointKey::Metadata(PENDING_QUERY_OUTPUT.to_owned()),
-                marker.sequence,
-                marker.source_position.as_ref(),
-            )
-            .await
-    }
 }
 
 /// The reset marker lives outside the checkpoint namespace being cleared.
@@ -67,10 +54,6 @@ impl QueryResetMarker {
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("query output generation exhausted"))
     }
-}
-
-pub fn query_reset_key(query: &drasi_core::ComponentId) -> OutputPartition {
-    OutputPartition::Component(query.clone()).metadata("computation-reset-v1")
 }
 
 #[cfg(test)]
@@ -122,18 +105,5 @@ mod tests {
             12
         );
         assert!(QueryResetMarker::next_generation(0, u64::MAX, None).is_err());
-        assert_eq!(
-            query_reset_key(
-                &drasi_contracts::ComponentId::try_new("00000000-0000-0000-0000-0000000002cd")
-                    .expect("fixture UUID")
-            ),
-            drasi_core::interface::OutputPartition::Metadata {
-                output: Box::new(drasi_core::interface::OutputPartition::Component(
-                    drasi_contracts::ComponentId::try_new("00000000-0000-0000-0000-0000000002cd")
-                        .expect("fixture UUID")
-                )),
-                key: "computation-reset-v1".to_owned(),
-            }
-        );
     }
 }

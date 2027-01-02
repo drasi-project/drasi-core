@@ -68,8 +68,8 @@ fn effective_retention_is_the_explicit_bound_on_every_cf() {
     }
     // All index CFs plus the default CF must have been listed.
     assert!(
-        cf_count >= 15,
-        "expected at least 15 CFOptions sections, found {cf_count}"
+        cf_count >= 12,
+        "expected at least 12 CFOptions sections, found {cf_count}"
     );
 
     drop(db);

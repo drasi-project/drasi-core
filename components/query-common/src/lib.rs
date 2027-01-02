@@ -38,9 +38,7 @@ pub use definition::{
 pub use execution::{
     prepare_query_input, project_due_query_output, PreparedQueryInput, QueryOperation,
 };
-pub use publication::{
-    query_reset_key, QueryPublicationCheckpoint, QueryResetMarker, PENDING_QUERY_OUTPUT,
-};
+pub use publication::{QueryPublicationCheckpoint, QueryResetMarker, PENDING_QUERY_OUTPUT};
 pub use query_output::{QueryOutputProvider, QueryOutputView, QUERY_OUTPUT_PORT};
 pub use query_state::{
     QueryHistoryError, QueryOutputHead, QueryOutputOwner, QueryOutputState, QueryPublicationGuard,

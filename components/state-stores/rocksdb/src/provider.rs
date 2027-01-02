@@ -14,14 +14,10 @@
 
 //! The graph-scoped RocksDB state store and its static-only provider
 //! plugin, separate from the [`crate::RocksDbStateStore`] state store.
-//! Graph and component ownership use separate typed storage scopes. Output
-//! staging requires this bundle's active session. Bootstrap checkpoint
-//! clearing preserves committed output heads and generations.
+//! Graph and component ownership use separate typed storage scopes.
 
-mod checkpoint;
 mod config;
 mod factory;
-mod output;
 mod session;
 
 pub use factory::{
@@ -32,7 +28,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
+    graph::{BlockingScope, IndexBundle, ScopedIndex, StateStore},
     interface::{GraphLogStore, IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::{ComponentId, StorageScope};
@@ -42,9 +38,6 @@ use crate::{
     result_index::RocksDbResultIndex, RocksDbSessionState, RocksIndexOptions,
 };
 
-use checkpoint::ScopedCheckpointStore;
-use drasi_core::graph::{BlockingScope, ScopedIndex};
-use output::{ScopedLiveResultsWriter, ScopedOutboxWriter};
 use session::ScopedSession;
 
 /// The graph-scoped RocksDB state store: each query gets its own
@@ -110,7 +103,6 @@ impl StateStore for RocksDbGraphStateStore {
             work: work.clone(),
         });
         let control: Arc<dyn SessionControl> = owner.clone();
-        let domain = TransactionDomain::new(control.clone());
         let elements = Arc::new(ScopedIndex::new(
             RocksDbElementIndex::new(db.clone(), self.options.clone(), session.clone()),
             work.clone(),
@@ -120,40 +112,16 @@ impl StateStore for RocksDbGraphStateStore {
             work.clone(),
         ));
         let futures = Arc::new(ScopedIndex::new(
-            RocksDbFutureQueue::new(db.clone(), session.clone(), self.options.clone()),
-            work.clone(),
+            RocksDbFutureQueue::new(db, session, self.options.clone()),
+            work,
         ));
-        let resources = IndexBundle::try_new(
-            IndexSet {
-                element_index: elements.clone(),
-                archive_index: elements,
-                result_index: results,
-                future_queue: futures,
-                session_control: control,
-            },
-            Some(domain.clone()),
-            Some(BundleResource::participating(
-                Arc::new(ScopedCheckpointStore::new(
-                    db.clone(),
-                    session.clone(),
-                    work.clone(),
-                )),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                Arc::new(ScopedOutboxWriter::new(
-                    db.clone(),
-                    session.clone(),
-                    work.clone(),
-                )),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                Arc::new(ScopedLiveResultsWriter::new(db, session, work)),
-                &domain,
-            )),
-        )
-        .map_err(IndexError::other)?;
+        let resources = IndexBundle::atomic(IndexSet {
+            element_index: elements.clone(),
+            archive_index: elements,
+            result_index: results,
+            future_queue: futures,
+            session_control: control,
+        });
         Ok(resources
             .with_cleanup(owner)
             .with_durability(self.durability()))

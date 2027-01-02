@@ -13,10 +13,9 @@ graph definition binds to it. A definition declares its state stores under
 `stateStores` and selects one with `stateStore`. Every state store offers two
 storage services:
 
-- `indexedState`: state kept in structures the store maintains, such as the
-  element, result and future indexes, retained output and journals of
-  Continuous Queries, stateful continuous models and `qos` and `retained`
-  pipes;
+- `indexedState`: state kept in structures the store maintains: the element,
+  result and future indexes of Continuous Queries and stateful continuous
+  models;
 - `keyValueState`: values kept by key, such as a component's own state, a
   source's progress, a subscriber's input progress and a delivery reaction's
   delivery progress.
@@ -38,11 +37,11 @@ plugin ABI.
 | `Schema`, `Field`, `ValueType` | `drasi_plugin_sdk::config` | The configuration schema and its marks (`change`, `location`, `secret`, `default`, `default_description`, `minimum`, `allowed`) |
 | `ConfigurationRefusal` | `drasi_contracts` | A refusal that names its setting (`ensure`, `at`; tests read it back with `of`) |
 | `PluginDefinition::new_with_providers`, `ProviderFactory::StateStore` | `drasi_plugin_sdk` | Publishing the factory |
-| `StateStore` | `drasi_core::graph` | The store. `create_indexes` and `durability` are required; `inventory` and `erase_owner` have defaults that a persistent store replaces; `transaction_group` and `state_store_dependency` keep their defaults |
-| `IndexBundle`, `BundleResource`, `TransactionDomain` | `drasi_core::graph` | One owner's resources: `IndexBundle::try_new(set, domain, checkpoint, outbox, live_results)`, each output resource `BundleResource::participating` in the bundle's domain, then `with_cleanup` and `with_durability` |
-| `IndexSet` and the index traits | `drasi_core::interface` | `ElementIndex`, `ElementArchiveIndex`, `ResultIndex` (`AccumulatorIndex` and `LazySortedSetStore`), `FutureQueue`, `SessionControl`, `CheckpointStore`, `OutboxWriter`, `LiveResultsWriter` |
+| `StateStore` | `drasi_core::graph` | The store. `create_indexes` and `durability` are required; `inventory` and `erase_owner` have defaults that a persistent store replaces |
+| `IndexBundle` | `drasi_core::graph` | One owner's indexes: `IndexBundle::atomic(set)` when a session commits or is undone as one transaction, `IndexBundle::new(set)` when it cannot be undone, then `with_cleanup` and `with_durability` |
+| `IndexSet` and the index traits | `drasi_core::interface` | `ElementIndex`, `ElementArchiveIndex`, `ResultIndex` (`AccumulatorIndex` and `LazySortedSetStore`), `FutureQueue`, `SessionControl` |
 | `BundleCleanup` | `drasi_core::graph` | Ownership of a bundle's outstanding work: `cancel`, `shutdown`, `quiesce` |
-| `BlockingScope`, `ScopedIndex` | `drasi_core::graph` | A ready-made owner of that work: `ScopedIndex::new(resource, scope)` runs every call of an index, session or output resource in the scope (`BlockingScope::run_async`); `BlockingScope::run` runs blocking work there; `BlockingScope` implements `BundleCleanup` |
+| `BlockingScope`, `ScopedIndex` | `drasi_core::graph` | A ready-made owner of that work: `ScopedIndex::new(resource, scope)` runs every call of an index or session in the scope (`BlockingScope::run_async`); `BlockingScope::run` runs blocking work there; `BlockingScope` implements `BundleCleanup` |
 | `StorageDurability` | `drasi_core::interface` | Which failures committed data survives: `VOLATILE`, `UNKNOWN`, `LOCAL_PROCESS_RESTART` |
 | `StorageOwner`, `StoreInventory` | `drasi_core::graph` | What `inventory` returns: `Listed { owners, unmapped }` or `Unlisted` |
 | `StorageScope` | `drasi_core::interface` | A graph scope; `component_key` names an owner's partition |
@@ -206,19 +205,15 @@ makes the users read another store's data as their own.
 | `create_indexes(graph_id, component_id)` | Validate the graph scope, open or connect, and return one owner's `IndexBundle` in the scope `StorageScope::new(NAMESPACE).nested(&StorageScope::new(graph_id))`. Two owners, or one owner in two graphs, never share a partition |
 | `durability()` | The `StorageDurability` of committed data. It equals what `declare` used for this configuration and what every bundle carries (`with_durability`) |
 | `inventory()` | The owners the store holds data for, and in `unmapped` the partitions whose owner it cannot tell |
-| `erase_owner(owner)` | Erase everything the owner holds in this store; idempotent; refused while the owner's data is open in this process |
-| `transaction_group()`, `state_store_dependency()` | Keep the defaults. They are for an actual shared session or a declared wrapper, never inferred from matching paths |
+| `erase_owner(owner)` | Erase everything the owner holds in this store; idempotent; refused while the owner's data is open in this process, and for data of another storage format |
 
 ### Bundles
 
-- Build the bundle over one session: every index, the checkpoint store, the
-  outbox and the live result writer share one `SessionControl`, the bundle's
-  `TransactionDomain` is that control, and each output resource is
-  `BundleResource::participating` in it. `atomic_result_transaction` then
-  succeeds, which durable outputs, durable pipes and durable middleware
-  require. A store that cannot commit them together must not declare
-  `persistence`.
-- A persistent store's checkpoint store reports `is_persistent()`.
+- Build the bundle over one session: every index shares one
+  `SessionControl`. Use `IndexBundle::atomic` when a session commits or is
+  undone as one transaction, and only then. DrasiLib refuses a bundle that is
+  not atomic for a component with indexes, and a store that cannot give an
+  atomic one must not declare `persistence`.
 - Give every bundle a `BundleCleanup` (`with_cleanup`). Work that can outlive
   a cancelled await (a blocking task, a command already sent to a server) is
   owned by it: `cancel` stops new submissions, `quiesce` awaits what was
@@ -255,8 +250,9 @@ the store is ever pruned, and refuse with `IndexError::NotSupported`.
   `unmapped` a partition of its own format whose owner it cannot read, and
   opens no owner's data (`RocksDbGraphStateStore::inventory`,
   `GarnetGraphStateStore::inventory`).
-- `erase_owner` deletes the owner's whole partition, auxiliary output
-  partitions included. It succeeds when there is nothing to delete, and it
+- `erase_owner` deletes the owner's whole partition. It asks for the storage
+  format first, as `create_indexes` does: what another version of the store
+  wrote stays for it. It succeeds when there is nothing to delete, and it
   refuses (`IndexError::Other`, `ErrorKind::ResourceBusy`) while a bundle of
   this process holds the partition: RocksDB tracks its open directories
   (`rocksdb/src/plugin.rs` `erase_database`), Garnet its open partitions
@@ -336,7 +332,7 @@ before `create`. A state store binds no Host services, so the kit has no
 | `refusals(&[(config, setting)])` | `validate` or `durability` refuses each, naming the setting |
 | `location_rules(&base)` | a relative location resolves under the storage root and is created; an absolute one is refused with a root and used without; a parent-directory component is refused either way (passes without a location) |
 | `temporary(&base)` | a store whose location is filled with a new directory and that has no storage root opens there (passes without a location) |
-| `bundles(&base)` | each bundle carries the store's durability and a cleanup owner; a persistent store commits a bundle's outputs together and its checkpoint store is persistent; two owners, and one owner in two graphs, never see each other's data; a cancelled bundle refuses new work and shuts down |
+| `bundles(&base)` | each bundle carries the store's durability and a cleanup owner; a persistent store's bundle is atomic; two owners, and one owner in two graphs, never see each other's data; a cancelled bundle refuses new work and shuts down |
 | `reopen(&base)` | data committed is read by a store built again from the same configuration and root (a volatile store passes) |
 | `inventory(&base)` | owners of two graphs are listed; `erase_owner` is refused while the owner is open, then removes exactly it, and succeeds again (a volatile store passes) |
 
@@ -368,12 +364,12 @@ also covers:
   `inventory_lists_owners_and_erase_removes_exactly_one`);
 - that a cancelled bundle refuses new work and shuts down
   (`a_cancelled_bundle_refuses_new_work_and_shuts_down`);
-- commit and rollback of every bundle resource together, and reopening a
-  persistent store after it is dropped (`rocksdb/tests/result_transactions`,
+- commit and rollback of a bundle's session, and reopening a persistent store
+  after it is dropped (`rocksdb/tests/graph_store.rs`,
   `garnet/tests/resources.rs`);
 - the query engine's shared suites over the store's indexes: the
   `shared_tests::use_cases` scenarios through `QueryTestConfig`,
-  `shared_tests::index::{future_queue, output}`,
+  `shared_tests::index::{element_index, future_queue, result_index}`,
   `shared_tests::temporal_retrieval` and `shared_tests::sequence_counter`
   (`rocksdb/tests/scenario_tests.rs`, `garnet/tests/scenario_tests.rs`).
 
@@ -382,11 +378,12 @@ No kit checks the following rules, so each crate's own tests cover them:
 - blocking I/O runs on the blocking pool inside the bundle's scope, never on
   the async executor (RocksDB's indexes call `spawn_blocking`; Garnet's do no
   blocking I/O);
-- data written in another storage format is refused
-  (`rocksdb/src/storage_format.rs` `a_different_root_format_is_still_refused`,
+- data written in another storage format is neither opened nor erased
+  (`rocksdb/tests/identity_storage.rs`
+  `a_folder_of_an_older_format_is_neither_opened_nor_erased`,
   `garnet/tests/resources.rs`
-  `a_database_of_another_storage_format_is_refused`);
-- `transaction_group` and `state_store_dependency` keep their defaults;
+  `a_database_of_another_storage_format_is_refused`, `garnet/src/owners.rs`
+  `nothing_of_an_older_format_is_erased`);
 - no refusal, error or log record carries a credential, and a backend's
   authentication failure is permanent (`refusals_name_their_setting` and
   `garnet/tests/connection.rs`
@@ -444,16 +441,15 @@ covers a `temporary` store and the location DrasiLib fills
 - [ ] Each owner in each graph gets its own partition named by
       `StorageScope::component_key` in the store's namespace; a hashed name's
       owner is recorded; a storage format is recorded and another refused.
-- [ ] Every bundle shares one session domain with all three output resources
-      participating, a persistent store's checkpoint store reports
-      `is_persistent()`, and the bundle carries a `BundleCleanup` owning its
-      outstanding work.
+- [ ] Every index of a bundle shares one session, the bundle is
+      `IndexBundle::atomic` when that session is one transaction, and it
+      carries a `BundleCleanup` owning its outstanding work.
 - [ ] Blocking I/O runs on the blocking pool inside the bundle's scope, never
       on the async executor.
 - [ ] A persistent store implements `inventory` (own namespace only,
       `unmapped` for unreadable partitions, no owner's data opened) and
-      `erase_owner` (the whole partition, idempotent, refused while open).
-- [ ] `transaction_group` and `state_store_dependency` keep their defaults.
+      `erase_owner` (the whole partition, idempotent, refused while open and
+      for another storage format).
 - [ ] Errors are `IndexError`; one function classifies the backend's
       errors, with I/O, connection and timeout failures as
       `ConnectionFailed` and permanent ones permanent; no message carries a

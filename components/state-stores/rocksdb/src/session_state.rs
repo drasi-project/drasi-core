@@ -450,13 +450,10 @@ mod tests {
 
         state.commit().expect("inner commit"); // depth 2→1 (no-op)
 
-        // Write checkpoint between inner commit and outer commit
+        // A write between the inner and the outer commit
         state
-            .with_txn(|txn| {
-                txn.put_cf(&cf, b"checkpoint", b"cp1")
-                    .map_err(IndexError::other)
-            })
-            .expect("put checkpoint");
+            .with_txn(|txn| txn.put_cf(&cf, b"key2", b"val2").map_err(IndexError::other))
+            .expect("put between");
 
         state.commit().expect("outer commit"); // depth 1→0 (real commit)
 
@@ -465,8 +462,8 @@ mod tests {
             b"val1"
         );
         assert_eq!(
-            db.get_cf(&cf, b"checkpoint").expect("get").expect("some"),
-            b"cp1"
+            db.get_cf(&cf, b"key2").expect("get").expect("some"),
+            b"val2"
         );
     }
 

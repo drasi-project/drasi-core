@@ -122,12 +122,14 @@ pub(crate) async fn list(
 }
 
 /// Deletes every key of `owner`'s partition in `scope`. Idempotent; refused
-/// while a bundle of this process holds the partition.
+/// for a database of another format, because the program that wrote it can come
+/// back, and while a bundle of this process holds the partition.
 pub(crate) async fn erase(
     connection: &MultiplexedConnection,
     scope: &StorageScope,
     owner: &ComponentId,
 ) -> Result<(), IndexError> {
+    crate::storage_format::ensure_current(connection).await?;
     let partition = scope.component_key(owner);
     if Open::is_open(&partition)? {
         return Err(crate::failure::permanent(std::io::Error::new(
@@ -153,8 +155,9 @@ pub(crate) async fn erase(
 
 #[cfg(test)]
 mod tests {
-    use super::Open;
+    use super::{erase, Open};
     use drasi_core::{interface::StorageScope, ComponentId};
+    use redis::AsyncCommands as _;
 
     #[test]
     fn a_partition_is_open_while_any_bundle_holds_it() {
@@ -168,5 +171,25 @@ mod tests {
         assert!(Open::is_open(&partition).unwrap());
         drop(second);
         assert!(!Open::is_open(&partition).unwrap());
+    }
+
+    #[tokio::test]
+    async fn nothing_of_an_older_format_is_erased() {
+        let mut connection = crate::server_in_memory::connect().await;
+        let (scope, owner) = (StorageScope::new("owners-test"), ComponentId::generate());
+        let key = format!("ei:{{{}}}:0:node", scope.component_key(&owner));
+        for (key, value) in [("drasi:storage-identity-format", 2), (&key, 1)] {
+            let written: redis::RedisResult<()> = connection.set(key, value).await;
+            written.unwrap();
+        }
+        let refused = erase(&connection, &scope, &owner).await.unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("use an empty database or matching binaries"),
+            "{refused}"
+        );
+        let kept: Option<u32> = connection.get(&key).await.unwrap();
+        assert_eq!(kept, Some(1));
     }
 }

@@ -29,11 +29,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 
-use crate::checkpoint::{self, RocksDbCheckpointStore};
 use crate::element_index::{self, RocksDbElementIndex};
 use crate::future_queue::{self, RocksDbFutureQueue};
-use crate::live_results::{self, RocksDbLiveResultsWriter};
-use crate::outbox::{self, RocksDbOutboxWriter};
 use crate::result_index::{self, RocksDbResultIndex};
 use crate::{
     RocksDbMemoryBudget, RocksDbMemoryBudgetError, RocksDbSessionControl, RocksDbSessionState,
@@ -194,13 +191,15 @@ impl Drop for Opening {
 }
 
 /// Deletes the database of `query_id` in `scope` under `path`: its directory
-/// and, for a hashed directory, its manifest entry. Idempotent. A database
-/// open in this process is refused; one closing is erased once it closed.
+/// and, for a hashed directory, its manifest entry. Idempotent. A root of
+/// another format is refused, because the program that wrote it can come back.
+/// So is a database open in this process; one closing is erased once it closed.
 pub(crate) fn erase_database(
     path: &Path,
     scope: &StorageScope,
     query_id: &ComponentId,
 ) -> Result<(), IndexError> {
+    crate::storage_format::prepare_root(path)?;
     let storage_key = scope.component_key(query_id);
     let directory = storage_directory(path, &storage_key);
     let key = directory.to_string_lossy().into_owned();
@@ -285,9 +284,6 @@ pub fn open_unified_db(
     let mut cfs = element_index::element_cf_descriptors(options, 0);
     cfs.extend(result_index::result_cf_descriptors(options, 0));
     cfs.extend(future_queue::future_queue_cf_descriptors(options, 0));
-    cfs.push(checkpoint::stream_state_cf_descriptor(options));
-    cfs.push(outbox::outbox_cf_descriptor(options));
-    cfs.push(live_results::live_results_cf_descriptor(options));
 
     // The default CF is not covered by db_opts: rust-rocksdb opens it with
     // fresh Options unless a descriptor is supplied, so it goes through the
@@ -450,17 +446,7 @@ impl IndexBackendPlugin for RocksDbStateStore {
             session_state.clone(),
             options.clone(),
         ));
-        let future_queue = Arc::new(RocksDbFutureQueue::new(
-            db.clone(),
-            session_state.clone(),
-            options,
-        ));
-        let checkpoint_store = Arc::new(RocksDbCheckpointStore::new(
-            db.clone(),
-            session_state.clone(),
-        ));
-        let outbox_writer = Arc::new(RocksDbOutboxWriter::new(db.clone(), session_state.clone()));
-        let live_results_writer = Arc::new(RocksDbLiveResultsWriter::new(db, session_state));
+        let future_queue = Arc::new(RocksDbFutureQueue::new(db, session_state, options));
 
         Ok(CreatedIndexes {
             set: IndexSet {
@@ -470,18 +456,11 @@ impl IndexBackendPlugin for RocksDbStateStore {
                 future_queue,
                 session_control,
             },
-            checkpoint_store: Some(checkpoint_store),
-            outbox_writer: Some(outbox_writer),
-            live_results_writer: Some(live_results_writer),
         })
     }
 
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
-    }
-
-    fn supports_atomic_query_output(&self) -> bool {
-        true
     }
 }
 
@@ -565,7 +544,6 @@ mod tests {
     fn test_rocksdb_state_store_survives_a_process_restart() {
         let provider = RocksDbStateStore::new("/tmp/test", false, false);
         assert!(!provider.durability().is_volatile());
-        assert!(provider.supports_atomic_query_output());
     }
 
     #[test]

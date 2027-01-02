@@ -37,15 +37,7 @@ use drasi_state_store_rocksdb::RocksDbSessionState;
 use drasi_state_store_rocksdb::RocksIndexOptions;
 use drasi_state_store_rocksdb::{RocksDbMemoryBudget, RocksDbStateStore};
 
-const LARGE_BUFFER_CFS: &[&str] = &[
-    "elements",
-    "inbound",
-    "outbound",
-    "values",
-    "archive",
-    "outbox",
-    "live_results",
-];
+const LARGE_BUFFER_CFS: &[&str] = &["elements", "inbound", "outbound", "values", "archive"];
 const SMALL_BUFFER_CFS: &[&str] = &[
     "default",
     "slots",
@@ -54,7 +46,6 @@ const SMALL_BUFFER_CFS: &[&str] = &[
     "metadata",
     "fqueue",
     "findex",
-    "stream_state",
 ];
 const MIB: usize = 1024 * 1024;
 const DEFAULT_LARGE_WRITE_BUFFER_SIZE: u64 = 16 * MIB as u64;

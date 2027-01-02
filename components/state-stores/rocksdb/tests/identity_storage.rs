@@ -1,69 +1,48 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_core::interface::IndexBackendPlugin;
-use drasi_core_types::{ComponentId, OutputPartition, StorageScope};
-use drasi_state_store_rocksdb::RocksDbStateStore;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+use drasi_core::{
+    graph::{StateStore, StorageOwner},
+    interface::IndexBackendPlugin,
+};
+use drasi_core_types::{ComponentId, StorageScope};
+use drasi_state_store_rocksdb::{testing, RocksDbStateStore};
+
+mod support;
+
+use support::{commit_node, committed_node};
 
 fn owner() -> ComponentId {
     ComponentId::try_new("00000000-0000-0000-0000-000000000001").expect("valid owner UUID")
 }
 
 #[tokio::test]
-async fn scoped_outputs_reopen_without_aliasing_other_domains() {
+async fn scoped_data_reopens_without_aliasing_another_scope() {
     let directory = tempfile::tempdir().unwrap();
     let provider = RocksDbStateStore::new(directory.path(), false, false);
     let scope = StorageScope::new("one").nested(&StorageScope::new("two"));
     let other_scope = StorageScope::new("one/two");
-    let partitions = [
-        OutputPartition::Component(owner()),
-        OutputPartition::Journal(owner().to_string()),
-        OutputPartition::Component(owner()).metadata("state"),
-    ];
     let indexes = provider
         .create_scoped_indexes(&scope, &owner())
         .await
         .unwrap();
-    for (index, partition) in partitions.iter().enumerate() {
-        indexes
-            .checkpoint_store
-            .as_ref()
-            .unwrap()
-            .write_result_sequence(partition, index as u64 + 1)
-            .await
-            .unwrap();
-    }
+    commit_node(&indexes.set, 1).await;
     drop(indexes);
     let indexes = provider
         .create_scoped_indexes(&scope, &owner())
         .await
         .unwrap();
-    for (index, partition) in partitions.iter().enumerate() {
-        assert_eq!(
-            indexes
-                .checkpoint_store
-                .as_ref()
-                .unwrap()
-                .read_result_sequence(partition)
-                .await
-                .unwrap(),
-            Some(index as u64 + 1),
-        );
-    }
+    assert_eq!(committed_node(&indexes.set).await, Some(1));
     let other = provider
         .create_scoped_indexes(&other_scope, &owner())
         .await
         .unwrap();
-    assert_eq!(
-        other
-            .checkpoint_store
-            .as_ref()
-            .unwrap()
-            .read_result_sequence(&partitions[0])
-            .await
-            .unwrap(),
-        None
-    );
+    assert_eq!(committed_node(&other.set).await, None);
 }
 
 #[tokio::test]
@@ -91,6 +70,52 @@ async fn unversioned_nested_storage_is_rejected_before_new_scope_creation() {
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
 }
 
+/// Every file under the folder, with its bytes.
+fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let (mut files, mut folders) = (BTreeMap::new(), vec![folder.to_owned()]);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("a folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("a file");
+                files.insert(path, bytes);
+            }
+        }
+    }
+    files
+}
+
+/// Who goes back to the program that wrote the folder finds all of its data.
+#[tokio::test]
+async fn a_folder_of_an_older_format_is_neither_opened_nor_erased() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = testing::provider(directory.path());
+    let indexes = store.create_indexes("graph", &owner()).await.unwrap();
+    commit_node(indexes.indexes(), 1).await;
+    indexes.cleanup().unwrap().shutdown().await.unwrap();
+    drop(indexes);
+    let format = directory.path().join(".drasi-rocksdb-identity-format");
+    std::fs::write(format, "drasi-rocksdb-identity-v2\n").unwrap();
+    let before = files(directory.path());
+
+    let opened = store.create_indexes("graph", &owner()).await.map(drop);
+    let of_it = StorageOwner {
+        scope: "graph".to_owned(),
+        owner: owner(),
+    };
+    let erased = store.erase_owner(&of_it).await;
+    for refused in [opened, erased] {
+        let refused = refused.unwrap_err().to_string();
+        assert!(
+            refused.contains("use an empty directory or matching binaries"),
+            "{refused}"
+        );
+    }
+    assert!(files(directory.path()) == before, "a file has changed");
+}
+
 #[tokio::test]
 async fn database_owner_cannot_change_when_its_directory_is_renamed() {
     let directory = tempfile::tempdir().unwrap();
@@ -115,31 +140,15 @@ async fn long_structured_scopes_use_bounded_paths_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let provider = RocksDbStateStore::new(directory.path(), false, false);
     let scope = StorageScope::new("namespace".repeat(1000));
-    let partition = OutputPartition::Component(owner());
     let indexes = provider
         .create_scoped_indexes(&scope, &owner())
         .await
         .unwrap();
-    indexes
-        .checkpoint_store
-        .as_ref()
-        .unwrap()
-        .write_result_sequence(&partition, 41)
-        .await
-        .unwrap();
+    commit_node(&indexes.set, 41).await;
     drop(indexes);
     let indexes = provider
         .create_scoped_indexes(&scope, &owner())
         .await
         .unwrap();
-    assert_eq!(
-        indexes
-            .checkpoint_store
-            .as_ref()
-            .unwrap()
-            .read_result_sequence(&partition)
-            .await
-            .unwrap(),
-        Some(41)
-    );
+    assert_eq!(committed_node(&indexes.set).await, Some(41));
 }

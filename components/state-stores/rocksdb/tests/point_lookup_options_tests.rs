@@ -57,9 +57,6 @@ const ALL_CFS: &[&str] = &[
     "metadata",
     "fqueue",
     "findex",
-    "stream_state",
-    "outbox",
-    "live_results",
 ];
 
 /// `section -> key -> value` from the newest OPTIONS-* file of the DB at

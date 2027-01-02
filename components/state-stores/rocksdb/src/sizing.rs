@@ -17,7 +17,7 @@
 //! Every column family in the unified DB gets an explicit `write_buffer_size`
 //! and `arena_block_size` here, instead of RocksDB's defaults (64 MiB buffers,
 //! 1 MiB sanitized arena blocks). The defaults are tuned for a single busy
-//! database; a query DB holds fifteen column families, most of them small or
+//! database; a query DB holds twelve column families, most of them small or
 //! idle, and pays fixed memory floors per CF that scale with the buffer size:
 //! the memtable bloom filters on the point-lookup CFs are allocated at 2% of
 //! `write_buffer_size`. Under RocksDB's 64 MiB per-CF default, they total about
@@ -39,12 +39,11 @@
 //! - **Large (16-64 MiB)**: `elements` (full element blob per change),
 //!   `inbound` / `outbound` (adjacency entries per relation change), `values`
 //!   (aggregation accumulators), `archive` (a full element version appended per
-//!   update when enabled), `outbox` and `live_results` (a serialized result
-//!   diff / row set update per result-producing change).
+//!   update when enabled).
 //! - **Small (8-32 MiB)**: everything else: same write *frequency* in some
 //!   cases (`slots` is written per element upsert) but tiny values, or
-//!   genuinely quiet CFs (`metadata`, `fqueue`, `findex`, `stream_state`,
-//!   `partial`, `sorted-sets`, and the unused `default` CF).
+//!   genuinely quiet CFs (`metadata`, `fqueue`, `findex`, `partial`,
+//!   `sorted-sets`, and the unused `default` CF).
 //!
 //! `arena_block_size` is derived, not configurable: `write_buffer_size / 64`,
 //! clamped to [64 KiB, 1 MiB]. Left unset, RocksDB sanitizes it to
@@ -88,15 +87,7 @@ const SMALL_BUFFER_DIVISOR: usize = 2;
 /// match the CF name constants in
 /// their owning modules; `cf_sizing_tests` asserts the effective values per
 /// name against the OPTIONS file RocksDB writes at open.
-const LARGE_BUFFER_CFS: &[&str] = &[
-    "elements",
-    "inbound",
-    "outbound",
-    "values",
-    "archive",
-    "outbox",
-    "live_results",
-];
+const LARGE_BUFFER_CFS: &[&str] = &["elements", "inbound", "outbound", "values", "archive"];
 
 /// Derive the large and small per-CF write-buffer tiers from the aggregate
 /// write-buffer budget shared across query databases.
@@ -184,18 +175,10 @@ mod tests {
     }
 
     #[test]
-    fn large_buffer_set_is_exactly_the_seven_high_volume_cfs() {
+    fn large_buffer_set_is_exactly_the_five_high_volume_cfs() {
         assert_eq!(
             LARGE_BUFFER_CFS,
-            &[
-                "elements",
-                "inbound",
-                "outbound",
-                "values",
-                "archive",
-                "outbox",
-                "live_results"
-            ]
+            &["elements", "inbound", "outbound", "values", "archive"]
         );
     }
 }

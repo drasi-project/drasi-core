@@ -14,8 +14,7 @@
 
 //! # Query storage
 //!
-//! A query keeps its indexes, checkpoints, outbox and live results in a
-//! state store. The `stateStore` of its entry names it
+//! A query keeps its indexes in a state store. The `stateStore` of its entry names it
 //! ([`crate::Query::state_store`]): a store that the definition declares, or
 //! `memory`, the default, which keeps everything in the process. A store that
 //! the definition declares as `drasi.state-store/application` is the one that
@@ -36,8 +35,9 @@
 //!
 //! Each query reads and writes its own isolated namespace of the store,
 //! scoped by instance, graph and query, so instances may share one store.
-//! A query on a persistent store publishes its results atomically with its
-//! input; the store must prove that shared transaction.
+//! What one step of a query writes is kept whole or not at all, and DrasiLib
+//! refuses a store that cannot do that
+//! ([`IndexBundle::is_atomic`](drasi_core::graph::IndexBundle::is_atomic)).
 //!
 //! ```no_run
 //! use drasi_state_store_rocksdb::{

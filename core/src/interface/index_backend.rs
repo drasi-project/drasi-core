@@ -27,54 +27,15 @@
 //! - **Applications** optionally inject plugins; if none provided, the in-memory default is used
 
 use async_trait::async_trait;
-use std::fmt;
-use std::sync::Arc;
 
-use super::{CheckpointStore, IndexError, IndexSet, LiveResultsWriter, OutboxWriter, StorageScope};
+use super::{IndexError, IndexSet, StorageScope};
 use crate::ComponentId;
 
 /// Result of [`IndexBackendPlugin::create_indexes`].
-///
-/// Bundles the [`IndexSet`] together with an optional [`CheckpointStore`]
-/// that shares the same underlying session state. Persistent backends return
-/// `Some(store)`; volatile (in-memory) backends return `None`.
-///
-/// The store's `stage_checkpoint` calls land in the same database transaction
-/// as index updates because both are derived from the same `SessionControl` /
-/// session state instance — that is why the plugin returns them together
-/// rather than via two separate calls.
+#[derive(Debug)]
 pub struct CreatedIndexes {
     /// The set of indexes for the query.
     pub set: IndexSet,
-    /// Atomic checkpoint store paired with the set's session state.
-    /// `None` for volatile backends (no persistent storage to checkpoint into).
-    pub checkpoint_store: Option<Arc<dyn CheckpointStore>>,
-    /// Outbox writer for persisting query results for reaction replay.
-    /// `None` for volatile backends or when outbox persistence is not needed.
-    pub outbox_writer: Option<Arc<dyn OutboxWriter>>,
-    /// Live results writer for persisting the current result snapshot.
-    /// `None` for volatile backends or when live result persistence is not needed.
-    pub live_results_writer: Option<Arc<dyn LiveResultsWriter>>,
-}
-
-impl fmt::Debug for CreatedIndexes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CreatedIndexes")
-            .field("set", &self.set)
-            .field(
-                "checkpoint_store",
-                &self.checkpoint_store.as_ref().map(|_| "<trait object>"),
-            )
-            .field(
-                "outbox_writer",
-                &self.outbox_writer.as_ref().map(|_| "<trait object>"),
-            )
-            .field(
-                "live_results_writer",
-                &self.live_results_writer.as_ref().map(|_| "<trait object>"),
-            )
-            .finish()
-    }
 }
 
 /// Plugin trait for external index storage backends.
@@ -114,8 +75,8 @@ impl fmt::Debug for CreatedIndexes {
 ///         storage_scope: &StorageScope,
 ///         component_id: &ComponentId,
 ///     ) -> Result<CreatedIndexes, IndexError> {
-///         // Create all indexes (and an optional checkpoint store) for the
-///         // component in `storage_scope` from a shared backend instance.
+///         // Create all indexes for the component in `storage_scope` from a
+///         // shared backend instance.
 ///         let _ = (storage_scope, component_id);
 ///         Err(IndexError::NotSupported)
 ///     }
@@ -127,18 +88,12 @@ impl fmt::Debug for CreatedIndexes {
 /// ```
 #[async_trait]
 pub trait IndexBackendPlugin: Send + Sync {
-    /// Create all indexes (and an optional checkpoint store) for a query
-    /// from a single shared backend instance.
+    /// Create all indexes for a query from a single shared backend instance.
     ///
     /// This method creates the element index, archive index, result index,
     /// future queue, and session control backed by a shared storage resource
     /// (e.g., a single RocksDB database or Redis connection). This reduces
     /// resource overhead and enables cross-index atomic transactions.
-    ///
-    /// Persistent backends additionally return a [`CheckpointStore`] that
-    /// shares the same session state as the returned `SessionControl`, so
-    /// `stage_checkpoint` writes land in the same database transaction as
-    /// index updates. Volatile backends return `checkpoint_store: None`.
     async fn create_indexes(
         &self,
         component_id: &ComponentId,
@@ -159,13 +114,4 @@ pub trait IndexBackendPlugin: Send + Sync {
     /// from it whether data is lost on restart, which selects bootstrap and
     /// replay behavior.
     fn durability(&self) -> super::StorageDurability;
-
-    /// Whether query output writers participate in the returned index session.
-    ///
-    /// Opting in guarantees that outbox appends/retention, live-result mutations,
-    /// source checkpoints, and staged result sequences commit or roll back with
-    /// index changes. Undeclared providers retain independent output semantics.
-    fn supports_atomic_query_output(&self) -> bool {
-        false
-    }
 }

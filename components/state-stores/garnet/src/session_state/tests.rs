@@ -61,17 +61,6 @@ fn hash_field_set_and_get() {
 }
 
 #[test]
-fn hash_field_del() {
-    let mut buf = WriteBuffer::new();
-    buf.hash_set("h1".into(), "f1", b"val".to_vec());
-    buf.hash_del("h1".into(), "f1");
-    assert!(matches!(
-        buf.hash_get("h1", "f1"),
-        BufferReadResult::KeyDeleted
-    ));
-}
-
-#[test]
 fn hash_whole_key_del_then_field_set_creates_fresh() {
     let mut buf = WriteBuffer::new();
     buf.hash_set("h1".into(), "f1", b"old".to_vec());
@@ -277,11 +266,10 @@ fn drain_string_value() {
 }
 
 #[test]
-fn drain_hash_with_set_and_del_fields() {
+fn drain_hash_with_set_fields() {
     let mut buf = WriteBuffer::new();
     buf.hash_set("h1".into(), "f1", b"v1".to_vec());
     buf.hash_set("h1".into(), "f2", b"v2".to_vec());
-    buf.hash_del("h1".into(), "f3");
     let mut pipeline = redis::pipe();
     buf.drain_into_pipeline(&mut pipeline);
     assert!(buf.keys.is_empty());
@@ -535,7 +523,7 @@ async fn nested_begin_commit() {
 
     state.commit().await.expect("inner commit"); // depth 2→1 (no-op)
 
-    // Write checkpoint between inner commit and outer commit
+    // A write between the inner and the outer commit
     {
         let mut guard = state.lock().expect("lock");
         guard

@@ -460,8 +460,6 @@ pub enum ResourcePurpose {
     SecretStore,
     /// State kept in a state store: a component's processing state.
     State,
-    Checkpoint,
-    Outbox,
     Component,
 }
 

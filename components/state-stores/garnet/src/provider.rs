@@ -12,14 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Graph-scoped Garnet resources. Indexes, checkpoints, outbox retention, and
-//! live rows share one session buffer and commit through one MULTI/EXEC.
-//! Primary output keeps the existing graph partition keys; auxiliary output
-//! identities are isolated within the same Redis Cluster hash tag. Every
-//! operation of a bundle runs in its `BlockingScope`, which owns a command
-//! whose caller stopped waiting until the server has answered it.
+//! Graph-scoped Garnet resources. The indexes of a component share one session
+//! buffer and commit through one MULTI/EXEC. Every operation of a bundle runs
+//! in its `BlockingScope`, which owns a command whose caller stopped waiting
+//! until the server has answered it.
 
-mod checkpoint;
 mod config;
 mod factory;
 mod session;
@@ -30,10 +27,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{
-        BlockingScope, BundleResource, IndexBundle, ScopedIndex, StateStore, StorageOwner,
-        StoreInventory, TransactionDomain,
-    },
+    graph::{BlockingScope, IndexBundle, ScopedIndex, StateStore, StorageOwner, StoreInventory},
     interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
@@ -41,11 +35,9 @@ use redis::IntoConnectionInfo;
 
 use crate::{
     element_index::GarnetElementIndex, future_queue::GarnetFutureQueue,
-    result_index::GarnetResultIndex, GarnetLiveResultsWriter, GarnetOutboxWriter,
-    GarnetSessionControl, GarnetSessionState,
+    result_index::GarnetResultIndex, GarnetSessionControl, GarnetSessionState,
 };
 
-use checkpoint::ScopedCheckpointStore;
 use session::SessionCleanup;
 
 /// The graph-scoped Garnet/Redis state store: each component's keys carry its
@@ -141,7 +133,6 @@ impl StateStore for GarnetGraphStateStore {
             GarnetSessionControl::new(session.clone()),
             work.clone(),
         ));
-        let domain = TransactionDomain::new(control.clone());
         let elements = Arc::new(ScopedIndex::new(
             GarnetElementIndex::new(
                 &partition,
@@ -157,54 +148,20 @@ impl StateStore for GarnetGraphStateStore {
             work.clone(),
         ));
         let futures = Arc::new(ScopedIndex::new(
-            GarnetFutureQueue::new(&partition, query_id, connection.clone(), session.clone()),
+            GarnetFutureQueue::new(&partition, query_id, connection, session.clone()),
             work.clone(),
         ));
-        let cleanup = Arc::new(SessionCleanup::new(session.clone(), work.clone()));
-        IndexBundle::try_new(
-            IndexSet {
-                element_index: elements.clone(),
-                archive_index: elements,
-                result_index: results,
-                future_queue: futures,
-                session_control: control,
-            },
-            Some(domain.clone()),
-            Some(BundleResource::participating(
-                Arc::new(ScopedIndex::new(
-                    ScopedCheckpointStore::new(
-                        &partition,
-                        query_id,
-                        connection.clone(),
-                        session.clone(),
-                    ),
-                    work.clone(),
-                )),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                Arc::new(ScopedIndex::new(
-                    GarnetOutboxWriter::new(&partition, query_id, connection.clone())
-                        .with_session_state(session.clone()),
-                    work.clone(),
-                )),
-                &domain,
-            )),
-            Some(BundleResource::participating(
-                Arc::new(ScopedIndex::new(
-                    GarnetLiveResultsWriter::new(&partition, query_id, connection)
-                        .with_session_state(session),
-                    work,
-                )),
-                &domain,
-            )),
-        )
-        .map(|indexes| {
-            indexes
-                .with_cleanup(cleanup)
-                .with_durability(self.durability)
-        })
-        .map_err(crate::failure::permanent)
+        let cleanup = Arc::new(SessionCleanup::new(session, work));
+        let indexes = IndexBundle::atomic(IndexSet {
+            element_index: elements.clone(),
+            archive_index: elements,
+            result_index: results,
+            future_queue: futures,
+            session_control: control,
+        });
+        Ok(indexes
+            .with_cleanup(cleanup)
+            .with_durability(self.durability))
     }
 
     /// Every partition of the database in this provider's `computation`
@@ -232,8 +189,8 @@ impl StateStore for GarnetGraphStateStore {
         })
     }
 
-    /// Deletes every key of the owner's partition; refused while a bundle of
-    /// this process holds it.
+    /// Deletes every key of the owner's partition; refused for a database of
+    /// another format, and while a bundle of this process holds the partition.
     async fn erase_owner(&self, owner: &StorageOwner) -> Result<(), IndexError> {
         let partition = partition(&owner.scope)?;
         let connection = self.connect().await?;

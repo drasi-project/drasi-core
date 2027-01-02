@@ -305,10 +305,10 @@ impl<'a> StateStoreConformance<'a> {
     }
 
     /// Checks one owner's bundle: it carries the store's durability and a
-    /// cleanup owner; its outputs commit together when the store provides
-    /// persistence, whose checkpoint store is then persistent; two owners,
-    /// and one owner in two graphs, never see each other's data; and a
-    /// cancelled bundle refuses new work and shuts down.
+    /// cleanup owner; its session commits or undoes as one transaction when
+    /// the store provides persistence; two owners, and one owner in two
+    /// graphs, never see each other's data; and a cancelled bundle refuses
+    /// new work and shuts down.
     pub async fn bundles(&self, configuration: &Value) -> Result<()> {
         let store = self
             .create(configuration, Some(self.fresh_root("bundles")?))
@@ -326,14 +326,9 @@ impl<'a> StateStoreConformance<'a> {
             "every bundle owns its outstanding work"
         );
         if persistent {
-            bundle
-                .atomic_result_transaction()
-                .context("a persistent store commits a bundle's outputs together")?;
             ensure!(
-                bundle
-                    .checkpoint_store()
-                    .is_some_and(|store| store.is_persistent()),
-                "a persistent store's checkpoint store is persistent"
+                bundle.is_atomic(),
+                "a persistent store commits or undoes a session as one transaction"
             );
         }
         let written = element(&first);

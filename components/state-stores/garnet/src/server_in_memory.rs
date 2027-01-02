@@ -174,10 +174,6 @@ impl Server {
                 });
                 number(added.count())
             }
-            "HDEL" => {
-                let hash = self.hashes.entry(key).or_default();
-                number(rest.iter().filter(|it| hash.remove(*it).is_some()).count())
-            }
             "HGET" => match self.hashes.get(&key).and_then(|hash| hash.get(&rest[0])) {
                 Some(value) => bulk(value),
                 None => b"$-1\r\n".to_vec(),
@@ -202,7 +198,6 @@ impl Server {
         // A server has no empty keys.
         self.sets.retain(|_, set| !set.is_empty());
         self.sorted_sets.retain(|_, set| !set.is_empty());
-        self.hashes.retain(|_, hash| !hash.is_empty());
         answer
     }
 

@@ -14,14 +14,14 @@
 
 //! RocksDB state store for Drasi queries (`drasi.state-store/rocksdb`).
 //!
-//! The crate stores a query's element, result and future indexes, its
-//! checkpoints, outbox and live result rows in RocksDB on local disk. The
-//! graph-scoped provider is [`provider::RocksDbGraphStateStore`]; its
-//! static-only provider plugin is [`provider::plugin`] (state stores are
-//! never loaded dynamically). Writes of one commit go through one RocksDB
-//! transaction; committed data survives a process restart, and with synced
-//! writes ([`RocksIndexOptions::with_sync_writes`]) the write-ahead log is
-//! synced before a commit returns.
+//! The crate stores a query's element, result and future indexes in RocksDB
+//! on local disk. The graph-scoped provider is
+//! [`provider::RocksDbGraphStateStore`]; its static-only provider plugin is
+//! [`provider::plugin`] (state stores are never loaded dynamically). Writes of
+//! one commit go through one RocksDB transaction; committed data survives a
+//! process restart, and with synced writes
+//! ([`RocksIndexOptions::with_sync_writes`]) the write-ahead log is synced
+//! before a commit returns.
 //!
 //! The provider also keeps the log of a logged graph
 //! ([`GraphLogStore`](drasi_core::interface::GraphLogStore)), in one database for
@@ -136,7 +136,6 @@ pub(crate) fn bound_write_buffer_history(opts: &mut rocksdb::Options) {
 
 mod budget_monitor;
 mod cf_options;
-pub mod checkpoint;
 /// The element index: elements, slots, inbound and outbound relations and
 /// partial-join indexes.
 pub mod element_index;
@@ -144,10 +143,8 @@ pub mod element_index;
 pub mod future_queue;
 mod graph_log;
 mod index_session;
-pub mod live_results;
 mod memory;
 mod options;
-pub mod outbox;
 mod owners;
 mod plugin;
 mod point_lookup;
@@ -163,14 +160,11 @@ pub mod provider;
 pub mod testing;
 
 // Re-export the plugin provider and unified DB opener for easy access
-pub use checkpoint::RocksDbCheckpointStore;
-pub use live_results::RocksDbLiveResultsWriter;
 pub use memory::{
     RocksDbMemoryBudget, RocksDbMemoryBudgetError, DEFAULT_BLOCK_CACHE_CAPACITY_BYTES,
     DEFAULT_WRITE_BUFFER_BUDGET_BYTES,
 };
 pub use options::RocksIndexOptions;
-pub use outbox::RocksDbOutboxWriter;
 pub use plugin::open_unified_db;
 pub use plugin::RocksDbStateStore;
 

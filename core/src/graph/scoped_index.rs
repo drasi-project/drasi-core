@@ -22,7 +22,7 @@ use crate::{
     interface::{
         AccumulatorIndex, ElementArchiveIndex, ElementIndex, ElementStream, FutureElementRef,
         FutureQueue, IndexError, IndexJoin, LazySortedSetStore, PushType, ResultIndex, ResultKey,
-        ResultOwner, ResultSequence, ResultSequenceCounter,
+        ResultOwner, ResultSequence, ResultSequenceCounter, SessionControl,
     },
     models::{Element, ElementReference, ElementTimestamp, TimestampRange},
 };
@@ -31,8 +31,6 @@ use futures::StreamExt;
 use ordered_float::OrderedFloat;
 
 use super::io_scope::BlockingScope;
-
-mod output;
 
 pub struct ScopedIndex<T: ?Sized> {
     inner: Arc<T>,
@@ -357,6 +355,27 @@ impl<T: ResultSequenceCounter + ?Sized + 'static> ResultSequenceCounter for Scop
         self.work
             .run_async(async move { inner.sequence().await })
             .await
+    }
+}
+
+#[async_trait]
+impl<T: SessionControl + ?Sized + 'static> SessionControl for ScopedIndex<T> {
+    async fn begin(&self) -> Result<(), IndexError> {
+        let inner = self.inner.clone();
+        self.work
+            .run_async(async move { inner.begin().await })
+            .await
+    }
+
+    async fn commit(&self) -> Result<(), IndexError> {
+        let inner = self.inner.clone();
+        self.work
+            .run_async(async move { inner.commit().await })
+            .await
+    }
+
+    fn rollback(&self) -> Result<(), IndexError> {
+        self.inner.rollback()
     }
 }
 

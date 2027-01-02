@@ -42,10 +42,8 @@ enum KeyState {
     Deleted,
     /// GET/SET string — always absolute values, never deltas.
     StringValue(Vec<u8>),
-    /// HGET/HSET hash — `None` field value means field was deleted.
-    Hash {
-        fields: HashMap<String, Option<Vec<u8>>>,
-    },
+    /// HGET/HSET hash — the fields that this session wrote.
+    Hash { fields: HashMap<String, Vec<u8>> },
     /// SADD/SREM set — delta-based tracking.
     Set {
         added: HashSet<Vec<u8>>,
@@ -132,11 +130,10 @@ impl WriteBuffer {
     pub(crate) fn hash_set(&mut self, key: String, field: &str, value: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Hash { fields }) => {
-                fields.insert(field.to_string(), Some(value));
+                fields.insert(field.to_string(), value);
             }
             _ => {
-                let mut fields = HashMap::new();
-                fields.insert(field.to_string(), Some(value));
+                let fields = HashMap::from([(field.to_string(), value)]);
                 self.keys.insert(key, KeyState::Hash { fields });
             }
         }
@@ -145,8 +142,7 @@ impl WriteBuffer {
     pub(crate) fn hash_get(&self, key: &str, field: &str) -> BufferReadResult<Vec<u8>> {
         match self.keys.get(key) {
             Some(KeyState::Hash { fields }) => match fields.get(field) {
-                Some(Some(v)) => BufferReadResult::Found(v.clone()),
-                Some(None) => BufferReadResult::KeyDeleted, // field was deleted
+                Some(v) => BufferReadResult::Found(v.clone()),
                 None => {
                     if self.cleared_keys.contains(key) {
                         // Key was DEL'd then re-added as hash — field not in the
@@ -159,19 +155,6 @@ impl WriteBuffer {
             },
             Some(KeyState::Deleted) => BufferReadResult::KeyDeleted,
             _ => BufferReadResult::NotInBuffer,
-        }
-    }
-
-    pub(crate) fn hash_del(&mut self, key: String, field: &str) {
-        match self.keys.get_mut(&key) {
-            Some(KeyState::Hash { fields }) => {
-                fields.insert(field.to_string(), None);
-            }
-            _ => {
-                let mut fields = HashMap::new();
-                fields.insert(field.to_string(), None);
-                self.keys.insert(key, KeyState::Hash { fields });
-            }
         }
     }
 
@@ -360,33 +343,12 @@ impl WriteBuffer {
                         pipeline.del(&key).ignore();
                     }
 
-                    let mut set_fields: Vec<(String, Vec<u8>)> = Vec::new();
-                    let mut del_fields: Vec<String> = Vec::new();
-
+                    let mut cmd = redis::cmd("HSET");
+                    cmd.arg(&key);
                     for (field, value) in fields {
-                        match value {
-                            Some(v) => set_fields.push((field, v)),
-                            None => del_fields.push(field),
-                        }
+                        cmd.arg(field).arg(value);
                     }
-
-                    if !set_fields.is_empty() {
-                        let mut cmd = redis::cmd("HSET");
-                        cmd.arg(&key);
-                        for (field, value) in set_fields {
-                            cmd.arg(field).arg(value);
-                        }
-                        pipeline.add_command(cmd).ignore();
-                    }
-
-                    if !del_fields.is_empty() {
-                        let mut cmd = redis::cmd("HDEL");
-                        cmd.arg(&key);
-                        for field in del_fields {
-                            cmd.arg(field);
-                        }
-                        pipeline.add_command(cmd).ignore();
-                    }
+                    pipeline.add_command(cmd).ignore();
                 }
                 KeyState::Set { added, removed } => {
                     // If this key was DEL'd then rewritten, clear stale members first.

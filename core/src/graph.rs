@@ -15,7 +15,7 @@
 //! Optional resources and query execution for graph hosts such as DrasiLib.
 //!
 //! [`QueryExecution`] constructs its own evaluator from [`IndexBundle`].
-//! Atomic output requires every writer to participate in the actual index session.
+//! [`IndexBundle::is_atomic`] says whether its session is one transaction.
 //! Interrupted evaluation is fenced rather than automatically retried; call
 //! [`QueryExecution::shutdown`] after cancelling/awaiting the operation to join
 //! registered provider work before recovering a replacement. Dropping an object
@@ -23,34 +23,25 @@
 //! [`Transaction`] provides the same serialized transaction and
 //! cancellation boundary for stateful components that do not run a query.
 
-mod group_outbox;
 mod indexes;
 mod io_scope;
 mod observation;
-pub(crate) mod operation;
+mod operation;
 mod query_adapter;
 mod scoped_index;
 pub use io_scope::{BlockingFailures, BlockingScope};
 pub use observation::{QueryObservation, QueryObserver, QueryOperation};
-pub use operation::{Transaction, TransactionRetirement};
+pub use operation::Transaction;
 pub use scoped_index::ScopedIndex;
-mod transaction;
-mod transaction_group;
 
 pub use crate::interface::{
     DurabilityRequirementError, FailureMode, FailureSurvival, StorageDurability,
 };
 pub use crate::query::TransactionResultError;
 pub use indexes::{
-    BundleCleanup, BundleResource, InMemoryStateStore, IndexBundle, StateStore, StorageOwner,
-    StoreInventory,
+    BundleCleanup, InMemoryStateStore, IndexBundle, StateStore, StorageOwner, StoreInventory,
 };
 pub use query_adapter::{QueryExecution, QueryInputBatch};
-pub use transaction::{AtomicResultTransaction, TransactionDomain};
-pub use transaction_group::{
-    TransactionGroup, TransactionGroupContext, TransactionGroupError, TransactionGroupMutation,
-    TransactionGroupRetirement,
-};
 
 use crate::{
     evaluation::EvaluationError,

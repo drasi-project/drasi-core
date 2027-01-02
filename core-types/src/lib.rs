@@ -43,4 +43,4 @@ pub mod sync;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use component_identity::{ComponentId, ComponentIdentityError, ComponentName, StreamId};
-pub use storage_identity::{CheckpointKey, OutputPartition, StorageScope, StorePartition};
+pub use storage_identity::StorageScope;

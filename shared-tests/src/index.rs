@@ -14,7 +14,6 @@
 
 pub mod element_index;
 pub mod future_queue;
-pub mod output;
 pub mod result_index;
 
 /// Pairs of identities (a namespace and an id) that are one text when a store joins the

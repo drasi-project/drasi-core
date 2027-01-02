@@ -16,12 +16,8 @@ use drasi_contracts::{
     telemetry::{Counter, Gauge},
 };
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, StateStore, StorageDurability, TransactionDomain},
-    in_memory_index::{
-        in_memory_checkpoint_store::InMemoryCheckpointStore,
-        in_memory_live_results_writer::InMemoryLiveResultsWriter,
-        in_memory_outbox_writer::InMemoryOutboxWriter, in_memory_session::in_memory_index_set,
-    },
+    graph::{IndexBundle, StateStore, StorageDurability},
+    in_memory_index::in_memory_session::in_memory_index_set,
     interface::IndexError,
 };
 use drasi_lib::{
@@ -471,20 +467,7 @@ impl StateStore for OpensSlowly {
             held.begins.notify_one();
             held.goes_on.notified().await;
         }
-        // Its session undoes the indexes only, and no component here writes in the rest.
-        let set = in_memory_index_set(false);
-        let session = TransactionDomain::new(set.session_control.clone());
-        let checkpoints = Arc::new(InMemoryCheckpointStore::new());
-        let outbox = Arc::new(InMemoryOutboxWriter::new());
-        let rows = Arc::new(InMemoryLiveResultsWriter::new());
-        let bundle = IndexBundle::try_new(
-            set,
-            Some(session.clone()),
-            Some(BundleResource::participating(checkpoints, &session)),
-            Some(BundleResource::participating(outbox, &session)),
-            Some(BundleResource::participating(rows, &session)),
-        );
-        bundle.map_err(IndexError::other)
+        Ok(IndexBundle::atomic(in_memory_index_set(false)))
     }
 
     fn durability(&self) -> StorageDurability {

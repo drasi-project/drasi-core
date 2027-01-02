@@ -20,7 +20,7 @@ use drasi_state_store_rocksdb::{
     element_index::RocksDbElementIndex, future_queue::RocksDbFutureQueue, open_unified_db,
     result_index::RocksDbResultIndex, RocksDbMemoryBudget, RocksDbSessionState, RocksIndexOptions,
 };
-use rocksdb::{Options, DB};
+use rocksdb::{Options, WaitForCompactOptions, DB};
 
 const NON_DEFAULT_CFS: &[&str] = &[
     "elements",
@@ -34,9 +34,6 @@ const NON_DEFAULT_CFS: &[&str] = &[
     "metadata",
     "fqueue",
     "findex",
-    "stream_state",
-    "outbox",
-    "live_results",
 ];
 
 const RECREATED_CFS: &[&str] = &[
@@ -290,6 +287,11 @@ async fn clear_paths_preserve_column_family_options() {
         let cf = flush_db.cf_handle(cf_name).expect("flush CF");
         flush_db.flush_cf(&cf).expect("flush CF");
     }
+    // A compaction that runs after the reopening would use the cache too while the test measures
+    // it.
+    flush_db
+        .wait_for_compact(&WaitForCompactOptions::default())
+        .expect("wait for the compactions");
     drop(flush_db);
 
     let db = open_unified_db(

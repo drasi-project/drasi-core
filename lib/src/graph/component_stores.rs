@@ -170,9 +170,7 @@ impl StoreInMemory {
 #[async_trait]
 impl StateStore for StoreInMemory {
     async fn create_indexes(&self, _: &str, _: &ComponentId) -> Result<IndexBundle, IndexError> {
-        let set = in_memory_index_set(self.has_archive);
-        let bundle = IndexBundle::try_new(set, None, None, None, None);
-        let bundle = bundle.map_err(IndexError::other)?;
+        let bundle = IndexBundle::new(in_memory_index_set(self.has_archive));
         Ok(bundle.with_durability(StorageDurability::VOLATILE))
     }
 
@@ -233,7 +231,7 @@ impl ComponentStore {
                 return Err(error);
             }
         };
-        let undoes = bundle.atomic_result_transaction().is_ok();
+        let undoes = bundle.is_atomic();
         let set = bundle.indexes();
         let set = IndexSet {
             element_index: set.element_index.clone(),

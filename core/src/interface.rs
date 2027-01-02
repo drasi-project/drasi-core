@@ -17,10 +17,10 @@ mod index_backend;
 mod query_clock;
 
 pub use drasi_core_types::interface::{
-    index_joins_by_label, CheckpointStore, ElementArchiveIndex, ElementIndex, ElementResult,
-    ElementStream, FutureElementRef, FutureQueue, FutureQueueConsumer, IndexJoin,
-    IndexJoinsByLabel, IndexSet, LiveResultsWriter, NoOpSessionControl, OutboxPageLimits,
-    OutboxWriter, PushType, RowMutation, SessionControl, SessionGuard, SourceCheckpoint,
+    index_joins_by_label, ElementArchiveIndex, ElementIndex, ElementResult, ElementStream,
+    FutureElementRef, FutureQueue, FutureQueueConsumer, IndexJoin, IndexJoinsByLabel, IndexSet,
+    NoOpSessionControl, OutboxPageLimits, PushType, RowMutation, SessionControl, SessionGuard,
+    SourceCheckpoint,
 };
 pub use drasi_core_types::interface::{
     AccumulatorIndex, LazySortedSetStore, ResultIndex, ResultKey, ResultOwner, ResultSequence,
@@ -32,7 +32,7 @@ pub use drasi_core_types::interface::{
 pub use drasi_core_types::interface::{
     MiddlewareError, MiddlewareSetupError, SourceMiddleware, SourceMiddlewareFactory,
 };
-pub use drasi_core_types::{CheckpointKey, OutputPartition, StorageScope, StorePartition};
+pub use drasi_core_types::StorageScope;
 use drasi_query_ast::api::QueryParseError;
 pub use durability::{DurabilityRequirementError, FailureMode, FailureSurvival, StorageDurability};
 pub use index_backend::CreatedIndexes;

@@ -1889,7 +1889,6 @@ mod tests {
             .collect();
 
         for expected in [
-            ("drasi-state-store-garnet", "outbox_live_results_tests"),
             ("drasi-state-store-garnet", "scenario_tests"),
             ("drasi-state-store-garnet", "resources"),
             ("drasi-host-sdk", "mysql_components"),

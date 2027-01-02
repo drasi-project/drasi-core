@@ -15,6 +15,8 @@
 use drasi_core_types::{ComponentId, StorageScope};
 use drasi_state_store_rocksdb::{open_unified_db, RocksIndexOptions};
 
+mod support;
+
 fn options() -> RocksIndexOptions {
     drasi_state_store_rocksdb::testing::options()
 }
@@ -99,7 +101,7 @@ fn long_unicode_identifiers_keep_their_full_identity_and_reject_an_incorrect_own
         );
         db.put(
             b"\0drasi:storage-identity-format",
-            serde_json::to_vec(&(2, &scope, ComponentId::generate())).unwrap(),
+            serde_json::to_vec(&(3, &scope, ComponentId::generate())).unwrap(),
         )
         .expect("inject incorrect owner");
     }
@@ -128,34 +130,8 @@ async fn long_graph_and_component_scopes_keep_transactional_state_on_reopen() {
             .create_indexes(&graph, &component)
             .await
             .expect("long scopes");
-        resources
-            .atomic_result_transaction()
-            .expect("shared transaction");
-        resources
-            .indexes()
-            .session_control
-            .begin()
-            .await
-            .expect("begin");
-        resources
-            .checkpoint_store()
-            .expect("checkpoint")
-            .stage_checkpoint(
-                &drasi_core_types::CheckpointKey::Source(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                        .expect("fixture UUID"),
-                ),
-                7,
-                None,
-            )
-            .await
-            .expect("stage");
-        resources
-            .indexes()
-            .session_control
-            .commit()
-            .await
-            .expect("commit");
+        assert!(resources.is_atomic());
+        support::commit_node(resources.indexes(), 7).await;
         resources
             .cleanup()
             .expect("owner")
@@ -167,17 +143,8 @@ async fn long_graph_and_component_scopes_keep_transactional_state_on_reopen() {
         .create_indexes(&graph, &component)
         .await
         .expect("reopen");
-    let checkpoint = resources
-        .checkpoint_store()
-        .expect("checkpoint")
-        .read_checkpoint(&drasi_core_types::CheckpointKey::Source(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-        ))
-        .await
-        .expect("read")
-        .expect("saved");
-    assert_eq!(checkpoint.sequence, 7);
+    let kept = support::committed_node(resources.indexes()).await;
+    assert_eq!(kept, Some(7));
     resources
         .cleanup()
         .expect("owner")

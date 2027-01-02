@@ -18,7 +18,8 @@ use async_trait::async_trait;
 use drasi_contracts::contract::prelude::*;
 use drasi_core::{
     graph::{
-        BundleCleanup, IndexBundle, StateStore, StorageDurability, StorageOwner, StoreInventory,
+        BundleCleanup, InMemoryStateStore, IndexBundle, StateStore, StorageDurability,
+        StorageOwner, StoreInventory,
     },
     interface::IndexError,
 };
@@ -342,6 +343,24 @@ async fn t2_a_query_waits_for_its_store_and_is_built_when_it_comes() -> anyhow::
     .await?;
     all_run(&core).await?;
     gets_an_order(&scripts).await?;
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
+
+/// What a step wrote before it failed would stay in such a store.
+#[tokio::test]
+async fn a_store_that_cannot_undo_a_step_is_refused() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let text = stored(BIG_ORDERS) + STORE;
+    let core = builder(&scripts, &text).with_state_store("disk", Arc::new(InMemoryStateStore));
+    let core = core.build().await?;
+    let started = in_time("the start", core.start()).await;
+    let why = started.unwrap_err().to_string();
+    assert!(
+        why.starts_with("the instance started without big-orders")
+            && why.contains("the store cannot commit or undo a step as one transaction"),
+        "{why}"
+    );
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }
