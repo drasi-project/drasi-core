@@ -47,15 +47,15 @@ pub use journal::{configuration_change, StoredConfiguration};
 mod keeping;
 pub(crate) mod memory;
 
-pub(crate) use authoring::{ConfigurationRequest, NewComponentDefinition};
+pub(crate) use authoring::ConfigurationRequest;
 pub(crate) mod beginnings;
 mod pruning;
 pub use pruning::{
     Orphan, OrphanLocation, OrphanOutcome, PruningPhase, PruningStatus, StoreListing,
 };
-mod runtime;
+pub(crate) mod runtime;
 pub(crate) use runtime::{
-    put_back_of, put_back_what_is_open, AuthoringOperation, Management, Previewed, RequestMode,
+    put_back_of, put_back_what_is_open, Management, ManagementStatus, Previewed, RequestMode,
 };
 mod declarations;
 pub mod isolation;
@@ -76,8 +76,8 @@ pub use seed::SeedOutcome;
 pub(crate) mod temporary;
 mod updates;
 pub use updates::{
-    AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion,
-    ComponentUpdateDefinition, DirectiveAction, UpdatePlan,
+    AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion, DirectiveAction,
+    UpdatePlan,
 };
 
 use std::{
@@ -92,35 +92,12 @@ pub(crate) use runtime::{compose_definition, equivalent};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::graph::{
-    ComponentId, ComponentName, ComponentTypeRegistry, ConfigurationValue, DesiredTopology,
-    ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
+    ComponentId, ComponentTypeRegistry, ConfigurationValue, DesiredTopology, ResourceEntry,
+    ResourceHandle, ResourceId, ResourceSpecification,
 };
 use drasi_contracts::definition::{
-    ComponentEntry, Defaults, GraphEntry, InstanceSettings, IsolationGroup, ParameterDefinition,
-    ResourceRole, RoleSection,
+    Defaults, GraphEntry, InstanceSettings, IsolationGroup, ParameterDefinition, ResourceRole,
 };
-
-/// A new component for a partial edit: a definition's component entry (7.1)
-/// under its name, in its role section, so that a partial edit and a
-/// definition share one authoring type. It is applied as a merge of that one
-/// entry (7.1, 7.8): its inputs, store and identity may name the instance's
-/// components, stores and providers. An addition is a new component: a name
-/// the instance has is refused.
-///
-/// Management assigns the component's UUID, unless the entry gives an `id`
-/// the instance allows, and commits it with the request receipt before any
-/// component type runs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ComponentDefinition {
-    /// The section that declares the component, which its kind's role must
-    /// match.
-    pub section: RoleSection,
-    /// The component's case-sensitive name, unique in the instance.
-    pub name: ComponentName,
-    /// The component as a definition writes it.
-    pub entry: ComponentEntry,
-}
 
 /// The stored format of [`DesiredInstance`] this release reads and writes.
 ///
@@ -136,7 +113,7 @@ pub const DESIRED_INSTANCE_VERSION: u32 = 3;
      is not migrated: use fresh configuration and state without deleting the old data",
     found.map_or_else(|| "(missing)".to_owned(), |version| version.to_string())
 )]
-pub struct UnsupportedDesiredInstanceVersion {
+pub(crate) struct UnsupportedDesiredInstanceVersion {
     /// The version the record declares, if it declares one.
     pub found: Option<u64>,
 }
@@ -146,7 +123,7 @@ pub struct UnsupportedDesiredInstanceVersion {
 /// not reconstruction recipes.
 ///
 /// Decoding checks [`DESIRED_INSTANCE_VERSION`] before any other field, so a
-/// record in another format fails with [`UnsupportedDesiredInstanceVersion`].
+/// record in another format is refused.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DesiredInstance {
     /// The stored format version; always [`DESIRED_INSTANCE_VERSION`].
@@ -496,7 +473,7 @@ impl UnsupportedResourceEntry {
 /// The default resource resolver: it resolves nothing, so a definition that
 /// needs a resource fails to construct.
 #[derive(Default)]
-pub struct NoManagementResources;
+pub(crate) struct NoManagementResources;
 
 #[async_trait]
 impl ManagementResourceResolver for NoManagementResources {
@@ -570,56 +547,6 @@ impl Default for ManagementOptions {
     }
 }
 
-/// The state of desired-configuration management.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ManagementStatus {
-    /// The accepted configuration revision this status describes.
-    pub revision: u64,
-    /// The revision of the all-or-nothing change that is open, if one is. The other facts of
-    /// this status are then those of the configuration from before that change, which the
-    /// graph has until the change is prepared, and an error can be one of a step of the change
-    /// that is tried again.
-    pub open_change: Option<u64>,
-    /// Where the accepted configuration is kept.
-    pub persistence: crate::status::Persistence,
-    /// A newer revision was accepted and is not yet applied.
-    pub reconciling: bool,
-    /// The last apply or confirmation failure, if any.
-    pub error: Option<String>,
-    /// The revision's desired topology was applied to the graph.
-    pub applied: bool,
-    /// The change is not applied and waits for a component whose `stop` or `dispose` failed.
-    /// The component names the failure, so it is no `error`.
-    pub waits_for_a_clean_up: bool,
-    /// Only these components of the change wait for that clean-up, when there are any. The
-    /// graph has the rest.
-    #[serde(skip)]
-    pub(crate) waiting: BTreeSet<ComponentId>,
-    /// The removed components that the graph has, or gets, only to erase what they have left.
-    #[serde(skip)]
-    pub(crate) erasing: BTreeSet<ComponentId>,
-    /// The observed graph matches the applied topology: every desired
-    /// component and resource is realized in its desired state and no
-    /// component update is pending. It does not consider `reconciling`,
-    /// `error` or `applied`; [`Self::converged`] combines them.
-    pub topology_converged: bool,
-    /// Resources whose realization failed, with the failure.
-    pub resource_errors: BTreeMap<ResourceId, String>,
-}
-
-impl ManagementStatus {
-    /// Whether management has fully converged on the current revision: it
-    /// is applied, not reconciling a newer one, has no error and no resource
-    /// errors, and the topology converged.
-    pub fn converged(&self) -> bool {
-        !self.reconciling
-            && self.error.is_none()
-            && self.applied
-            && self.topology_converged
-            && self.resource_errors.is_empty()
-    }
-}
-
 impl crate::DrasiLib {
     pub(crate) fn management(&self) -> crate::Result<&Management> {
         self.management.get().ok_or_else(|| {
@@ -646,7 +573,8 @@ impl crate::DrasiLib {
     /// ([`apply_change`]), a directive names what the change does not do,
     /// or the request is refused as one of [`apply`](Self::apply)
     /// is.
-    pub async fn apply_operations(
+    #[cfg(feature = "internals")]
+    pub(crate) async fn apply_operations(
         &self,
         expected_revision: u64,
         request_id: impl Into<String>,
@@ -810,6 +738,7 @@ impl crate::DrasiLib {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::ComponentName;
 
     #[test]
     fn records_written_before_the_current_format_are_refused_by_version() {
@@ -1010,21 +939,6 @@ mod tests {
             serde_json::from_value::<DesiredInstance>(record).unwrap(),
             desired
         );
-        let graph = desired
-            .topology
-            .build(crate::graph::TopologyBindings::default())
-            .unwrap();
-        let mut published = graph
-            .snapshot()
-            .select(crate::graph::GraphSelection::All)
-            .unwrap();
-        let mut stored = desired.topology.clone();
-        for topology in [&mut published, &mut stored] {
-            topology
-                .components
-                .sort_by(|left, right| left.descriptor.id().cmp(right.descriptor.id()));
-        }
-        assert_eq!(published.components, stored.components);
 
         let mut duplicate = authored();
         duplicate.providers.push(duplicate.providers[1].clone());

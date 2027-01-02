@@ -673,7 +673,7 @@ impl ObservedComponent {
     /// Whether the component has no object and its build is queued: the
     /// graph builds it without a change from outside, for example once the
     /// producers that the same change adds are built.
-    pub fn build_queued(&self) -> bool {
+    pub(crate) fn build_queued(&self) -> bool {
         self.realization == RealizationState::Pending && !self.deferred
     }
 
@@ -757,7 +757,9 @@ pub enum OperationSummary {
     CompletedWithFailures,
 }
 
+// The crate reads only a part of these reports; a host and the tests read the rest.
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub enum CreationOutcome {
     Created,
     CreationFailed(ComponentFailure),
@@ -769,6 +771,7 @@ pub enum CreationOutcome {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct DeploymentReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
@@ -777,6 +780,7 @@ pub struct DeploymentReport {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub enum StartOutcome {
     Started,
     StartFailed(ComponentFailure),
@@ -791,6 +795,7 @@ pub enum StartOutcome {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct StartReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
@@ -806,6 +811,7 @@ pub enum StopOutcome {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct StopReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
@@ -989,14 +995,6 @@ pub struct ObservedResource {
     pub failure: Option<ComponentFailure>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RemovalPolicy {
-    Reject,
-    Cascade,
-    Orphan,
-    Drain,
-}
-
 /// What a connection does beside moving data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RelationshipPolicy {
@@ -1023,8 +1021,6 @@ impl Default for LifecyclePolicy {
 #[derive(Debug, Clone)]
 pub enum GraphSelection {
     Exact(Vec<ComponentId>),
-    Dependencies(Vec<ComponentId>),
-    Dependents(Vec<ComponentId>),
     All,
 }
 

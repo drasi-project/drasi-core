@@ -20,8 +20,8 @@ use tracing_subscriber::{filter::Targets, prelude::*, EnvFilter};
 
 type FilterError = Arc<dyn std::error::Error + Send + Sync>;
 
-pub const DEFAULT_CAPTURE_CAPACITY: usize = 10_000;
-pub const PLUGIN_LOG_TARGET: &str = "drasi_plugin";
+const DEFAULT_CAPTURE_CAPACITY: usize = 10_000;
+pub(super) const PLUGIN_LOG_TARGET: &str = "drasi_plugin";
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
@@ -498,7 +498,7 @@ static DEFAULT_LOGGING: Mutex<Option<LoggingResult<ComponentLogRuntime>>> = Mute
 ///
 /// It does not install logging: building a [`crate::DrasiLib`] installs the
 /// default service, which captures into this registry.
-pub fn get_or_init_global_registry() -> Arc<ComponentLogRegistry> {
+pub(crate) fn get_or_init_global_registry() -> Arc<ComponentLogRegistry> {
     GLOBAL_LOG_REGISTRY
         .get_or_init(|| Arc::new(ComponentLogRegistry::new()))
         .clone()

@@ -23,7 +23,7 @@ use std::{
 };
 
 use futures::{future::BoxFuture, FutureExt};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
 mod addition;
 mod controller;
@@ -42,7 +42,9 @@ mod tests;
 mod topology;
 mod update_plan;
 use super::component_type::TypeDescription;
-pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
+#[cfg(feature = "internals")]
+pub use controller::reconcile::ReconciliationPreview;
+pub use controller::reconcile::{DesiredMutation, ReconciliationReport};
 pub(crate) use specification::{
     configuration_settings, refused_at_placeholder, ComponentUpdateExecution, CreationCheck,
     CreationCheckSlot, ResourceRequirement,
@@ -207,10 +209,12 @@ impl Graph {
     pub(crate) fn set_execution_scope(&mut self, scope: Arc<str>) {
         self.execution_scope = scope;
     }
+    #[cfg(feature = "internals")]
     pub fn inspector(&self) -> super::GraphInspector {
         self.inspector.clone()
     }
 
+    #[cfg(feature = "internals")]
     pub fn telemetry(&self) -> &crate::observability::GraphTelemetry {
         &self.observability.telemetry
     }
@@ -270,13 +274,14 @@ impl Graph {
     /// objects for another run. Call `dispose()` after the last run.
     ///
     /// ```compile_fail
-    /// # use drasi_lib::graph::Graph;
+    /// # use drasi_lib::internals::Graph;
     /// fn duplicate(graph: &mut Graph) {
     ///     let first = graph.start().unwrap();
     ///     let second = graph.start(); // cannot borrow graph twice
     ///     drop(first);
     /// }
     /// ```
+    #[cfg(feature = "internals")]
     pub fn start(&mut self) -> GraphResult<GraphRun<'_>> {
         self.open_run(true)
     }
@@ -348,7 +353,6 @@ impl Graph {
             management_protected: self.management_protected.clone(),
             management_access: false,
             allow_external_component_ids: self.allow_external_component_ids,
-            name_editor: None,
         };
         let state = self.state.clone();
         let observed = self.observed.clone();
@@ -371,6 +375,7 @@ impl Graph {
     /// This does not roll back state or make the graph restartable. Repeated
     /// calls after successful cleanup do not call stop twice. Retrying a failed
     /// stop explicitly asks the implementor to finish its incomplete cleanup.
+    #[cfg(feature = "internals")]
     pub async fn shutdown(&mut self) -> GraphResult<()> {
         let deadline = super::OperationDeadline::new(
             self.snapshot.id.clone(),
@@ -409,6 +414,7 @@ impl Graph {
 
     /// Release graph-owned external resources after scoped component cleanup.
     /// Borrowed resources are never shut down. Failed cleanup remains registered.
+    #[cfg(feature = "internals")]
     pub async fn dispose(&mut self) -> GraphResult<()> {
         let deadline = super::OperationDeadline::new(
             self.snapshot.id.clone(),
@@ -516,9 +522,3 @@ impl Graph {
         result
     }
 }
-
-/// Optional collision-free ID convention for producers: stream namespace plus
-/// big-endian sequence bytes. Opaque caller IDs are also accepted; callers retain
-/// their uniqueness obligation. The runtime checks authoritative (stream, sequence)
-/// with bounded per-port state, not an unbounded global logical-ID deduplication set.
-pub use drasi_contracts::emission_id;

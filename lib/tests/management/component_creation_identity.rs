@@ -5,6 +5,7 @@ use super::new_data_path::{builder, settle};
 use crate::support::HostAccess as _;
 use crate::support::{self as fixture_support, settled_handle, SOURCE};
 use async_trait::async_trait;
+use drasi_lib::internals::{DesiredMutation, GraphSelection, TopologyBindings};
 use drasi_lib::{
     definition::{ComponentEntry, GraphDefinition, GraphDefinitionExt, InputEntry, RoleSection},
     graph::*,
@@ -179,11 +180,11 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
     let ports = specification.descriptor.ports().to_vec();
     specification.descriptor = ComponentDescriptor::try_new(external_id, ports)?;
     let declaration = DesiredComponent::declaration(name("reconcile"), specification);
+    let mut desired = control.desired_snapshot().select(GraphSelection::All)?;
+    desired.components.push(declaration);
+    let revision = desired.revision;
     let preview = control
-        .preview(
-            control.desired_snapshot().revision,
-            vec![DesiredMutation::PutComponent(declaration)],
-        )
+        .preview(revision, vec![DesiredMutation::SetTopology(desired)])
         .await?;
     assert!(control
         .reconcile(preview, TopologyBindings::default())

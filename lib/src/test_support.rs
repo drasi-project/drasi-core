@@ -6,10 +6,9 @@
 //!
 //! Enable `drasi-lib/test-support`.
 
-use crate::{
-    error::Result,
-    graph::{GraphControl, GraphInspection},
-};
+use crate::graph::GraphInspection;
+
+pub use crate::internals::{graph_control, reconcile};
 
 pub mod reconciliation;
 
@@ -31,24 +30,6 @@ pub fn component_logging(
     core: &crate::DrasiLib,
 ) -> Option<&crate::observability::ComponentLogRuntime> {
     core.graph_runtime.observability.logging.as_ref()
-}
-
-/// The control of the graph of `core`, for a test of the graph itself.
-///
-/// # Errors
-///
-/// When the instance is not initialized or is shut down.
-pub fn graph_control(core: &crate::DrasiLib) -> Result<GraphControl> {
-    core.graph_control()
-}
-
-/// One pass of the reconciliation that the graph makes by itself, with its answer.
-///
-/// # Errors
-///
-/// When the instance is not initialized or is shut down.
-pub async fn reconcile(core: &crate::DrasiLib) -> Result<crate::management::ManagementStatus> {
-    core.management()?.reconcile().await.map_err(Into::into)
 }
 
 /// Lets the instance that `builder` makes take component IDs and component objects

@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![warn(unreachable_pub)]
+// Without the feature nobody reaches the names of `internals`. Every test build has it.
+#![cfg_attr(feature = "internals", warn(unreachable_pub))]
 #![deny(unused)]
 
 //! # drasi-lib
@@ -28,7 +29,7 @@
 //! | Task | Start here |
 //! |---|---|
 //! | Embed Drasi and declare queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`] |
-//! | Assemble in-process components | [`graph`]: component traits, component types, ports, resources and graph control |
+//! | Give component types and resources to an instance | [`PluginSet`], [`graph`] |
 //! | Exchange data with application code in process | [`application`]: built-in source, reaction and bootstrap provider |
 //! | Keep and change the desired configuration | [`management`] |
 //! | Read the graph, component state or logs | [`DrasiLib::graph`], [`DrasiLib::component`], [`status`], [`observability`] |
@@ -104,11 +105,6 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! ## The graph API
-//!
-//! [`graph`] holds the runtime's component, resource and query
-//! contracts. [`graph::Graph`] runs components without a `DrasiLib` instance.
 //!
 //! ## An object of the program
 //!
@@ -191,9 +187,8 @@
 //! [`error::Result`], which carries [`DrasiError`]. Match
 //! [`DrasiError::classification`] for the public category and use
 //! [`DrasiError::downcast_ref`] for retained typed causes such as
-//! [`error::PartialStartError`] or [`error::OperationFailures`]. Graph control
-//! and construction ([`graph::GraphControl`], [`graph::Graph`]) return
-//! [`graph::GraphError`]. Component traits, the graph services components are
+//! [`error::PartialStartError`] or [`error::OperationFailures`]; what the graph itself
+//! refused is a [`graph::GraphError`]. Component traits, the graph services components are
 //! written with and the in-process application components return
 //! `anyhow::Result`, like the plugin and provider traits, so a component's
 //! own cause passes through unchanged. At the public boundary,
@@ -213,8 +208,8 @@
 //! The graph owns component lifecycle and declared resources. A borrowed service
 //! does not grant permission to commit unrelated state or retain it after
 //! replacement. Components must retain and join their own background work;
-//! cancelling a wait is not completed cleanup. See `drasi_contracts::runtime::workers`,
-//! [`management::ConfigurationSession`] and [`graph::GraphRun`].
+//! cancelling a wait is not completed cleanup. See `drasi_contracts::runtime::workers` and
+//! [`management::ConfigurationSession`].
 //! Query readers observe an existing component; they do not own another evaluator.
 
 // ============================================================================
@@ -239,6 +234,11 @@ pub mod builder;
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
+
+/// The graph under an instance, for DrasiLib's own hosts, tests and benches. A program uses
+/// [`DrasiLib`]; these names change without notice.
+#[cfg(feature = "internals")]
+pub mod internals;
 
 pub mod error;
 
@@ -267,9 +267,6 @@ pub mod schema;
 pub mod state_stores;
 
 pub mod status;
-
-/// Processing-time metadata carried with envelopes.
-pub use drasi_core_types::profiling;
 
 pub mod observability;
 

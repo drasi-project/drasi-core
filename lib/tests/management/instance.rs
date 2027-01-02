@@ -19,7 +19,8 @@ use crate::support::HostAccess as _;
 use super::new_data_path::{running, ALL};
 
 use drasi_contracts::contract::Error;
-use drasi_lib::{graph::*, status::LogSelector, DrasiLib};
+use drasi_lib::internals::{LifecycleReportError, StopOutcome};
+use drasi_lib::{status::LogSelector, DrasiLib};
 use drasi_scripted_components::{Hook, Scripts};
 use futures::StreamExt as _;
 use std::time::Duration;
@@ -104,7 +105,8 @@ services:
 ";
 
 async fn role_logs(instance_id: &str) {
-    use drasi_lib::observability::{get_or_init_global_registry, ComponentLogKey};
+    use drasi_lib::internals::get_or_init_global_registry;
+    use drasi_lib::observability::ComponentLogKey;
     use drasi_lib::ComponentRole;
 
     let core = DrasiLib::builder()

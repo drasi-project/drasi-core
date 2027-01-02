@@ -57,8 +57,8 @@ fn update(id: &ComponentId, operation: &str, before: &str, after: &str) -> Accep
         component_id: id.clone(),
         operation_id: operation.into(),
         plan: UpdatePlan::new(Loss::Object, false),
-        current: ComponentUpdateDefinition::Component(specification(id, before)),
-        proposed: ComponentUpdateDefinition::Component(specification(id, after)),
+        current: specification(id, before),
+        proposed: specification(id, after),
     }
 }
 

@@ -5,9 +5,7 @@ use super::*;
 use crate::application::supplied::ADD_AGAIN;
 use crate::definition::{CompileContext, DefinitionError};
 use crate::graph::component_type::{store_of, PlannedChange, TypeDescription};
-use crate::management::{
-    AcceptedComponentUpdate, ComponentUpdateDefinition, PlannedLoss, UpdatePlan,
-};
+use crate::management::{AcceptedComponentUpdate, PlannedLoss, UpdatePlan};
 use drasi_contracts::contract::Loss;
 
 /// How long update planning waits for an in-flight creation attempt to settle.
@@ -278,14 +276,12 @@ impl Driver {
             let ComponentConstruction::Factory(proposed) = &target.construction else {
                 anyhow::bail!("accepted update no longer has a registered target");
             };
-            let ComponentUpdateDefinition::Component(current) = &update.current;
-            let current = current.clone();
             bindings.insert(
                 update.component_id.clone(),
                 crate::graph::ComponentUpdateExecution {
                     operation_id: update.operation_id.clone().into(),
                     plan: update.plan,
-                    current: Arc::new(current),
+                    current: Arc::new(update.current.clone()),
                     proposed: Arc::new(proposed.clone()),
                     require_confirmation: false,
                     loses_its_store: losing.contains(&update.component_id),
@@ -964,10 +960,7 @@ impl Basis {
                 anyhow::bail!("external objects require explicit removal and addition, not managed replacement");
             };
             let component_type = self.component_types.get(&current.implementation);
-            let before_it = unfinished.map(|pending| {
-                let ComponentUpdateDefinition::Component(before) = &pending.current;
-                before
-            });
+            let before_it = unfinished.map(|pending| &pending.current);
             let built = before_it.unwrap_or(current);
             anyhow::ensure!(
                 built.implementation == proposed.implementation,
@@ -1050,8 +1043,8 @@ impl Basis {
                 component_id: id.clone(),
                 operation_id: crate::management::journal::update_operation_id(request, id),
                 plan,
-                current: ComponentUpdateDefinition::Component(current.clone()),
-                proposed: ComponentUpdateDefinition::Component(proposed.clone()),
+                current: current.clone(),
+                proposed: proposed.clone(),
             });
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));

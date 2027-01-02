@@ -112,7 +112,7 @@ impl Driver {
                 .transpose()?
                 .map(|record| record.allocations.clone()),
         );
-        let mut directives = Vec::new();
+        let directives;
         let mut compiled = false;
         // Whether the request writes the stored state as a whole or by
         // entry, and so is matched at check point 1 here (5.5).
@@ -166,59 +166,9 @@ impl Driver {
                 (
                     ConfigurationRequest {
                         desired: Some(prepared.desired),
-                        additions: Vec::new(),
                     },
                     request_digest,
                 )
-            }
-            AuthoringOperation::Edit {
-                generations,
-                edit,
-                replay,
-            } => {
-                let replay = replay
-                    .map(|key| digest(b"edit-replay\0", &key))
-                    .transpose()?;
-                if let Some(receipt) = &prior {
-                    let Some(replay) = replay else {
-                        anyhow::bail!("process-local mutations cannot replay a consumed request");
-                    };
-                    anyhow::ensure!(
-                        prior_creation(receipt)?.request_digest == replay,
-                        ManagementError::RequestConflict
-                    );
-                    return Ok(receipt.clone());
-                }
-                for (id, generation) in generations {
-                    anyhow::ensure!(
-                        control.component_handle_by_id(&id)?.generation() == generation,
-                        GraphError::StaleGeneration
-                    );
-                }
-                matched = true;
-                let mut desired = self.basis.current.desired.clone();
-                edit(&mut desired)?;
-                desired.configuration.retain_known(&desired.topology);
-                // A host's own components follow the author's edit: an
-                // input from a component it removes is dropped (4.7).
-                if !crate::management::hosted::owned(&self.basis.current.desired).is_empty() {
-                    let authored = crate::management::hosted::authored(&desired);
-                    desired = self.basis.rehost(
-                        &self.basis.current.desired,
-                        authored,
-                        &control,
-                        &mut ids,
-                    )?;
-                }
-                let input = ConfigurationRequest {
-                    desired: Some(desired),
-                    additions: Vec::new(),
-                };
-                let request_digest = match replay {
-                    Some(replay) => replay,
-                    None => digest(b"edit\0", &input)?,
-                };
-                (input, request_digest)
             }
         };
         if !self.confirmed.load(Ordering::Acquire) {
@@ -236,7 +186,7 @@ impl Driver {
                 .into_iter()
                 .map(|component| component.id)
                 .collect();
-        let mut desired = input
+        let desired = input
             .desired
             .unwrap_or_else(|| self.basis.current.desired.clone());
         let mut components = Vec::new();
@@ -271,27 +221,6 @@ impl Driver {
             }
         }
 
-        if !input.additions.is_empty() {
-            let merged =
-                self.basis
-                    .compile_additions(&input.additions, &desired, &control, &mut ids)?;
-            let before: BTreeSet<_> = super::super::declarations::identities(&desired)
-                .into_iter()
-                .map(|identity| identity.id)
-                .collect();
-            for component in super::super::declarations::identities(&merged) {
-                if !before.contains(&component.id) {
-                    if !is_open {
-                        control.check_new_component(&component.id, &component.name, true)?;
-                    }
-                    components.push(AcceptedComponentIdentity {
-                        id: component.id,
-                        name: component.name,
-                    });
-                }
-            }
-            desired = merged;
-        }
         // Check point 1 (5.5) for the requests that write the stored state
         // as a whole or by entry; a compiled definition was matched when it
         // was prepared.
@@ -323,58 +252,6 @@ impl Driver {
 }
 
 impl Basis {
-    /// The whole state `desired` becomes with the components a request adds:
-    /// a merge of their entries (7.1), so that they may name what the
-    /// instance has, with IDs from `ids`. An added component is new: a name
-    /// `desired` already has is refused.
-    fn compile_additions(
-        &self,
-        additions: &[NewComponentDefinition],
-        desired: &DesiredInstance,
-        control: &GraphControl,
-        ids: &mut ComponentIds,
-    ) -> Result<DesiredInstance> {
-        let taken: BTreeSet<_> = super::super::declarations::identities(desired)
-            .into_iter()
-            .map(|identity| identity.name)
-            .collect();
-        let mut definition = crate::definition::GraphDefinition::new();
-        let mut issues = Vec::new();
-        for NewComponentDefinition::Component(component) in additions {
-            if let Some(id) = &component.entry.id {
-                if !control.allows_external_component_ids() {
-                    return Err(GraphError::ExternalComponentId {
-                        component: id.clone(),
-                    }
-                    .into());
-                }
-            }
-            let location = format!("{}.{}", component.section.key(), component.name);
-            let name = component.name.to_string();
-            if taken.contains(&component.name) {
-                issues.push(crate::definition::DefinitionIssue::new(
-                    location,
-                    format!("the instance already has a component named `{name}`; an addition is a new component"),
-                ));
-            } else if definition.components().any(|(_, each, _)| each == &name) {
-                issues.push(crate::definition::DefinitionIssue::new(
-                    location,
-                    format!("the request adds two components named `{name}`"),
-                ));
-            } else {
-                definition
-                    .section_mut(component.section)
-                    .insert(name, component.entry.clone());
-            }
-        }
-        if !issues.is_empty() {
-            return Err(crate::definition::DefinitionError { issues }.into());
-        }
-        // A partial edit is a merge of its entries (7.1); the whole state it
-        // gives is matched when the request is accepted (5.5).
-        self.compile_definition(&definition, desired, true, control, ids, None)
-    }
-
     /// Check point 1 (5.5): the whole proposed state against what this
     /// process provides, with the plugin's own rules for what it adds or
     /// updates.

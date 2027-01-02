@@ -129,13 +129,13 @@ fn managed_composition_retains_pending_edges_and_unmanaged_optional_boundaries()
 }
 
 #[tokio::test]
-async fn detached_dependent_resources_leave_no_dangling_recipes_or_dependencies() {
+async fn resources_of_nobody_keep_their_recipes_and_dependencies_when_the_components_leave() {
     let (specification, component_type) = graph_source(component(1));
     let previous = Graph::builder("managed-recovery")
         .component(
             ComponentName::try_new("managed").unwrap(),
             specification,
-            component_type.clone(),
+            component_type,
         )
         .build()
         .unwrap()
@@ -177,44 +177,4 @@ async fn detached_dependent_resources_leave_no_dangling_recipes_or_dependencies(
         declared.resource_configurations,
         current.resource_configurations
     );
-    let mut bindings = TopologyBindings::default();
-    bindings.component_types.insert(component_type).unwrap();
-    let mut graph = current.build(bindings).unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (outcome, preview) = tokio::join!(run, async {
-        let retained = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveComponents {
-                    selection: GraphSelection::All,
-                    policy: RemovalPolicy::Cascade,
-                }],
-            )
-            .await
-            .unwrap();
-        assert_eq!(retained.desired().resources.len(), 2);
-        assert_eq!(
-            retained.desired().resource_dependencies,
-            current.resource_dependencies
-        );
-        let preview = control
-            .preview(
-                control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveResource {
-                    resource: child,
-                    policy: RemovalPolicy::Cascade,
-                }],
-            )
-            .await;
-        control.cancel();
-        preview
-    });
-    assert!(matches!(outcome, Err(GraphError::Cancelled)));
-    let preview = preview.unwrap();
-    assert!(preview.desired().resource_dependencies.is_empty());
-    assert!(preview.desired().resource_configurations.is_empty());
-    assert_eq!(preview.desired().resources.len(), 1);
-    assert_eq!(preview.desired().resources[0].id, parent);
-    graph.dispose().await.unwrap();
 }

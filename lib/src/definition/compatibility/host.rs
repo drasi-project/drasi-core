@@ -54,7 +54,7 @@ impl HostFacts {
     }
 
     /// Whether the host runs isolated components in child instances.
-    pub fn with_child_instances(mut self, available: bool) -> Self {
+    pub(crate) fn with_child_instances(mut self, available: bool) -> Self {
         self.child_instances = available;
         self
     }

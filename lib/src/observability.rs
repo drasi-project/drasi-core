@@ -29,19 +29,18 @@ mod tests;
 mod tracing_layer;
 mod worker;
 
-pub use component_log::{
-    ComponentLogKey, ComponentLogRegistry, LogLevel, LogMessage, LogMetadata,
-    DEFAULT_LOG_CHANNEL_CAPACITY, DEFAULT_MAX_LOGS_PER_COMPONENT,
-};
+pub use component_log::{ComponentLogKey, ComponentLogRegistry, LogLevel, LogMessage, LogMetadata};
 pub(crate) use flow::{FlowCounters, GaugeTask};
+pub(crate) use log_runtime::get_or_init_global_registry;
+use log_runtime::PLUGIN_LOG_TARGET;
 pub use log_runtime::{
-    get_or_init_global_registry, init_default_subscriber, ComponentLogRuntime, LogCaptureLosses,
-    LogPolicy, LoggingError, LoggingResult, DEFAULT_CAPTURE_CAPACITY, PLUGIN_LOG_TARGET,
+    init_default_subscriber, ComponentLogRuntime, LogCaptureLosses, LogPolicy, LoggingError,
+    LoggingResult,
 };
 pub(crate) use operations::*;
 pub use plugin_spans::{PluginSpanCollector, PluginTelemetryError};
 // The telemetry contract (`drasi_contracts::telemetry`, with its facade)
 // is part of DrasiLib's observability API for embedders.
 pub use telemetry::*;
-pub use tracing_layer::ComponentLogLayer;
+use tracing_layer::ComponentLogLayer;
 pub use worker::{ReactionWork, WorkerObservation, WorkerTelemetry};

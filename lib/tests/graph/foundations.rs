@@ -11,7 +11,9 @@ use crate::support::graph_fixtures as graph_support;
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use drasi_contracts::validate_reaction_completion;
+use drasi_contracts::{
+    error::ContractError, graph::ports::validate_connection, validate_reaction_completion,
+};
 use drasi_lib::graph::*;
 use graph_support::*;
 

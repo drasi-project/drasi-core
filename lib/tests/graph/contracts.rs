@@ -22,7 +22,13 @@ use std::sync::{
 };
 
 use bytes::Bytes;
-use drasi_contracts::validate_reaction_completion;
+use drasi_contracts::{
+    data::{RecordReference, UpdateSemantics},
+    error::ContractError,
+    graph::ports::validate_connection,
+    validate_reaction_completion,
+    wire::envelope::{ChangeEvent, ProcessingContext},
+};
 use drasi_lib::graph::*;
 
 // A custom binary schema, unrelated to graph elements or query result rows.

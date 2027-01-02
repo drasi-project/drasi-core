@@ -41,10 +41,9 @@ use super::{
 use crate::graph::{
     BindingState, ComponentFailure, ComponentGeneration, ComponentHealth, ComponentId,
     ComponentLifecycle, ComponentName, CreationOutcome, DataAvailability, DeploymentReport,
-    FailureDisposition, FailurePhase, GraphRevision, GraphSelection, LifecyclePolicy,
-    ObservedComponent, ObservedGraph, ObservedRelationship, ObservedResource, OperationEpoch,
-    OperationSummary, RealizationState, ResourceRealization, StartOutcome, StartReport,
-    StopOutcome, StopReport,
+    FailureDisposition, FailurePhase, GraphRevision, GraphSelection, ObservedComponent,
+    ObservedGraph, ObservedRelationship, ObservedResource, OperationEpoch, OperationSummary,
+    RealizationState, ResourceRealization, StartOutcome, StartReport, StopOutcome, StopReport,
 };
 
 mod additions;

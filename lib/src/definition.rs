@@ -32,12 +32,12 @@ pub(crate) use settings::{check_stored_settings, resolved_instance};
 #[cfg(test)]
 pub(crate) use compile::tests as fixtures;
 
-pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
+pub use compile::{compile, normalize, CompileContext};
 
 pub(crate) use compatibility::{check_build, refusals as compatibility_refusals, Scope};
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, default_store, fits_what_is_kept, for_check, is_logged,
+    compile_merge, compile_with_ids, default_store, fits_what_is_kept, for_check, is_logged,
     losing_a_store_in_memory, match_with_plugins, BRIDGE_FIELD, BRIDGE_REACTION_KIND,
     BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
 };

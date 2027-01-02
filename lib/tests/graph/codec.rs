@@ -19,6 +19,10 @@ use crate::support::graph_fixtures as graph_support;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use bytes::Bytes;
+use drasi_contracts::{
+    data::{RecordReference, UpdateSemantics},
+    emission_id,
+};
 use drasi_lib::graph::*;
 use graph_support::*;
 

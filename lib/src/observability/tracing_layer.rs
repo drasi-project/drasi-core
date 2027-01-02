@@ -64,14 +64,14 @@ use super::{ComponentLogRuntime, LogLevel, LogMessage, PLUGIN_LOG_TARGET};
 /// This layer intercepts all tracing events and checks if they occur within
 /// a span that has `component_id` and `component_role` attributes. If so,
 /// the log is routed to that component's log stream in the registry.
-pub struct ComponentLogLayer {
+pub(crate) struct ComponentLogLayer {
     runtime: ComponentLogRuntime,
 }
 
 impl ComponentLogLayer {
     /// Create a raw capture layer bound to its owner. Prefer
     /// `ComponentLogRuntime::layer()` to also apply the runtime's log filter.
-    pub fn new(runtime: ComponentLogRuntime) -> Self {
+    pub(super) fn new(runtime: ComponentLogRuntime) -> Self {
         Self { runtime }
     }
 }

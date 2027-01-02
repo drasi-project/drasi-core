@@ -19,6 +19,7 @@ use crate::support::graph_fixtures as graph_support;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use drasi_contracts::{data::RecordReference, error::ContractError};
 use drasi_lib::graph::*;
 use graph_support::*;
 

@@ -368,7 +368,7 @@ impl Driver {
             return;
         }
         let goes_on = |update: &AcceptedComponentUpdate| {
-            let ComponentUpdateDefinition::Component(proposed) = &update.proposed;
+            let proposed = &update.proposed;
             let mut components = committed.desired.topology.components.iter();
             let mut planned = committed.pending_updates.iter();
             let stays = components.any(|it| {
@@ -416,7 +416,7 @@ impl Driver {
             let mut components = self.basis.current.desired.topology.components.iter();
             let used = components.find(|it| it.descriptor.id() == &update.component_id);
             if let Some(ComponentConstruction::Factory(used)) = used.map(|it| &it.construction) {
-                update.current = ComponentUpdateDefinition::Component(used.clone());
+                update.current = used.clone();
             }
             update
         };

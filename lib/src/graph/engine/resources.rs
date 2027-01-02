@@ -188,6 +188,7 @@ pub(super) fn validate_constructed_dependencies(
     Ok(())
 }
 
+#[cfg(feature = "internals")]
 impl GraphControl {
     /// Queue explicitly reported plugin provenance without mutating descriptors.
     ///
@@ -229,8 +230,8 @@ impl GraphControl {
         self.commands
             .try_send(command)
             .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => GraphError::ObservationQueueFull,
-                mpsc::error::TrySendError::Closed(_) => GraphError::ControllerClosed,
+                tokio::sync::mpsc::error::TrySendError::Full(_) => GraphError::ObservationQueueFull,
+                tokio::sync::mpsc::error::TrySendError::Closed(_) => GraphError::ControllerClosed,
             })
     }
 }

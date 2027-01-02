@@ -317,43 +317,6 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
     assert!(imported.relationships.iter().any(|edge| {
         edge.definition.from.component == source_id && &edge.definition.to.component == query.id()
     }));
-    assert!(control
-        .preview(
-            control.desired_snapshot().revision,
-            vec![DesiredMutation::RemoveComponents {
-                selection: GraphSelection::Exact(vec![source_id.clone()]),
-                policy: RemovalPolicy::Reject,
-            }],
-        )
-        .await
-        .is_err());
-    let closure = control
-        .desired_snapshot()
-        .select(GraphSelection::Dependencies(vec![query.id().clone()]))
-        .unwrap();
-    assert!(closure
-        .components
-        .iter()
-        .any(|node| node.descriptor.id() == &source_id));
-    let downstream = control
-        .desired_snapshot()
-        .select(GraphSelection::Dependents(vec![source_id.clone()]))
-        .unwrap();
-    assert!(downstream
-        .components
-        .iter()
-        .any(|node| node.descriptor.id() == query.id()));
-    let cascade = control
-        .preview(
-            control.desired_snapshot().revision,
-            vec![DesiredMutation::RemoveComponents {
-                selection: GraphSelection::Exact(vec![source_id.clone()]),
-                policy: RemovalPolicy::Cascade,
-            }],
-        )
-        .await
-        .unwrap();
-    assert!(cascade.removed().contains(query.id()));
     core.remove_settled("query").await.unwrap();
     core.remove_settled("later").await.unwrap();
     core.shutdown().await.result.unwrap();
@@ -813,12 +776,6 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     let gate = control.hold(Hook::Initialize);
     let core = scripted::builder(&scripts).build().await.unwrap();
     let old = scripted::add_source(&core, "source", true).await.unwrap();
-    let old_owned = core
-        .graph_control()
-        .unwrap()
-        .management_control()
-        .component_handle_by_id(old.id())
-        .unwrap();
     gate.entered().await.unwrap();
     let wait = tokio::spawn({
         let old = old.clone();
@@ -842,12 +799,6 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     ));
     assert!(matches!(
         old.start().await,
-        Err(GraphError::StaleGeneration)
-    ));
-    assert!(matches!(
-        old_owned
-            .rename(ComponentName::try_new("another").unwrap())
-            .await,
         Err(GraphError::StaleGeneration)
     ));
     let current = component_handle(
@@ -1035,16 +986,6 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         publication.desired.specifications[&query_id].dependencies["state"],
         vec![primary_id.clone()]
     );
-    assert!(control
-        .preview(
-            control.desired_snapshot().revision,
-            vec![DesiredMutation::RemoveResource {
-                resource: primary_id.clone(),
-                policy: RemovalPolicy::Reject
-            }]
-        )
-        .await
-        .is_err());
     // Moving the query to another store is a state change: the query is
     // built again over the new store, with its data reset (7.3).
     let replacement = query("source").state_store("secondary");

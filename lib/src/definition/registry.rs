@@ -142,7 +142,7 @@ impl ProviderDescriptor {
 
     /// The setting a store plugin marks as its location (`x-drasi-location`),
     /// which DrasiLib fills for a `temporary` store.
-    pub fn location_setting(&self) -> Option<&str> {
+    pub(crate) fn location_setting(&self) -> Option<&str> {
         self.configuration
             .fields
             .iter()

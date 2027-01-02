@@ -70,7 +70,7 @@ use tokio::sync::{broadcast, RwLock};
 use crate::{ComponentId, ComponentRole};
 
 /// Default maximum number of log messages to retain per component.
-pub const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
+const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
 
 /// Composite key for identifying a component's log channel.
 ///
@@ -114,7 +114,7 @@ impl std::fmt::Display for ComponentLogKey {
 }
 
 /// Default broadcast channel capacity for live log streaming.
-pub const DEFAULT_LOG_CHANNEL_CAPACITY: usize = 256;
+const DEFAULT_LOG_CHANNEL_CAPACITY: usize = 256;
 
 /// Log severity level.
 ///
@@ -388,7 +388,10 @@ impl ComponentLogRegistry {
     /// Remove a component's log channel using composite key.
     ///
     /// Called when a component is deleted to clean up resources.
-    pub async fn remove_component_by_key(&self, key: &ComponentLogKey) -> super::LoggingResult<()> {
+    pub(crate) async fn remove_component_by_key(
+        &self,
+        key: &ComponentLogKey,
+    ) -> super::LoggingResult<()> {
         if let Some(capture) = self.capture.get().and_then(std::sync::Weak::upgrade) {
             return super::ComponentLogRuntime::from_inner(capture)
                 .remove_history(key)

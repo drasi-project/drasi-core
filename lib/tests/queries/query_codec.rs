@@ -23,7 +23,7 @@ use std::{
 };
 
 use chrono::{NaiveDate, NaiveTime, TimeZone};
-use drasi_contracts::graph::exchange::ResultDiff;
+use drasi_contracts::{graph::exchange::ResultDiff, wire::query_codec::QueryCodecError};
 use drasi_core::{
     evaluation::{
         context::{QueryPartEvaluationContext, QueryVariables},

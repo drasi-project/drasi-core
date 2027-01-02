@@ -20,6 +20,7 @@ use crate::support::HostAccess as _;
 use crate::support::{definition::host_resources, SOURCE};
 
 use drasi_contracts::contract::{Change, Error};
+use drasi_lib::internals::{GraphControl, GraphSelection};
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinitionExt},
     graph::*,

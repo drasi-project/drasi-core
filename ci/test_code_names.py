@@ -152,6 +152,10 @@ class CodeNameTests(unittest.TestCase):
             violations("src/sink_delivery.rs", ""), [(0, "src/sink_delivery.rs")]
         )
 
+    def test_a_string_that_ends_in_r_hides_no_name_behind_it(self):
+        text = 'let a = "owner"; let sink = 1; let b = "x";'
+        self.assertEqual(words("src/lib.rs", text), ["sink"])
+
     def test_reviewed_general_sinks_and_prose_are_allowed(self):
         text = "\n".join([
             "let writer = std::io::sink();",

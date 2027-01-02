@@ -21,6 +21,7 @@ use drasi_contracts::configuration_change::{
     publication::{configuration_items, Publication, CHANGE_LABEL},
     ConfigurationChange, ConfigurationOperation,
 };
+use drasi_lib::internals::apply_operations;
 use drasi_lib::{
     contract::prelude::*,
     definition::{ExportOptions, GraphDefinition},
@@ -314,9 +315,15 @@ async fn u2_a_return_to_the_stored_form_is_a_change() -> anyhow::Result<()> {
     let core = kept.open(true).await?;
     let used = core.configuration()?.desired;
     let back = diff(&used, &stored.desired)?;
-    let receipt = core
-        .apply_operations(stored.revision, "back", &back, Vec::new(), BTreeSet::new())
-        .await?;
+    let receipt = apply_operations(
+        &core,
+        stored.revision,
+        "back",
+        &back,
+        Vec::new(),
+        BTreeSet::new(),
+    )
+    .await?;
     assert_eq!(receipt.revision, stored.revision + 1);
     // `audit` gets another store with it, so its data begins anew there.
     let mut expected = stored.desired.clone();

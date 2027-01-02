@@ -19,6 +19,7 @@ use std::{
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::contract::Loss;
+use drasi_lib::internals::{GraphEntityLink, GraphEntityLinkKind, GraphSelection};
 use drasi_lib::{
     definition::{ProviderDescriptor, ProviderRegistry, ResourceRole},
     graph::*,

@@ -15,8 +15,8 @@
 //! Error types for drasi-lib operations.
 //!
 //! [`DrasiError`] is the public error of DrasiLib operations; [`Result`] is
-//! its alias. The typed causes [`PartialStartError`], [`OperationFailures`]
-//! and [`ComponentNotFoundError`] travel inside it.
+//! its alias. The typed causes [`PartialStartError`] and [`OperationFailures`]
+//! travel inside it.
 //!
 //! # Error Handling Architecture
 //!
@@ -25,7 +25,7 @@
 //! | Layer | Error Type | When to Use |
 //! |-------|-----------|-------------|
 //! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`: component, query and inspection operations |
-//! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
+//! | **The graph** | [`crate::graph::GraphError`] | The graph under an instance; a program finds it as a cause |
 //! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
 //! | **Component traits** | `anyhow::Result<T>` | `ContinuousModel`, `Reaction` methods |
 //!
@@ -126,10 +126,10 @@ pub struct PartialStartError {
 /// A component that a lookup by UUID did not find, carried through internal
 /// `anyhow` errors.
 ///
-/// Public API boundaries can downcast to this cause without parsing messages.
+/// The public API finds this cause without parsing messages.
 #[derive(Debug, Error)]
 #[error("{} not found: {component_id}", component_noun(.role))]
-pub struct ComponentNotFoundError {
+pub(crate) struct ComponentNotFoundError {
     /// The role looked up, or `"component"` for a role-independent lookup.
     pub role: &'static str,
     /// The UUID that was not found.
@@ -138,7 +138,7 @@ pub struct ComponentNotFoundError {
 
 impl ComponentNotFoundError {
     /// Returns the error for a `role` with this UUID.
-    pub fn new(role: &'static str, component_id: ComponentId) -> Self {
+    pub(crate) fn new(role: &'static str, component_id: ComponentId) -> Self {
         Self { role, component_id }
     }
 }

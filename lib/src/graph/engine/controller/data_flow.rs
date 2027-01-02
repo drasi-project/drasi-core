@@ -2157,16 +2157,6 @@ impl DataFlow {
         member.is_some_and(|member| !has_run && member.only_renames_provider(flow))
     }
 
-    /// The component has another name, and nothing changes in the flow.
-    pub(in crate::graph::engine) fn renamed(&self, id: &ComponentId, name: &str) {
-        let mut places = self.places();
-        let member = places.members.get_mut(id);
-        let member = member.filter(|it| it.is_taken);
-        if let Some((running, member)) = self.running.as_ref().zip(member) {
-            member.is_renamed(&running.runner, id, name);
-        }
-    }
-
     /// Whether the data of a connection flows, or flows when its sender has a plan. A sender
     /// without one, for whatever reason, says itself why, and that is no failure of its reader
     /// (P4). It is false for a connection that the flow makes later by itself: after a switch, or

@@ -18,7 +18,7 @@ pub mod scripted_instance;
 use drasi_lib::{
     config::{ComponentId, ComponentName},
     definition::GraphDefinition,
-    graph::ComponentHandle,
+    internals::{apply_operations, ComponentHandle, GraphControl, ManagementStatus},
     DrasiLib,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,19 +26,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// The graph of an instance, for a test of the graph itself.
 pub trait HostAccess {
     /// The control of the graph.
-    fn graph_control(&self) -> drasi_lib::Result<drasi_lib::graph::GraphControl>;
+    fn graph_control(&self) -> drasi_lib::Result<GraphControl>;
     /// One pass of the reconciliation that the graph makes by itself, with its answer.
     fn reconcile(
         &self,
-    ) -> impl std::future::Future<Output = drasi_lib::Result<drasi_lib::management::ManagementStatus>>
-           + Send;
+    ) -> impl std::future::Future<Output = drasi_lib::Result<ManagementStatus>> + Send;
 }
 
 impl HostAccess for DrasiLib {
-    fn graph_control(&self) -> drasi_lib::Result<drasi_lib::graph::GraphControl> {
+    fn graph_control(&self) -> drasi_lib::Result<GraphControl> {
         drasi_lib::test_support::graph_control(self)
     }
-    async fn reconcile(&self) -> drasi_lib::Result<drasi_lib::management::ManagementStatus> {
+    async fn reconcile(&self) -> drasi_lib::Result<ManagementStatus> {
         drasi_lib::test_support::reconcile(self).await
     }
 }
@@ -87,8 +86,7 @@ pub fn component_name() -> ComponentName {
 /// Replaces the instance's whole desired state with `desired` through the
 /// kept graph-level interface: the operations that change the configuration
 /// at `expected_revision` into `desired`
-/// ([`drasi_lib::management::diff`]), applied with
-/// [`DrasiLib::apply_operations`].
+/// ([`drasi_lib::management::diff`]), applied with [`apply_operations`].
 pub async fn apply_desired(
     core: &DrasiLib,
     expected_revision: u64,
@@ -97,7 +95,8 @@ pub async fn apply_desired(
 ) -> drasi_lib::Result<drasi_lib::management::AcceptanceReceipt> {
     let current = core.configuration()?;
     let operations = drasi_lib::management::diff(&current.desired, &desired)?;
-    core.apply_operations(
+    apply_operations(
+        core,
         expected_revision,
         request_id,
         &operations,

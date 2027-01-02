@@ -7,6 +7,7 @@
 use crate::support::ExternalIds as _;
 use crate::support::HostAccess as _;
 use drasi_contracts::contract::Error;
+use drasi_lib::internals::{GraphSelection, DESIRED_TOPOLOGY_VERSION};
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinitionExt},
     graph::*,

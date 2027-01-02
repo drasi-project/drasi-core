@@ -102,7 +102,7 @@ pub struct GraphSnapshot {
 
 impl GraphSnapshot {
     /// Whether a relationship connects bootstrap ports rather than data ports.
-    pub fn is_bootstrap_relationship(&self, edge: &EdgeDefinition) -> bool {
+    pub(crate) fn is_bootstrap_relationship(&self, edge: &EdgeDefinition) -> bool {
         self.nodes
             .iter()
             .find(|node| node.descriptor.id() == &edge.from.component)
@@ -130,14 +130,14 @@ impl GraphSnapshot {
 
     /// Immediate upstream components.
     /// Unresolved producer identities remain visible until supplied or removed.
-    pub fn data_dependencies(&self, component: &ComponentId) -> BTreeSet<ComponentId> {
+    pub(crate) fn data_dependencies(&self, component: &ComponentId) -> BTreeSet<ComponentId> {
         self.data_connections()
             .filter(|(_, to)| to == &component)
             .map(|(from, _)| from.clone())
             .collect()
     }
 
-    pub fn data_dependents(&self, component: &ComponentId) -> BTreeSet<ComponentId> {
+    pub(crate) fn data_dependents(&self, component: &ComponentId) -> BTreeSet<ComponentId> {
         self.data_connections()
             .filter(|(from, _)| from == &component)
             .map(|(_, to)| to.clone())

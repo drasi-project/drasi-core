@@ -6,7 +6,8 @@ use crate::support::HostAccess as _;
 use drasi_contracts::contract::{
     self, component, Build, Data, Error, Live, Loss, Settings, StopMode,
 };
-use drasi_lib::{graph::*, management::*, DrasiLib};
+use drasi_lib::internals::ComponentHandle;
+use drasi_lib::{management::*, DrasiLib};
 use std::{
     path::PathBuf,
     sync::{

@@ -42,9 +42,6 @@ pub struct ReconciliationReport {
     pub failures: Vec<ComponentFailure>,
     /// The components whose `stop` or `dispose` failed, and that this change needs at rest.
     pub clean_up_failed: BTreeSet<ComponentId>,
-    /// The components that leave the graph only after a request, because the graph does not
-    /// call their `stop` or `dispose` again by itself. The rest of the change has gone on.
-    pub kept: BTreeSet<ComponentId>,
     /// The change did not commit because removals failed for good. The next pass keeps those
     /// components and goes on with the rest of the change. Each pass finds others.
     pub goes_on_without_them: bool,
@@ -70,7 +67,6 @@ impl ReconciliationReport {
             removed: BTreeSet::new(),
             failures: Vec::new(),
             clean_up_failed: BTreeSet::new(),
-            kept: BTreeSet::new(),
             goes_on_without_them: false,
             waiting: BTreeSet::new(),
             brings_them_next: false,

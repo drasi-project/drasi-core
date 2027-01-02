@@ -23,25 +23,9 @@ pub enum DesiredMutation {
     /// Apply a complete graph definition, preserving unchanged live instances.
     /// The graph ID must match. External bindings must be supplied explicitly.
     SetTopology(DesiredTopology),
-    PutComponent(DesiredComponent),
     /// Replace even when the desired description is unchanged.
     ReplaceComponent(DesiredComponent),
-    /// Explicit capability-backed update; unsupported updates are rejected.
-    UpdateComponent(DesiredComponent),
-    RemoveComponents {
-        selection: GraphSelection,
-        policy: RemovalPolicy,
-    },
-    Bind(DesiredRelationship),
-    Unbind {
-        edge: EdgeDefinition,
-        policy: RemovalPolicy,
-    },
     RebindResource(ResourceId),
-    RemoveResource {
-        resource: ResourceId,
-        policy: RemovalPolicy,
-    },
     Restart(GraphSelection),
     Retry(GraphSelection),
     /// An open change goes back, with the topology from before it. Only the graph makes it.
@@ -82,7 +66,6 @@ pub struct ReconciliationPreview {
     pub(super) unbind: BTreeSet<EdgeDefinition>,
     pub(super) resources: BTreeSet<ResourceId>,
     pub(super) remove_resources: BTreeSet<ResourceId>,
-    pub(super) drain: BTreeSet<ComponentId>,
     pub(super) epochs: BTreeMap<ComponentId, (ComponentGeneration, OperationEpoch)>,
     pub(super) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
     pub(in crate::graph::engine::controller) delete_owned_resources: BTreeSet<ComponentId>,
@@ -110,7 +93,6 @@ impl ReconciliationPreview {
             && self.unbind == other.unbind
             && self.resources == other.resources
             && self.remove_resources == other.remove_resources
-            && self.drain == other.drain
             && self.epochs == other.epochs
             && self.updates == other.updates
     }
@@ -278,73 +260,11 @@ pub(super) fn selected_ids(
         .collect())
 }
 
-pub(super) fn dependent_closure(desired: &DesiredTopology, selected: &mut BTreeSet<ComponentId>) {
-    loop {
-        let before = selected.len();
-        for edge in &desired.relationships {
-            if selected.contains(&edge.definition.from.component) {
-                selected.insert(edge.definition.to.component.clone());
-            }
-        }
-        if before == selected.len() {
-            break;
-        }
-    }
-}
-
 pub(super) fn resource_users(
     desired: &DesiredTopology,
     resource: &ResourceId,
 ) -> BTreeSet<ComponentId> {
     desired.component_resource_users(resource)
-}
-
-pub(super) fn remove_components(
-    desired: &mut DesiredTopology,
-    mut selected: BTreeSet<ComponentId>,
-    policy: RemovalPolicy,
-) -> GraphResult<BTreeSet<ComponentId>> {
-    if matches!(policy, RemovalPolicy::Cascade | RemovalPolicy::Drain) {
-        dependent_closure(desired, &mut selected);
-    }
-    let mut retained = Vec::new();
-    for relationship in &desired.relationships {
-        let from = selected.contains(&relationship.definition.from.component);
-        let to = selected.contains(&relationship.definition.to.component);
-        if !from && !to {
-            retained.push(relationship.clone());
-        } else if from != to {
-            match policy {
-                RemovalPolicy::Reject => {
-                    return Err(topology("removal would leave a relationship dependency"))
-                }
-                RemovalPolicy::Orphan => {
-                    if !relationship.policy.orphan_permitted {
-                        return Err(topology("relationship does not permit orphaning"));
-                    }
-                    desired.boundary_relationships.push(relationship.clone());
-                }
-                RemovalPolicy::Cascade | RemovalPolicy::Drain => {}
-            }
-        }
-    }
-    desired.relationships = retained;
-    desired
-        .components
-        .retain(|node| !selected.contains(node.descriptor.id()));
-    desired
-        .component_resources
-        .retain(|id, _| !selected.contains(id));
-    desired
-        .component_plugins
-        .retain(|id, _| !selected.contains(id));
-    desired.boundary_relationships.retain(|edge| {
-        desired.components.iter().any(|node| {
-            node.descriptor.id() == &edge.definition.from.component
-                || node.descriptor.id() == &edge.definition.to.component
-        })
-    });
-    Ok(selected)
 }
 
 pub(in crate::graph::engine::controller) fn preview(
@@ -363,12 +283,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
     let old = desired.clone();
     let mut forced = BTreeSet::new();
     let mut retries = BTreeSet::new();
-    let mut updating = BTreeSet::new();
     let mut restart = BTreeSet::new();
     let mut resources = BTreeSet::new();
     let mut remove_resources = BTreeSet::new();
-    let mut drain = BTreeSet::new();
-    let mut explicit_binds = BTreeSet::new();
     let mut stay = BTreeSet::new();
     let mut rebuild = BTreeSet::new();
     let mut to_leave = BTreeSet::new();
@@ -401,16 +318,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 }
                 desired = target.clone();
             }
-            DesiredMutation::PutComponent(node)
-            | DesiredMutation::ReplaceComponent(node)
-            | DesiredMutation::UpdateComponent(node) => {
+            DesiredMutation::ReplaceComponent(node) => {
                 let id = node.descriptor.id();
-                if matches!(change, DesiredMutation::ReplaceComponent(_)) {
-                    forced.insert(id.clone());
-                }
-                if matches!(change, DesiredMutation::UpdateComponent(_)) {
-                    updating.insert(id.clone());
-                }
+                forced.insert(id.clone());
                 if let Some(existing) = desired
                     .components
                     .iter_mut()
@@ -421,115 +331,12 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     desired.components.push(node.clone());
                 }
             }
-            DesiredMutation::RemoveComponents { selection, policy } => {
-                let removed =
-                    remove_components(&mut desired, selected_ids(graph, selection)?, *policy)?;
-                if *policy == RemovalPolicy::Drain {
-                    drain.extend(removed);
-                }
-            }
-            DesiredMutation::Bind(edge) => {
-                explicit_binds.insert(edge.definition.clone());
-                desired
-                    .boundary_relationships
-                    .retain(|prior| prior.definition != edge.definition);
-                let endpoints_exist =
-                    [&edge.definition.from.component, &edge.definition.to.component]
-                        .iter()
-                        .all(|id| {
-                            desired
-                                .components
-                                .iter()
-                                .any(|node| node.descriptor.id() == *id)
-                        });
-                if !endpoints_exist {
-                    desired
-                        .relationships
-                        .retain(|prior| prior.definition != edge.definition);
-                    desired.boundary_relationships.push(edge.clone());
-                    continue;
-                }
-                if let Some(prior) = desired
-                    .relationships
-                    .iter_mut()
-                    .find(|prior| prior.definition == edge.definition)
-                {
-                    *prior = edge.clone();
-                } else {
-                    desired.relationships.push(edge.clone());
-                }
-            }
-            DesiredMutation::Unbind { edge, policy } => {
-                let removed = if let Some(index) = desired
-                    .relationships
-                    .iter()
-                    .position(|prior| &prior.definition == edge)
-                {
-                    desired.relationships.remove(index)
-                } else if let Some(index) = desired
-                    .boundary_relationships
-                    .iter()
-                    .position(|prior| &prior.definition == edge)
-                {
-                    desired.boundary_relationships.remove(index)
-                } else {
-                    return Err(topology("cannot unbind an undeclared relationship"));
-                };
-                let subscriber_declared = desired
-                    .components
-                    .iter()
-                    .any(|node| node.descriptor.id() == &edge.to.component);
-                if *policy == RemovalPolicy::Orphan {
-                    desired.boundary_relationships.push(removed);
-                } else if *policy == RemovalPolicy::Cascade && subscriber_declared {
-                    remove_components(
-                        &mut desired,
-                        BTreeSet::from([edge.to.component.clone()]),
-                        *policy,
-                    )?;
-                } else if *policy == RemovalPolicy::Drain && subscriber_declared {
-                    drain.insert(edge.to.component.clone());
-                }
-            }
             DesiredMutation::RebindResource(id) => {
                 if !desired.resources.iter().any(|resource| &resource.id == id) {
                     return Err(topology(format!("resource {id} was not declared")));
                 }
                 resources.insert(id.clone());
                 desired.resource_configurations.remove(id);
-            }
-            DesiredMutation::RemoveResource { resource, policy } => {
-                if !desired.resources.iter().any(|spec| &spec.id == resource) {
-                    return Err(topology("unknown resource"));
-                }
-                let mut affected = BTreeSet::from([resource.clone()]);
-                desired.include_resource_dependents(&mut affected);
-                if affected.len() > 1
-                    && !matches!(policy, RemovalPolicy::Cascade | RemovalPolicy::Drain)
-                {
-                    return Err(topology("resource is still required by another resource"));
-                }
-                let users = resource_users(&desired, resource);
-                if !users.is_empty() {
-                    if matches!(policy, RemovalPolicy::Cascade | RemovalPolicy::Drain) {
-                        let removed = remove_components(&mut desired, users, *policy)?;
-                        if *policy == RemovalPolicy::Drain {
-                            drain.extend(removed);
-                        }
-                    } else {
-                        return Err(topology("resource is still referenced; remove optional references explicitly before orphaning"));
-                    }
-                }
-                desired
-                    .resources
-                    .retain(|spec| !affected.contains(&spec.id));
-                desired
-                    .resource_configurations
-                    .retain(|id, _| !affected.contains(id));
-                desired
-                    .resource_dependencies
-                    .retain(|id, _| !affected.contains(id));
-                remove_resources.extend(affected);
             }
             DesiredMutation::PutBack {
                 stay: these,
@@ -630,13 +437,11 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .collect()
     };
     let mut replace = BTreeSet::new();
+    let mut updating = BTreeSet::new();
     let mut pause = BTreeSet::new();
     let mut under_way = BTreeMap::new();
     for (id, node) in &new_nodes {
         let Some(old) = old_nodes.get(id) else {
-            if updating.contains(id) {
-                return Err(topology("cannot update an unconstructed component"));
-            }
             continue;
         };
         let own_change = !follow_provider.contains(id) && !stay.contains(id);
@@ -681,7 +486,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 under_way.insert(id.clone(), update);
             }
         }
-        if (definition_changed || forced.contains(id) || updating.contains(id))
+        if (definition_changed || forced.contains(id))
             && live_update
             && !retries.contains(id)
             && !updates.contains_key(id)
@@ -1131,11 +936,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .relationships
             .get(edge)
             .is_some_and(|observed| observed.binding != BindingState::Bound);
-        if rebound
-            || explicit_binds.contains(edge)
-            || comes_back.contains(&edge.from.component)
-            || missing_binding
-        {
+        if rebound || comes_back.contains(&edge.from.component) || missing_binding {
             rebind.insert(edge.clone());
         }
     }
@@ -1148,30 +949,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .cloned(),
     );
     pause.retain(|id| old_nodes.contains_key(id));
-    if !drain.is_empty() {
-        let mut boundary = drain.clone();
-        dependent_closure(&old, &mut boundary);
-        if boundary.iter().any(|id| {
-            graph.observed().components.get(id).is_some_and(|state| {
-                state
-                    .failure
-                    .as_ref()
-                    .is_some_and(|error| error.phase == FailurePhase::Processing)
-            })
-        }) {
-            return Err(topology(
-                "cannot promise handled drain while a selected processing boundary has failed",
-            ));
-        }
-        if old.components.iter().any(|node| {
-            boundary.contains(node.descriptor.id())
-                && node.completion == Some(crate::graph::ReactionCompletion::Accepted)
-        }) {
-            return Err(topology(
-                "cannot promise handled drain through an acceptance-only reaction",
-            ));
-        }
-    }
     desired.revision = GraphRevision(
         graph
             .snapshot
@@ -1204,7 +981,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         unbind,
         resources,
         remove_resources,
-        drain,
         epochs,
         updates,
         delete_owned_resources: BTreeSet::new(),

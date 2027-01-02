@@ -282,11 +282,21 @@ def code_of(path, text):
     return hash_code(text)
 
 
+# One token of Rust code. A name is one token, so that the "r" at the end of a name or a string
+# begins no raw string.
+LITERAL = re.compile(
+    r'''b?r(?P<h>#*)".*?"(?P=h)|"(?:[^"\\]|\\.)*"|'(?:\\.[^'\n]*|[^\\'\n])'|[A-Za-z_]\w*|.''',
+    re.S,
+)
+
+
 def rust_without_strings(code):
     """Blank string and char literal contents in Rust code without comments."""
-    code = re.sub(r'b?r(#*)".*?"\1', lambda m: " " * len(m.group(0)), code, flags=re.S)
-    code = re.sub(r"'(?:\\.|[^\\'\n])'", lambda m: " " * len(m.group(0)), code)
-    return re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+    def blank(match):
+        text = match.group(0)
+        literal = re.match(r'''b?r#*"|"|'.''', text)
+        return re.sub(r"[^\n]", " ", text) if literal else text
+    return LITERAL.sub(blank, code)
 
 
 def transitional_violations(path, code):

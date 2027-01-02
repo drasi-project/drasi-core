@@ -802,7 +802,7 @@ async fn p13_a_secret_that_the_store_does_not_have_needs_fixing() -> anyhow::Res
     );
     assert!(!line.contains(HIDDEN), "{line}");
     // P8: the graph builds it again by itself, up to its number of retries.
-    let builds = 1 + drasi_lib::graph::DEFAULT_RETRY_LIMIT as usize;
+    let builds = 1 + drasi_lib::internals::DEFAULT_RETRY_LIMIT as usize;
     assert_eq!(vault.secret_reads(), builds);
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())

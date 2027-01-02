@@ -75,18 +75,12 @@ pub(crate) enum AuthoringOperation {
     /// the configuration change carries: the share a child instance of an
     /// isolation group receives (4.6). A definition request resolves its
     /// directives itself.
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     Directed {
         input: ConfigurationRequest,
         directives: Vec<ChangeDirective>,
         /// The components that stop at once.
         at_once: BTreeSet<ComponentId>,
-    },
-    Edit {
-        generations: BTreeMap<ComponentId, ComponentGeneration>,
-        edit: Box<dyn FnOnce(&mut DesiredInstance) -> Result<()> + Send>,
-        /// Stable description of the requested change. When present, a retry
-        /// with the same request ID and key returns the original receipt.
-        replay: Option<Vec<u8>>,
     },
 }
 
@@ -105,6 +99,7 @@ pub(crate) struct Previewed {
 
 enum Command {
     NewRequestId(oneshot::Sender<Result<String>>),
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     Accept {
         expected: u64,
         request: String,
@@ -173,6 +168,56 @@ enum Command {
         reply: oneshot::Sender<Result<()>>,
         confirm_cleanup: bool,
     },
+}
+
+/// The state of desired-configuration management.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManagementStatus {
+    /// The accepted configuration revision this status describes.
+    pub revision: u64,
+    /// The revision of the all-or-nothing change that is open, if one is. The other facts of
+    /// this status are then those of the configuration from before that change, which the
+    /// graph has until the change is prepared, and an error can be one of a step of the change
+    /// that is tried again.
+    pub open_change: Option<u64>,
+    /// Where the accepted configuration is kept.
+    pub persistence: crate::status::Persistence,
+    /// A newer revision was accepted and is not yet applied.
+    pub reconciling: bool,
+    /// The last apply or confirmation failure, if any.
+    pub error: Option<String>,
+    /// The revision's desired topology was applied to the graph.
+    pub applied: bool,
+    /// The change is not applied and waits for a component whose `stop` or `dispose` failed.
+    /// The component names the failure, so it is no `error`.
+    pub waits_for_a_clean_up: bool,
+    /// Only these components of the change wait for that clean-up, when there are any. The
+    /// graph has the rest.
+    #[serde(skip)]
+    pub(crate) waiting: BTreeSet<ComponentId>,
+    /// The removed components that the graph has, or gets, only to erase what they have left.
+    #[serde(skip)]
+    pub(crate) erasing: BTreeSet<ComponentId>,
+    /// The observed graph matches the applied topology: every desired
+    /// component and resource is realized in its desired state and no
+    /// component update is pending. It does not consider `reconciling`,
+    /// `error` or `applied`; [`Self::converged`] combines them.
+    pub topology_converged: bool,
+    /// Resources whose realization failed, with the failure.
+    pub resource_errors: BTreeMap<ResourceId, String>,
+}
+
+impl ManagementStatus {
+    /// Whether management has fully converged on the current revision: it
+    /// is applied, not reconciling a newer one, has no error and no resource
+    /// errors, and the topology converged.
+    pub fn converged(&self) -> bool {
+        !self.reconciling
+            && self.error.is_none()
+            && self.applied
+            && self.topology_converged
+            && self.resource_errors.is_empty()
+    }
 }
 
 pub(crate) struct Management {

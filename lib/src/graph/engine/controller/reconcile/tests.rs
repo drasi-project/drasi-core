@@ -4,12 +4,14 @@
 use super::*;
 use crate::{
     graph::{
-        Endpoint, GraphBuilder, QueryStateStoreResource, ResourceCleanup, ResourcePurpose,
-        ResourceRealization, ResourceSpecification,
+        Endpoint, GraphBuilder, LifecyclePolicy, QueryStateStoreResource, ResourceCleanup,
+        ResourcePurpose, ResourceRealization, ResourceSpecification,
     },
     test_fixtures::{
         rocks_provider,
-        scripted::{erased, failure, graph_component, graph_edge, graph_reaction, graph_source},
+        scripted::{
+            erased, failure, graph_component, graph_edge, graph_reaction, graph_source, without,
+        },
     },
 };
 use async_trait::async_trait;
@@ -202,10 +204,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 let mut preview = control
                     .preview(
                         control.desired_snapshot().revision,
-                        vec![DesiredMutation::RemoveComponents {
-                            selection: GraphSelection::Exact(vec![id.clone()]),
-                            policy: RemovalPolicy::Reject,
-                        }],
+                        vec![without(&control, &[&id], &[])],
                     )
                     .await
                     .unwrap();
@@ -227,17 +226,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 let mut preview = control
                     .preview(
                         control.desired_snapshot().revision,
-                        (!initialized)
-                            .then(|| DesiredMutation::RemoveComponents {
-                                selection: GraphSelection::Exact(vec![id.clone()]),
-                                policy: RemovalPolicy::Reject,
-                            })
-                            .into_iter()
-                            .chain([DesiredMutation::RemoveResource {
-                                resource: resource.clone(),
-                                policy: RemovalPolicy::Reject,
-                            }])
-                            .collect(),
+                        vec![without(&control, &[&id], &[&resource])],
                     )
                     .await
                     .unwrap();
@@ -623,7 +612,9 @@ async fn all_declaration_paths_reject_invalid_streams() {
             crate::graph::PortId::try_new(port).unwrap(),
             crate::graph::StreamId::try_new("source/out").unwrap(),
         );
-        assert!(preview(&graph, vec![DesiredMutation::PutComponent(added)]).is_err());
+        let mut desired = graph.snapshot.select(GraphSelection::All).unwrap();
+        desired.components.push(added);
+        assert!(preview(&graph, vec![DesiredMutation::SetTopology(desired)]).is_err());
         assert!(Arc::ptr_eq(&original, &graph.desired.borrow()));
     }
 }
@@ -1332,7 +1323,7 @@ async fn fixture() -> (Graph, Operations, ReconciliationPreview, Prepared) {
             edge.from.clone(),
             crate::graph::StreamId::try_new("source/out").unwrap(),
         )
-        .connect(edge.clone())
+        .connect(edge)
         .build()
         .unwrap();
     let (_cancel, mut cancel) = watch::channel(false);
@@ -1348,17 +1339,7 @@ async fn fixture() -> (Graph, Operations, ReconciliationPreview, Prepared) {
         .into_iter()
         .find(|node| node.descriptor.id() == &id(2))
         .unwrap();
-    let plan = preview(
-        &graph,
-        vec![
-            DesiredMutation::ReplaceComponent(desired),
-            DesiredMutation::Bind(DesiredRelationship {
-                definition: edge,
-                policy: Default::default(),
-            }),
-        ],
-    )
-    .unwrap();
+    let plan = preview(&graph, vec![DesiredMutation::ReplaceComponent(desired)]).unwrap();
     let prepared = prepare(
         &PreparationSnapshot::capture(&graph),
         &plan,

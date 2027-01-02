@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration-owner operations: renames, query updates and removals.
+//! The owner of the configuration that the graph follows, and the logs of a removed component.
 
 use super::*;
 
@@ -22,44 +22,6 @@ impl Runtime {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))
-    }
-
-    pub(super) async fn rename_owned_at(
-        &self,
-        id: ComponentId,
-        generation: ComponentGeneration,
-        name: ComponentName,
-    ) -> anyhow::Result<()> {
-        let owner = self.configuration_owner()?;
-        let owner = owner
-            .get()
-            .ok_or_else(|| anyhow::anyhow!("configuration owner is not initialized"))?;
-        let receipt = owner
-            .accept_auto(crate::management::AuthoringOperation::Edit {
-                generations: BTreeMap::from([(id.clone(), generation)]),
-                replay: None,
-                edit: Box::new(move |desired| {
-                    if let Some(record) = desired
-                        .topology
-                        .components
-                        .iter_mut()
-                        .find(|record| record.descriptor.id() == &id)
-                    {
-                        record.name = name;
-                    } else {
-                        anyhow::bail!("component {id} is not owned by this configuration");
-                    }
-                    Ok(())
-                }),
-            })
-            .await?;
-        let status = owner.wait_applied(receipt.revision).await?;
-        anyhow::ensure!(
-            status.error.is_none(),
-            "rename reconciliation failed: {:?}",
-            status.error
-        );
-        Ok(())
     }
 
     /// Clears the log history of the components that `before` had and the

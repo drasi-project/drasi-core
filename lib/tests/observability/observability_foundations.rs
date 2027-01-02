@@ -3,7 +3,8 @@
 
 use drasi_lib::ComponentRole;
 use drasi_lib::{
-    graph::{ComponentId, Graph, GraphSelection},
+    graph::ComponentId,
+    internals::{Graph, GraphSelection},
     observability::{
         ComponentLogKey, ComponentLogRuntime, LogPolicy, LoggingError, TelemetryOptions,
         TelemetryProfile, TelemetrySettings, TELEMETRY_TARGET,

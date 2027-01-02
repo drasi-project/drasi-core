@@ -13,7 +13,7 @@
 //! keeps no configuration of its own: the host sends it its whole share
 //! when it starts, and each change after that; the child applies the
 //! operations that make its configuration the share
-//! ([`crate::DrasiLib::apply_operations`]) without compiling anything.
+//! (`internals::apply_operations`) without compiling anything.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -47,10 +47,10 @@ pub struct IsolatedShare {
     /// The directives of the parent's accepted change for components the
     /// child runs, by ID: the words of the request, which the child plans.
     /// Each applies to the child only while it runs the component
-    /// ([`applicable_directives`]).
+    /// (`internals::applicable_directives`).
     pub directives: Vec<ChangeDirective>,
     /// The components of the group whose change in the parent says that it stops them at once
-    /// ([`super::ChangeRequest::stop_at_once`]), for [`crate::DrasiLib::apply_operations`]. Every
+    /// ([`super::ChangeRequest::stop_at_once`]), for `internals::apply_operations`. Every
     /// other one that the share stops finishes its work first.
     pub at_once: BTreeSet<ComponentId>,
     /// The parameter values of this run.
@@ -78,7 +78,7 @@ pub trait IsolationHost: Send + Sync {
 
 /// The isolation group that runs component `id` of `desired`; none for the
 /// instance itself.
-pub fn group_of<'a>(desired: &'a DesiredInstance, id: &ComponentId) -> Option<&'a str> {
+pub(crate) fn group_of<'a>(desired: &'a DesiredInstance, id: &ComponentId) -> Option<&'a str> {
     desired.configuration.isolation(id)
 }
 
@@ -361,7 +361,8 @@ pub(crate) fn transitional(
 
 /// The directives of `directives` that apply to an instance that runs
 /// `proposed`: those of the components it runs.
-pub fn applicable_directives(
+#[cfg(feature = "internals")]
+pub(crate) fn applicable_directives(
     proposed: &DesiredInstance,
     directives: &[ChangeDirective],
 ) -> Vec<ChangeDirective> {

@@ -724,7 +724,7 @@ async fn u5_best_effort_puts_nothing_back() -> anyhow::Result<()> {
 /// P8: the graph tries a build that can pass again as often as the instance says.
 #[tokio::test]
 async fn p8_the_retry_limit_of_the_instance_is_used() -> anyhow::Result<()> {
-    let standard = drasi_lib::graph::DEFAULT_RETRY_LIMIT;
+    let standard = drasi_lib::internals::DEFAULT_RETRY_LIMIT;
     for (setting, limit) in [(None, standard), (Some(2), 2), (Some(0), 0)] {
         let scripts = Scripts::new();
         let instance = setting.map(|limit| format!("instance: {{ retryLimit: {limit} }}\n"));
@@ -741,6 +741,40 @@ async fn p8_the_retry_limit_of_the_instance_is_used() -> anyhow::Result<()> {
         let failed = state(&core, "orders").await?;
         assert_eq!(failed, LifecycleState::CreationFailed);
         assert_eq!(orders.count(Hook::Build), 1 + limit as usize);
+        shut_down(core).await?;
+    }
+    Ok(())
+}
+
+/// A builder call gives the retry limit of one process. The definition keeps its own, and the
+/// next process without the call uses that one.
+#[tokio::test]
+async fn p8_a_builder_call_overrides_the_retry_limit_for_this_process() -> anyhow::Result<()> {
+    let store = KeptStore::default();
+    let text = "version: 1\ninstance: { retryLimit: 2 }\nsources: { orders: { kind: \
+                test.source/scripted } }\n";
+    for (call, limit) in [(Some(0), 0), (None, 2)] {
+        let scripts = Scripts::new();
+        let orders = scripts.script("orders");
+        for _ in 0..5 {
+            orders.fail_next(Hook::Build, Error::retryable("no shop"));
+        }
+        let program = builder(&scripts, text).with_configuration_store(Arc::new(store.clone()));
+        let program = match call {
+            Some(limit) => program.with_retry_limit(limit),
+            None => program,
+        };
+        let core = program.build().await?;
+        starts_without(&core, &["orders"]).await;
+        settle(&core).await?;
+        assert_eq!(core.settings().retry_limit, Some(limit));
+        // One with the program, one that its start asks for, and those of the graph by itself.
+        assert_eq!(orders.count(Hook::Build), 2 + limit as usize);
+        let exported = core.export_definition(ExportOptions::default()).await?;
+        let instance = exported.instance.expect("the section");
+        let exported = instance.retry_limit.expect("its own number");
+        assert_eq!(exported.value(), Some(&2));
+        assert_eq!(core.configuration_changes(0).await?.len(), 1);
         shut_down(core).await?;
     }
     Ok(())

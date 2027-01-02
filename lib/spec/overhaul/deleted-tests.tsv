@@ -1698,3 +1698,9 @@ drasi-graph-flow::flow writes::l1_no_second_write_is_given_out_before_the_first_
 # The forty-sixth group has a new name (decision 111, in the replay of the unit model):
 management unit_replay::u1_a_shutdown_erases_nothing	tests/management/unit_replay.rs	changed-rule	U3	`u1_a_shutdown_erases_what_is_being_removed`
 management unit_replay::u4_a_removal_that_failed_ends_when_its_part_leaves	tests/management/unit_replay.rs	changed-rule	U13	`u4_a_removal_that_failed_stays_when_its_part_leaves`
+# The forty-seventh group left at the sweep before Gate A (step 8.3, its first half):
+#   part-is-gone         what nobody but tests used behind the names of the graph
+unit config::schema::tests::normalize_table_label_strips_schema_prefix	src/config/schema.rs	part-is-gone	gone	the function is one of `drasi-core-types`, and its test too: `schema::tests::test_normalize_table_label_strips_schema`
+unit schema::tests::test_normalize_table_label_strips_schema	src/schema.rs	part-is-gone	gone	the same test has moved to `drasi-core-types`, with its name
+graph topology::exact_dependency_dependent_and_all_selections_preserve_boundary_relationships	tests/graph/topology.rs	part-is-gone	gone	nobody selects the senders or the readers of a component. `exact_and_all_selections_preserve_boundary_relationships` has the rest
+unit management::runtime::tests::recovery::detached_dependent_resources_leave_no_dangling_recipes_or_dependencies	src/management/runtime/tests/recovery.rs	part-is-gone	gone	the policies of a removal in a request to the graph, which DrasiLib never sent. `resources_of_nobody_keep_their_recipes_and_dependencies_when_the_components_leave` has the first half

@@ -17,6 +17,11 @@
 use crate::support as fixture_support;
 use crate::support::query::Plugins;
 use crate::support::HostAccess as _;
+use drasi_lib::internals::{
+    ComponentEntity, ComponentEntityConstruction, GraphEntity, GraphEntityKind, GraphEntityLink,
+    GraphEntityLinkKind, GraphInspector, GraphSelection, GraphTopology, PluginEntity,
+    PluginFamilyEntity, ResourceEntity, ResourceRealization,
+};
 use drasi_lib::test_support::topology_items;
 
 use crate::support::graph_fixtures as graph_support;

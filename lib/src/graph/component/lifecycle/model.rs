@@ -199,7 +199,10 @@ impl LifecycleState {
     /// The model has the transition from `from` to `to`. `None` is a
     /// component that is not in the graph. A component that stays in its
     /// state makes no transition, so equal values give `false`.
-    pub fn transition_allowed(from: Option<LifecycleState>, to: Option<LifecycleState>) -> bool {
+    pub(crate) fn transition_allowed(
+        from: Option<LifecycleState>,
+        to: Option<LifecycleState>,
+    ) -> bool {
         TRANSITIONS.contains(&(from, to))
     }
 

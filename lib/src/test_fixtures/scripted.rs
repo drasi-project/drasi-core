@@ -28,8 +28,8 @@ use crate::{
     definition::{Entry, ObjectEntry},
     graph::{
         component_type::{ContractType, TypeDescription},
-        ComponentHandle, ComponentId, ComponentSpecification, ConfigurationValue, EdgeDefinition,
-        Endpoint, LifecycleState, PortId,
+        ComponentHandle, ComponentId, ComponentSpecification, ConfigurationValue, DesiredMutation,
+        EdgeDefinition, Endpoint, GraphControl, GraphSelection, LifecycleState, PortId, ResourceId,
     },
     management::ApplyOutcome,
     Bootstrap, DrasiLib, DrasiLibBuilder,
@@ -163,6 +163,27 @@ pub(crate) async fn wait_state(core: &DrasiLib, name: &str, state: LifecycleStat
         .await
         .unwrap_or_else(|_| panic!("{name} is not {state:?}: {:?}", component.observed()))
         .expect("the graph");
+}
+
+/// The change to what the graph has, without these components and resources.
+pub(crate) fn without(
+    control: &GraphControl,
+    components: &[&ComponentId],
+    resources: &[&ResourceId],
+) -> DesiredMutation {
+    let mut desired = control
+        .desired_snapshot()
+        .select(GraphSelection::All)
+        .expect("what the graph has");
+    let stays = |id: &ComponentId| !components.contains(&id);
+    desired.components.retain(|it| stays(it.descriptor.id()));
+    desired.component_resources.retain(|id, _| stays(id));
+    desired.component_plugins.retain(|id, _| stays(id));
+    let stays = |id: &ResourceId| !resources.contains(&id);
+    desired.resources.retain(|it| stays(&it.id));
+    desired.resource_configurations.retain(|id, _| stays(id));
+    desired.resource_dependencies.retain(|id, _| stays(id));
+    DesiredMutation::SetTopology(desired)
 }
 
 /// The specification of a component and its type, for a graph that a

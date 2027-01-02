@@ -185,6 +185,8 @@ pub struct DrasiLibBuilder {
     server_id: Option<String>,
     /// The time limits, from the `instance` section of the configuration.
     limits: crate::definition::InstanceSettings,
+    /// In this process, whatever the definition says.
+    retry_limit: Option<u32>,
     state_stores: HashMap<String, Arc<dyn StateStore>>,
     graph_clock: Option<crate::GraphClock>,
     definition: Option<DefinitionSource>,
@@ -589,6 +591,7 @@ impl DrasiLibBuilder {
             allow_external_component_ids: None,
             server_id: None,
             limits: Default::default(),
+            retry_limit: None,
             state_stores: HashMap::new(),
             graph_clock: None,
             definition: None,
@@ -673,6 +676,29 @@ impl DrasiLibBuilder {
     /// ```
     pub fn with_graph_clock(mut self, clock: crate::GraphClock) -> Self {
         self.graph_clock = Some(clock);
+        self
+    }
+
+    /// How many times the graph tries a component that failed again by itself in this process;
+    /// zero for never. It wins over `instance.retryLimit` of the definition, and over the default
+    /// of 5 where the definition says nothing.
+    ///
+    /// The number is not stored and not exported, and it is no change of the configuration: the
+    /// definition keeps its own, and the next process without this call uses that one. Components
+    /// of an isolation group run in a process of their own, with the number of the definition.
+    ///
+    /// ```
+    /// use drasi_lib::DrasiLib;
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> drasi_lib::Result<()> {
+    /// let core = DrasiLib::builder().with_retry_limit(0).build().await?;
+    /// assert_eq!(core.settings().retry_limit, Some(0));
+    /// # core.shutdown().await.result
+    /// # }
+    /// ```
+    pub fn with_retry_limit(mut self, limit: u32) -> Self {
+        self.retry_limit = Some(limit);
         self
     }
 
@@ -956,9 +982,10 @@ impl DrasiLibBuilder {
             construction_timeout_ms: limit(limits.construction_timeout_ms),
             resource_construction_timeout_ms: limit(limits.resource_construction_timeout_ms),
             cleanup_timeout_ms: limit(limits.cleanup_timeout_ms),
-            retry_limit: limits
-                .retry_limit
-                .and_then(|setting| setting.value().copied()),
+            retry_limit: self.retry_limit.or_else(|| {
+                let setting = limits.retry_limit;
+                setting.and_then(|setting| setting.value().copied())
+            }),
             change_time_limit_ms: limit(limits.change_time_limit_ms),
             graph_clock: self.graph_clock.take(),
         };

@@ -5,7 +5,7 @@ use crate::graph::{ComponentId, GraphError, GraphResult};
 
 /// UUID allocation scoped to one DrasiLib-owned batch constructor.
 /// Allocations are not reusable admission permits and cannot be serialized.
-pub struct ComponentIds {
+pub(crate) struct ComponentIds {
     issued: std::collections::BTreeSet<ComponentId>,
     allocations: Vec<crate::management::ComponentIdAllocation>,
     replay: Option<Vec<crate::management::ComponentIdAllocation>>,
@@ -26,13 +26,13 @@ impl ComponentIds {
     }
 
     /// Allocate the identity of one new component in this construction request.
-    pub fn allocate(&mut self) -> GraphResult<ComponentId> {
+    pub(crate) fn allocate(&mut self) -> GraphResult<ComponentId> {
         self.allocate_requested(None)
     }
 
     /// Allocate an omitted ID or accept the exact requested UUID when this
     /// instance permits external IDs. This setting cannot be supplied by callers.
-    pub fn allocate_requested(
+    pub(crate) fn allocate_requested(
         &mut self,
         requested: Option<ComponentId>,
     ) -> GraphResult<ComponentId> {

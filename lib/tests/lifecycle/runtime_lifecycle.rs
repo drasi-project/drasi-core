@@ -19,8 +19,9 @@ use fixture_support::scripted_instance::{builder, hooks, in_time, ALL, DEFINITIO
 use fixture_support::wait_status;
 
 use bytes::Bytes;
-use drasi_contracts::contract::Error;
+use drasi_contracts::{contract::Error, error::ContractError};
 use drasi_lib::graph::*;
+use drasi_lib::internals::Graph;
 use drasi_scripted_components::{Hook, Scripts};
 
 fn component(id: &str) -> ComponentId {

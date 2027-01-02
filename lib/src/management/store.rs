@@ -327,7 +327,7 @@ pub trait ConfigurationSession: Send + Sync {
     /// A `change` that changes a component whose earlier update is incomplete
     /// is accepted, and closes that update in the same write: it is not in
     /// [`CommittedConfiguration::pending_updates`] any more, and no process
-    /// carries it out ([`super::journal::replaced_operations`]). Its journal
+    /// carries it out (`journal::replaced_operations`). Its journal
     /// entry stays as it is. A commit that fails closes nothing. An all-or-nothing
     /// change closes such an update when it ends ([`Self::end_change`]), and an entry
     /// that reverses one closes none.
@@ -337,7 +337,7 @@ pub trait ConfigurationSession: Send + Sync {
     /// and an entry that reverses it ends it in the write of that entry, with
     /// the operations of the reversed entry void. While a change is open, every
     /// other new request fails with [`ManagementError::ChangeInProgress`]
-    /// ([`super::journal::open_after`]).
+    /// (`journal::open_after`).
     ///
     /// The default contract retains receipts indefinitely. An explicitly opted-in
     /// expiry mode must require generated, persisted-batch-scoped IDs and reject
@@ -390,7 +390,7 @@ pub trait ConfigurationSession: Send + Sync {
 
     /// Durably end the open change of `revision` as applied: it is not put back
     /// any more. The same write closes the earlier updates that the change
-    /// replaces ([`super::journal::replaced_at_the_end`]). The revision, the journal and
+    /// replaces (`journal::replaced_at_the_end`). The revision, the journal and
     /// the other pending operations stay as they are, so the erasures of the change are
     /// still pending. Repeating it
     /// while that change is the last one is harmless. Fails with

@@ -18,15 +18,3 @@ pub use drasi_contracts::{ComponentId, ComponentName, QueryJoinConfig, QueryJoin
 pub(crate) fn default_instance_id() -> String {
     "drasi-lib".to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::schema::normalize_table_label;
-
-    #[test]
-    fn normalize_table_label_strips_schema_prefix() {
-        assert_eq!(normalize_table_label("public.users"), "users");
-        assert_eq!(normalize_table_label("dbo.orders"), "orders");
-        assert_eq!(normalize_table_label("customers"), "customers");
-    }
-}

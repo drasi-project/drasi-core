@@ -66,6 +66,7 @@ impl std::fmt::Display for GraphEntityId {
 
 /// The kind of a [`GraphEntity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(feature = "internals")]
 pub enum GraphEntityKind {
     /// A graph component.
     Component,
@@ -194,6 +195,7 @@ pub enum GraphEntity {
     PluginFamily(PluginFamilyEntity),
 }
 
+#[cfg(feature = "internals")]
 impl GraphEntity {
     /// Returns the entity's kind.
     pub fn kind(&self) -> GraphEntityKind {
@@ -253,6 +255,7 @@ pub struct GraphTopology {
 
 impl GraphTopology {
     /// Returns the dependency links from `dependent`.
+    #[cfg(feature = "internals")]
     pub fn dependencies<'a>(
         &'a self,
         dependent: &'a GraphEntityId,
@@ -263,6 +266,7 @@ impl GraphTopology {
     }
 
     /// Returns the dependency links to `dependency`.
+    #[cfg(feature = "internals")]
     pub fn dependents<'a>(
         &'a self,
         dependency: &'a GraphEntityId,

@@ -630,7 +630,7 @@ async fn e_a_retryable_failed_creation_holds_back_only_its_dependants() -> anyho
 }
 
 /// The graph's own retries of one component (cs RETRY_LIMIT).
-const RETRIES: usize = drasi_lib::graph::DEFAULT_RETRY_LIMIT as usize;
+const RETRIES: usize = drasi_lib::internals::DEFAULT_RETRY_LIMIT as usize;
 
 /// An instance with nothing in it, started; the graph is then applied, so
 /// that no start of the instance asks for a retry.

@@ -47,9 +47,12 @@ workspace = true
 [features]
 default = []
 
+# `drasi_lib::internals`: the graph under an instance, for DrasiLib's own hosts, tests and
+# benches.
+internals = []
 # Per-continuous-model clocks and awaited output frontiers for tests of
 # scheduled continuous models.
-test-support = []
+test-support = ["internals"]
 otel-context = ["drasi-contracts/otel-context"]
 # The transform `jq` of a port. It needs the system library libjq.
 jq = ["drasi-graph-runner/jq"]

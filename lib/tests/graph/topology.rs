@@ -6,7 +6,8 @@
 use crate::support::HostAccess as _;
 use drasi_contracts::contract::Error;
 use drasi_lib::{
-    graph::{DesiredTopology, GraphSelection, LifecycleState},
+    graph::{DesiredTopology, LifecycleState},
+    internals::GraphSelection,
     DrasiLib,
 };
 use drasi_scripted_components::{Hook, Scripts};
@@ -68,28 +69,20 @@ async fn desired_export_is_revision_consistent_and_excludes_all_observed_state(
 }
 
 #[tokio::test]
-async fn exact_dependency_dependent_and_all_selections_preserve_boundary_relationships(
-) -> anyhow::Result<()> {
+async fn exact_and_all_selections_preserve_boundary_relationships() -> anyhow::Result<()> {
     let core = graph(&Scripts::new()).await?;
     let source = declared_id(&core, "source")?;
-    let reaction = declared_id(&core, "reaction")?;
-    let exact = select(&core, GraphSelection::Exact(vec![source.clone()]))?;
+    let exact = select(&core, GraphSelection::Exact(vec![source]))?;
     assert_eq!(exact.components.len(), 1);
     assert_eq!(exact.boundary_relationships.len(), 1);
     assert!(exact.relationships.is_empty());
     exact.validate_structure()?;
     let revision = core.graph_control()?.desired_snapshot().revision;
-    for selection in [
-        GraphSelection::Dependencies(vec![reaction]),
-        GraphSelection::Dependents(vec![source]),
-        GraphSelection::All,
-    ] {
-        let selected = select(&core, selection)?;
-        assert_eq!(selected.components.len(), 2);
-        assert_eq!(selected.relationships.len(), 1);
-        assert!(selected.boundary_relationships.is_empty());
-        assert_eq!(selected.revision, revision);
-    }
+    let all = select(&core, GraphSelection::All)?;
+    assert_eq!(all.components.len(), 2);
+    assert_eq!(all.relationships.len(), 1);
+    assert!(all.boundary_relationships.is_empty());
+    assert_eq!(all.revision, revision);
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }

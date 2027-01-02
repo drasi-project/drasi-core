@@ -10,7 +10,7 @@
 use crate::application::{supplied::SuppliedObject, Function, OnChange};
 use crate::builder::{Bootstrap, Entry};
 use crate::config::{ComponentId, QueryJoinConfig};
-use crate::definition::{ComponentEntry, InputEntry, InputSettings, ObjectEntry, TransformEntry};
+use crate::definition::{ComponentEntry, ObjectEntry, TransformEntry};
 
 /// The kind of the query plugin's Continuous Query.
 const QUERY_KIND: &str = "drasi.continuous-model/query";
@@ -131,15 +131,6 @@ impl Query {
     /// `result.label`). Default: `Result`.
     pub fn result_label(self, label: impl Into<String>) -> Self {
         self.setting("result", serde_json::json!({ "label": label.into() }))
-    }
-
-    /// Adds an input written as a map: the producer and its port, the
-    /// size of its buffer and the query's settings for this input.
-    pub fn input_with(mut self, input: InputSettings) -> Self {
-        self.entry = self
-            .entry
-            .edit(|entry| entry.inputs.push(InputEntry::Map(input)));
-        self
     }
 
     /// Sets what the query starts from. Default: [`Bootstrap::Inputs`].

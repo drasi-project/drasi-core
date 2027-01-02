@@ -5,9 +5,7 @@ use crate::support::ExternalIds as _;
 use crate::support::{self as fixture_support, query, REACTION, SOURCE};
 
 use drasi_lib::{
-    graph::{ComponentHandle, LifecycleState},
-    management::Request,
-    status::LogSelector,
+    graph::LifecycleState, internals::ComponentHandle, management::Request, status::LogSelector,
     DrasiError, DrasiLib, DrasiLibBuilder, Entry, Query,
 };
 use drasi_scripted_components::{Hook, Scripts};

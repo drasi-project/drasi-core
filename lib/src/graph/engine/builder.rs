@@ -52,6 +52,7 @@ pub struct GraphBuilder {
 }
 
 impl GraphBuilder {
+    #[cfg(feature = "internals")]
     pub fn with_telemetry(
         mut self,
         settings: impl Into<crate::observability::TelemetryOptions>,
@@ -70,6 +71,7 @@ impl GraphBuilder {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn component(
         mut self,
         name: ComponentName,
@@ -98,7 +100,8 @@ impl GraphBuilder {
         Ok(self)
     }
 
-    pub fn resource_configuration(
+    #[cfg(test)]
+    pub(crate) fn resource_configuration(
         mut self,
         resource: ResourceId,
         configuration: crate::graph::ResourceEntry,
@@ -127,21 +130,29 @@ impl GraphBuilder {
         Ok(self)
     }
 
+    #[cfg(test)]
     pub(crate) fn connect(mut self, edge: EdgeDefinition) -> Self {
         self.edges.push(edge);
         self
     }
 
-    pub fn bind_stream(mut self, output: Endpoint, stream: StreamId) -> Self {
+    #[cfg(test)]
+    pub(crate) fn bind_stream(mut self, output: Endpoint, stream: StreamId) -> Self {
         self.streams.push((output, stream));
         self
     }
 
-    pub fn lifecycle_policy(mut self, component: ComponentId, policy: LifecyclePolicy) -> Self {
+    #[cfg(test)]
+    pub(crate) fn lifecycle_policy(
+        mut self,
+        component: ComponentId,
+        policy: LifecyclePolicy,
+    ) -> Self {
         self.lifecycle_policies.insert(component, policy);
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn relationship_policy(
         mut self,
         edge: EdgeDefinition,
@@ -177,25 +188,25 @@ impl GraphBuilder {
 
     /// Bounds each component's input binding, start hook and output binding.
     /// Defaults to 300 seconds. A timeout quarantines interrupted work until cleanup.
-    pub fn activation_timeout(mut self, timeout: Duration) -> Self {
+    pub(crate) fn activation_timeout(mut self, timeout: Duration) -> Self {
         self.activation_timeout = timeout;
         self
     }
 
     /// Bound component construction and configuration callbacks. Defaults to five seconds.
-    pub fn construction_timeout(mut self, timeout: Duration) -> Self {
+    pub(crate) fn construction_timeout(mut self, timeout: Duration) -> Self {
         self.construction_timeout = timeout;
         self
     }
 
     /// Bound each resource constructor. Defaults to thirty seconds.
-    pub fn resource_construction_timeout(mut self, timeout: Duration) -> Self {
+    pub(crate) fn resource_construction_timeout(mut self, timeout: Duration) -> Self {
         self.resource_construction_timeout = timeout;
         self
     }
 
     /// Bound waiting for deployment and startup outcomes. Accepted work remains owned.
-    pub fn startup_timeout(mut self, timeout: Duration) -> Self {
+    pub(crate) fn startup_timeout(mut self, timeout: Duration) -> Self {
         self.startup_timeout = timeout;
         self
     }

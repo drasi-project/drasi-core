@@ -31,7 +31,6 @@ impl DrasiLib {
         self.graph_runtime
             .control()
             .and_then(|control| Ok(control.component_handle_by_id(id)?))
-            .and_then(|handle| self.graph_runtime.public_handle(handle))
             .map_err(|error| {
                 DrasiError::operation_failed(
                     "component",
@@ -46,7 +45,7 @@ impl DrasiLib {
     /// The control of the instance's graph, for this crate and its tests.
     pub(crate) fn graph_control(&self) -> Result<crate::graph::GraphControl> {
         self.state_guard.require_initialized()?;
-        Ok(self.graph_runtime.public_control()?)
+        Ok(self.graph_runtime.control()?)
     }
 
     pub(crate) async fn start_parallel_components(&self) -> anyhow::Result<()> {

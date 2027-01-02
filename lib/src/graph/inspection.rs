@@ -29,6 +29,7 @@ use tokio::sync::watch;
 /// Desired and observed state come from the same publication, never from
 /// separately sampled watches.
 #[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct GraphInspection {
     /// The publication's sequence number, increasing by one per publication.
     pub sequence: u64,
@@ -116,6 +117,7 @@ impl GraphInspector {
     ///
     /// Returns an error if publications after `after` were already dropped
     /// from the history, or the history lock is poisoned.
+    #[cfg(feature = "internals")]
     pub fn history(&self, after: u64) -> GraphResult<Vec<Arc<GraphInspection>>> {
         let history = self
             .0

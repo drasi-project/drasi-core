@@ -98,7 +98,7 @@ pub(super) fn section_key(role: drasi_contracts::Role) -> &'static str {
 
 /// The prefix that begins the name of every component host `owner` adds
 /// (4.7), and no authored name: `<owner>.`.
-pub fn host_prefix(owner: &str) -> String {
+fn host_prefix(owner: &str) -> String {
     format!("{owner}.")
 }
 
@@ -300,7 +300,7 @@ enum Mode {
 ///
 /// As for [`compile`](fn@compile); an `id` the instance does not have is refused unless
 /// the instance allows external IDs.
-pub fn compile_with_ids(
+pub(crate) fn compile_with_ids(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
     ids: &mut g::ComponentIds,
@@ -344,7 +344,7 @@ pub(crate) struct Kept {
 ///
 /// # Errors
 ///
-/// As for [`compile_with_ids`]; also `graph`, `instance` or `defaults` that
+/// As for `compile_with_ids`; also `graph`, `instance` or `defaults` that
 /// differ from the stored ones, and a name an entry takes from a kept component.
 pub(crate) fn compile_merge(
     definition: &GraphDefinition,

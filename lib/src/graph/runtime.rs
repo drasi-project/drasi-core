@@ -137,30 +137,6 @@ impl Runtime {
         Ok(())
     }
 
-    pub(crate) fn public_control(self: &Arc<Self>) -> anyhow::Result<GraphControl> {
-        let owner = Arc::downgrade(self);
-        Ok(self
-            .control()?
-            .with_name_editor(move |id, generation, name| {
-                let owner = owner.clone();
-                Box::pin(async move {
-                    owner
-                        .upgrade()
-                        .ok_or(GraphError::ControllerClosed)?
-                        .rename_owned_at(id, generation, name)
-                        .await
-                        .map_err(|source| GraphError::ReferenceResolution { source })
-                })
-            }))
-    }
-
-    pub(crate) fn public_handle(
-        self: &Arc<Self>,
-        handle: ComponentHandle,
-    ) -> anyhow::Result<ComponentHandle> {
-        Ok(handle.with_control(self.public_control()?))
-    }
-
     pub(crate) fn new(
         config: Arc<RuntimeConfig>,
         logs: Arc<crate::observability::ComponentLogRegistry>,

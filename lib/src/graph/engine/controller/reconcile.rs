@@ -18,8 +18,8 @@ use super::super::{
 };
 use super::*;
 use crate::graph::{
-    ComponentRole, ComponentUpdateExecution, DependencyWait, PortDirection, RemovalPolicy,
-    ResourceConstructor, ResourceId,
+    ComponentRole, ComponentUpdateExecution, DependencyWait, PortDirection, ResourceConstructor,
+    ResourceId,
 };
 use crate::management::UpdatePlan;
 use drasi_contracts::contract::Loss;

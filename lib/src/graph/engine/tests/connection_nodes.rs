@@ -10,7 +10,7 @@ use crate::{
     graph::*,
     test_fixtures::{
         component_id as id,
-        scripted::{graph_edge, graph_reaction, graph_source},
+        scripted::{graph_edge, graph_reaction, graph_source, without},
     },
 };
 use drasi_core::models::ElementValue;
@@ -79,22 +79,17 @@ async fn an_unbound_connection_stays_in_the_graph_when_one_of_its_ends_has_left(
         assert_eq!(count(&bound, "DEPENDS_ON_DATA"), 1);
         assert_eq!(binding(&observed()), BindingState::Bound);
 
-        let unbind = DesiredMutation::Unbind {
-            edge: edge.clone(),
-            policy: RemovalPolicy::Orphan,
-        };
-        commit(&control, unbind).await;
+        let desired = control.desired_snapshot().select(GraphSelection::All);
+        let mut desired = desired.unwrap();
+        desired.boundary_relationships = std::mem::take(&mut desired.relationships);
+        commit(&control, DesiredMutation::SetTopology(desired)).await;
         assert_eq!(binding(&observed()), BindingState::Declared);
         assert!(inspector.topology().links.contains(&depends));
         let unbound = items();
         assert_eq!(count(&unbound, "FLOWS_TO"), 0);
         assert_eq!(count(&unbound, "Relationship"), 1);
 
-        let remove = DesiredMutation::RemoveComponents {
-            selection: GraphSelection::Exact(vec![id(SOURCE)]),
-            policy: RemovalPolicy::Orphan,
-        };
-        commit(&control, remove).await;
+        commit(&control, without(&control, &[&id(SOURCE)], &[])).await;
         let topology = inspector.topology();
         let producer = GraphEntityId::Component(id(SOURCE));
         assert!(!topology.nodes.contains_key(&producer));

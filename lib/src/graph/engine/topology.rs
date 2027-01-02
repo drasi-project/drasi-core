@@ -744,139 +744,6 @@ impl DesiredTopology {
         topology.validate_structure()?;
         Ok(topology)
     }
-    pub fn build(&self, bindings: TopologyBindings) -> GraphResult<Graph> {
-        let mut definition = self.clone();
-        definition.resolve_required_relationships();
-        definition.build_resolved(bindings)
-    }
-
-    fn build_resolved(&self, mut bindings: TopologyBindings) -> GraphResult<Graph> {
-        super::controller::reconcile::validate_definition(self)?;
-        if self
-            .resource_configurations
-            .keys()
-            .any(|id| !self.resources.iter().any(|resource| &resource.id == id))
-        {
-            return Err(topology(
-                "resource configuration names an undeclared resource",
-            ));
-        }
-        let mut builder = Graph::builder(self.graph_id.as_str());
-        builder.resource_dependencies = self.resource_dependencies.clone();
-        builder.resource_constructors = std::mem::take(&mut bindings.resource_constructors);
-        builder.unbound_relationships = self.boundary_relationships.clone();
-        for resource in &self.resources {
-            builder = builder.declare_resource(resource.clone())?;
-            if let Some(configuration) = self.resource_configurations.get(&resource.id) {
-                builder =
-                    builder.resource_configuration(resource.id.clone(), configuration.clone())?;
-            }
-            if let Some(handle) = bindings.resources.remove(&resource.id) {
-                builder = builder.provide_resource(resource.id.clone(), handle)?;
-            }
-        }
-        for component in &self.components {
-            match &component.construction {
-                ComponentConstruction::Factory(spec) => {
-                    if spec.descriptor != component.descriptor
-                        || spec.role != component.role
-                        || spec.completion != component.completion
-                    {
-                        return Err(topology(
-                            "component specification and desired interface disagree",
-                        ));
-                    }
-                    let component_type = bindings
-                        .component_types
-                        .component_types
-                        .get(&spec.implementation)
-                        .cloned();
-                    if let Some(component_type) = component_type {
-                        builder =
-                            builder.component(component.name.clone(), spec.clone(), component_type);
-                    } else {
-                        builder.components.push((
-                            component.name.clone(),
-                            NodeObject::Unresolved(Arc::new(component.clone())),
-                        ));
-                    }
-                }
-                ComponentConstruction::External { binding } => {
-                    return Err(topology(format!(
-                        "external component binding {binding} was not supplied"
-                    )));
-                }
-            }
-            builder = builder.lifecycle_policy(
-                component.descriptor.id().clone(),
-                component.lifecycle.clone(),
-            );
-            for (port, stream) in &component.streams {
-                builder = builder.bind_stream(
-                    Endpoint::new(component.descriptor.id().clone(), port.clone()),
-                    stream.clone(),
-                );
-            }
-        }
-        for relationship in &self.relationships {
-            builder = builder
-                .connect(relationship.definition.clone())
-                .relationship_policy(relationship.definition.clone(), relationship.policy.clone());
-        }
-        if !bindings.resources.is_empty() {
-            return Err(topology("unused external resource binding"));
-        }
-        let mut graph = builder.build()?;
-        if self
-            .component_resources
-            .iter()
-            .any(|(component, resources)| {
-                !graph.ids.contains_key(component)
-                    || resources
-                        .iter()
-                        .any(|resource| !graph.snapshot.resources.contains_key(resource))
-            })
-            || self
-                .component_plugins
-                .keys()
-                .any(|id| !graph.ids.contains_key(id))
-        {
-            return Err(topology(
-                "component provenance or provider binding refers to an unknown node",
-            ));
-        }
-        for plugin in self.component_plugins.values() {
-            validate_identifier("plugin", &plugin.id)?;
-            validate_identifier("plugin version", &plugin.version)?;
-        }
-        graph.snapshot.component_resources = self.component_resources.clone();
-        graph.snapshot.component_plugins = self.component_plugins.clone();
-        graph.snapshot.log = self.log.clone();
-        graph.snapshot.beginnings = self.beginnings.clone();
-        graph.snapshot.awaiting = self
-            .awaiting
-            .iter()
-            .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
-            .map(|(id, parts)| (id.clone(), parts.clone()))
-            .collect();
-        graph.snapshot.external_bindings = self
-            .components
-            .iter()
-            .filter_map(|component| {
-                if let ComponentConstruction::External { binding } = &component.construction {
-                    Some((component.descriptor.id().clone(), binding.clone()))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        graph.publish_desired();
-        super::registry::publish(&graph);
-        graph
-            .inspector
-            .publish(graph.desired.borrow().clone(), graph.observed());
-        Ok(graph)
-    }
 }
 
 pub(super) fn selected(
@@ -889,11 +756,9 @@ pub(super) fn selected(
         .iter()
         .map(|node| node.descriptor.id().clone())
         .collect();
-    let (ids, direction) = match selection {
+    let ids = match selection {
         GraphSelection::All => return Ok(all),
-        GraphSelection::Exact(ids) => (ids, 0),
-        GraphSelection::Dependencies(ids) => (ids, -1),
-        GraphSelection::Dependents(ids) => (ids, 1),
+        GraphSelection::Exact(ids) => ids,
     };
     let mut selected = BTreeSet::new();
     for id in ids {
@@ -901,25 +766,6 @@ pub(super) fn selected(
             return Err(topology(format!("unknown component {id}")));
         }
         selected.insert(id.clone());
-    }
-    loop {
-        if direction == 0 {
-            break;
-        }
-        let before = selected.len();
-        for (producer, subscriber) in snapshot.data_connections() {
-            let (from, to) = if direction < 0 {
-                (subscriber, producer)
-            } else {
-                (producer, subscriber)
-            };
-            if selected.contains(from) && all.contains(to) {
-                selected.insert(to.clone());
-            }
-        }
-        if selected.len() == before {
-            break;
-        }
     }
     Ok(selected)
 }

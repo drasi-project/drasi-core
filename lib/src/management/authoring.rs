@@ -3,34 +3,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ComponentDefinition, DesiredInstance};
-
-/// A new definition, not an update or a saved restoration record.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    content = "definition",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
-pub(crate) enum NewComponentDefinition {
-    /// A component implemented by a registered component type.
-    Component(ComponentDefinition),
-}
+use super::DesiredInstance;
 
 /// Authoring changes accepted atomically by the instance configuration owner.
 ///
 /// `desired` addresses existing assigned members and may remove them by omission.
-/// `additions` always creates new members; a matching name never means update.
-/// Native programmatic topology batches use the same path through the scoped
-/// allocator API, so opaque business configuration is never searched for IDs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfigurationRequest {
     /// Optional replacement for the existing saved definition. `None` retains it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desired: Option<DesiredInstance>,
-    /// New members whose IDs are optional and governed by the instance policy.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub additions: Vec<NewComponentDefinition>,
 }

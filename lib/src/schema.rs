@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 pub use drasi_core_types::schema::{
-    normalize_table_label, NodeSchema, PropertySchema, PropertyType, RelationSchema, SourceSchema,
+    NodeSchema, PropertySchema, PropertyType, RelationSchema, SourceSchema,
 };
 
 #[cfg(test)]
@@ -19,13 +19,6 @@ mod tests {
             relations: Vec::new(),
         };
         assert!(!schema.is_empty());
-    }
-
-    #[test]
-    fn test_normalize_table_label_strips_schema() {
-        assert_eq!(normalize_table_label("public.users"), "users");
-        assert_eq!(normalize_table_label("dbo.orders"), "orders");
-        assert_eq!(normalize_table_label("orders"), "orders");
     }
 
     #[test]

@@ -243,12 +243,6 @@ pub(super) fn handle_command<'a>(
                 Some(Command::CaughtUp(reply)) => {
                     let _ = reply.send(());
                 }
-                Some(Command::Rename { component, generation, name, management_access, reply }) => {
-                    let result = configuration_access(graph, management_access)
-                        .and_then(|()| graph.rename_component(&component, generation, name));
-                    if result.is_ok() { operations.dependencies_changed(); }
-                    let _ = reply.send(result);
-                }
                 #[cfg(test)]
                 Some(Command::AutoStart) => {
                     for &index in graph.ids.values() {
@@ -485,10 +479,9 @@ pub(super) fn handle_command<'a>(
                     let result = match prepared {
                         Ok(Next::Change(preview)) => {
                             let report = reconcile::execute(graph, operations, cancel, *preview, bindings, commands).await;
-                            report.map(|report| reconcile::ReconciliationReport { kept, waiting, ..report })
+                            report.map(|report| reconcile::ReconciliationReport { waiting, ..report })
                         }
                         Ok(Next::Nothing) => Ok(reconcile::ReconciliationReport {
-                            kept,
                             waiting,
                             ..reconcile::ReconciliationReport::unchanged(graph)
                         }),
@@ -715,25 +708,6 @@ pub(super) fn handle_command<'a>(
                         Ok(selected) => operations.begin_drain(graph, selected, DrainReply::Quiesce(reply)),
                         Err(error) => { let _ = reply.send(Err(error)); }
                     }
-                }
-                Some(Command::Policy { revision, component, policy, management_access, reply }) => {
-                    let result = check_revision(graph, revision).and_then(|_| {
-                        configuration_access(graph, management_access)?;
-                        let index = graph.ids.get(&component)
-                            .ok_or_else(|| topology(format!("unknown component {component}")))?;
-                        if operations.conflicts(&BTreeSet::from([*index]), true) {
-                            return Err(GraphError::OperationInProgress);
-                        }
-                        if graph.snapshot.lifecycle_policies.get(&component) != Some(&policy) {
-                            graph.snapshot.revision = GraphRevision(graph.snapshot.revision.0.checked_add(1)
-                                .ok_or_else(|| GraphError::internal("graph revision exhausted"))?);
-                            graph.snapshot.lifecycle_policies.insert(component, policy);
-                            graph.publish_desired();
-                            update(graph, |state| state.revision = graph.snapshot.revision);
-                        }
-                        Ok(graph.snapshot.revision)
-                    });
-                    let _ = reply.send(result);
                 }
                 None => unreachable!("a received command is present"),
         }

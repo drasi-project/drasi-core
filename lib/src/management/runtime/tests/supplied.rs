@@ -14,7 +14,7 @@ use crate::graph::LifecycleState;
 use crate::management::request::Action;
 use crate::management::{ChangeRequest, Preview};
 use crate::status::{Fix, Problem};
-use crate::test_fixtures::scripted::Supplied;
+use crate::test_fixtures::{apply_desired, scripted::Supplied};
 use crate::{DrasiError, DrasiLib};
 
 fn count(counter: &AtomicUsize) -> usize {
@@ -65,7 +65,7 @@ async fn u7_a_refusal_keeps_the_object_of_an_earlier_request() {
 }
 
 /// Rules 45 and P6: the object goes before its store, and the graph has no other one. No
-/// request of a host takes a store away from a component that stays, so an edit does it.
+/// definition takes a store away from a component that stays, so a whole configuration does it.
 #[tokio::test]
 async fn u7_an_object_whose_store_leaves_has_failed_for_good() {
     let folder = tempfile::tempdir().unwrap();
@@ -84,17 +84,14 @@ async fn u7_an_object_whose_store_leaves_has_failed_for_good() {
     assert_eq!((email.state, count(&hooks)), (LifecycleState::Running, 1));
 
     let management = core.management().unwrap();
-    let without_the_store = AuthoringOperation::Edit {
-        generations: BTreeMap::new(),
-        edit: Box::new(|desired| {
-            desired.providers.clear();
-            desired.topology.resources.clear();
-            desired.topology.resource_configurations.clear();
-            Ok(())
-        }),
-        replay: None,
-    };
-    let left = management.accept_auto(without_the_store).await.unwrap();
+    let now = core.configuration().unwrap();
+    let mut desired = now.desired;
+    desired.providers.clear();
+    desired.topology.resources.clear();
+    desired.topology.resource_configurations.clear();
+    desired.configuration.retain_known(&desired.topology);
+    let left = apply_desired(management, now.revision, "no-disk".into(), desired).await;
+    let left = left.unwrap();
     core.settled(left.revision).await.unwrap();
     let email = core.component("email").await.unwrap();
     assert_eq!(email.state, LifecycleState::CreationFailed);

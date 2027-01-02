@@ -19,6 +19,7 @@ use std::time::Duration;
 use anyhow::Context;
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::*;
+use drasi_lib::internals::ObservedComponent;
 use drasi_lib::management::{ApplyMode, ApplyOptions, DesiredInstance};
 use drasi_lib::test_support::reconciliation::{checks::MutationIntent, harness, record, Recording};
 use drasi_lib::DrasiLib;

@@ -44,7 +44,7 @@ pub struct RuntimeConfig {
     /// Per-owner cleanup deadline in milliseconds, if set (default 5000).
     pub cleanup_timeout_ms: Option<u64>,
     /// How many times the graph tries a component that failed again by itself, if set
-    /// (default [`crate::graph::DEFAULT_RETRY_LIMIT`]); zero for never.
+    /// (default 5); zero for never.
     pub retry_limit: Option<u32>,
     /// The time limit in milliseconds of an all-or-nothing change that names none, if set
     /// (default 60000). A definition that changes it has its effect when the instance is

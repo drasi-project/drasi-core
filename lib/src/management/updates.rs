@@ -31,19 +31,6 @@ impl UpdatePlan {
     }
 }
 
-/// Authoring description retained to resolve an interrupted accepted update.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    content = "definition",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ComponentUpdateDefinition {
-    /// A registered component type recipe, without resolved secrets or runtime handles.
-    Component(ComponentSpecification),
-}
-
 /// The configuration owner's assessment accepted atomically with the target definition.
 ///
 /// These records are execution data, not caller-issued update or restoration permits.
@@ -57,9 +44,9 @@ pub struct AcceptedComponentUpdate {
     /// What the update loses.
     pub plan: UpdatePlan,
     /// Previously accepted recipe.
-    pub current: ComponentUpdateDefinition,
+    pub current: ComponentSpecification,
     /// Newly accepted recipe.
-    pub proposed: ComponentUpdateDefinition,
+    pub proposed: ComponentSpecification,
 }
 
 impl AcceptedComponentUpdate {
@@ -68,10 +55,7 @@ impl AcceptedComponentUpdate {
             !self.operation_id.is_empty() && self.operation_id.len() <= 1024,
             "accepted update has an invalid operation identity"
         );
-        let (
-            ComponentUpdateDefinition::Component(current),
-            ComponentUpdateDefinition::Component(proposed),
-        ) = (&self.current, &self.proposed);
+        let (current, proposed) = (&self.current, &self.proposed);
         anyhow::ensure!(
             current.descriptor.id() == &self.component_id
                 && proposed.descriptor.id() == &self.component_id

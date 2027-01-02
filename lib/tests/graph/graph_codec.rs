@@ -15,7 +15,11 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
-use drasi_contracts::graph::exchange::{SourceEvent, SourceEventWrapper};
+use drasi_contracts::{
+    data::UpdateSemantics,
+    emission_id,
+    graph::exchange::{SourceEvent, SourceEventWrapper},
+};
 
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -27,7 +31,8 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_lib::{graph::*, profiling::ProfilingMetadata, schema::SourceSchema};
+use drasi_core_types::profiling::ProfilingMetadata;
+use drasi_lib::{graph::*, schema::SourceSchema};
 use ordered_float::OrderedFloat;
 
 #[test]

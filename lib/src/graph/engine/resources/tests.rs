@@ -7,7 +7,7 @@
 use super::*;
 use crate::{
     graph::*,
-    test_fixtures::scripted::{graph_component, graph_source},
+    test_fixtures::scripted::{graph_component, graph_source, without},
 };
 use async_trait::async_trait;
 use drasi_scripted_components::{Hook, ScriptedSource, Scripts};
@@ -59,8 +59,11 @@ async fn add_again(control: &GraphControl, name: &str) -> ComponentHandle {
     let (specification, _) = graph_source(component(name));
     let source =
         DesiredComponent::declaration(ComponentName::try_new(name).unwrap(), specification);
-    let changes = vec![DesiredMutation::PutComponent(source)];
-    let revision = control.desired_snapshot().revision;
+    let desired = control.desired_snapshot().select(GraphSelection::All);
+    let mut desired = desired.unwrap();
+    desired.components.push(source);
+    let revision = desired.revision;
+    let changes = vec![DesiredMutation::SetTopology(desired)];
     let preview = control.preview(revision, changes).await.unwrap();
     let bindings = TopologyBindings::default();
     assert!(
@@ -175,10 +178,7 @@ async fn queued_reports_cannot_restore_provenance_on_a_reused_component_id() {
         let preview = control
             .preview(
                 control.desired_snapshot().revision,
-                vec![DesiredMutation::RemoveComponents {
-                    selection: GraphSelection::Exact(vec![component("component")]),
-                    policy: RemovalPolicy::Reject,
-                }],
+                vec![without(&control, &[old.id()], &[])],
             )
             .await
             .unwrap();
@@ -419,9 +419,9 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
                 .unwrap()
         };
         let before = desired();
-        let mut changed = before.components[0].clone();
-        changed.construction = ComponentConstruction::Factory(configured("after").0);
-        let update = vec![DesiredMutation::UpdateComponent(changed)];
+        let mut changed = before.clone();
+        changed.components[0].construction = ComponentConstruction::Factory(configured("after").0);
+        let update = vec![DesiredMutation::SetTopology(changed)];
         let preview = control.preview(before.revision, update);
         let update = control.reconcile(preview.await.unwrap(), TopologyBindings::default());
         update.await.unwrap().ensure_committed().unwrap();

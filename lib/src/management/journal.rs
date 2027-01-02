@@ -15,14 +15,14 @@
 //! `updated` component operations; an update is incomplete until
 //! [`super::ConfigurationSession::complete_updates`] marks its operation, or
 //! until a later change of the component is committed, which closes it
-//! ([`replaced_operations`]). So the journal and its marks are the only record
+//! (`replaced_operations`). So the journal and its marks are the only record
 //! of accepted updates.
 //!
 //! An all-or-nothing change is open from its commit until it is applied
 //! ([`super::ConfigurationSession::end_change`]) or put back by the entry that
 //! reverses it ([`reversal`]). A store keeps only the revision of the open
 //! entry: [`open_change`] gives the configuration before it, and
-//! [`open_after`] holds the rules of a commit.
+//! `open_after` holds the rules of a commit.
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -42,8 +42,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, AcceptedDirective,
-    CommittedConfiguration, ComponentUpdateCompletion, ComponentUpdateDefinition, DesiredInstance,
-    DirectiveAction, ManagementError, OpenChange, UpdatePlan,
+    CommittedConfiguration, ComponentUpdateCompletion, DesiredInstance, DirectiveAction,
+    ManagementError, OpenChange, UpdatePlan,
 };
 use crate::graph::ComponentId;
 
@@ -265,7 +265,7 @@ pub fn open_change(
 /// reverses a change that is not open, and an error for an entry that does not
 /// put back the configuration before the open change, or whose own reversal
 /// would not give `current`.
-pub fn open_after(
+fn open_after(
     current: &DesiredInstance,
     open: Option<&OpenChange>,
     desired: &DesiredInstance,
@@ -377,12 +377,8 @@ pub fn accepted_updates(
             component_id: after.id.clone(),
             operation_id: plan.operation_id.clone(),
             plan: UpdatePlan::new(plan.loses, restarted.contains(&after.id)),
-            current: ComponentUpdateDefinition::Component(super::change::record_specification(
-                before,
-            )?),
-            proposed: ComponentUpdateDefinition::Component(super::change::record_specification(
-                after,
-            )?),
+            current: super::change::record_specification(before)?,
+            proposed: super::change::record_specification(after)?,
         });
     }
     Ok(updates)
@@ -516,7 +512,7 @@ pub fn committed_revision(
 ///
 /// Returns an error when an image of an updated component does not describe a component that
 /// a component type builds.
-pub fn replaced_operations(
+fn replaced_operations(
     incomplete: &[AcceptedComponentUpdate],
     change: &ConfigurationChange,
 ) -> anyhow::Result<Vec<String>> {
@@ -534,7 +530,7 @@ pub fn replaced_operations(
 /// # Errors
 ///
 /// As for [`replaced_operations`].
-pub fn replaced_at_the_end(
+fn replaced_at_the_end(
     incomplete: &[AcceptedComponentUpdate],
     change: &ConfigurationChange,
 ) -> anyhow::Result<Vec<String>> {

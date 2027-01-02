@@ -752,7 +752,7 @@ impl Drop for InstanceGraph {
 mod tests {
     use super::*;
     use crate::graph::ResourceId;
-    use crate::graph::{ComponentId, LifecyclePolicy};
+    use crate::graph::{ComponentId, PluginIdentity};
     use crate::test_fixtures::scripted::graph_source;
     use drasi_scripted_components::{Hook, Scripts};
 
@@ -782,16 +782,19 @@ mod tests {
         })
         .await??;
         let revision = control.desired_snapshot().revision;
-        let change =
-            control.set_lifecycle_policy(revision, id, LifecyclePolicy { auto_start: false });
-        tokio::pin!(change);
-        assert!(futures::poll!(&mut change).is_pending());
+        let generation = control.component_handle_by_id(&id)?.generation();
+        let plugin = PluginIdentity {
+            id: "idle-plugin".into(),
+            version: "1".into(),
+        };
+        // The graph takes it before the shutdown, and has another revision then.
+        control.observe_plugin(&id, generation, plugin)?;
         tokio::time::timeout(
             std::time::Duration::from_secs(5),
             finish_driver(&control, run.as_mut()),
         )
         .await??;
-        assert!(change.await?.0 > revision.0);
+        assert!(control.desired_snapshot().revision.0 > revision.0);
         assert_eq!(idle.count(Hook::Stop), 1);
         Ok(())
     }

@@ -116,10 +116,9 @@ pub(crate) async fn apply_desired(
         .accept(
             expected,
             request,
-            crate::management::AuthoringOperation::Directed {
+            crate::management::runtime::AuthoringOperation::Directed {
                 input: crate::management::ConfigurationRequest {
                     desired: Some(desired),
-                    additions: Vec::new(),
                 },
                 directives: Vec::new(),
                 at_once: Default::default(),

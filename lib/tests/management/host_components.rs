@@ -18,7 +18,8 @@ use drasi_lib::contract::prelude::*;
 use drasi_lib::definition::{
     ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt, InputEntry,
 };
-use drasi_lib::graph::{ComponentGeneration, ComponentName, LifecycleState};
+use drasi_lib::graph::{ComponentName, LifecycleState};
+use drasi_lib::internals::ComponentGeneration;
 use drasi_lib::management::{ApplyMode, ApplyOptions, HostChange};
 use drasi_lib::status::{ChangeEnd, ChangeStatus, PutBackReason};
 use drasi_lib::{DrasiError, DrasiLib};

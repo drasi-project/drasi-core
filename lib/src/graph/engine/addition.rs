@@ -162,34 +162,12 @@ pub struct ComponentHandle {
 }
 
 impl ComponentHandle {
-    pub(crate) fn with_control(mut self, control: GraphControl) -> Self {
-        self.control = control;
-        self
-    }
-
     pub fn id(&self) -> &ComponentId {
         &self.id
     }
 
     pub fn generation(&self) -> ComponentGeneration {
         self.generation
-    }
-
-    /// Rename this generation without invoking plugin or lifecycle callbacks.
-    pub async fn rename(&self, name: ComponentName) -> GraphResult<()> {
-        self.observed()?;
-        if let Some(editor) = &self.control.name_editor {
-            return editor(self.id.clone(), self.generation, name).await;
-        }
-        self.control.require_configuration_write()?;
-        let renames = |reply| controller::Command::Rename {
-            component: self.id.clone(),
-            generation: self.generation,
-            name,
-            management_access: self.control.management_access,
-            reply,
-        };
-        self.control.commands.ask(renames).await?
     }
 
     /// The component with the object of this handle.
@@ -215,6 +193,7 @@ impl ComponentHandle {
 
     /// Observe readiness without a deadline; `start()` bounds its own
     /// operation with the owning graph's budget.
+    #[cfg(feature = "internals")]
     pub async fn wait_started(&self) -> GraphResult<()> {
         self.wait(true).await
     }
@@ -323,6 +302,7 @@ impl ComponentHandle {
             .await
     }
 
+    #[cfg(feature = "internals")]
     pub async fn start(&self) -> GraphResult<()> {
         match self.starts(controller::Asked::Start).await? {
             StartOutcome::Started | StartOutcome::AlreadyRunning => Ok(()),
@@ -463,6 +443,7 @@ impl GraphControl {
 
     /// Resolve a current name to a generation-fenced component handle.
     /// Later renames or reuse of the old name cannot retarget this handle.
+    #[cfg(feature = "internals")]
     pub fn component_handle_by_name(&self, name: &ComponentName) -> GraphResult<ComponentHandle> {
         let publication = self.registry_snapshot();
         let node = publication

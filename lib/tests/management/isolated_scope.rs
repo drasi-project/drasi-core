@@ -34,7 +34,8 @@ use drasi_lib::graph::{
     ComponentTypeRegistry, ConfigurationSchema, ImplementationIdentity, KindCapabilities,
     LifecycleState, ResourcePurpose,
 };
-use drasi_lib::management::isolation::{applicable_directives, IsolatedShare, IsolationHost};
+use drasi_lib::internals::{applicable_directives, apply_operations};
+use drasi_lib::management::isolation::{IsolatedShare, IsolationHost};
 use drasi_lib::management::{diff, ApplyOptions, ChangeStop, Request};
 use drasi_lib::status::{Cause, Fix, Problem};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
@@ -211,15 +212,15 @@ async fn apply_share(
     if operations.is_empty() && directives.is_empty() {
         return Ok(());
     }
-    child
-        .apply_operations(
-            configuration.revision,
-            format!("share-{}-{request}", share.revision),
-            &operations,
-            directives,
-            share.at_once.clone(),
-        )
-        .await?;
+    apply_operations(
+        &child,
+        configuration.revision,
+        format!("share-{}-{request}", share.revision),
+        &operations,
+        directives,
+        share.at_once.clone(),
+    )
+    .await?;
     let status = child.reconcile().await?;
     if let Some(error) = status.error {
         anyhow::bail!("the share was accepted and did not apply: {error}");

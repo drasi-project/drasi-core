@@ -150,3 +150,15 @@ pub enum PropertyType {
 pub fn normalize_table_label(table: &str) -> String {
     table.rsplit('.').next().unwrap_or(table).to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_table_label;
+
+    #[test]
+    fn test_normalize_table_label_strips_schema() {
+        assert_eq!(normalize_table_label("public.users"), "users");
+        assert_eq!(normalize_table_label("dbo.orders"), "orders");
+        assert_eq!(normalize_table_label("orders"), "orders");
+    }
+}

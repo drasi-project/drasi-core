@@ -196,7 +196,6 @@ pub(super) async fn execute_reserved(
         removed: BTreeSet::new(),
         failures: Vec::new(),
         clean_up_failed: BTreeSet::new(),
-        kept: BTreeSet::new(),
         goes_on_without_them: false,
         waiting: BTreeSet::new(),
         brings_them_next: false,

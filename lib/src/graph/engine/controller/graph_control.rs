@@ -71,7 +71,7 @@ impl GraphControl {
     /// lifecycle/reconciliation work. A generation names its component, also when that has
     /// another object since; the one of a removed component is rejected. The report retains
     /// individual startup outcomes, including partial failures.
-    pub async fn start_members(
+    pub(crate) async fn start_members(
         &self,
         members: BTreeMap<ComponentId, ComponentGeneration>,
     ) -> GraphResult<StartReport> {
@@ -361,6 +361,7 @@ impl GraphControl {
     /// Park selected processing at safe boundaries without stopping instances.
     /// Incoming work from selected producers drains first; other input queues
     /// remain owned by the parked component. No external-effect drain is implied.
+    #[cfg(feature = "internals")]
     pub async fn quiesce_components(
         &self,
         revision: GraphRevision,
@@ -421,6 +422,7 @@ impl GraphControl {
         }).await?
     }
 
+    #[cfg(feature = "internals")]
     pub async fn startup_report(&self) -> GraphResult<StartReport> {
         let deadline = crate::graph::OperationDeadline::new(
             self.desired.borrow().id.clone(),
@@ -450,6 +452,7 @@ impl GraphControl {
     ///
     /// This revision-scoped request rejects overlapping lifecycle/reconciliation
     /// work. Use [`Self::start_members`] to queue a group start.
+    #[cfg(feature = "internals")]
     pub async fn start_requested(
         &self,
         revision: GraphRevision,
@@ -487,26 +490,5 @@ impl GraphControl {
     ) -> GraphResult<StopReport> {
         let stops = |reply| Command::StopForShutdown { revision, reply };
         self.commands.ask(stops).await?
-    }
-
-    pub async fn set_lifecycle_policy(
-        &self,
-        revision: GraphRevision,
-        component: ComponentId,
-        policy: LifecyclePolicy,
-    ) -> GraphResult<GraphRevision> {
-        self.observe_control("set_lifecycle_policy")?
-            .run_control(async {
-                self.require_configuration_write()?;
-                let sets = |reply| Command::Policy {
-                    revision,
-                    component,
-                    policy,
-                    management_access: self.management_access,
-                    reply,
-                };
-                self.commands.ask(sets).await?
-            })
-            .await
     }
 }

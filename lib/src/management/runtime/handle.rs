@@ -212,6 +212,7 @@ impl Management {
             .context("management operation interrupted; resolve request ID before retrying")?
     }
 
+    #[cfg(feature = "internals")]
     pub(crate) fn accept(
         &self,
         expected: u64,
@@ -234,30 +235,9 @@ impl Management {
         })
     }
 
-    pub(crate) async fn accept_auto(
-        &self,
-        operation: AuthoringOperation,
-    ) -> Result<AcceptanceReceipt> {
-        self.accept_with(None, None, operation).await
-    }
-
-    /// Accept against the current revision and a fresh request ID unless the
-    /// caller supplies them.
-    pub(crate) fn accept_with(
-        &self,
-        expected: Option<u64>,
-        request: Option<String>,
-        operation: AuthoringOperation,
-    ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
-        Box::pin(async move {
-            self.accept_found(expected, request, operation, RequestMode::default())
-                .await
-                .map(|(receipt, _)| receipt)
-        })
-    }
-
-    /// As [`Self::accept_with`], with what waits before and after the
-    /// request (`lib/spec/graph_topology.qnt`, V1).
+    /// Accepts against the current revision and with a new request ID, unless the caller gives
+    /// them. The answer has what waits before and after the request too
+    /// (`lib/spec/graph_topology.qnt`, V1).
     pub(crate) fn accept_found(
         &self,
         expected: Option<u64>,
@@ -329,25 +309,6 @@ impl Management {
     /// open change are not among them: the graph carries them out as one step.
     pub(crate) fn committed_updates(&self) -> watch::Receiver<CommittedConfiguration> {
         self.desired.clone()
-    }
-
-    pub(crate) async fn wait_applied(&self, revision: u64) -> Result<ManagementStatus> {
-        let mut status = self.status.clone();
-        loop {
-            let current = status.borrow_and_update().clone();
-            if current.revision >= revision && !current.reconciling {
-                anyhow::ensure!(
-                    current.error.is_none() && current.applied,
-                    "accepted configuration could not be realized: {:?}",
-                    current.error
-                );
-                return Ok(current);
-            }
-            tokio::select! {
-                changed = status.changed() => { changed?; },
-                _ = self.commands.closed() => return Err(ManagementError::Closed.into()),
-            }
-        }
     }
 
     /// Accepts a definition request (8.2) against `expected`, or the current
@@ -574,6 +535,7 @@ impl Management {
             .await
     }
     /// Accepts `desired` with one-time `directives`. Those in `at_once` stop at once for it.
+    #[cfg(feature = "internals")]
     pub(crate) async fn apply_directed(
         &self,
         expected: u64,
@@ -588,7 +550,6 @@ impl Management {
             AuthoringOperation::Directed {
                 input: ConfigurationRequest {
                     desired: Some(desired),
-                    additions: Vec::new(),
                 },
                 directives,
                 at_once,

@@ -34,17 +34,6 @@ pub struct GraphControl {
     pub(super) management_protected: Arc<std::sync::atomic::AtomicBool>,
     pub(super) management_access: bool,
     pub(super) allow_external_component_ids: bool,
-    pub(super) name_editor: Option<
-        Arc<
-            dyn Fn(
-                    ComponentId,
-                    ComponentGeneration,
-                    ComponentName,
-                ) -> futures::future::BoxFuture<'static, GraphResult<()>>
-                + Send
-                + Sync,
-        >,
-    >,
 }
 
 impl GraphControl {
@@ -64,21 +53,6 @@ impl GraphControl {
             })?;
         observation.record("operation", operation);
         Ok(observation)
-    }
-
-    pub(crate) fn with_name_editor(
-        mut self,
-        edit: impl Fn(
-                ComponentId,
-                ComponentGeneration,
-                ComponentName,
-            ) -> futures::future::BoxFuture<'static, GraphResult<()>>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        self.name_editor = Some(Arc::new(edit));
-        self
     }
 
     /// The immutable identity-admission policy selected by the graph's owner.

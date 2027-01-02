@@ -16,6 +16,8 @@
 
 use super::*;
 
+// Some of these are asked only through `crate::internals`.
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub(in crate::graph::engine) enum Command {
     /// Answers when the controller has handled every request before this one.
     CaughtUp(oneshot::Sender<()>),
@@ -90,13 +92,6 @@ pub(in crate::graph::engine) enum Command {
         members: BTreeMap<ComponentId, ComponentGeneration>,
         reply: oneshot::Sender<GraphResult<StopReport>>,
     },
-    Rename {
-        component: ComponentId,
-        generation: ComponentGeneration,
-        name: ComponentName,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<()>>,
-    },
     ObservePlugin {
         component: ComponentId,
         generation: ComponentGeneration,
@@ -127,13 +122,6 @@ pub(in crate::graph::engine) enum Command {
         revision: GraphRevision,
         selection: GraphSelection,
         reply: oneshot::Sender<GraphResult<Vec<ComponentId>>>,
-    },
-    Policy {
-        revision: GraphRevision,
-        component: ComponentId,
-        policy: LifecyclePolicy,
-        management_access: bool,
-        reply: oneshot::Sender<GraphResult<GraphRevision>>,
     },
 }
 
@@ -170,7 +158,6 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             Self::ConfirmUpdates { reply, .. }
-            | Self::Rename { reply, .. }
             | Self::OpenChange { reply, .. }
             | Self::ApplyChange { reply, .. }
             | Self::PutBackChange { reply }
@@ -186,9 +173,6 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             Self::Quiesce { reply, .. } => {
-                let _ = reply.send(Err(error));
-            }
-            Self::Policy { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::CaughtUp(_) | Self::ObservePlugin { .. } => {
@@ -297,6 +281,7 @@ impl CommandSender {
     }
 
     /// Sends a command that has no answer, if there is room for it.
+    #[cfg(feature = "internals")]
     pub(in crate::graph::engine) fn try_send(
         &self,
         command: Command,
