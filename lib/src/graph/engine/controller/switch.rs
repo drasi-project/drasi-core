@@ -391,6 +391,13 @@ impl Operations {
         switch.is_some_and(|switch| matches!(switch.build, Build::GivenUp))
     }
 
+    /// Whether the build that goes on is for an accepted change. Its switch can also have failed or
+    /// wait, and then an open change builds in that place.
+    pub(super) fn builds_for_a_switch(&self, index: usize) -> bool {
+        let switch = self.switches.get(&index);
+        switch.is_some_and(|switch| matches!(switch.build, Build::GoesOn(_)))
+    }
+
     pub(super) fn old_object_is_under_way(&self, index: usize) -> bool {
         let old = self.old_objects.get(&index);
         old.is_some_and(|old| old.is_under_way(self.stop_failed.contains(&index)))

@@ -9,8 +9,9 @@
 //! and another way to start, so the old object goes before the new one is built. The `stop`
 //! of the old one waits at a gate, so the change is under way for as long as the test wants.
 
-use std::{future::IntoFuture as _, pin::pin, sync::Arc};
+use std::{future::IntoFuture as _, pin::pin, sync::Arc, time::Duration};
 
+use anyhow::Context as _;
 use drasi_contracts::contract::prelude::*;
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinition, GraphDefinitionExt as _},
@@ -23,6 +24,7 @@ use drasi_scripted_components::{Gate, Hook, Scripts};
 use futures::poll;
 
 use super::{
+    answers::a_moment,
     new_data_path::{
         builder, disposed_with, hooks, ids, in_time, numbers, push, settle, DEFINITION,
     },
@@ -492,4 +494,64 @@ async fn a_change_that_fails_leaves_the_loop_serving() -> anyhow::Result<()> {
     settled(&core, 4).await?;
     wait_status(&core, "email", LifecycleState::Running).await;
     ended(&core).await
+}
+
+/// The time of an all-or-nothing change is over, and the store has still to take its put-back when
+/// the next request is sent. That names no revision, so it is for what is there in its turn (T1,
+/// and the rules 11 and 53 of the unit). One that names the revision that its host has read is
+/// refused.
+#[tokio::test(start_paused = true)]
+async fn t1_u53_a_request_is_for_what_is_there_in_its_turn() -> anyhow::Result<()> {
+    let words = [(false, false), (false, true), (true, false), (true, true)];
+    for (is_a_snapshot, (is_whole, names_one)) in [true, false]
+        .into_iter()
+        .flat_map(|it| words.map(|words| (it, words)))
+    {
+        let what = format!("{is_a_snapshot} {is_whole} {names_one}");
+        let (scripts, store) = (Scripts::new(), KeptStore::default());
+        let kept = Arc::new(store.clone());
+        let core = started_with(&scripts, |it| it.with_configuration_store(kept)).await?;
+        in_time("the change", core.apply(audit()).into_future()).await?;
+        settle(&core).await?;
+        let builds = scripts.script("orders").hold(Hook::Initialize);
+        // Shorter than the limit of a build.
+        let limit = Duration::from_secs(5);
+        let open = core.apply(orders_with(1)).all_or_nothing(limit);
+        let open = in_time("the change", open.into_future()).await?.revision;
+        builds.entered().await.map_err(anyhow::Error::msg)?;
+        let put_back = store.hold_receipts().await;
+        tokio::time::sleep(limit).await;
+        a_moment().await;
+
+        let host = core.clone();
+        let sent = tokio::spawn(async move {
+            let request = match is_a_snapshot {
+                true => host.apply_snapshot("before"),
+                false => host.apply(orders_with(2)),
+            };
+            let request = match is_whole {
+                true => request.all_or_nothing(Duration::from_secs(60)),
+                false => request,
+            };
+            match names_one {
+                true => request.expected_revision(open).await,
+                false => request.await,
+            }
+        });
+        a_moment().await;
+        drop(put_back);
+        let answer = in_time("the answer", sent).await?;
+        builds.release();
+        if names_one {
+            let says = matches!(answer, Err(DrasiError::RevisionConflict { expected, actual })
+                if (expected, actual) == (open, open + 1));
+            assert!(says, "{what}: {answer:?}");
+        } else {
+            let revision = answer.with_context(|| what.clone())?.revision;
+            assert_eq!(revision, open + 2, "{what}");
+            settled(&core, revision).await?;
+        }
+        ended(&core).await?;
+    }
+    Ok(())
 }

@@ -1720,16 +1720,12 @@ impl DrasiLib {
             }) if options.words.is_empty() && options.mode != Some(ApplyMode::Merge) => {
                 // The snapshot's configuration, restored as it was stored.
                 self.snapshot(&name).await?;
-                let expected = match options.expected_revision {
-                    Some(revision) => revision,
-                    None => self.configuration()?.revision,
-                };
                 let request_id = match options.request_id {
                     Some(id) => id,
                     None => management.new_request_id().await?,
                 };
                 let (receipt, findings) = management
-                    .restore_snapshot(name, expected, request_id, mode)
+                    .restore_snapshot(name, options.expected_revision, request_id, mode)
                     .await?;
                 return Ok(ApplyOutcome::new(receipt, findings));
             }

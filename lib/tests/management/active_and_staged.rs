@@ -1212,14 +1212,14 @@ async fn u6_a_newer_definition_with_the_first_inputs_leaves_the_old_object_runni
 }
 
 /// `big-orders` with the OUT ports `out` and `more`, and `email` reads `port`.
-fn two_ports(port: &str) -> String {
+pub(super) fn two_ports(port: &str) -> String {
     let inputs = "bootstrap: none, inputs: [orders]";
     let config = "config: { outputs: [out, more] }";
     let text = DEFINITION.replace(inputs, &format!("{inputs}, {config}"));
     reads_port(&text, port)
 }
 
-fn reads_port(text: &str, port: &str) -> String {
+pub(super) fn reads_port(text: &str, port: &str) -> String {
     text.replace(
         "inputs: [big-orders]",
         &format!("inputs: [{{ from: big-orders, port: {port} }}]"),

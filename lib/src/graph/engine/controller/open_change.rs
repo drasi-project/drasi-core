@@ -1102,15 +1102,16 @@ impl Operations {
         Ok(())
     }
 
-    /// Whether the change brings a component back that must leave first. When that has left, the
-    /// change adds it. One that the change has nothing to do with holds nothing back
-    /// (`beginApplyDue`).
+    /// Whether the change brings a component back that must leave first, or gives its name to
+    /// another one (T3). When that has left, the change adds the new one. One that the change has
+    /// nothing to do with holds nothing back (`beginApplyDue`).
     fn waits_for_one_that_must_leave(&self, graph: &Graph) -> bool {
         let Some(open) = &self.open else {
             return false;
         };
         let mut leave = self.must_leave(graph);
-        leave.any(|id| open.configurations.brings(id, &open.changed))
+        open.configurations.waits_for_a_name()
+            || leave.any(|id| open.configurations.brings(id, &open.changed))
     }
 
     /// Builds the new objects beside (`stageNewDue`).
@@ -1344,19 +1345,22 @@ impl Operations {
                 };
                 let switch = self.switches.get(index).filter(|_| applies);
                 let has_its_update = applies && switch.is_none();
+                // One that had failed before the apply does not fail the change (rule 55), but for
+                // an object that cannot be stopped and that the change needs at rest.
+                let is_earlier = open.failed_before.get(id) == Some(&node.generation);
                 let told = match switch.map(|switch| switch.why_not_built()) {
                     Some(Some(failure)) => Some(failure.clone()),
                     // A clean-up that the graph calls again by itself has not failed yet.
                     _ if !has_its_update || node.clean_up_failed() => {
-                        let is_told = has_its_update
-                            || is_changed && node.state() == crate::graph::LifecycleState::Stopping;
+                        let is_told = || {
+                            has_its_update && !is_earlier
+                                || node.state() == crate::graph::LifecycleState::Stopping
+                                    && self.has_to_rest(graph, &open, *index)
+                        };
                         let is_stalled = node.clean_up_failed() && !observed.own_retry_due(node);
-                        node.failure.clone().filter(|_| is_told && is_stalled)
+                        node.failure.clone().filter(|_| is_stalled && is_told())
                     }
-                    _ => {
-                        let is_earlier = open.failed_before.get(id) == Some(&node.generation);
-                        node.failure.clone().filter(|_| !is_earlier)
-                    }
+                    _ => node.failure.clone().filter(|_| !is_earlier),
                 };
                 if let Some(failure) = told {
                     open.tells(graph, id, failure);
@@ -1365,6 +1369,21 @@ impl Operations {
             }
         }
         self.open = Some(open);
+    }
+
+    /// Whether the change needs the component at rest: it gets settings or an object, or it loses
+    /// an OUT port that it reads at an exchange that is still to come (P7). The data flow knows of
+    /// that from the commit of the apply on.
+    fn has_to_rest(&self, graph: &Graph, open: &OpenChange, index: usize) -> bool {
+        let id = &graph.components[index].id;
+        let mut switching = self.switches.keys().map(|it| &graph.components[*it].id);
+        let loses_a_port = |sender: &ComponentId| {
+            let readers = graph.data_flow.readers_that_lose_a_port_of(sender);
+            readers.contains(id)
+        };
+        open.updates.contains_key(id)
+            || self.switches.contains_key(&index)
+            || switching.any(loses_a_port)
     }
 
     /// The object that works has answered that it does not take its settings. Returns whether it
@@ -1477,12 +1496,15 @@ impl Operations {
                 .is_some_and(|active| active.operation != Operation::Process);
             let is_earlier = open.failed_before.get(id) == Some(&node.generation);
             let owes = self.owes_the_change(graph, id).is_some();
-            let passes = matches!(
-                node.lifecycle,
-                ComponentLifecycle::Starting
-                    | ComponentLifecycle::Stopping
-                    | ComponentLifecycle::Quiescing
-            );
+            // Only a person goes on with a clean-up that had failed before (rule 55).
+            let waits_for_a_person = is_earlier && node.clean_up_failed();
+            let passes = !waits_for_a_person
+                && matches!(
+                    node.lifecycle,
+                    ComponentLifecycle::Starting
+                        | ComponentLifecycle::Stopping
+                        | ComponentLifecycle::Quiescing
+                );
             let fails = node.lifecycle == ComponentLifecycle::Running && has_failed(id);
             !self.switches.contains_key(&index)
                 && !owes
@@ -1545,8 +1567,8 @@ impl Operations {
                 || switches
             {
                 self.disposes_the_second(graph, index);
-            } else if !was_applied && !self.switches.contains_key(&index) {
-                // A build that goes on is cut.
+            } else if !was_applied && !self.builds_for_a_switch(index) {
+                // A build of the change that goes on is cut, and none of an earlier one.
                 if self.staging.contains_key(&index) && !self.old_objects.contains_key(&index) {
                     self.disposes_the_second(graph, index);
                 }
@@ -1653,10 +1675,13 @@ impl Operations {
 }
 
 impl OpenChange {
-    /// Whether the graph does not have a component of the change.
+    /// Whether the graph does not have a component of the change that it can have now.
     fn lacks_a_component(&self, graph: &Graph) -> bool {
+        let is_new = |id: &ComponentId| !graph.ids.contains_key(id);
         let mut components = self.configurations.target().components.iter();
-        components.any(|node| !graph.ids.contains_key(node.descriptor.id()))
+        // The first look is the quick one.
+        components.any(|node| is_new(node.descriptor.id()))
+            && self.configurations.added().iter().any(is_new)
     }
 
     fn tells(&mut self, graph: &Graph, id: &ComponentId, failure: ComponentFailure) {

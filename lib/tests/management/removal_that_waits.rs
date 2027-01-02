@@ -15,19 +15,20 @@ use std::{
     time::Duration,
 };
 
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::contract::prelude::*;
 use drasi_lib::{
     definition::{GraphDefinition, ResourceRole},
     graph::{
-        DesiredTopology, LifecycleState, ResourceCleanup, ResourceEntry, ResourceHandle,
-        ResourceId, ResourceSpecification,
+        ComponentId, DesiredTopology, LifecycleState, ResourceCleanup, ResourceEntry,
+        ResourceHandle, ResourceId, ResourceSpecification,
     },
     management::{ManagementResourceResolver, Request},
     status::{ChangeEnd, ChangeStatus, Fix, PutBackReason, Started},
     DrasiError, DrasiLib,
 };
-use drasi_scripted_components::{Hook, Script, Scripts, With};
+use drasi_scripted_components::{Gate, Hook, Keep, Script, Scripts, With};
 use tokio::task::JoinHandle;
 
 use super::{
@@ -38,10 +39,11 @@ use super::{
     stores,
 };
 use crate::support::{
+    kept_store::KeptStore,
     query::Plugins,
     scripted_instance::{
         builder, called, disposed_with, entered, hooks, in_time, push, settle, started, state,
-        stopped_with, yaml, DEFINITION,
+        stopped_with, yaml, ALL, DEFINITION,
     },
     wait_status, HostAccess as _,
 };
@@ -388,6 +390,361 @@ async fn p5_u5_a_change_has_the_sender_that_it_gives_back_also_when_that_leaves_
         }
     }
     Ok(())
+}
+
+/// The step of the removal of `big-orders` that goes on when it comes back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum At {
+    /// It still works on an order.
+    ItsDrain,
+    ItsStop,
+    ItsDispose,
+    /// The store of the configuration does not have yet that the data is erased.
+    ItsErase,
+    /// None: it has left.
+    TheEnd,
+    /// Its `stop` has failed for good, so it has lost nothing and can stay.
+    AFailedStop,
+    AFailedDispose,
+}
+
+impl At {
+    const EACH: [Self; 7] = [
+        Self::ItsDrain,
+        Self::ItsStop,
+        Self::ItsDispose,
+        Self::ItsErase,
+        Self::TheEnd,
+        Self::AFailedStop,
+        Self::AFailedDispose,
+    ];
+
+    /// The removal waits for the retry of a person.
+    fn has_failed(self) -> bool {
+        matches!(self, Self::AFailedStop | Self::AFailedDispose)
+    }
+}
+
+/// A definition can name the ID of a component that the instance does not have.
+const OWN_IDS: &str = "instance: { allowExternalComponentIds: true }\n";
+
+/// What brings `big-orders` back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Brings {
+    /// The snapshot `before`, which has it with its ID.
+    ASnapshot,
+    /// A definition of it with its ID.
+    ItsId,
+    /// The same without an ID: a new component of that name.
+    ItsName,
+}
+
+impl Brings {
+    async fn comes(self, is_whole: bool, core: DrasiLib, id: ComponentId) -> anyhow::Result<u64> {
+        let named = match self {
+            Self::ItsId => format!("big-orders: {{ id: {id}, kind"),
+            _ => "big-orders: { kind".to_owned(),
+        };
+        let change = match self {
+            Self::ASnapshot => core.apply_snapshot("before"),
+            Self::ItsId | Self::ItsName => {
+                let mut only = yaml(&DEFINITION.replacen("big-orders: { kind", &named, 1))?;
+                only.sources.clear();
+                only.reactions.clear();
+                core.apply(Request::merge(only))
+            }
+        };
+        let change = match is_whole {
+            true => change.all_or_nothing(HOUR),
+            false => change,
+        };
+        Ok(in_time("the change", change.into_future()).await?.revision)
+    }
+}
+
+/// The instance has saved the snapshot `before`, and `big-orders` has counted one order. Gives
+/// its ID too.
+async fn has_counted_one(
+    scripts: &Scripts,
+    store: &KeptStore,
+) -> anyhow::Result<(DrasiLib, ComponentId)> {
+    let definition = DEFINITION.to_owned() + OWN_IDS;
+    let core = builder(scripts, &definition).with_configuration_store(Arc::new(store.clone()));
+    let core = core.build().await?;
+    core.start().await?;
+    settle(&core).await?;
+    scripts.script("big-orders").keep(Keep::Count);
+    core.save_snapshot("before").await?;
+    push(&scripts.script("orders"), 1).await?;
+    in_time("the data", core.idle()).await?;
+    let id = core.component("big-orders").await?.id;
+    Ok((core, id))
+}
+
+/// Each component runs, and an order goes through them. Gives the counts that `email` has got.
+async fn counts_on(core: &DrasiLib, scripts: &Scripts, what: &str) -> anyhow::Result<Vec<i64>> {
+    for name in ALL {
+        let now = state(core, name).await?;
+        assert_eq!(now, LifecycleState::Running, "{what}: {name}");
+    }
+    assert_eq!(core.needs_fixing().await?, [], "{what}");
+    push(&scripts.script("orders"), 3).await?;
+    in_time("the data", core.idle()).await?;
+    let email = scripts.script("email");
+    assert_eq!(email.objects().len(), 1, "{what}");
+    let counts = email.received();
+    let counts = counts.iter().filter_map(|it| it.whole_number("count"));
+    Ok(counts.collect())
+}
+
+/// `big-orders` is removed, and comes back at each step of that. It has an input, and `email`
+/// waits for it with the object that it has. Nothing of the removal fails the change that brings
+/// it back (T1, and the rules 20, 33, 55 and 57 of the unit). It counts on when it could stay, and
+/// a new one counts from 1. When that one cannot start, the change is put back, and the next one
+/// brings it.
+#[tokio::test(start_paused = true)]
+async fn u5_p5_a_change_brings_back_what_an_earlier_one_removes() -> anyhow::Result<()> {
+    let ways = [
+        (Brings::ASnapshot, false, true),
+        (Brings::ASnapshot, true, true),
+        (Brings::ASnapshot, true, false),
+        (Brings::ItsId, true, true),
+        (Brings::ItsId, true, false),
+    ];
+    for (at, (brings, is_whole, can_start)) in At::EACH
+        .into_iter()
+        .flat_map(|at| ways.map(|way| (at, way)))
+        .filter(|(at, (.., can_start))| *can_start || !at.has_failed())
+    {
+        let what = format!("{at:?} {brings:?} {is_whole} {can_start}");
+        let (scripts, store) = (Scripts::new(), KeptStore::default());
+        let (core, id) = has_counted_one(&scripts, &store).await?;
+        let [orders, model, _] = ALL.map(|name| scripts.script(name));
+        let gate = match at {
+            At::ItsDrain => Some(model.hold_step()),
+            At::ItsStop => Some(model.hold(Hook::Stop)),
+            At::ItsDispose => Some(model.hold(Hook::Dispose)),
+            _ => None,
+        };
+        match at {
+            At::AFailedStop => model.fail_next(Hook::Stop, Error::permanent("busy")),
+            At::AFailedDispose => model.fail_next(Hook::Dispose, Error::permanent("busy")),
+            _ => {}
+        }
+        let erase = match at {
+            At::ItsErase => Some(store.hold_completions().await),
+            _ => None,
+        };
+        push(&orders, 2).await?;
+        let removal = core.remove_component("big-orders").into_future();
+        in_time("the removal", removal).await?;
+        match &gate {
+            Some(gate) => entered(gate).await?,
+            None if at == At::ItsErase => called(&model, Hook::Dispose, 1).await?,
+            None => settle(&core).await?,
+        }
+        if !can_start {
+            model.fail_next(Hook::Start, Error::permanent("no"));
+        }
+        let comes = tokio::spawn(brings.comes(is_whole, core.clone(), id.clone()));
+        a_moment().await;
+        gate.iter().for_each(Gate::release);
+        drop(erase);
+        let revision = comes.await?.with_context(|| what.clone())?;
+        if at == At::AFailedDispose {
+            // It has to leave first, and the change waits for that.
+            a_moment().await;
+            in_time("the retry", core.retry_component("big-orders")).await?;
+        }
+        let ended = in_time("its end", core.settled(revision)).await?.ended;
+        settle(&core).await?;
+        if at == At::AFailedStop {
+            let causes = core.needs_fixing().await?;
+            assert!(
+                is_a_clean_up_of("big-orders", &causes),
+                "{what}: {causes:?}"
+            );
+            in_time("the retry", core.retry_component("big-orders")).await?;
+            settle(&core).await?;
+        }
+        let mut objects = if at == At::AFailedStop { 1 } else { 2 };
+        if can_start {
+            assert_eq!(ended, ChangeEnd::Applied, "{what}");
+        } else {
+            assert!(is_put_back_for(&ended, "big-orders"), "{what}: {ended:?}");
+            assert!(core.component("big-orders").await.is_err(), "{what}");
+            let now = state(&core, "email").await?;
+            assert_eq!(now, LifecycleState::Blocked, "{what}");
+            brings.comes(false, core.clone(), id.clone()).await?;
+            settle(&core).await?;
+            objects += 1;
+        }
+        assert_eq!(core.component("big-orders").await?.id, id, "{what}");
+        let last = if at == At::AFailedStop { 3 } else { 1 };
+        assert_eq!(
+            counts_on(&core, &scripts, &what).await?,
+            [1, 2, last],
+            "{what}"
+        );
+        assert_eq!(model.objects().len(), objects, "{what}");
+        let told = disposed_with(&model);
+        let tries = objects - 1 + usize::from(at == At::AFailedDispose);
+        assert_eq!(told, vec![Data::Erase; tries], "{what}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// `big-orders` has left. A change adds it, or another one of that name, and is withdrawn. The
+/// next request comes before the graph has gone back: what the withdrawn change added has still
+/// to leave. That request has no fault, so it is accepted, and carried out then (T1, and the rules
+/// 20 and 34 of the unit).
+#[tokio::test(start_paused = true)]
+async fn t1_u5_a_request_is_accepted_while_a_change_goes_back() -> anyhow::Result<()> {
+    let next = [
+        (Brings::ASnapshot, false),
+        (Brings::ASnapshot, true),
+        (Brings::ItsId, false),
+        (Brings::ItsId, true),
+        (Brings::ItsName, false),
+        (Brings::ItsName, true),
+    ];
+    for (withdrawn, (brings, is_whole)) in [Brings::ASnapshot, Brings::ItsName]
+        .into_iter()
+        .flat_map(|withdrawn| next.map(|next| (withdrawn, next)))
+    {
+        let what = format!("{withdrawn:?} {brings:?} {is_whole}");
+        let scripts = Scripts::new();
+        let (core, id) = has_counted_one(&scripts, &KeptStore::default()).await?;
+        let model = scripts.script("big-orders");
+        let removal = core.remove_component("big-orders").into_future();
+        in_time("the removal", removal).await?;
+        settle(&core).await?;
+
+        let builds = model.hold(Hook::Initialize);
+        let revision = withdrawn.comes(true, core.clone(), id.clone()).await?;
+        entered(&builds).await?;
+        let leaves = model.hold(Hook::Dispose);
+        in_time("the withdrawal", core.withdraw(revision)).await?;
+        builds.release();
+        entered(&leaves).await?;
+        let comes = brings.comes(is_whole, core.clone(), id.clone()).await;
+        let revision = comes.with_context(|| what.clone())?;
+        leaves.release();
+        let ended = in_time("its end", core.settled(revision)).await?.ended;
+        assert_eq!(ended, ChangeEnd::Applied, "{what}");
+        settle(&core).await?;
+        let has_its_id = core.component("big-orders").await?.id == id;
+        assert_eq!(has_its_id, brings != Brings::ItsName, "{what}");
+        assert_eq!(counts_on(&core, &scripts, &what).await?, [1, 1], "{what}");
+        assert_eq!(model.objects().len(), 3, "{what}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// A snapshot brings `big-orders` back in an all-or-nothing change, and is sent again with its
+/// request ID while that change is open. The graph has the node of the change then, and the request
+/// gets its first answer (U2).
+#[tokio::test(start_paused = true)]
+async fn u2_u5_a_repeated_snapshot_gets_its_answer_while_its_change_is_open() -> anyhow::Result<()>
+{
+    let scripts = Scripts::new();
+    let (core, _) = has_counted_one(&scripts, &KeptStore::default()).await?;
+    let removal = core.remove_component("big-orders").into_future();
+    in_time("the removal", removal).await?;
+    settle(&core).await?;
+    let builds = scripts.script("big-orders").hold(Hook::Initialize);
+    let snapshot = || {
+        let change = core.apply_snapshot("before").all_or_nothing(HOUR);
+        change.request_id("big-orders-comes-back")
+    };
+    let first = in_time("the change", snapshot().into_future()).await?;
+    entered(&builds).await?;
+    let again = in_time("the same", snapshot().into_future()).await?;
+    assert_eq!(again.receipt, first.receipt);
+    builds.release();
+    let ended = in_time("its end", core.settled(first.revision))
+        .await?
+        .ended;
+    assert_eq!(ended, ChangeEnd::Applied);
+    ends(&core).await
+}
+
+/// `big-orders` waits for the identity provider `corp`, so it has no object when it is removed. A
+/// snapshot brings both back directly after that. The component under that ID is a new one, whatever
+/// the one before it had run, and it is built once.
+#[tokio::test(start_paused = true)]
+async fn p6_k2_one_that_had_no_object_when_it_was_removed_comes_back() -> anyhow::Result<()> {
+    let needs = "big-orders: { identity: corp, config: { needs: [identity] }, kind";
+    let without = DEFINITION.replacen("big-orders: { kind", needs, 1);
+    for is_whole in [false, true] {
+        let scripts = Scripts::new();
+        let core = builder(&scripts, &(without.clone() + CORP));
+        let core = core.with_plugins(&stores::with_identities()?);
+        let core = core.build().await?;
+        core.start().await?;
+        settle(&core).await?;
+        let [orders, model, email] = ALL.map(|name| scripts.script(name));
+        core.save_snapshot("before").await?;
+        let id = core.component("big-orders").await?.id;
+        push(&orders, 1).await?;
+        in_time("the data", core.idle()).await?;
+        in_time("the change", core.apply(yaml(&without)?).into_future()).await?;
+        settle(&core).await?;
+        assert_eq!(model.count(Hook::Dispose), 1, "{is_whole}");
+        let removal = core.remove_component("big-orders").into_future();
+        in_time("the removal", removal).await?;
+        let comes = Brings::ASnapshot.comes(is_whole, core.clone(), id).await;
+        let ended = in_time("its end", core.settled(comes?)).await?.ended;
+        assert_eq!(ended, ChangeEnd::Applied, "{is_whole}");
+        for name in ALL {
+            let now = state(&core, name).await?;
+            assert_eq!(now, LifecycleState::Running, "{is_whole}: {name}");
+        }
+        push(&orders, 2).await?;
+        in_time("the data", core.idle()).await?;
+        assert_eq!(email.received().len(), 2, "{is_whole}");
+        assert_eq!(model.objects().len(), 2, "{is_whole}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// The removal of `big-orders` waits for a retry. An all-or-nothing snapshot brings it back with
+/// `audit`, whose build goes on when a person has the removal tried again. So `big-orders` leaves
+/// with its data, and the change adds it as a new one (rule 57 of the unit).
+#[tokio::test(start_paused = true)]
+async fn u57_p10_a_retry_lets_one_leave_that_the_open_change_brings_back() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = started(&scripts, &(DEFINITION.to_owned() + AUDIT)).await?;
+    let [model, audit] = ["big-orders", "audit"].map(|name| scripts.script(name));
+    core.save_snapshot("before").await?;
+    let id = core.component("big-orders").await?.id;
+    model.fail_next(Hook::Stop, Error::permanent("busy"));
+    let mut without = yaml(DEFINITION)?;
+    without.continuous_models.clear();
+    in_time("the removal", core.apply(without).into_future()).await?;
+    settle(&core).await?;
+    let builds = audit.hold(Hook::Initialize);
+    let comes = Brings::ASnapshot
+        .comes(true, core.clone(), id.clone())
+        .await;
+    let revision = comes?;
+    entered(&builds).await?;
+    in_time("the retry", core.retry_component("big-orders")).await?;
+    a_moment().await;
+    assert_eq!(disposed_with(&model), [Data::Erase]);
+    builds.release();
+    let ended = in_time("its end", core.settled(revision)).await?.ended;
+    assert_eq!(ended, ChangeEnd::Applied);
+    for name in ["orders", "big-orders", "email", "audit"] {
+        let now = state(&core, name).await?;
+        assert_eq!(now, LifecycleState::Running, "{name}");
+    }
+    assert_eq!(core.component("big-orders").await?.id, id);
+    assert_eq!(model.objects().len(), 2);
+    ends(&core).await
 }
 
 /// An identity provider, which counts how often it was made and closed.

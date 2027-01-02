@@ -11,6 +11,8 @@
 //! anything, the end before the graph lets the old objects go, and the put-back before the
 //! graph goes back.
 
+use std::borrow::Cow;
+
 use tokio::task::JoinHandle;
 
 use super::*;
@@ -432,6 +434,21 @@ impl Driver {
         self.in_the_graph = None;
         self.catches_up().await;
         Ok(())
+    }
+
+    /// All that the graph can have from this driver: what was applied last, and what an
+    /// all-or-nothing change has brought, also while that goes back.
+    pub(in crate::management::runtime) fn what_the_graph_can_have(
+        &self,
+    ) -> Cow<'_, DesiredTopology> {
+        let applied = &*self.basis.applied;
+        let Some(change) = &self.in_the_graph else {
+            return Cow::Borrowed(applied);
+        };
+        let (mut all, parts) = (applied.clone(), &change.topology);
+        all.components.extend(parts.components.iter().cloned());
+        all.resources.extend(parts.resources.iter().cloned());
+        Cow::Owned(all)
     }
 
     /// What the graph has of the configuration that was applied last and of `after`, that of

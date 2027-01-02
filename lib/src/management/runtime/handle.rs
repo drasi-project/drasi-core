@@ -387,10 +387,11 @@ impl Management {
         .await
     }
 
+    /// Accepts the snapshot `name` against the revision `expected`, or against the current one.
     pub(crate) async fn restore_snapshot(
         &self,
         name: String,
-        expected: u64,
+        expected: Option<u64>,
         request: String,
         mode: RequestMode,
     ) -> Result<(AcceptanceReceipt, super::super::Findings)> {

@@ -1162,8 +1162,10 @@ impl Places {
                 // its erasure (LG3).
                 let left = self.without_room.calls([id], || runner.leaves(id));
                 member.leaves_later = matches!(left, Err(RunnerError::WaitsForTheStore));
-                if let Err(error) = left {
-                    log::debug!("{id} leaves the data flow later: {error}");
+                match left {
+                    // One that comes again under this ID is a new one, and has not run.
+                    Ok(_) => member.mailbox.has_run.store(false, Ordering::Release),
+                    Err(error) => log::debug!("{id} leaves the data flow later: {error}"),
                 }
             }
         }
@@ -1968,7 +1970,9 @@ impl DataFlow {
         edges: &[DesiredRelationship],
     ) -> GraphResult<()> {
         let mut places = self.places();
-        let (Some(member), Some(running)) = (places.members.get(id), &self.running) else {
+        // One that has left is still there for its readers (G5), and this one comes as a new one.
+        let member = places.members.get(id).filter(|member| !member.has_left);
+        let (Some(member), Some(running)) = (member, &self.running) else {
             return Ok(());
         };
         let inputs = edges.iter().map(|edge| input_of(&edge.definition));

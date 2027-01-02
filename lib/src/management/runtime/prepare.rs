@@ -12,38 +12,32 @@ fn digest(kind: &[u8], value: &impl serde::Serialize) -> Result<[u8; 32]> {
     Ok(digest.finalize().into())
 }
 
-/// Refuses a new component of a compiled definition whose ID the graph
-/// already has, or whose name a component holds that stays: one that is not in the
-/// configuration (`current`, or `applied` that the graph has), or that `proposed` has with
-/// that name. The name of one that leaves may be taken in the same request, and in a later
-/// one while its removal is kept because its clean-up failed (T3). The graph carries that
-/// change out when the component has left.
+/// Refuses a new component of a compiled definition whose ID or name a component of the graph
+/// has that stays: one that is not of the configuration (`current`, or `ours` that the graph can
+/// have), or that `proposed` has with that name. One that leaves, or goes back with its change,
+/// may be named in the same request, and in a later one while it is still there (T1, T3). The
+/// graph carries that change out when the component has left.
 fn check_compiled_component(
     control: &GraphControl,
     current: &DesiredInstance,
-    applied: &DesiredTopology,
+    ours: &DesiredTopology,
     proposed: &DesiredInstance,
     id: &ComponentId,
     name: &ComponentName,
 ) -> Result<()> {
     let publication = control.registry_snapshot();
+    let is_ours = |id: &ComponentId| current.topology.has_component(id) || ours.has_component(id);
     anyhow::ensure!(
-        publication.desired.component_by_id(id).is_none(),
+        publication.desired.component_by_id(id).is_none() || is_ours(id),
         "the graph already has a component {id}"
     );
-    if let Some(node) = publication.desired.component_by_name(name) {
-        let holder = node.descriptor.id();
-        let configured = current.topology.components.iter();
-        let managed = configured
-            .chain(&applied.components)
-            .any(|component| component.descriptor.id() == holder);
-        let kept = proposed
-            .topology
-            .components
-            .iter()
-            .any(|component| component.descriptor.id() == holder && &component.name == name);
+    let holder = publication.desired.component_by_name(name);
+    let holder = holder.map(|node| node.descriptor.id());
+    if let Some(holder) = holder.filter(|holder| *holder != id) {
+        let mut proposed = proposed.topology.components.iter();
+        let stays = proposed.any(|it| it.descriptor.id() == holder && &it.name == name);
         anyhow::ensure!(
-            managed && !kept,
+            is_ours(holder) && !stays,
             "component name `{name}` is already held by component {holder}"
         );
     }
@@ -249,6 +243,7 @@ impl Driver {
         // While a change is open the graph has the components from before it, so it does not
         // say which of `desired` are new. The request is refused anyway.
         let is_open = self.basis.current.open_change().is_some();
+        let ours = self.what_the_graph_can_have();
         for component in super::super::declarations::identities(&desired) {
             if !existing.contains(&component.id) {
                 // A compiled definition's new components have the IDs its
@@ -258,7 +253,7 @@ impl Driver {
                     check_compiled_component(
                         &control,
                         &self.basis.current.desired,
-                        &self.basis.applied,
+                        &ours,
                         &desired,
                         &component.id,
                         &component.name,

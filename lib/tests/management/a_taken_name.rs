@@ -10,6 +10,7 @@
 use std::{
     future::IntoFuture as _,
     sync::{atomic::Ordering, Arc},
+    time::Duration,
 };
 
 use drasi_contracts::contract::prelude::*;
@@ -17,7 +18,7 @@ use drasi_lib::{
     definition::{ExportOptions, GraphDefinition},
     graph::LifecycleState,
     management::{ApplyOptions, ChangeStop, Request},
-    status::{Cause, ChangeStatus, Fix, Problem},
+    status::{Cause, ChangeEnd, ChangeStatus, Fix, Problem, PutBackReason},
     DrasiLib,
 };
 use drasi_scripted_components::{Hook, ScriptedBootstrapProvider, Scripts};
@@ -25,7 +26,9 @@ use drasi_scripted_components::{Hook, ScriptedBootstrapProvider, Scripts};
 use super::{
     an_earlier_change::{corp_of, uses_corp, with_corp, CORP_KIND},
     answers::{a_moment, ends, is_a_clean_up_of, OneOrder},
-    removal_that_waits::{built_with, comes_to_its_end, with_email, with_model, AUDIT, HOUR},
+    removal_that_waits::{
+        built_with, comes_to_its_end, is_put_back_for, with_email, with_model, AUDIT, HOUR,
+    },
 };
 use crate::support::{
     kept_store::KeptStore,
@@ -1041,4 +1044,169 @@ async fn p6_t3_a_component_that_waits_for_a_name_holds_its_provider() -> anyhow:
     assert_eq!(core.component("email").await?.id, id);
     assert_eq!(count(), [2, 1]);
     ends(&core).await
+}
+
+/// How long a whole change waits for a name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Until {
+    /// A person has this hook of the removal called again.
+    ARetry(Hook),
+    /// The `stop` of the removal can pass, so the graph calls it again by itself.
+    ItsNextTry,
+    ItsTimeIsOver,
+    AWithdrawal,
+}
+
+/// The removal of a component waits. An all-or-nothing change adds another one of that name, and
+/// gives a setting to one that works. A name that is not free is a part that is absent: the change
+/// waits for it, and fails for nobody (rule 33 of the unit). Until then nothing of it is applied.
+/// When its time is over or it is withdrawn, it says that, and the next one waits again.
+#[tokio::test(start_paused = true)]
+async fn u33_t3_a_whole_change_waits_for_a_name() -> anyhow::Result<()> {
+    let ways = [
+        Until::ARetry(Hook::Stop),
+        Until::ARetry(Hook::Dispose),
+        Until::ItsNextTry,
+        Until::ItsTimeIsOver,
+        Until::AWithdrawal,
+    ];
+    for (name, until) in SHOP.into_iter().flat_map(|name| ways.map(|it| (name, it))) {
+        let what = format!("{name} {until:?}");
+        let scripts = Scripts::new();
+        let core = started(&scripts, DEFINITION).await?;
+        let first = core.component(name).await?.id;
+        let why = match until {
+            Until::ItsNextTry => Error::retryable("busy"),
+            _ => Error::permanent("no"),
+        };
+        let hook = match until {
+            Until::ARetry(hook) => hook,
+            _ => Hook::Stop,
+        };
+        scripts.script(name).fail_next(hook, why);
+        let removal = core.remove_component(name).into_future();
+        in_time("the removal", removal).await?;
+        called(&scripts.script(name), hook, 1).await?;
+        a_moment().await;
+        let (next, works) = match name {
+            "email" => (with_model(2, DEFINITION), "big-orders"),
+            _ => (with_email(2), "email"),
+        };
+        let works = scripts.script(works);
+        let limit = Duration::from_secs(600);
+        let sends = || {
+            core.apply(yaml(&next).expect("a definition"))
+                .all_or_nothing(limit)
+        };
+        let mut revision = in_time("the change", sends().into_future()).await?.revision;
+        a_moment().await;
+        let is_waiting = || {
+            let is_open = core
+                .configuration()
+                .is_ok_and(|it| it.open_change().is_some());
+            is_open && built_with(&works) == [None]
+        };
+        assert!(is_waiting(), "{what}: {:?}", core.settled(revision).await?);
+        assert_eq!(core.component(name).await?.id, first, "{what}");
+        if until != Until::ItsNextTry {
+            assert_eq!(kept(&core).await?, [name], "{what}");
+        }
+        if matches!(until, Until::ItsTimeIsOver | Until::AWithdrawal) {
+            let why = match until {
+                Until::AWithdrawal => {
+                    in_time("the withdrawal", core.withdraw(revision)).await?;
+                    PutBackReason::Withdrawn
+                }
+                _ => {
+                    tokio::time::sleep(limit).await;
+                    PutBackReason::TimeLimit
+                }
+            };
+            let ended = in_time("its end", core.settled(revision)).await?.ended;
+            let says = matches!(&ended, ChangeEnd::PutBack { reason, .. } if *reason == why);
+            assert!(says, "{what}: {ended:?}");
+            assert_eq!(kept(&core).await?, [name], "{what}");
+            revision = in_time("the next change", sends().into_future())
+                .await?
+                .revision;
+            a_moment().await;
+            assert!(is_waiting(), "{what}: {:?}", core.settled(revision).await?);
+        }
+        if until != Until::ItsNextTry {
+            in_time("the retry", core.retry_component(name)).await?;
+        }
+        let ended = in_time("its end", core.settled(revision)).await?.ended;
+        assert_eq!(ended, ChangeEnd::Applied, "{what}");
+        all_run(&core, &SHOP, &what).await?;
+        assert_ne!(core.component(name).await?.id, first, "{what}");
+        assert_eq!(scripts.script(name).objects().len(), 2, "{what}");
+        assert_eq!(built_with(&works), [None, Some(2)], "{what}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// The removal of `email` waits. An all-or-nothing change gives its name to `audit`, which runs. It
+/// has its own name until the other one is free, and keeps its object.
+#[tokio::test(start_paused = true)]
+async fn u33_t3_a_whole_change_gives_a_component_a_taken_name() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = started(&scripts, &(DEFINITION.to_owned() + AUDIT)).await?;
+    let id = core.component("audit").await?.id;
+    is_kept(&core, &scripts, "email").await?;
+    let next = DEFINITION.replacen("email: { kind", &format!("email: {{ id: {id}, kind"), 1);
+    let change = core.apply(yaml(&next)?).all_or_nothing(HOUR).into_future();
+    let revision = in_time("the change", change).await?.revision;
+    a_moment().await;
+    assert!(core.configuration()?.open_change().is_some());
+    assert_eq!(state(&core, "audit").await?, LifecycleState::Running);
+    in_time("the retry", core.retry_component("email")).await?;
+    let ended = in_time("its end", core.settled(revision)).await?.ended;
+    assert_eq!(ended, ChangeEnd::Applied);
+    all_run(&core, &SHOP, "the end").await?;
+    assert_eq!(core.component("email").await?.id, id);
+    assert_eq!(scripts.script("audit").count(Hook::Start), 1);
+    ends(&core).await
+}
+
+/// The removal of `email` waits, and another `email` is accepted already and waits for the name. An
+/// all-or-nothing change gives that one a setting. It is built with that when the name is free. When
+/// it does not start, the change is put back, and it comes as it was accepted before.
+#[tokio::test(start_paused = true)]
+async fn u33_t3_a_whole_change_changes_one_that_waits_for_its_name() -> anyhow::Result<()> {
+    for can_start in [true, false] {
+        let scripts = Scripts::new();
+        let core = started(&scripts, DEFINITION).await?;
+        let email = scripts.script("email");
+        is_kept(&core, &scripts, "email").await?;
+        changes(&core, yaml(DEFINITION)?, "another email").await?;
+        let id = core.configuration()?.desired.topology.components;
+        let id = id.iter().find(|it| it.name.as_str() == "email");
+        let id = id.expect("another email").descriptor.id().clone();
+        if !can_start {
+            email.fail_next(Hook::Start, Error::permanent("no"));
+        }
+        let change = core.apply(yaml(&with_email(2))?).all_or_nothing(HOUR);
+        let revision = in_time("the change", change.into_future()).await?.revision;
+        a_moment().await;
+        assert!(core.configuration()?.open_change().is_some());
+        in_time("the retry", core.retry_component("email")).await?;
+        let ended = in_time("its end", core.settled(revision)).await?.ended;
+        let was_built = match can_start {
+            true => {
+                assert_eq!(ended, ChangeEnd::Applied);
+                vec![None, Some(2)]
+            }
+            false => {
+                assert!(is_put_back_for(&ended, "email"), "{ended:?}");
+                vec![None, Some(2), None]
+            }
+        };
+        all_run(&core, &SHOP, &format!("{can_start}")).await?;
+        assert_eq!(core.component("email").await?.id, id, "{can_start}");
+        assert_eq!(built_with(&email), was_built, "{can_start}");
+        assert_eq!(core.configuration()?.pending_updates, [], "{can_start}");
+        ends(&core).await?;
+    }
+    Ok(())
 }

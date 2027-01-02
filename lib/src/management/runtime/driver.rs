@@ -619,7 +619,7 @@ impl Driver {
             }
         };
         let control = graph.get().await?.control();
-        check_instance_ownership(&control, &self.basis.applied, &desired)?;
+        check_instance_ownership(&control, &self.what_the_graph_can_have(), &desired)?;
         anyhow::ensure!(
             super::super::declarations::identities(&desired)
                 .iter()
@@ -891,14 +891,11 @@ impl Driver {
             let public_control = handle.control();
             // The published state read below shows what was asked before.
             public_control.caught_up().await?;
-            // The graph has what the open change adds too.
-            let mut ours = self.basis.applied.as_ref().clone();
-            if let Some(change) = &self.in_the_graph {
-                let parts = &change.topology;
-                ours.components.extend(parts.components.iter().cloned());
-                ours.resources.extend(parts.resources.iter().cloned());
-            }
-            check_instance_ownership(&public_control, &ours, configuration)?;
+            check_instance_ownership(
+                &public_control,
+                &self.what_the_graph_can_have(),
+                configuration,
+            )?;
             let control = public_control.management_control();
             let actual = control.desired_snapshot();
             let old = actual.select(GraphSelection::All)?;
@@ -1374,14 +1371,30 @@ impl Driver {
         matches!(self.basis.ends_the_keeping(request, mode), Ok(true))
     }
 
+    /// The revision that a request is for: the one that it names, or what is there in its turn
+    /// (T1). The change that was there when it was sent can have been put back since.
+    async fn revision_for(&mut self, named: Option<u64>) -> Result<u64> {
+        if named.is_none() && !self.confirmed.load(Ordering::Acquire) {
+            self.refresh_committed().await?;
+        }
+        Ok(named.unwrap_or(self.basis.current.revision))
+    }
+
     pub(super) async fn restore_snapshot(
         &mut self,
         name: String,
-        expected: u64,
+        expected: Option<u64>,
         request: String,
         mode: RequestMode,
         reply: oneshot::Sender<Result<(AcceptanceReceipt, crate::management::Findings)>>,
     ) {
+        let expected = match self.revision_for(expected).await {
+            Ok(expected) => expected,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
         let previous = self.basis.current.revision;
         let was = self.basis.waits_of(&self.basis.current.desired);
         let snapshot = self.store.load_snapshot(&name).await;

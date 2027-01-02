@@ -30,6 +30,9 @@ pub(super) struct Configurations {
     /// What the graph gets with the apply: the change, with all that it removes. That goes only
     /// after the end (rule 34).
     target: DesiredTopology,
+    /// The change gives a component the name of one that an earlier change removes, and that has
+    /// not left. The target has both then, and no graph can have that (T3).
+    waits_for_a_name: bool,
 }
 
 impl Configurations {
@@ -58,6 +61,7 @@ impl Configurations {
             given,
             target: current.clone(),
             before: current,
+            waits_for_a_name: false,
         };
         configurations.makes_the_target(planned)?;
         Ok(configurations)
@@ -76,12 +80,19 @@ impl Configurations {
         self.desired.has_component(id) && self.is_its_own(id, planned)
     }
 
-    /// The components that the change adds to what the graph has.
+    /// The components that the change adds to what the graph has. One whose name another
+    /// component has still is not among them before that one has left (T3).
     pub(super) fn added(&self) -> BTreeSet<ComponentId> {
-        let ids = self.target.components.iter().map(|it| it.descriptor.id());
-        ids.filter(|id| !self.before.has_component(id))
-            .cloned()
-            .collect()
+        let before = &self.before.components;
+        let names: BTreeSet<_> = before.iter().map(|node| &node.name).collect();
+        let nodes = self.target.components.iter();
+        let nodes = nodes.filter(|node| !self.before.has_component(node.descriptor.id()));
+        let nodes = nodes.filter(|node| !names.contains(&node.name));
+        nodes.map(|node| node.descriptor.id().clone()).collect()
+    }
+
+    pub(super) fn waits_for_a_name(&self) -> bool {
+        self.waits_for_a_name
     }
 
     /// Whether only the change adds the component. Another one of that ID that the accepted
@@ -138,6 +149,9 @@ impl Configurations {
             }
         }
         self.target = with_what_leaves(before, whole);
+        let mut names = BTreeSet::new();
+        let mut nodes = self.target.components.iter();
+        self.waits_for_a_name = !nodes.all(|node| names.insert(&node.name));
         Ok(())
     }
 

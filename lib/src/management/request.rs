@@ -274,9 +274,10 @@ impl<'a, T> ChangeRequest<'a, T> {
     ///
     /// The change is put back when a component of it fails, also with an error that another
     /// try could pass; when the limit passes, for example because a part that a new object
-    /// needs is absent; when [`DrasiLib::withdraw`] withdraws it; and when a new process opens
-    /// the instance. A component that had begun again with the change begins again when it is
-    /// put back.
+    /// needs is absent, or because a component that an earlier change removed has not left and
+    /// has still the name of a new one; when [`DrasiLib::withdraw`] withdraws it; and when a new
+    /// process opens the instance. A component that had begun again with the change begins again
+    /// when it is put back.
     ///
     /// An object of the program ([`Entry::object`]) belongs to DrasiLib from the request on.
     /// The put-back of the change ends it: DrasiLib disposes it if it has called its

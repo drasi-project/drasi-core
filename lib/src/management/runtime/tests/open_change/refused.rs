@@ -112,7 +112,7 @@ async fn u5_every_other_definition_is_refused_while_a_change_is_open() {
         }
     }
     for mode in [RequestMode::default(), mode] {
-        let restored = management.restore_snapshot("first".into(), revision, "s".into(), mode);
+        let restored = management.restore_snapshot("first".into(), None, "s".into(), mode);
         let refused = in_time("the restore", restored).await.err().unwrap();
         assert!(is_open(&refused, revision), "{refused:#}");
     }

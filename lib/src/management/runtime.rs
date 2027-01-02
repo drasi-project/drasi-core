@@ -123,7 +123,7 @@ enum Command {
     },
     RestoreSnapshot {
         name: String,
-        expected: u64,
+        expected: Option<u64>,
         request: String,
         mode: RequestMode,
         reply: oneshot::Sender<Result<(AcceptanceReceipt, super::Findings)>>,

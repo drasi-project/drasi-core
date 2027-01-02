@@ -766,6 +766,37 @@ async fn u5_p12_an_earlier_change_goes_on_after_the_put_back() -> anyhow::Result
     ends(&core).await
 }
 
+/// An earlier change gave `big-orders` an object that could not be built, so it works with the one
+/// that it has. An all-or-nothing change builds another one beside that, and is withdrawn while it
+/// is in its `initialize`, or when it is ready. It goes with its change (P10).
+#[tokio::test(start_paused = true)]
+async fn u5_p10_a_put_back_leaves_no_object_beside_an_update_that_failed() -> anyhow::Result<()> {
+    for is_ready in [false, true] {
+        let scripts = Scripts::new();
+        let model = scripts.script("big-orders");
+        let core = starts(&scripts, "setting: 1").await?;
+        model.fail_next(Hook::Build, Error::permanent("no room"));
+        core.apply(shop("setting: 4", "")?).await?;
+        settle(&core).await?;
+        let builds = model.hold(Hook::Initialize);
+        let revision = sends(&core, shop("setting: 2", WAITS)?, HOUR).await?;
+        entered(&builds).await?;
+        if is_ready {
+            builds.release();
+            a_moment().await;
+        }
+        withdraw(&core, revision).await?;
+        builds.release();
+        settle(&core).await?;
+        assert_eq!(disposed_with(&model), [Data::Keep], "{is_ready}");
+        let now = state(&core, "big-orders").await?;
+        assert_eq!(now, LifecycleState::Running, "{is_ready}");
+        assert!(runs_with(&model, 1), "{is_ready}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
 /// Decision 111: a component whose removal was accepted is told to erase its data at a shutdown
 /// too, whichever part of its clean-up has failed before. One that an open change removes stays
 /// until that has ended, so it keeps its data.

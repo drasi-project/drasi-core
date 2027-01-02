@@ -27,6 +27,7 @@ use drasi_lib::{
 use drasi_scripted_components::{Hook, Scripts, With};
 use futures::{future::ready, poll, StreamExt};
 
+use super::active_and_staged::{reads_port, two_ports};
 use crate::support::{
     component_id,
     kept_store::KeptStore,
@@ -1019,6 +1020,29 @@ async fn u5_an_old_object_that_cannot_stop_fails_the_change() -> anyhow::Result<
     let revision = applies(&core).await?;
     failed(&core, revision, "big-orders", "still busy").await?;
     assert_eq!(scripts.script("email").count(Hook::Dispose), 0);
+    shut_down(core).await
+}
+
+/// Rule 55 for a reader (P7). `big-orders` loses the port that `email` reads, and its exchange waits
+/// until `email` is at rest. That never comes: a person has stopped `email`, and its `stop` has
+/// failed for good. So the change is put back at once, and not at its limit.
+#[tokio::test(start_paused = true)]
+async fn u5_p7_a_reader_that_cannot_stop_fails_the_change() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = started(&scripts, &two_ports("more")).await?;
+    let still_busy = Error::permanent("still busy");
+    scripts.script("email").fail_next(Hook::Stop, still_busy);
+    let stopped = in_time("the stop", core.stop_component("email")).await;
+    assert!(stopped.is_err(), "{stopped:?}");
+    let change = core.apply(yaml(&reads_port(SHOP, "more"))?);
+    let change = change.all_or_nothing(HOUR);
+    let revision = in_time("the request", async { change.await }).await?;
+    failed(&core, revision.revision, "email", "still busy").await?;
+    assert_eq!(scripts.script("big-orders").count(Hook::Start), 1);
+    in_time("the retry", core.retry_component("email")).await?;
+    in_time("the start", core.start_component("email")).await?;
+    settle(&core).await?;
+    all_run(&core).await?;
     shut_down(core).await
 }
 
