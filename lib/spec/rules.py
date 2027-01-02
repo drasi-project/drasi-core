@@ -193,8 +193,10 @@ def main():
                 problems.append(f"mutants/{name}.json: a test names {entry['rule']}, which is not on the page")
             else:
                 tests[entry["rule"]] += 1
-            if not re.search(rf"^  (?:val|temporal) {entry['property']}\b", models[name]["text"], re.M):
-                problems.append(f"mutants/{name}.json: {name}.qnt has no check {entry['property']}")
+            # A test can run in another model that imports this one.
+            file = entry.get("file", f"{name}.qnt")
+            if not re.search(rf"^  (?:val|temporal) {entry['property']}\b", (HERE / file).read_text(), re.M):
+                problems.append(f"mutants/{name}.json: {file} has no check {entry['property']}")
 
     for rule in sorted(rules, key=order):
         if not checks[rule] and rule not in not_checked:

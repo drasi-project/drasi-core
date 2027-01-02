@@ -190,6 +190,7 @@ impl<P> Flow<P> {
                     Phase::New
                 },
                 held: false,
+                leaves: false,
                 steps: 0,
                 inside: std::collections::VecDeque::new(),
                 waited: 0,
@@ -828,6 +829,19 @@ impl<P, L: Log<P>> Flow<P, L> {
         }
         self.leave(entered, true);
         Ok(())
+    }
+
+    /// S1, G5: these components leave the graph for good, or do so no more. A reader that waited
+    /// only for such senders goes on. It is no action: the store hears nothing of it, and a crash
+    /// takes it away. The model's `withWhatLeaves`.
+    pub(crate) fn set_who_leaves(&mut self, who: &[(ComponentId, bool)]) {
+        let before = self.world.now;
+        for (component, leaves) in who {
+            if let Some(state) = self.world.components.get_mut(component.0) {
+                state.leaves = *leaves;
+            }
+        }
+        self.world.after(&self.graph, before);
     }
 
     /// S5, A11: a component fails. It keeps its state and its position, and

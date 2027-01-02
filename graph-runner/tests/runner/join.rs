@@ -15,7 +15,10 @@ use drasi_scripted_components::{ScriptedModel, ScriptedSource};
 use serde_json::json;
 use tokio::time::{sleep_until, Instant};
 
-use crate::host::{order, quiet, Host};
+use crate::{
+    host::{id, order, quiet, Host},
+    observed::replays,
+};
 
 const WINDOW: Duration = Duration::from_millis(200);
 
@@ -421,4 +424,45 @@ async fn s2_a_reader_goes_on_when_all_its_senders_run_again() {
     assert_eq!(host.flow_of("joined").doing, Doing::Waits);
     host.start("left").await;
     assert_eq!(host.received("joined"), ["1"]);
+}
+
+/// P5, G5: both leave in one change, and `right` is done later than `left`.
+#[tokio::test(start_paused = true)]
+async fn g5_a_reader_of_two_removed_senders_gets_the_output_of_both() {
+    let mut host = Host::joined(Duration::ZERO).await;
+    for sender in ["left", "right"] {
+        let leaves = host.runner.begins_to_leave(&id(sender));
+        leaves.expect("it leaves");
+    }
+    host.push_at("left", "1", 1).await;
+    host.stop("left").await;
+    host.push_at("right", "2", 2).await;
+    host.stop("right").await;
+    quiet().await;
+    assert_eq!(host.received("joined"), ["1", "2"]);
+    replays(&mut host, &["left", "right", "joined", "audit"]);
+    host.no_event().await;
+}
+
+/// The reader is told, so it does not wait for the next record.
+#[tokio::test(start_paused = true)]
+async fn p5_a_reader_goes_on_when_the_sender_that_it_waits_for_is_removed() {
+    let mut host = Host::joined(Duration::ZERO).await;
+    host.stop("left").await;
+    host.push_at("right", "1", 1).await;
+    quiet().await;
+    assert_eq!(host.flow_of("joined").doing, Doing::Waits);
+    let leaves = host.runner.begins_to_leave(&id("left"));
+    leaves.expect("it leaves");
+    quiet().await;
+    assert_eq!(host.received("joined"), ["1"]);
+    // The change is put back, so `left` comes back with its data.
+    host.runner.stays(&id("left")).expect("it stays");
+    host.push_at("right", "2", 2).await;
+    quiet().await;
+    assert_eq!(host.received("joined"), ["1"]);
+    host.start("left").await;
+    quiet().await;
+    assert_eq!(host.received("joined"), ["1", "2"]);
+    replays(&mut host, &["left", "right", "joined", "audit"]);
 }

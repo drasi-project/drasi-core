@@ -24,6 +24,10 @@ use crate::model_run::Payload;
 use crate::store::KeptLog;
 use crate::view::{Disk, View};
 
+mod removals;
+use removals::*;
+pub(crate) use removals::{Cut, Says};
+
 /// What the models' `used` counts.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Used {
@@ -115,6 +119,16 @@ pub(crate) struct Around {
     pub(crate) crashes: u64,
     pub(crate) erasures: u64,
     pub(crate) went_on: BTreeSet<usize>,
+    /// What the states say of each component beside its report.
+    pub(crate) says: Vec<Says>,
+    /// The components that are paused, as far as the flow has followed them. The model's `atPause`.
+    pub(crate) at_pause: BTreeSet<usize>,
+    /// For each connection.
+    pub(crate) cut: Vec<Cut>,
+    /// P5: the connections on which a component has still to process something because of a
+    /// removal, and those on which that is everything that the sender sends.
+    pub(crate) owed: BTreeSet<usize>,
+    pub(crate) owed_all: BTreeSet<usize>,
 }
 
 /// One state of a flow with the states of the components.
@@ -199,9 +213,25 @@ impl JointSeen<'_> {
             && self.waits_for_an_object(c)
     }
 
-    /// The model's `busyFlow`: a component that waits under G10 is not busy.
+    /// A15, G10: a reaction takes its place only when the store has the starting data of its
+    /// sender. So it waits too while that one waits for an object before it can finish its load.
+    fn waits_for_a_load(&self, c: usize) -> bool {
+        let waits =
+            |d: &usize| self.v().c(*d).phase == Phase::Loading && self.waits_for_an_object(*d);
+        let logged = self.seen.log.as_ref();
+        logged.is_some_and(|(disk, _)| disk.reactions.contains(&c))
+            && self.v().s.senders[c].iter().any(waits)
+    }
+
+    /// The model's `waitToBegin`, of a component whose next step is to take its place.
+    fn waits_for_its_place(&self, c: usize) -> bool {
+        self.waits_for_an_object(c) || self.waits_for_a_load(c)
+    }
+
+    /// The model's `busyFlow`: a component that waits for its place is not busy.
     fn busy_flow(&self) -> bool {
-        self.v().busy_but(|c| self.waits_for_an_object(c))
+        self.v()
+            .busy_but(|c| self.waits_for_its_place(c), |_| false)
     }
 
     /// The model's `busyFlow`, and `flowIsBusy` of the logged graph.
@@ -561,8 +591,9 @@ fn a_load_that_was_cut_is_not_complete(s: &Seen) -> bool {
 
 fn the_notice_goes_on_down_the_graph(s: &Seen) -> bool {
     let ceased = |c: usize| s.v.c(c).since.is_some();
+    let goes_on = |d: usize| !ceased(d) || s.v.is_over(d);
     let mut readers = s.v.all().filter(|r| !ceased(*r));
-    readers.all(|r| s.v.s.senders[r].iter().all(|d| !ceased(*d))) || s.v.busy()
+    readers.all(|r| s.v.s.senders[r].iter().all(|d| goes_on(*d))) || s.v.busy()
 }
 
 /// The two models each have one with this name. In the logged graph the store must have all too.
@@ -771,9 +802,14 @@ fn the_graph_gets_its_data(j: &JointSeen) -> bool {
     a_graph_without_a_cycle_gets_its_starting_data(j)
 }
 
-/// The model leaves out a component whose `stop` failed. The flow does not know of that, so nothing is left out here.
+/// The first part is the model's `canStep`: a restart that waits for the end of a removal is still to come.
 fn no_drain_is_stuck(j: &JointSeen) -> bool {
-    !j.around.in_step || j.is_busy() || j.all(|c| !j.stops(c) || j.switch(c) == Switch::Off)
+    let can_step = j.v().busy_but(
+        |c| j.waits_for_its_place(c),
+        |c| j.around.says[c].restart_waits,
+    );
+    let drains = |c| j.stops(c) && !j.around.says[c].stalled && j.switch(c) != Switch::Off;
+    !j.around.in_step || can_step || j.seen.disk_is_behind() || !j.any(drains)
 }
 
 /// The harness has no resource, so the case that the model leaves out does not come.
@@ -816,8 +852,10 @@ fn a_wait_for_an_object_has_that_sender_as_its_cause(j: &JointSeen) -> bool {
 
 fn the_notice_goes_on_also_during_a_wait_for_an_object(j: &JointSeen) -> bool {
     let ceased = |c: usize| j.v().c(c).since.is_some();
+    let goes_on = |s: usize| !ceased(s) || j.v().is_over(s);
     let senders = |r: usize| j.v().s.senders[r].iter();
-    j.busy_flow() || j.all(|r| ceased(r) || senders(r).all(|s| !ceased(*s)))
+    let goes_down = |r| ceased(r) || senders(r).all(|s| goes_on(*s));
+    !j.around.in_step || j.busy_flow() || j.all(goes_down)
 }
 
 // ---- The witnesses. Each says that something never happens.
@@ -1168,6 +1206,15 @@ fn no_start_request_ends_an_error(j: &JointSeen) -> bool {
     j.seen.ghost.used.starts == 0
 }
 
+fn no_error_ends_with_the_switch_off(j: &JointSeen) -> bool {
+    let waits = |c: usize| j.runs(c) && !j.around.on[c] && j.v().has_lost(c);
+    !(j.around.in_step && j.seen.ghost.used.starts > 0 && j.any(waits))
+}
+
+fn no_reaction_waits_for_a_load(j: &JointSeen) -> bool {
+    !(j.at_rest() && j.any(|c| j.waits_for_a_load(c)))
+}
+
 fn no_new_object_goes_on(j: &JointSeen) -> bool {
     j.around.went_on.is_empty() || !j.work_is_done()
 }
@@ -1267,6 +1314,12 @@ pub(crate) const WITH_STATES: &[JointCheck] = named![
     stop_returns_only_after_the_drain,
     one_change_disturbs_only_what_reads_it,
     the_switch_is_the_users,
+    a_component_that_stops_at_once_processes_nothing_more,
+    a_component_that_stops_at_once_keeps_its_place,
+    nothing_is_taken_from_a_sender_that_is_given_up,
+    a_reader_finishes_the_output_of_each_removed_sender,
+    a_paused_component_holds_its_readers,
+    a_removed_component_finishes_what_waits_for_it,
     a_component_that_failed_for_its_error_is_named,
     only_a_request_of_the_user_ends_an_error,
     a_component_that_the_user_stopped_is_off,
@@ -1274,6 +1327,12 @@ pub(crate) const WITH_STATES: &[JointCheck] = named![
     the_first_object_of_a_sender_restarts_no_reader,
     a_wait_for_an_object_has_that_sender_as_its_cause,
     the_notice_goes_on_also_during_a_wait_for_an_object,
+];
+
+/// Of the example graphs of which the model says so: there nothing else stops a reader.
+pub(crate) const OF_A_REMOVAL: &[JointCheck] = named![
+    a_reader_gets_all_that_a_removed_sender_sent,
+    a_reader_is_not_too_slow_for_a_removed_sender,
 ];
 
 pub(crate) const LOGGED_WITH_STATES: &[JointCheck] = named![
@@ -1289,6 +1348,12 @@ pub(crate) const LOGGED_WITH_STATES: &[JointCheck] = named![
     no_drain_is_stuck,
     stop_returns_only_after_the_drain,
     the_flow_has_the_beginning_of_each_object,
+    a_component_that_stops_at_once_processes_nothing_more,
+    a_component_that_stops_at_once_keeps_its_place,
+    nothing_is_taken_from_a_sender_that_is_given_up,
+    a_reader_finishes_the_output_of_each_removed_sender,
+    a_paused_component_holds_its_readers,
+    a_removed_component_finishes_what_waits_for_it,
     a_component_that_failed_for_its_error_is_named,
     only_a_request_of_the_user_ends_an_error,
     a_component_that_the_user_stopped_is_off,
@@ -1351,6 +1416,12 @@ pub(crate) const WITNESSES_WITH_STATES: &[JointCheck] = named![
     no_work_is_done_after_a_failure_and_a_stop,
     no_component_processes_while_it_stops,
     no_subscriber_finishes_the_output_of_a_removed_producer,
+    no_reader_takes_what_is_sent_during_a_removal,
+    no_reader_goes_on_after_one_of_its_senders,
+    no_reader_goes_on_with_a_sender_that_stays,
+    no_reader_goes_on_beside_one_that_lost_its_sender,
+    no_stop_is_tried_again_before_the_new_object,
+    no_component_leaves_from_its_pause,
     no_sender_goes_on_without_a_removed_reader,
     no_reader_restarts_for_a_new_object_of_its_sender,
     no_reader_waits_for_a_sender_without_its_object,
@@ -1362,12 +1433,28 @@ pub(crate) const WITNESSES_WITH_STATES: &[JointCheck] = named![
     no_command_has_its_effect_later,
     no_stop_ends_a_drain,
     no_wait_has_a_cause_before_it,
+    no_record_is_lost_with_a_sender_that_stops_at_once,
+    no_component_leaves_with_a_record_to_process,
+    no_paused_component_finishes,
+    no_component_leaves_switched_off,
+    no_record_waits_at_the_other_sender,
+    no_sender_is_given_up_with_a_record_to_process,
+    no_restart_goes_on_where_it_stopped,
+    no_restart_ends_with_the_switch_off,
+    no_error_ends_with_the_switch_off,
     no_work_is_done,
     no_notice_reaches_the_reader_of_both,
     no_restart_comes_from_one_of_two_senders,
 ];
 
 pub(crate) const LOGGED_WITNESSES_WITH_STATES: &[JointCheck] = named![
+    no_record_is_lost_with_a_sender_that_stops_at_once,
+    no_component_leaves_with_a_record_to_process,
+    no_reader_goes_on_after_one_of_its_senders,
+    no_reader_goes_on_with_a_sender_that_stays,
+    no_sender_is_given_up_with_a_record_to_process,
+    no_crash_ends_the_work_of_a_removed_component,
+    no_restart_goes_on_where_it_stopped,
     no_work_is_done,
     no_work_is_done_after_a_crash,
     the_witness_no_crash_takes_a_step_back,
@@ -1385,6 +1472,7 @@ pub(crate) const LOGGED_WITNESSES_WITH_STATES: &[JointCheck] = named![
     no_stop_ends_a_drain,
     no_reader_waits_for_a_sender,
     the_witness_no_reader_waits_for_the_object_of_a_sender,
+    no_reaction_waits_for_a_load,
     no_reader_waits_for_the_object_of_a_sender_after_a_crash,
     the_witness_no_wait_for_an_object_ends,
     no_work_is_done_after_a_stop_and_a_start,
@@ -1424,7 +1512,7 @@ mod tables {
     /// The properties that cannot be written on the state of the flow, and why.
     const NOT_OF_THE_FLOW: [(&str, &str); 1] = [(
         "the_rules_of_the_states_hold",
-        "the 30 properties of component_state.qnt are about the ten states, the hooks and the list of what needs \
+        "the 45 properties of component_state.qnt are about the ten states, the hooks and the list of what needs \
          fixing. The flow has of a state only what `Lifecycle` says, and the graph above it has the rest",
     )];
 
@@ -1527,7 +1615,7 @@ mod tables {
     fn every_property_of_the_flow_with_states_has_its_function() {
         compare(
             "graph_flow",
-            &[names(WITH_STATES)],
+            &[names(WITH_STATES), names(OF_A_REMOVAL)],
             names(WITNESSES_WITH_STATES),
         );
     }
@@ -1537,6 +1625,10 @@ mod tables {
         let model = model("graph_flow_logged");
         assert_eq!(names(LOGGED), conjunction(&model, "theRulesOfTheLogHold"));
         let witnesses = names(LOGGED_WITNESSES_WITH_STATES);
-        compare("graph_flow_logged", &[names(LOGGED_WITH_STATES)], witnesses);
+        let mut of_a_removal = names(OF_A_REMOVAL);
+        // The logged graph has no example graph for the other one.
+        of_a_removal.remove("a_reader_is_not_too_slow_for_a_removed_sender");
+        let properties = [names(LOGGED_WITH_STATES), of_a_removal];
+        compare("graph_flow_logged", &properties, witnesses);
     }
 }

@@ -47,6 +47,8 @@ pub(in crate::graph::engine::controller) async fn execute(
         committed: false,
     });
     operations.leaving.extend(supplied.remove.iter().cloned());
+    // Also one that an earlier change could not remove, and that is not in `supplied`.
+    graph.data_flow.begin_to_leave(&operations.leaving);
     let lose_a_sender = operations.who_loses_a_sender(graph);
     let result = execute_reserved(graph, operations, cancel, supplied, bindings, commands).await;
     operations.reconciliation = None;

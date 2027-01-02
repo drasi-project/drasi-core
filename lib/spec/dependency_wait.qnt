@@ -104,7 +104,7 @@ module dependency_wait {
 
   import component_state(
     N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES, AUTO_START = AUTO_START,
-    RETRY_LIMIT = RETRY_LIMIT, MAX_REQUESTS = MAX_REQUESTS, MAX_FAULTS = MAX_FAULTS
+    RETRY_LIMIT = RETRY_LIMIT, WAYS = Set("Drain"), MAX_REQUESTS = MAX_REQUESTS, MAX_FAULTS = MAX_FAULTS
   ) as L from "./component_state"
 
   pure val COMPS: Set[int] = 0.to(N - 1)

@@ -37,7 +37,7 @@ use drasi_graph_flow::{
 
 use crate::logged_run::{InMemory, Kind};
 use crate::model_run::{Payload, NO_TICKET};
-use crate::properties::{Around, Check, Ghost, JointCheck, JointSeen, Seen, LOGGED, SHARED};
+use crate::properties::{Around, Check, Ghost, JointCheck, JointSeen, Says, Seen, LOGGED, SHARED};
 use crate::store::{Flow, GraphFlow, KeptLog};
 use crate::view::{Disk, Outside, Shape, View};
 
@@ -569,6 +569,7 @@ impl JointWatch {
         let definitions = code.flow().graph().components();
         let on: Vec<bool> = definitions.map(|(_, d)| d.switched_on).collect();
         let n = on.len();
+        let connections = code.flow().graph().connections().count();
         Self {
             watch: Watch::new(code.flow(), outside),
             around: Around {
@@ -592,6 +593,11 @@ impl JointWatch {
                 crashes: 0,
                 erasures: 0,
                 went_on: BTreeSet::new(),
+                says: vec![Says::default(); n],
+                at_pause: BTreeSet::new(),
+                cut: vec![None; connections],
+                owed: BTreeSet::new(),
+                owed_all: BTreeSet::new(),
             },
         }
     }
@@ -654,7 +660,60 @@ impl JointWatch {
                 found.push(format!("{c} waits for the object of {wanted:?}: {named:?}"));
             }
         }
+        // S1, G5: the flow knows who leaves for good.
+        let (around, all) = (&self.around, 0..self.watch.shape.n);
+        for c in all.filter(|_| around.in_step) {
+            let leaves = self.look(code, |j| (j.v().c(c).leaves, j.leaves_for_good(c)));
+            if leaves.0 != leaves.1 {
+                let (flow, model) = leaves;
+                found.push(format!(
+                    "{c} leaves for good: {model}, and the flow: {flow}"
+                ));
+            }
+        }
         found
+    }
+
+    /// The witnesses that this state is one of, as `witness <name>`.
+    pub(crate) fn reached<L: Kind>(
+        &self,
+        code: &GraphFlow<Payload, L>,
+        witnesses: &[JointCheck],
+    ) -> Vec<String> {
+        self.look(code, |j| {
+            let broken = witnesses.iter().filter(|(_, never)| !never(j));
+            broken.map(|(name, _)| format!("witness {name}")).collect()
+        })
+    }
+
+    /// What the models note of a removal before each step (P5).
+    pub(crate) fn notes<L: Kind>(&mut self, code: &GraphFlow<Payload, L>) {
+        let owed = self.look(code, |j| (j.owed_now(), j.owed_all_now()));
+        (self.around.owed, self.around.owed_all) = owed;
+    }
+
+    /// What the models note of a component that a change stops at once, before the flow follows
+    /// it. `flow` and `begins_again` are what the flow has to do.
+    pub(crate) fn cuts<L: Kind>(
+        &mut self,
+        code: &GraphFlow<Payload, L>,
+        c: usize,
+        flow: Option<Command>,
+        begins_again: bool,
+    ) {
+        self.around.cut = self.look(code, |j| j.cut_after(c, flow, begins_again));
+    }
+
+    /// What the states say now. The flow has followed the components that are not `behind`.
+    pub(crate) fn says(&mut self, says: Vec<Says>, behind: &[usize]) {
+        for (c, says) in says.iter().enumerate().filter(|(c, _)| !behind.contains(c)) {
+            if says.paused {
+                self.around.at_pause.insert(c);
+            } else {
+                self.around.at_pause.remove(&c);
+            }
+        }
+        self.around.says = says;
     }
 
     /// What the models note when a component takes its place (G10). The caller then calls [`Watch::after`].
@@ -702,9 +761,19 @@ impl JointWatch {
         self.around.before = self.around.reports.iter().map(|r| r.lifecycle).collect();
         self.around.had_object.fill(false);
         self.around.crashes += 1;
+        self.around.at_pause.clear();
+        self.around.cut.fill(None);
+        self.around.owed.clear();
+        self.around.owed_all.clear();
     }
 
     pub(crate) fn commanded(&mut self, c: usize, command: Command) {
+        if command == Command::Start && self.around.reports[c].lifecycle == Lifecycle::Running {
+            // It works again.
+            for k in &self.watch.shape.inputs[c] {
+                self.around.cut[*k] = None;
+            }
+        }
         self.around.on[c] = command == Command::Start;
         self.around.stopped[c] = command == Command::Stop;
         self.around.commands += 1;

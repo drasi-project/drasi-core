@@ -266,7 +266,6 @@ async fn p5_g5_a_reader_of_two_removed_senders_has_one_stop_after_both() -> anyh
 }
 
 #[tokio::test(start_paused = true)]
-#[ignore = "when one of two removed senders has ended, their reader waits, and what the other one sends after that is lost"]
 async fn p5_g5_a_reader_of_two_removed_senders_gets_the_output_of_both() -> anyhow::Result<()> {
     for senders in EACH_IS_BUSY {
         let shop = both_senders_leave(&shop(), senders, "all-orders").await?;
@@ -282,9 +281,32 @@ async fn p5_g5_a_reader_of_two_removed_senders_gets_the_output_of_both() -> anyh
     Ok(())
 }
 
+/// The `stop` of `big-orders` had failed for good before the change, and it stays in the graph
+/// until a person asks again (P8).
+#[tokio::test(start_paused = true)]
+async fn p5_g5_a_removed_sender_whose_stop_had_failed_before_holds_no_reader_back(
+) -> anyhow::Result<()> {
+    let shop = Flowing::open(Scripts::new(), &shop()).await?;
+    let in_use = Error::permanent("it is in use");
+    shop.script("big-orders").fail_next(Hook::Stop, in_use);
+    let stopped = in_time("the stop", shop.core.stop_component("big-orders")).await;
+    assert!(stopped.is_err());
+    // `all-orders` waits for `big-orders`, with what came of each order on the other way (S1).
+    shop.come_to(&["rush-orders"], "orders", 1..=2).await?;
+    a_moment().await;
+    assert_eq!(shop.got("all-orders", "rush"), []);
+
+    let both = Request::removal("big-orders").remove("rush-orders");
+    let revision = accepted(shop.core.apply(both)).await?;
+    is_applied(&shop, revision).await?;
+    let got = shop.got("all-orders", "rush");
+    assert_eq!(got, sent(FIRST, 1, orders(1..=2)));
+    has_left(&shop, "rush-orders", &[StopMode::Drain]).await;
+    shop.shut_down().await
+}
+
 /// The same for the short cut: `orders` has ended, and `big-orders` still sends.
 #[tokio::test(start_paused = true)]
-#[ignore = "when one of two removed senders has ended, their reader waits, and what the other one sends after that is lost"]
 async fn p5_g5_a_reader_of_a_removed_sender_and_of_its_reader_runs_on() -> anyhow::Result<()> {
     let graph = both_senders_leave(SHORT_CUT, ["big-orders", "orders"], "joined").await?;
     for port in ["all", "big"] {

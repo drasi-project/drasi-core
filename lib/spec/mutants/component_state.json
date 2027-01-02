@@ -89,16 +89,16 @@
  },
  {
   "rule": "P3",
-  "find": "    not(comp(c).damaged),\n    canStart(s.components, c),\n    comp(c).retire",
-  "replace": "    canStart(s.components, c),\n    comp(c).retire",
+  "find": "  def validStartAgain(c: int): bool = and {\n    comp(c).state == Failed,\n    not(comp(c).damaged),\n",
+  "replace": "  def validStartAgain(c: int): bool = and {\n    comp(c).state == Failed,\n",
   "instance": "component_state_retries",
   "property": "damagedObjectNeverStarted",
   "note": "a start request starts a damaged object again"
  },
  {
   "rule": "P3",
-  "find": "val x = { ...comp(c), retire: Removal }\n        spendRequest(after(s,\n          withComponent(c, if (isActive(x.state)) stopping(x) else x)",
-  "replace": "val x = { ...comp(c), retire: Removal }\n        spendRequest(after(s,\n          withComponent(c, x)",
+  "find": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p)))),\n",
+  "replace": "    producersOf(c).exists(p => not(isPresent(m.get(p)))),\n",
   "instance": "component_state_retries",
   "property": "retiringNeverActive",
   "note": "a removal does not stop a started component"
@@ -134,8 +134,8 @@
   "replace": "producersOf(c).forall(p => isPresent(m.get(p)) and m.get(p).state != Failed and not(MISFITS.contains((p, c))))\n",
   "more": [
    {
-    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
-    "replace": "producersOf(c).exists(p => not(isPresent(m.get(p))) or m.get(p).state == Failed)"
+    "find": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p)))),\n",
+    "replace": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p))) or m.get(p).state == Failed),\n"
    }
   ],
   "instance": "component_state_pair",
@@ -160,8 +160,8 @@
  },
  {
   "rule": "P5",
-  "find": "if (lostInput(m, c)) stopping(m.get(c)) else m.get(c)",
-  "replace": "m.get(c)",
+  "find": "if (isItsTurn(m, c)) stopping(m.get(c)) else m.get(c)",
+  "replace": "if (isItsTurn(m, c) and isLeaving(m.get(c))) stopping(m.get(c)) else m.get(c)",
   "instance": "component_state_pair",
   "property": "activeHasItsInputs",
   "note": "a started component goes on when its producer leaves the graph"
@@ -232,8 +232,8 @@
  },
  {
   "rule": "P8",
-  "find": "state: Starting, toRun: true, failure: NoFailure, retries: 0",
-  "replace": "state: Starting, toRun: true, failure: NoFailure",
+  "find": "Starting else Blocked, toRun: true, failure: NoFailure, retries: 0 }",
+  "replace": "Starting else Blocked, toRun: true, failure: NoFailure }",
   "instance": "component_state_retries",
   "property": "startRequestCountsFromZero",
   "note": "a start request does not start the retry count again",
@@ -273,8 +273,8 @@
  },
  {
   "rule": "P9",
-  "find": "validStartBlocked(c),\n      s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set()))",
-  "replace": "validStartBlocked(c),\n      s' = spendRequest(after(s, withComponent(c, { ...comp(c), state: Starting, toRun: true }), Set(call(c, StartHook, Blocked, \"\"))))",
+  "find": "validStartBlocked(c),\n    s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set()))",
+  "replace": "validStartBlocked(c),\n    s' = spendRequest(after(s, withComponent(c, { ...comp(c), state: Starting, toRun: true }), Set(call(c, StartHook, Blocked, \"\"))))",
   "instance": "component_state_pair",
   "property": "hooksOnlyWhereValid",
   "note": "a start request for a Blocked component calls start"
@@ -326,8 +326,8 @@
   "replace": "producersOf(c).forall(p => m.get(p).state != NotInGraph and not(MISFITS.contains((p, c))))\n",
   "more": [
    {
-    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
-    "replace": "producersOf(c).exists(p => m.get(p).state == NotInGraph)"
+    "find": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p)))),\n",
+    "replace": "    isLeaving(m.get(c)) or producersOf(c).exists(p => m.get(p).state == NotInGraph),\n"
    }
   ],
   "instance": "component_state_pair",
@@ -469,6 +469,30 @@
  },
  {
   "rule": "P9",
+  "find": "    not(comp(c).damaged),\n    comp(c).retire == NoRetirement,\n  }\n  def validStartDamaged",
+  "replace": "    not(comp(c).damaged),\n    canStart(s.components, c),\n    comp(c).retire == NoRetirement,\n  }\n  def validStartDamaged",
+  "instance": "component_state_pair",
+  "property": "fixIsAValidRequest",
+  "note": "a start request for a failed component is refused while a producer of it is not in the graph, so the request that the list names is not valid"
+ },
+ {
+  "rule": "P9",
+  "find": "      val starts = canStart(s.components, c)\n",
+  "replace": "      val starts = true\n",
+  "instance": "component_state_pair",
+  "property": "aStartOfAFailedComponentThatCannotStartIsRecorded",
+  "note": "a start request for a failed component whose producer is not in the graph calls `start`"
+ },
+ {
+  "rule": "P9",
+  "find": "state: if (starts) Starting else Blocked, toRun: true, failure: NoFailure, retries: 0 }",
+  "replace": "state: if (starts) Starting else Blocked, toRun: starts, failure: NoFailure, retries: 0 }",
+  "instance": "component_state_pair",
+  "property": "aStartOfAFailedComponentThatCannotStartIsRecorded",
+  "note": "a start request for a failed component whose producer is not in the graph ends the failure and does not record that the component is to run"
+ },
+ {
+  "rule": "P9",
   "find": "validStopNotToRun(c),\n      s' = judgedAsSo(s, after(s, s.components, Set())),",
   "replace": "validStopNotToRun(c),\n      s' = judgedAsSo(s, after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),",
   "instance": "component_state_pair",
@@ -514,5 +538,304 @@
   "instance": "component_state_pair",
   "property": "aRequestForWhatIsAlreadySoChangesNothing",
   "note": "a start request for a component that is being removed is answered as if it would run"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesFinishesFirst",
+  "note": "the subscribers of a component that is removed are told to finish at the moment its removal begins, before the component has finished"
+ },
+ {
+  "rule": "P5",
+  "find": "    x.state == Stopping and not(x.stalled) and not(x.aborts),\n",
+  "replace": "    x.state == Stopping and not(x.aborts),\n",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesBlocksItsSubscribers",
+  "note": "a component runs on behind a removal whose `stop` has failed for good"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "    producersOf(c).forall(p => not(isLeaving(m.get(p)))),\n",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesBlocksItsSubscribers",
+  "note": "a component runs on until the producer that is removed has left the graph, also while the removal waits"
+ },
+ {
+  "rule": "P5",
+  "find": "not(x.awaitsChange) and not(isLeaving(x))",
+  "replace": "not(x.awaitsChange) and (not(isLeaving(x)) or finishesItsWork(x))",
+  "instance": "component_state_pair",
+  "property": "aProducerThatLeavesBlocksItsSubscribers",
+  "note": "a component can start while a producer that is removed still finishes its work"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "",
+  "instance": "graph_flow_remove_drain",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "the readers of a removed sender finish first, so what it sends while it finishes reaches none of them",
+  "file": "graph_flow.qnt"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "",
+  "instance": "graph_flow_remove_drain",
+  "property": "aReaderIsNotTooSlowForARemovedSender",
+  "note": "the readers of a removed sender finish first, and the sender pushes one of them off its buffer while that one is at rest",
+  "file": "graph_flow.qnt"
+ },
+ {
+  "rule": "P5",
+  "find": "which.union(COMPONENTS.filter(d => producersOf(d).intersect(which) != Set()))",
+  "replace": "which",
+  "instance": "component_state_ways",
+  "property": "aChangeStopsInItsWay",
+  "note": "a change that says stop removes a producer, and a component that takes input from it still drains"
+ },
+ {
+  "rule": "P5",
+  "find": "    if (way == Abort) which.union(COMPONENTS.filter(d => producersOf(d).intersect(which) != Set())) else Set()\n",
+  "replace": "    which.union(COMPONENTS.filter(d => producersOf(d).intersect(which) != Set()))\n",
+  "instance": "component_state_ways",
+  "property": "aProducerThatLeavesFinishesFirst",
+  "note": "with drain-then-stop too, the components that take input from a producer stop in the step in which its removal is asked for"
+ },
+ {
+  "rule": "P5",
+  "find": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p)))),\n    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "    isLeaving(m.get(c)) implies producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n    not(isLeaving(m.get(c))) implies producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p)))),\n",
+  "instance": "component_state_fan_in",
+  "property": "aProducerThatLeavesFinishesFirst",
+  "note": "a component that stays, and takes input from two producers that are removed, is told to finish when the first of them has finished"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p)))),\n",
+  "instance": "component_state_short_cut",
+  "property": "aComponentFinishesInItsTurn",
+  "note": "a component that is removed together with a producer of it is told to finish at once, before that producer has finished"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "replace": "    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p))) and not(finishesItsWork(m.get(p)))),\n",
+  "file": "graph_flow.qnt",
+  "instance": "graph_flow_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "a reader of two removed senders finishes when the first of them has finished, so what the other one still sends does not reach it"
+ },
+ {
+  "rule": "P5",
+  "find": "    comp(c).retire == Removal implies not(isStillRead(c)),\n",
+  "replace": "",
+  "instance": "component_state_fan_in",
+  "property": "aProducerThatLeavesStaysWhileItIsRead",
+  "note": "a component that is removed is disposed as soon as it has finished, while a started component still takes input from it"
+ },
+ {
+  "rule": "P5",
+  "find": "COMPONENTS.exists(d => producersOf(d).contains(c) and isActive(comp(d).state))",
+  "replace": "COMPONENTS.exists(d => producersOf(d).contains(c) and comp(d).state != NotInGraph)",
+  "instance": "component_state_pair",
+  "property": "aRemovalIsInProgressUntilItEnds",
+  "note": "a component that is removed is disposed only when no component in the graph takes input from it, so its removal never ends"
+ },
+ {
+  "rule": "P9",
+  "find": "isActive(comp(c).state) and not(isLeaving(comp(c)))",
+  "replace": "isActive(comp(c).state)",
+  "instance": "component_state_fan_in",
+  "property": "aComponentFinishesInItsTurn",
+  "note": "a stop request ends the run of a component that is removed, before it is its turn to finish"
+ },
+ {
+  "rule": "P5",
+  "find": "      not(waitsForARemoval(s.components, c)),\n      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, stoppedByAChange(",
+  "replace": "      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, stoppedByAChange(",
+  "instance": "component_state_chain",
+  "property": "noUpdateDuringARemoval",
+  "note": "a change restarts a component while one after it works for a removal"
+ },
+ {
+  "rule": "P5",
+  "find": "{ ...stopping(x), aborts: way == Abort }",
+  "replace": "stopping(x)",
+  "instance": "component_state_ways",
+  "property": "onlyAFailureAborts",
+  "note": "nothing says that a `stop` that runs ends the work at once, so a retry of it drains"
+ },
+ {
+  "rule": "P5",
+  "find": "if (x.failure != NoFailure or x.aborts) Abort else Drain",
+  "replace": "if (x.failure != NoFailure) Abort else Drain",
+  "instance": "component_state_ways",
+  "property": "onlyAFailureAborts",
+  "note": "a `stop` that ends the work at once fails, and the graph calls it again with a drain"
+ },
+ {
+  "rule": "P5",
+  "find": "stoppedByAChange(s, m, users, way)",
+  "replace": "stoppedByAChange(s, m, users, Drain)",
+  "instance": "component_state_ways",
+  "property": "aChangeStopsInItsWay",
+  "note": "a change that says stop removes the resource, and the components that were built with it drain"
+ },
+ {
+  "rule": "P5",
+  "find": "Failed else Stopped, ready: false, cleanups: 0,\n        aborts: false }",
+  "replace": "Failed else Stopped, ready: false, cleanups: 0 }",
+  "instance": "component_state_ways",
+  "property": "onlyAStopOfAChangeAborts",
+  "note": "the next `stop` of the component ends the work at once too"
+ },
+ {
+  "rule": "P5",
+  "find": "      not(waitsForARemoval(s.components, c)),\n      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, replaced(",
+  "replace": "      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, replaced(",
+  "instance": "component_state_chain",
+  "property": "noUpdateDuringARemoval",
+  "note": "a change gives a component a new object while one after it works for a removal, also when the component is at rest"
+ },
+ {
+  "rule": "P5",
+  "find": "      users.forall(c => not(waitsForARemoval(s.components, c))),\n      s' = {\n",
+  "replace": "      s' = {\n",
+  "instance": "component_state_resource",
+  "property": "noUpdateDuringARemoval",
+  "note": "the resource is taken from a component while one after it works for a removal"
+ },
+ {
+  "rule": "P5",
+  "find": "      not(waitsForARemoval(s.components, c)),\n      s' = judgedUpdate(s, Set(c),\n        after(s, withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c) }), Set())),\n",
+  "replace": "      s' = judgedUpdate(s, Set(c),\n        after(s, withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c) }), Set())),\n",
+  "instance": "component_state_pair",
+  "property": "noUpdateDuringARemoval",
+  "note": "a component that has left is added again while the component after it still finishes what it had sent"
+ },
+ {
+  "rule": "P5",
+  "find": "      not(waitsForARemoval(s.components, c)),\n      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, stoppedByAChange(",
+  "replace": "      way == Abort or not(waitsForARemoval(s.components, c)),\n      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, stoppedByAChange(",
+  "instance": "component_state_ways",
+  "property": "noUpdateDuringARemoval",
+  "note": "a change that says stop does not wait for a component that finishes its work for a removal with drain-then-stop"
+ },
+ {
+  "rule": "P3",
+  "find": "        withComponent(c, stopping({ ...comp(c), toRun: false })),\n        Set(call(c, StopHook, comp(c).state, Drain))))),\n",
+  "replace": "        withComponent(c, stoppingIn({ ...comp(c), toRun: false }, Abort)),\n        Set(call(c, StopHook, comp(c).state, Abort))))),\n",
+  "instance": "component_state_pair",
+  "property": "aChangeStopsInItsWay",
+  "note": "a stop that a person asks for ends the work at once"
+ },
+ {
+  "rule": "P3",
+  "find": "if (isActive(y.state)) stopping(y) else if (y.stalled) cleanupAgain(y) else y",
+  "replace": "if (isActive(y.state)) stoppingIn(y, Abort) else if (y.stalled) cleanupAgain(y) else y",
+  "more": [
+   {
+    "find": "val calls = COMPONENTS.filter(c => isActive(comp(c).state)).map(c => call(c, StopHook, comp(c).state, Drain))\n",
+    "replace": "val calls = COMPONENTS.filter(c => isActive(comp(c).state)).map(c => call(c, StopHook, comp(c).state, Abort))\n"
+   }
+  ],
+  "instance": "component_state_pair",
+  "property": "aChangeStopsInItsWay",
+  "note": "a shutdown ends the work of each component at once"
+ },
+ {
+  "rule": "P14",
+  "find": "if (isActive(y.state)) stopping(y) else if (y.stalled) cleanupAgain(y) else y",
+  "replace": "if (isActive(y.state)) stopping(y) else y",
+  "more": [
+   {
+    "find": "        .union(COMPONENTS.filter(c => comp(c).stalled).map(c => cleanupCall(c, comp(c))))\n",
+    "replace": ""
+   }
+  ],
+  "instance": "component_state_pair",
+  "property": "aShutdownCallsAFailedCleanupAgain",
+  "note": "a shutdown does not call a clean-up again that had failed for good"
+ },
+ {
+  "rule": "P14",
+  "find": "if ((x.object or x.state == Creating) and x.retire != Removal) { ...x, retire: Shutdown } else x",
+  "replace": "if (x.object or x.state == Creating) { ...x, retire: Shutdown } else x",
+  "instance": "component_state_pair",
+  "property": "aShutdownCallsAFailedCleanupAgain",
+  "note": "a shutdown makes a plain stop of a removal that was accepted, so the component keeps its data"
+ },
+ {
+  "rule": "P5",
+  "find": "    if (x.reason == Removal) NO_COMPONENT\n",
+  "replace": "    if (x.reason == Removal or x.retire == Removal) NO_COMPONENT\n",
+  "instance": "component_state_fan_in",
+  "property": "aProducerThatLeavesStaysWhileItIsRead",
+  "note": "a component leaves the graph with the `dispose` for its replacement, because its removal was accepted meanwhile, while a started component still takes input from it"
+ },
+ {
+  "rule": "P5",
+  "find": "      outcome == NoFailure implies (objectBuilt and not(waitsForARemoval(s.components, c))),\n",
+  "replace": "      outcome == NoFailure implies objectBuilt,\n",
+  "instance": "component_state_chain",
+  "property": "noUpdateDuringARemoval",
+  "note": "the graph takes an object that it has built while a component after that one works for a removal"
+ },
+ {
+  "rule": "P5",
+  "find": "      outcome == NoFailure implies (objectBuilt and not(waitsForARemoval(s.components, c))),\n",
+  "replace": "      outcome == NoFailure implies objectBuilt,\n",
+  "file": "graph_flow.qnt",
+  "instance": "graph_flow_remove",
+  "property": "aRemovedComponentFinishesWhatWaitsForIt",
+  "note": "the graph takes the new object of `orders` while `big-orders`, which is removed, has still an order to finish: `orders` begins again, and the order is gone"
+ },
+ {
+  "rule": "P5",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n    not(waitsForOneOnItsWay(m, c)),\n",
+  "replace": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "instance": "component_state_fan_in",
+  "property": "aComponentFinishesInItsTurn",
+  "note": "a component is told to finish for a removal while another producer of it, which was stopped for an update, is not back yet"
+ },
+ {
+  "rule": "P5",
+  "file": "unit_flow.qnt",
+  "find": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n    not(waitsForOneOnItsWay(m, c)),\n",
+  "replace": "    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),\n",
+  "instance": "unit_flow_switch_and_removal",
+  "property": "nothingIsLostThroughARemoval",
+  "note": "`email` is told to finish while `big-orders` has stopped for its new object, so it waits, and the last result of `rush-orders`, which is removed, is lost"
+ },
+ {
+  "rule": "P5",
+  "file": "graph_flow.qnt",
+  "find": "      finishes and producersOf(c).exists(p => not(m.get(p).object)),\n",
+  "replace": "",
+  "instance": "graph_flow_remove_retry",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "`orders` has left and is added again, and a person has the `stop` of `big-orders` tried again, which had failed for good. The graph takes the new object of `orders` before `big-orders` has finished the change that waits for it, and that change is lost"
+ },
+ {
+  "rule": "P5",
+  "find": "(d == c or UPSTREAM.contains((c, d))) and worksForARemoval(m, d))",
+  "replace": "worksForARemoval(m, d))",
+  "instance": "component_state_apart",
+  "property": "witnessNoUpdateBesideARemoval",
+  "note": "an update waits for a removal at any other place of the graph",
+  "lost": true
+ },
+ {
+  "rule": "P13",
+  "find": " and (isLeaving(comp(k.root)) implies k.problem == CleanUpHasFailed))",
+  "replace": ")",
+  "instance": "component_state_resource",
+  "property": "whatLeavesNeedsOnlyItsCleanUp",
+  "note": "the list of what needs fixing asks for the resource of a component that is being removed"
  }
 ]

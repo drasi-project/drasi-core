@@ -21,7 +21,7 @@ use drasi_graph_flow::{
 };
 
 use crate::model_run::Payload;
-use crate::properties::{Around, Ghost, JointSeen, Seen, LOGGED, LOGGED_WITH_STATES, SHARED};
+use crate::properties::{Around, Ghost, JointSeen, Says, Seen, LOGGED, LOGGED_WITH_STATES, SHARED};
 use crate::random_scripts::Random;
 use crate::states::{definition, from, ABORT, DRAIN};
 use crate::store::{store_next, GraphFlow, KeptLog, MemoryStore};
@@ -384,6 +384,8 @@ impl Host {
             object: None,
             fresh: false,
             failed_for_its_error: false,
+            removed: false,
+            paused: false,
         })
     }
 
@@ -623,6 +625,11 @@ impl Host {
             crashes: 0,
             erasures: 1,
             went_on: BTreeSet::new(),
+            says: vec![Says::default(); shape.n],
+            at_pause: BTreeSet::new(),
+            cut: vec![None; shape.connections.len()],
+            owed: BTreeSet::new(),
+            owed_all: BTreeSet::new(),
         };
         let joint = JointSeen {
             seen: &seen,

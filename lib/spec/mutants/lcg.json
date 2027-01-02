@@ -128,5 +128,14 @@
   "file": "graph_flow_logged.qnt",
   "property": "allTheRulesHold",
   "note": "a push drops a record that `disk` does not have, in a graph that the user changes"
+ },
+ {
+  "rule": "S1",
+  "find": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1)) and not(isOver(x, k._1))\n",
+  "replace": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1))\n",
+  "file": "graph_flow_logged.qnt",
+  "instance": "graph_flow_logged_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "a sender that leaves the graph for good holds its readers from its end on, as every other one that has ceased"
  }
 ]

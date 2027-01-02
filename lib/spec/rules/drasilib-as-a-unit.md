@@ -39,7 +39,9 @@ Each rule has a mark:
 3. **Today.** Building an instance accepts its first definition and builds
    the components. Starting it starts the components that are to run.
    Stopping it stops every component and keeps the built objects. Shutting
-   it down stops and disposes every component and closes the stores.
+   it down stops and disposes every component and closes the stores. A
+   component whose removal was accepted is then told to erase its data, also
+   when its clean-up had failed. (2026-12-31)
 4. **Today.** A start that leaves a component failed returns an error that
    names each failed component. The other components run. A component that
    waits for another part is not an error.
@@ -83,14 +85,20 @@ Each rule has a mark:
 
 13. **Today.** For each record that changed, the graph makes a plan. A new
     component is built. A removed component is stopped and disposed, and its
-    data is erased. An updated component takes the update in one of three
+    data is erased. When its clean-up has failed for good, it stays until
+    somebody asks for a retry, also when a part that it was built with
+    leaves. (2026-12-31) An updated component takes the update in one of three
     ways: in place while it is paused, with a restart, or as a new object.
 14. **Today.** A change can reach components that it does not name. When
     `big-orders` must rebuild its data, a component after it that keeps
     data built from `big-orders` is rebuilt too. The preview lists them.
 15. **Today.** The graph carries out the plan in the order that the data
-    needs: producers are built before their subscribers, and subscribers
-    stop before their producers.
+    needs: producers are built before their subscribers. **Decided
+    (2026-12-31).** When a change removes a producer with drain-then-stop,
+    the producer finishes its work before its subscribers finish theirs, so
+    they get what it still sends. A component that takes input from several
+    producers that are removed finishes after the last of them. With stop
+    they stop together (rule 62).
 16. **Decided.** While the graph has a step that it can take by itself, the
     instance is Changing. After that it is Settled. Settled does not mean
     that all is well: the list of what needs fixing says what is not.
@@ -106,7 +114,8 @@ Each rule has a mark:
 
 ## 4. Best effort, or all-or-nothing
 
-18. **Decided.** Each request says which of the two it is.
+18. **Decided.** Each request says which of the two it is. It can also say how
+    its change stops components (rule 62).
 19. **Today, decided.** Best effort: the change is carried out one component
     at a time. A component that cannot get there is left waiting, failed or
     stopped, with its cause. Nothing is put back. This is the only way that
@@ -120,8 +129,13 @@ Each rule has a mark:
     be as they were: a component can end failed or stopped, because data and
     outside systems have moved on. A change that `email` has already sent is
     not taken back. A component that could not be built before the change is
-    as it was: its creation is still failed, and a retry is the way out.
-    (2026-12-31)
+    built again with its settings from before, when DrasiLib had begun to
+    apply the change. That build can fail again, and then a retry is the way
+    out. A put-back before that leaves the component as it was: its creation
+    is still failed. (2026-12-31. The owner's answer is about a component that
+    the change had built. That it also holds when the change had begun to be
+    applied, and that build had failed or was still going on, is Claude's
+    reading, for his review.)
 22. **New, agreed.** Putting the configuration back is a new revision
     with its own journal entry, which says that it reverses the entry before
     it. The journal then shows both. Journal entries cannot be changed
@@ -166,7 +180,8 @@ Each rule has a mark:
     gets its node at once. The node holds the prepared object as its staged
     object and is Pending, with the reason "waits for its change". The
     object is not started before the change is applied. If the change goes
-    back, the node is removed.
+    back, the node is removed. (Claude's addition: or as soon as no component
+    after it finishes for a removal. See rule 62.)
 58. **Decided (2026-12-29).** The preparation of an all-or-nothing change
     is isolated from the running graph. Nothing of the change reaches the
     graph before DrasiLib applies it. A component that is in the graph and
@@ -196,6 +211,81 @@ Each rule has a mark:
     put-back follows it too. DrasiLib has the method today as the
     assessment of an update (`assess`; the answers are Preserve,
     Rebootstrap and Reset).
+62. **Decided (2026-12-31).** A request says how its change stops components:
+    drain-then-stop, or stop. Drain-then-stop is used when the request does
+    not say. It is an option of the request, like all-or-nothing, and it
+    holds for every component that the change stops: one that is removed, one
+    that gets a new object, one that begins again, and one that loses a part
+    that it was built with. With drain-then-stop a component finishes the
+    records that wait for it, and the readers of a component that is removed
+    then finish what they got from it. A reader of several components that are
+    removed runs on until the last of them has finished, so it gets what each
+    of them still sends. With stop they stop at once. When a
+    component is removed with stop, what waits for it is lost, and so is what
+    its readers had not processed of its output. With either, a component
+    that only gets a new object and keeps its data loses nothing: it goes on
+    where the old object stopped. A stop that a person asks for, a stop of the
+    instance and a shutdown drain.
+
+    These follow from it in Claude's reading, and are for the owner's review.
+    The names in brackets are the rules of `computation-graph.md` that say
+    the same:
+    - A component that is at rest or is starting when its removal begins
+      finishes nothing, also with drain-then-stop. When a person has stopped
+      `big-orders` with two orders waiting, and it is removed, the two are
+      lost (G5).
+    - A component that the user has switched off finishes nothing either: its
+      switch says that no data flows. One that is paused for an update
+      finishes like one that runs, because a pause is not the wish of a
+      person (G4, G5).
+    - What `big-orders` sends is lost for `email` when `email` is at rest, is
+      starting or is switched off, when it has still to load its starting
+      data, when it had begun to finish before `big-orders` has ended, and
+      when it has to begin again because a sender of it begins again. It is
+      lost too when the `stop` of `email` has failed for good, and a sender of
+      it begins again before a person has retried that `stop`, for example one
+      that is added again: `email` holds nobody back then (G5).
+    - `email` also reads `rush-orders`, which a person has stopped, so `email`
+      waits. When `email` is removed then, what waits for it is lost (G5).
+      (When `big-orders` is removed then, its last results are lost. That one
+      is the owner's decision: line 98 of `decisions.md`.)
+    - A component that is removed holds no reader back. A reader waits for a
+      sender that has stopped, because it can come back. One that is removed
+      does not come back. It is the same with a reader of it that has stopped
+      because of that: nothing more comes from it until it begins again. So
+      when one change removes `orders` and `rush-orders`, `email` does not
+      wait for `big-orders`, which stays and has lost its sender. It gets the
+      last result of `rush-orders` (S1, G5).
+    - Nothing begins again before a component that still finishes for a removal
+      with drain-then-stop, or that waits for its turn to do so. Neither that
+      component nor one before it gets a new object or loses a resource, none
+      is added before it, and none before it restarts completely. So when one
+      change removes `big-orders` and gives `email` other settings, `email`
+      gets all the results before it gets its new object. A later change waits
+      too, also when it says stop. A change at another place of the graph does
+      not wait. The build of an object that has begun goes on, and the graph
+      takes the object after that. The `dispose` of an old object that has
+      begun goes on too. A removal whose clean-up has failed for good holds
+      nothing back (rule 19) (P5, P9, UF6).
+    - An exchange that has begun goes on. `rush-orders` has stopped for its new
+      object, and then `big-orders` is removed. `rush-orders` gets its new
+      object, and `email` finishes only when `rush-orders` works again or has
+      failed. So the change of `rush-orders` costs no result of `big-orders`,
+      when `rush-orders` keeps its data. When it does not, `email` has to begin
+      again in any case (P5, H6).
+    - The time limit of an all-or-nothing change runs from its acceptance
+      (rules 33 and 52), and the host can withdraw it from then on, also while
+      the change still waits. It waits when a component after one of its new
+      nodes still finishes for a removal, when a component of the change before
+      it is not in the graph yet, and when the build that an earlier put-back
+      asks for has not begun. When a person has to retry a clean-up before that
+      build, the change does not wait for it, and the component stays failed
+      (rule 55).
+    - No request starts, stops, pauses or restarts a component that is being
+      removed (P9).
+    - A put-back stops in the way of its change. A stop that runs already
+      keeps its way. The way is not stored, because a new process has nothing
+      left to drain.
 
 All-or-nothing may come in a later version. The model will hold it from the
 start, so that nothing built before then blocks it.

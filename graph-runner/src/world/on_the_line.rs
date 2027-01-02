@@ -56,6 +56,8 @@ pub(super) enum Rest {
     Report(Place, Report),
     /// The switch of a component.
     Command(Place, Command),
+    /// P5: whether a component is to leave the graph.
+    IsToLeave(Place, bool),
     /// The readers that a push, a step or a resize of this component took the place of.
     Sent(Place),
     /// What was asked during a commit.
@@ -274,6 +276,7 @@ impl World {
         match what {
             Rest::Report(at, report) => self.reports(at, report),
             Rest::Command(at, command) => self.commands(at, command),
+            Rest::IsToLeave(at, leaves) => self.follows_who_leaves(at, leaves),
             Rest::Sent(sender) => self.follows_who_lost(sender),
             Rest::PutOff(at, asked) => self.does_put_off(at, asked),
             Rest::Moved(moved) => self.moves_the_input(moved),
@@ -615,8 +618,9 @@ impl World {
     fn is_followed(&self, at: Place) -> bool {
         !self.rest.iter().any(|rest| match rest {
             Rest::Report(of, _) | Rest::Command(of, _) | Rest::PutOff(of, _) => *of == at,
-            // The reader is no source, and the others do not work.
-            Rest::Sent(_)
+            // One that is to leave works on. The reader is no source, and the others do not work.
+            Rest::IsToLeave(..)
+            | Rest::Sent(_)
             | Rest::Settle
             | Rest::Moved(_)
             | Rest::Replan(_)

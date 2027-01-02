@@ -216,7 +216,7 @@ ARROWS = [
     ([("Stopping", "Failed")], "stopped after a failure", "M760,423 L728,520", (752, 476, "start")),
     ([("Failed", "Starting")], "start again", "M768,553 C930,602 1045,520 1045,279", (880, 598, "middle")),
     ([("Failed", "Stopped")], "stop request", "M665,522 L628,274", (641, 422, "end")),
-    ([("Failed", "Blocked")], "stop request, dependency missing",
+    ([("Failed", "Blocked")], "start or stop request, dependency missing",
      "M768,535 C900,535 972,520 972,450 L972,110 C972,30 700,36 480,36 C380,36 322,50 318,97",
      (610, 28, "middle")),
     ([(state, "Disposing") for state in ("Pending", "CreationFailed", "Blocked")], "dispose", "M380,430 L425,520",
@@ -251,6 +251,8 @@ STATE_NOTES_LEFT = [
     "comes back when a change is put back. No hook runs (P3).",
     "Failed, then stop request: no hook runs. The failure leaves the record, and the graph no longer starts "
     "the component by itself. The component is Blocked if a dependency is missing.",
+    "Failed, then start request: the failure leaves the record. If a dependency is missing, no hook runs, and the "
+    "component is Blocked. The graph starts it when the dependency is there (P9).",
 ]
 
 STATE_NOTES_RIGHT = [

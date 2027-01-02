@@ -129,6 +129,12 @@ pub struct Joint {
     /// G9: the graph has failed the component for its error, and the error has
     /// not ended. The model's `errors`.
     pub failed_for_its_error: bool,
+    /// P5: the graph has begun to remove the component ([`GraphFlow::leaves`]).
+    /// The model's `retire`.
+    pub removed: bool,
+    /// G4: it was Running, and is at rest without a stop, for a moment of a
+    /// change. The model's `atPause`.
+    pub paused: bool,
 }
 
 impl Joint {
@@ -139,7 +145,16 @@ impl Joint {
             object: None,
             fresh: false,
             failed_for_its_error: false,
+            removed: false,
+            paused: false,
         }
+    }
+
+    /// G4: whether the component is paused after this report.
+    fn pauses(&self, report: Report) -> bool {
+        report.lifecycle == Lifecycle::AtRest
+            && report.object.is_some()
+            && (self.paused || self.lifecycle == Lifecycle::Running)
     }
 
     fn check(&self, report: Report) -> Result<(), ReportFault> {
@@ -356,6 +371,10 @@ impl<P: Clone, T> GraphFlow<P, Logged<P, T>> {
                 fresh: false,
                 failed_for_its_error: false,
                 on: joint.on,
+                // A crash forgets that a component was to leave. One that the definition does not
+                // have any more is not in the graph.
+                removed: false,
+                paused: false,
             };
         }
         for c in (0..self.joints.len()).map(ComponentId) {
@@ -675,9 +694,12 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
                 object: number,
                 fresh: begins || from_nothing || (joint.fresh && command != Some(Command::Start)),
                 failed_for_its_error: joint.failed_for_its_error && !exchanged,
+                removed: joint.removed && report.lifecycle != Lifecycle::NotInGraph,
+                paused: joint.pauses(report),
                 ..joint
             },
         );
+        self.follow_who_leaves(component);
         if L::LOGGED && object.is_some() {
             let epoch = self.flow.state(component)?.epoch;
             if let Some(born) = self.born.get_mut(component.0) {
@@ -692,6 +714,77 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         };
         self.note_behind(component);
         Ok(followed)
+    }
+
+    /// P5: the graph has begun to remove the component, in whatever state it is. From the moment
+    /// when it is off it holds no reader back (S1), and neither does a reader of it that has
+    /// stopped because of that (G5). That ends when it has a new object. The graph calls this
+    /// before it reports that a component stops for the removal.
+    ///
+    /// Nothing goes onto the line of a logged graph for it, and a crash forgets it. In the middle
+    /// of an action it is refused ([`FlowError::waits_for_the_store`]).
+    pub fn leaves(&mut self, component: ComponentId) -> Result<(), FlowError> {
+        self.is_removed(component, true)
+    }
+
+    /// The component stays in the graph after all, so [`leaves`](Self::leaves) is taken back.
+    pub fn stays(&mut self, component: ComponentId) -> Result<(), FlowError> {
+        self.is_removed(component, false)
+    }
+
+    fn is_removed(&mut self, component: ComponentId, removed: bool) -> Result<(), FlowError> {
+        let joint = *self.joint(component)?;
+        self.flow.require_no_action(Action::Command)?;
+        self.set(component, Joint { removed, ..joint });
+        self.follow_who_leaves(component);
+        Ok(())
+    }
+
+    /// The component leaves the graph, until it has a new object. The model's `hasLeft`.
+    fn has_left(&self, component: ComponentId) -> bool {
+        let leaves = self.flow.state(component).is_ok_and(|state| state.leaves);
+        let joint = self.joint(component);
+        joint.is_ok_and(|joint| joint.removed || (leaves && joint.object.is_none()))
+    }
+
+    /// The component leaves, or a sender of it does. When that one has a new object it begins
+    /// again, and this one has lost its place on it until it has restarted completely (B7). A
+    /// reader that has not begun itself still holds its readers, and so does a component that is
+    /// paused. The model's `leavesForGood`.
+    fn leaves_for_good(&self, component: ComponentId) -> bool {
+        let (Ok(joint), Ok(state)) = (self.joint(component), self.flow.state(component)) else {
+            return false;
+        };
+        let (graph, c) = (self.flow.graph(), component.0);
+        let mut senders = graph.senders(c).map(ComponentId);
+        !joint.paused
+            && (self.has_left(component)
+                || (state.phase == Phase::Ready && senders.any(|sender| self.has_left(sender)))
+                || (state.leaves && self.flow.world().has_lost(graph, c)))
+    }
+
+    /// Something about the component has changed that says who leaves for good: the component, its
+    /// readers, and their readers in turn when such a one has no object.
+    fn follow_who_leaves(&mut self, component: ComponentId) {
+        let mut look_at = vec![component];
+        while let Some(component) = look_at.pop() {
+            let graph = self.flow.graph();
+            let ports = graph.outputs(component.0).iter();
+            let links = ports.flat_map(|port| graph.readers(*port)).copied();
+            let readers = links.filter_map(|k| Some(graph.link(k)?.id.reader));
+            let mut changes: Vec<(ComponentId, bool)> = std::iter::once(component)
+                .chain(readers)
+                .map(|c| (c, self.leaves_for_good(c)))
+                .collect();
+            changes.retain(|(c, leaves)| {
+                let state = self.flow.state(*c);
+                state.is_ok_and(|state| state.leaves != *leaves)
+            });
+            if !changes.is_empty() {
+                self.flow.set_who_leaves(&changes);
+                look_at.extend(changes.into_iter().map(|(c, _)| c));
+            }
+        }
     }
 
     /// L2: the flow is in the middle of an action, so nothing is followed now.
@@ -978,7 +1071,9 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
     pub fn begin(&mut self, component: ComponentId) -> Result<(), FlowError> {
         self.require_followed()?;
         self.require_objects(component, Action::Begin)?;
-        self.flow.begin(component)
+        self.flow.begin(component)?;
+        self.follow_who_leaves(component);
+        Ok(())
     }
 
     /// [`Flow::open_streams`].
@@ -992,13 +1087,17 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
     pub fn finish_load(&mut self, component: ComponentId) -> Result<(), FlowError> {
         self.require_followed()?;
         self.require_objects(component, Action::FinishLoad)?;
-        self.flow.finish_load(component)
+        self.flow.finish_load(component)?;
+        self.follow_who_leaves(component);
+        Ok(())
     }
 
     /// [`Flow::restart`].
     pub fn restart(&mut self, component: ComponentId) -> Result<(), FlowError> {
         self.require_followed()?;
-        self.flow.restart(component)
+        self.flow.restart(component)?;
+        self.follow_who_leaves(component);
+        Ok(())
     }
 
     /// [`Flow::finish_drain`].

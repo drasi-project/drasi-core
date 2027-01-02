@@ -34,20 +34,59 @@
 //   a component in any state. It has its effect while the component is
 //   Running. A stop, a failure and a new start of the component leave the
 //   switch as the user set it.
-// - G4. A stop with a drain. When the graph calls `stop` with
-//   `StopMode::Drain`, the component drains as under F2: it processes the
+// - G4. A stop with a drain, and a stop at once. When the graph calls `stop`
+//   with `StopMode::Drain`, the component drains as under F2: it processes the
 //   records that were logged before the stop was asked for, and `stop`
-//   returns when the drain is over. A stop with `StopMode::Abort`, after a
-//   failure, ends the processing at once. In both cases the component gives
-//   back what it had read (A11).
+//   returns when the drain is over. A component that is paused drains too,
+//   because a pause is a moment of an update and not the wish of a person. One
+//   that the user has switched off has no drain: its switch says that no data
+//   flows (G3). A stop with `StopMode::Abort`, after a failure or for a change
+//   that says stop (`component_state`, rule P5), ends the processing at once. In
+//   both cases the component gives back what it had read (A11), so the same
+//   component goes on with it when it runs again.
 // - G5. An object that is gone. A component whose object is disposed has no
 //   position, and no sender keeps a record for it. The buffers of its OUT
-//   ports stay for its readers: a reader finishes the records that were
-//   logged before the component ceased (S1). So a subscriber of a removed
-//   producer finishes what it can, and is then Blocked (`component_state`,
-//   rule P5). A reader that waits when its sender is removed cannot
-//   finish: a record that it had not processed is lost with the sender.
-//   That loss is accepted.
+//   ports stay for its readers, which finish the records that were logged
+//   before it ceased (S1). A component that is removed with drain-then-stop
+//   finishes its work first (P5). So a subscriber of it also gets what it
+//   sends until then, finishes what it can, and is then Blocked. A component
+//   that leaves the graph for good holds no reader back, and neither does a
+//   reader of it that has stopped because of that: once it is off, nothing
+//   more comes from it until it begins again. So their readers do not wait for
+//   them (S1). They go on with what their other senders log, until they finish
+//   themselves. So a reader of several components gets what each of those that
+//   are removed sends. While such a component only waits, or is paused, its
+//   readers wait for it as for every other one: it can go on and send a record
+//   with an earlier Source Time, and a join must not overtake that. When
+//   such a component begins again, it counts as every other one. When the
+//   `stop` of a component that is removed has failed for good, nothing more is
+//   taken from it. (That one which only waits still holds its readers is not
+//   shown by an example here: it needs more components than the checker can do
+//   in a useful time.) With stop, what waits for the component that is removed
+//   is not processed, and what its subscribers had not processed of its output
+//   is lost. What they had not processed of another sender stays in the buffer
+//   of that sender, and they keep their place there (A11), unless that sender
+//   is removed too. Apart from what a failure ends (G4), drain-then-stop loses
+//   a record in these cases: (1) A reader waits for another sender, which
+//   stays in the graph: a person has stopped it, it is paused, has failed or
+//   is switched off, its object is gone, or it has still to load its starting
+//   data. What the reader had not processed of the sender that leaves is lost.
+//   (2) A component does not run when it is removed: it is at rest, also when
+//   a person had stopped it, it is starting, or the user has switched it off.
+//   It finishes nothing, and what waits for it is lost. (One that is paused
+//   finishes like one that is Running: G4.) (3) A component that is removed
+//   waits itself, as in (1). What waits for it is lost. (4) A reader of a
+//   component that is removed is at rest, is starting or is switched off, has
+//   still to load its starting data, or had begun to finish before that
+//   component has ended (A12). It does not get the rest. (5) A reader has to
+//   begin again, because a sender of it begins again (B7). That one had begun
+//   again before the removal, or had stopped for a new object that does not
+//   keep its data. Or the reader stays in the graph and its own `stop` has
+//   failed for good: then it holds nobody back (P5, P6), and a sender of it
+//   can begin again. (Which of them the owner has decided is on the page of
+//   the rules, `computation-graph.md`.) While a component works for a removal
+//   (P5), no component before it restarts completely (B6): its output would
+//   begin again, and that one would lose what it has still to finish (B7).
 // - G6. A new object, and the data of the component. A component that
 //   keeps its data goes on, and a component that has lost its data begins
 //   again. A component that is only stopped and started is the same object
@@ -98,8 +137,8 @@
 //
 // Where DrasiLib differs today. No code follows `mcg.qnt` yet, so no code
 // follows this model. The headers of the two models list where DrasiLib
-// differs from each. Two points are about the joined rules, and were
-// confirmed in the code on 2026-12-28:
+// differs from each. Three points are about the joined rules. The first two
+// were confirmed in the code on 2026-12-28:
 // - G1: a connection in memory is switched off and on with the stop, the
 //   failure and the start of its subscriber (`EdgeDelivery`,
 //   lib/src/graph/engine/edge_delivery.rs). In G1 the state of the component
@@ -111,6 +150,18 @@
 //   erased with it (`ConfigurationChange::erased_unread`,
 //   components/contracts/src/configuration_change.rs). In G5 the buffer
 //   stays until a new object of the producer begins again.
+// - G5: a component that leaves the graph holds its readers like every other
+//   one: when it has ceased they wait for it (S1), and the drain of a component
+//   that waits has nothing left to do (`World::limit` and
+//   `World::settled_once`, graph-flow/src/world.rs). So a reader of two
+//   components that one change removes does not get what the second one sends
+//   after the end of the first one, although it is drained after both. In G5 a
+//   component that leaves holds nobody back from its end on. Shown by tests of
+//   DrasiLib on 2026-12-31.
+//
+// G4 is not another one. In the code the drain of a component that a change
+// stops comes before its `stop` hook, and here it is the `stop`. The header of
+// `component_state.qnt` says how the steps of the two map.
 //
 // The environment is that of the two models: the requests for a component,
 // the failures of hooks and of processing, the resource that can go away,
@@ -130,7 +181,9 @@
 // - A buffer that changes its size (`mcg`, rules S8 and S9). Each buffer
 //   keeps the size of its definition here.
 // - A drain that an update in place asks for. A pause of
-//   `component_state` ends the processing at once here.
+//   `component_state` ends the processing at once here. What waits for the
+//   component then is still there when it resumes, and it finishes that when it
+//   is stopped with a drain (G4).
 //
 // Bounds: two or three components, at most two changes of a source, and at
 // most two requests, two failures and two commands. REQUESTS and COMMANDS
@@ -147,11 +200,17 @@ module graph_flow {
   const AUTO_START: Set[int]                  // the components that are to run when they are added
   const USES: Set[int]                        // the components that are built with the resource
   const RETRY_LIMIT: int
+  const WAYS: Set[str]                        // P5: how a change can stop components: "Drain" (drain-then-stop), "Abort" (stop)
   const MAX_REQUESTS: int
   const MAX_FAULTS: int
   // The requests for a component that the user makes: "start", "stop",
   // "pause", "restart", "replace", "remove", "retry", "resource" and
-  // "shutdown". An addition is always possible.
+  // "shutdown". Four more words are for a change that removes components:
+  // "removeTogether" (one change removes two or more), "removeOnceAllRun" (the
+  // same, in a graph that runs), "removeWhilePaused" (the same, after a pause in
+  // a graph that runs) and "removeASender" (one that another component takes
+  // input from). An addition is always possible, apart from the time in which a
+  // component after it works for a removal.
   const REQUESTS: Set[str]
   const OFF_AT_FIRST: Set[int]                // G3: the components whose switch the user has off at first
   const COMMANDS: Set[str]                    // F2: the commands for the switch: "start", "stop", "drain"
@@ -159,7 +218,7 @@ module graph_flow {
 
   import component_state(
     N = N, INPUTS = CONNECTIONS.map(k => (k._1, k._3)), MISFITS = Set(), USES = USES, AUTO_START = AUTO_START,
-    RETRY_LIMIT = RETRY_LIMIT, MAX_REQUESTS = MAX_REQUESTS, MAX_FAULTS = MAX_FAULTS
+    RETRY_LIMIT = RETRY_LIMIT, WAYS = WAYS, MAX_REQUESTS = MAX_REQUESTS, MAX_FAULTS = MAX_FAULTS
   ) as L from "./component_state"
 
   // In `mcg` the switch of every component is off at first, and `mcg` has no
@@ -192,7 +251,23 @@ module graph_flow {
     stopped: Set[int],
     early: Set[int],
     commands: int,
+    // G4: the components that were Running when they were paused, as long as
+    // they are paused.
+    atPause: Set[int],
+    // For the checks only: a change that says stop stopped the reader of a
+    // connection on which it had its place, with its starting data, and since
+    // then no data has flowed through the reader and no person has ended an error
+    // of it: how many records of the sender it had processed, and the epoch of the
+    // sender then. NOT_CUT for every other connection.
+    cut: F::Conn -> Cut,
+    // For the checks only (P5): the connections on which a component has still
+    // to process something because of a removal with drain-then-stop, and those
+    // of them on which that is everything that the sender sends.
+    owed: Set[F::Conn],
+    owedAll: Set[F::Conn],
   }
+  type Cut = { epoch: int, done: int }
+  pure val NOT_CUT: Cut = { epoch: -1, done: 0 }
   var g: Joint
 
   pure val ALL: Set[int] = 0.to(N - 1)
@@ -204,17 +279,55 @@ module graph_flow {
   def aborted(c: int): bool =
     L::s.calls.exists(k => k.component == c and k.hook == L::StopHook and k.arg == L::Abort)
 
+  // G5: the component is removed, and its `stop` has failed for good. Nothing
+  // more is taken from it, so it processes no more.
+  def isGivenUp(c: int): bool = comp(c).retire == L::Removal and comp(c).state == L::Stopping and comp(c).stalled
+
+  // G5, S1: the component leaves the graph for good: from the step in which its
+  // removal is accepted (P5), and until it has a new object, when it is added
+  // again.
+  def hasLeft(c: int): bool = comp(c).retire == L::Removal or
+    (F::w.leaves.contains(c) and (not(comp(c).object) or not(g.live.contains(c))))
+  // G5, S1: once it is off, nothing more comes from the component until it
+  // begins its output again, so nobody waits for it. It leaves for good, or a
+  // sender of it does. When that one has a new object it begins again, and this
+  // one has lost its place on it until it has restarted completely (B7). One that
+  // had not begun itself yet still holds its readers. So does a paused one: it
+  // has still to finish what waits for it (G4).
+  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {
+    hasLeft(c),
+    F::w.phase.get(c) == "Ready" and F::sendersOf(c).exists(d => hasLeft(d)),
+    F::w.leaves.contains(c) and F::hasLost(F::w, c),
+  }
+  def leavingChange(c: int): bool = F::w.leaves.contains(c) != leavesForGood(c)
+  // For the checks only: the same from the states alone. So a check does not
+  // depend on what the flow was told. (One that stays and had not begun yet when
+  // its own sender left does not count: it still holds its readers.)
+  def isLeavingOrGone(c: int): bool = {
+    def goes(d) = comp(d).retire == L::Removal or comp(d).state == L::NotInGraph
+    goes(c) or (F::w.phase.get(c) == "Ready" and F::sendersOf(c).exists(d => goes(d)))
+  }
+  // The flow knows which components leave. A reader that waited only for such
+  // senders goes on.
+  def withWhatLeaves: F::World =
+    if (ALL.exists(c => leavingChange(c))) F::after(F::w, { ...F::w, leaves: ALL.filter(c => leavesForGood(c)) }) else F::w
+
   // What the flow has to do for a component after a step of its state.
   // G1, G4: a component that left Running drains, or stops at once. G1, G3:
   // a component that is Running with its switch on starts.
   def flowEvent(c: int): str = {
     val st = comp(c).state
-    if (flow(c) == "On" and st == L::Stopping and not(aborted(c))) "drain"
+    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))
+    if (flow(c) == "On" and drains) "drain"
     else if (flow(c) == "On" and st != L::Running) "stop"
-    else if (flow(c) == "Draining" and st != L::Running and (st != L::Stopping or aborted(c))) "stop"
+    else if (flow(c) == "Draining" and st != L::Running and not(drains)) "stop"
     else if (flow(c) == "Off" and st == L::Running and g.on.contains(c)) "start"
+    else if (g.atPause.contains(c) and g.on.contains(c) and drains) "finish"
     else ""
   }
+  // G4: the component is paused, and it was Running before that.
+  def isAtPause(c: int): bool = Set(L::Quiescing, L::Quiesced).contains(comp(c).state) and comp(c).ready
+  def pauseChange(c: int): bool = g.atPause.contains(c) != isAtPause(c)
   // G5, G6: the object of the component is gone, or the component has a new
   // object.
   def objectEvent(c: int): str =
@@ -230,7 +343,8 @@ module graph_flow {
     else "fail"
   // The components for which the flow has not followed the state yet, or
   // the state has not followed the flow.
-  def behind: Set[int] = ALL.filter(c => flowEvent(c) != "" or objectEvent(c) != "" or errorEvent(c) != "")
+  def behind: Set[int] =
+    ALL.filter(c => flowEvent(c) != "" or objectEvent(c) != "" or errorEvent(c) != "" or leavingChange(c) or pauseChange(c))
   def inStep: bool = behind == Set()
 
   // A command of this model is not one of the commands that `mcg` counts.
@@ -251,13 +365,84 @@ module graph_flow {
   // of each of its senders before it takes its place on any of them.
   def withoutAnObject(c: int): Set[int] = F::sendersOf(c).filter(d => not(g.live.contains(d)))
   def waitsForAnObject(c: int): bool = not(F::fromInputs(c)) and withoutAnObject(c) != Set()
+  // P5: a component does not restart completely (B6) while one after it works
+  // for a removal. Its output would begin again, and that one would lose what it
+  // has still to finish (B7).
+  def restartWaits(c: int): bool =
+    ALL.exists(d => L::UPSTREAM.contains((c, d)) and L::worksForARemoval(L::s.components, d))
   // What can still happen by itself in the flow. This is `F::busy`, asked
   // about the flow without the two steps that wait under G10: a component
   // that waits, and whose next step is to take its place, has a phase here
   // that no step begins from. So a step that `mcg` gets later is in it too,
   // unless a component that waits here could take it.
-  def busyFlow: bool = F::busy({ ...F::w, phase: ALL.mapBy(c =>
-    if (waitsForAnObject(c) and (F::canBegin(F::w, c) or F::canFinishLoad(F::w, c))) "Waiting" else F::w.phase.get(c)) })
+  def without(waiting: Set[int]): F::World =
+    { ...F::w, phase: ALL.mapBy(c => if (waiting.contains(c)) "Waiting" else F::w.phase.get(c)) }
+  def waitToBegin: Set[int] = ALL.filter(c => waitsForAnObject(c) and (F::canBegin(F::w, c) or F::canFinishLoad(F::w, c)))
+  def busyFlow: bool = F::busy(without(waitToBegin))
+  // A step of the flow can be taken now. That is less: a complete restart that
+  // waits for the end of a removal is still to come.
+  def canStep: bool = F::busy(without(waitToBegin.union(ALL.filter(c => restartWaits(c) and F::canRestart(F::w, c)))))
+
+  // ------------------------------------------------------------------
+  // For the checks only (P5, G5): what a component still owes for a removal
+  // ------------------------------------------------------------------
+
+  def isRemoved(c: int): bool = comp(c).retire == L::Removal
+  // A failure ends the work of a component, and so does a `stop` that has failed
+  // for good when the component is removed, a change that says stop, a shutdown,
+  // a person who stops the component, and the user who switches it off. A push
+  // takes the place of a component that is too slow (S3). So nothing is owed any
+  // more. A component that stays in the graph and whose `stop` has failed for
+  // good still owes what it has, until a sender of it begins again and takes its
+  // place (B7).
+  def isExcused(c: int): bool = or {
+    comp(c).failure != L::NoFailure, isGivenUp(c), comp(c).stalled and F::hasLost(F::w, c), comp(c).aborts,
+    L::s.shutdown, not(comp(c).toRun), not(g.on.contains(c)), F::inError(F::w, c),
+  }
+  // The component finishes its work for a removal, or runs on for it. It is
+  // removed, or a sender of it is, and it works, or it is paused (G4), with its
+  // starting data and with its place on each input. It is started, or it has
+  // just been told to stop.
+  def worksForARemoval(k: F::Conn): bool = and {
+    isRemoved(k._1) or isRemoved(k._3), flow(k._3) == "On" or g.atPause.contains(k._3),
+    L::isActive(comp(k._3).state) or comp(k._3).state == L::Stopping,
+    F::w.phase.get(k._3) == "Ready", not(F::hasLost(F::w, k._3)), not(isExcused(k._3)),
+  }
+  // The component has finished: it processes nothing more, and it is not paused.
+  def hasEnded(c: int): bool = flow(c) == "Off" and not(isAtPause(c))
+  // S1: a sender of the component has ceased for a reason of its own, or one
+  // before it has: a person, a failure, its switch, a pause or a new object, or
+  // it has still to load. A removal is no such reason once the sender is off, and
+  // neither is an update after which the graph starts it again.
+  def ceasedByItself(d: int): bool = and {
+    F::w.since.get(d) != -1, not(isLeavingOrGone(d) and hasEnded(d)),
+    not(L::isOnItsWay(L::s.components, d)), not(L::waitsForOneOnItsWay(L::s.components, d)),
+  }
+  // The component has processed what it is to process on `k`, and it has its
+  // place there. When it still worked as the removal of the sender began, that
+  // is everything, because it finishes after the sender. Otherwise it is every
+  // record from before it was told to finish. A sender that has ceased by itself
+  // holds the component (S1): then it is only what was logged before that. When
+  // the component waits already for another sender, such a one keeps it where it
+  // is (S2).
+  def isProcessed(k: F::Conn): bool = {
+    val n = F::w.done.get(k)
+    val told = F::w.drainAt.get(k._3)
+    val ceased = F::sendersOf(k._3).filter(d => ceasedByItself(d)).map(d => F::w.since.get(d))
+    val limits = if (g.owedAll.contains(k) or told == 0) ceased else ceased.union(Set(told))
+    val staysHeld = F::w.mode.get(k._3) == "Held" and ceased != Set() and F::sendersOf(k._3).size() > 1
+    and {
+      F::w.placed.contains(k),
+      g.owedAll.contains(k) implies flow(k._1) == "Off",
+      n == F::end(F::w, (k._1, k._2)) or staysHeld or limits.exists(t => F::recordOf(F::w, k, n + 1).at >= t),
+    }
+  }
+  def owedNow: Set[F::Conn] = CONNECTIONS.filter(k => and {
+    g.owed.contains(k) or worksForARemoval(k), not(isExcused(k._3)), not(hasEnded(k._3) and isProcessed(k)),
+  })
+  def owedAllNow: Set[F::Conn] = owedNow.filter(k => g.owedAll.contains(k) or (isRemoved(k._1) and worksForARemoval(k)))
+  // The joint record after a step that changes nothing else in it.
+  def noted: Joint = { ...g, owed: owedNow, owedAll: owedAllNow }
 
   // ------------------------------------------------------------------
   // The steps
@@ -267,7 +452,7 @@ module graph_flow {
     L::init,
     F::init,
     g' = { on: ALL.exclude(OFF_AT_FIRST), live: Set(), fresh: Set(), errors: Set(), stopped: Set(),
-           early: Set(), commands: 0 },
+           early: Set(), commands: 0, atPause: Set(), cut: CONNECTIONS.mapBy(_ => NOT_CUT), owed: Set(), owedAll: Set() },
   }
 
   // G9: the graph fails a component that is in error. It calls `stop` with
@@ -280,6 +465,15 @@ module graph_flow {
       L::withComponent(c, L::stopping({ ...comp(c), failure: L::Terminal })),
       Set(L::call(c, L::StopHook, comp(c).state, L::Abort)))
 
+  // For the checks only: `cut` after the flow has followed the component `c`,
+  // for which it did `a`, and whose object and error changed as `o` and `e` say.
+  def cutAfter(c: int, a: str, o: str, e: str): F::Conn -> Cut = CONNECTIONS.mapBy(k =>
+    if (k._3 != c) g.cut.get(k)
+    else if (a == "start" or o != "" or e == "end") NOT_CUT
+    else if (a != "" and aborted(c) and comp(c).aborts and F::w.placed.contains(k) and F::w.phase.get(c) == "Ready")
+      { epoch: F::w.epoch.get(k._1), done: F::w.done.get(k) }
+    else g.cut.get(k))
+
   // The flow follows the state of one component, at once: no other step is
   // taken before it. Each component is one step, as each command of `mcg`
   // is, so that each has its own Graph Time. G9: in the same
@@ -290,16 +484,22 @@ module graph_flow {
     val a = flowEvent(c)
     val o = objectEvent(c)
     val e = errorEvent(c)
-    val x1 = if (a != "") notCounted(F::w, F::commanded(F::w, c, a)) else F::w
+    val x0 = withWhatLeaves
+    val x1 =
+      if (a == "finish") notCounted(F::w, F::commanded(F::commanded(x0, c, "start"), c, "drain"))
+      else if (a != "") notCounted(F::w, F::commanded(x0, c, a))
+      else x0
     val x2 = if (o == "gone") released(x1, c) else if (o == "new") begunAgain(x1, c) else x1
     val x3 = if (e == "end") F::startedAgain(x2, c) else x2
     all {
-      F::w' = if (e == "fail") F::w else F::after(F::w, x3),
-      g' = { ...g,
+      F::w' = if (e == "fail") x0 else F::after(F::w, x3),
+      g' = { ...noted,
+        atPause: if (isAtPause(c)) g.atPause.union(Set(c)) else g.atPause.exclude(Set(c)),
         live: if (o == "gone") g.live.exclude(Set(c)) else if (o == "new") g.live.union(Set(c)) else g.live,
         fresh: if (o == "new") g.fresh.union(Set(c)) else if (a == "start") g.fresh.exclude(Set(c)) else g.fresh,
         errors: if (e == "fail") g.errors.union(Set(c)) else if (e == "end" or o == "gone") g.errors.exclude(Set(c))
-                else g.errors },
+                else g.errors,
+        cut: cutAfter(c, a, o, e) },
       if (e == "fail") failsForItsError(c) else L::s' = L::s,
     }
   }
@@ -320,6 +520,20 @@ module graph_flow {
     L::requestAdd,
   }
 
+  // The user removes a component that another one takes input from.
+  action removeASender = {
+    nondet c = ALL.filter(d => F::portsOf(d) != Set()).oneOf()
+    L::requestRemoveOf(c)
+  }
+
+  // Every component runs, and one change removes two or more of them.
+  action removeOnceAllRun = all { ALL.forall(c => runs(c)), L::requestRemoveTogether }
+  // Every component runs, and the user pauses one. Then one change removes two
+  // or more.
+  action removeWhilePaused =
+    if (L::s.requests == 0) all { ALL.forall(c => runs(c)), L::requestPause }
+    else all { ALL.exists(c => isAtPause(c)), L::requestRemoveTogether }
+
   // The requests of the user for a component. A request for what is already so
   // (`component_state`, rule P9) changes nothing, so it is left out here.
   action request = any {
@@ -331,6 +545,10 @@ module graph_flow {
     all { REQUESTS.contains("restart"), L::requestRestart },
     all { REQUESTS.contains("replace"), L::requestReplace },
     all { REQUESTS.contains("remove"), L::requestRemove },
+    all { REQUESTS.contains("removeTogether"), L::requestRemoveTogether },
+    all { REQUESTS.contains("removeASender"), removeASender },
+    all { REQUESTS.contains("removeOnceAllRun"), removeOnceAllRun },
+    all { REQUESTS.contains("removeWhilePaused"), removeWhilePaused },
     all { REQUESTS.contains("retry"), any { L::requestCreateAgain, L::requestCleanupAgain } },
     all { REQUESTS.contains("resource"), any { L::requestRemoveResource, L::requestAddResource } },
     all { REQUESTS.contains("shutdown"), L::requestShutdown },
@@ -339,7 +557,7 @@ module graph_flow {
   // For the checks: a component that takes its place on a sender that has no
   // object is noted.
   def notedEarly(c: int): Joint =
-    if (F::sendersOf(c).exists(d => not(comp(d).object))) { ...g, early: g.early.union(Set(c)) } else g
+    if (F::sendersOf(c).exists(d => not(comp(d).object))) { ...noted, early: g.early.union(Set(c)) } else noted
   // G10: the steps `begin` and `finishLoad` of `mcg`, for a component that
   // does not wait for the object of a sender.
   action begin = {
@@ -359,16 +577,22 @@ module graph_flow {
     }
   }
 
+  // P5: the step `restart` of `mcg`, for a component that does not wait.
+  action restart = {
+    nondet c = ALL.oneOf()
+    all { not(restartWaits(c)), F::canRestart(F::w, c), F::w' = F::after(F::w, F::restarted(F::w, c)) }
+  }
+
   // The steps of the data: those of `mcg`, without its commands, its
   // failures, its restart of the process, its start by a person and its
   // changes of a size. Two of them wait under G10.
   action dataStep = any {
     all {
       any {
-        F::create, F::take, F::process, F::hold, F::openStreams, F::restart,
+        F::create, F::take, F::process, F::hold, F::openStreams, restart,
         F::finishDrain, F::tick,
       },
-      g' = g,
+      g' = noted,
     },
     begin,
     finishLoad,
@@ -385,10 +609,11 @@ module graph_flow {
       comp(c).state != L::NotInGraph,
       // F2: a stop is valid while a drain runs too, and it ends the drain at once.
       if (what == "start") not(g.on.contains(c)) else (g.on.contains(c) or (what == "stop" and flow(c) == "Draining")),
-      g' = { ...g,
+      g' = { ...noted,
         on: if (what == "start") g.on.union(Set(c)) else g.on.exclude(Set(c)),
         fresh: if (what == "start" and runs(c)) g.fresh.exclude(Set(c)) else g.fresh,
         stopped: if (what == "stop") g.stopped.union(Set(c)) else g.stopped.exclude(Set(c)),
+        cut: if (what == "start" and runs(c)) cutAfter(c, "start", "", "") else g.cut,
         commands: g.commands + 1 },
       F::w' = if (runs(c)) F::after(F::w, notCounted(F::w, F::commanded(F::w, c, what))) else F::w,
       L::s' = L::s,
@@ -398,7 +623,7 @@ module graph_flow {
   action step =
     if (not(inStep)) follow
     else any {
-      all { any { stateStep, request }, F::w' = F::w, g' = g },
+      all { any { stateStep, request }, F::w' = F::w, g' = noted },
       all { dataStep, L::s' = L::s },
       command,
     }
@@ -437,13 +662,18 @@ module graph_flow {
     L::stateMatchesObject, L::stoppedCanStart, L::blockedWaitsForInput, L::activeHasItsInputs,
     L::failureIsShown, L::damagedObjectNeverStarted, L::retiringNeverActive, L::retriesWithinLimit,
     L::savedStateKeptUntilRemoval, L::resourceOutlivesObjects, L::shutdownLeavesNoObject,
+    L::aShutdownCallsAFailedCleanupAgain,
     L::nothingToFixRunsWhatItCan, L::everyWaitIsExplained, L::causeIsOwnOrAbsentProducerOrHeldResource,
-    L::needsFixingMatchesTheStates, L::startedHasNoCause, L::entryHoldsBackWhatWaits,
+    L::aStartOfAFailedComponentThatCannotStartIsRecorded,
+    L::needsFixingMatchesTheStates, L::whatLeavesNeedsOnlyItsCleanUp, L::startedHasNoCause, L::entryHoldsBackWhatWaits,
     L::fixIsAValidRequest, L::noStartOrStopAfterFailedCreation, L::onlyAPendingNodeWaitsForItsChange,
     L::oneStepChangesOneComponent,
-    L::callNamesTheStateBefore, L::stoppingCallsStop, L::onlyAFailureAborts, L::graphCountsItsRetries,
+    L::callNamesTheStateBefore, L::stoppingCallsStop, L::onlyAFailureAborts, L::aChangeStopsInItsWay,
+    L::onlyAStopOfAChangeAborts, L::graphCountsItsRetries,
     L::creationFailedAfterItsCleanup, L::removalErasesSavedState,
-    L::aProducerThatLeavesBlocksItsSubscribers, L::aRemovalThatWaitsIsACauseForItsSubscribers,
+    L::aProducerThatLeavesBlocksItsSubscribers, L::aProducerThatLeavesFinishesFirst, L::aComponentFinishesInItsTurn,
+    L::noUpdateDuringARemoval, L::aProducerThatLeavesStaysWhileItIsRead, L::aRemovalIsInProgressUntilItEnds,
+    L::aRemovalThatWaitsIsACauseForItsSubscribers,
     L::noStartOrStopWhileItStops, L::aRequestForWhatIsAlreadySoChangesNothing,
   }
 
@@ -466,12 +696,90 @@ module graph_flow {
     not(g.errors.contains(c)),
   })
 
+  // [G5, P5] A sender that is removed with drain-then-stop finishes its work
+  // first, and what it sends until then reaches its reader. A reader that is
+  // Blocked behind a sender that has left the graph, or whose `stop` has failed
+  // for good, and that has kept its place, has processed every record of that
+  // sender, unless a change that says stop has stopped the reader. That holds
+  // also for a reader of a second sender that leaves too, or that has stopped
+  // because its own sender leaves. A second sender that stays and has ceased by
+  // itself, because a person has stopped it for example, or that has still to
+  // load, still holds the reader (S1). Then what the reader has not processed is
+  // lost with the sender that leaves. (This is stated where nothing else stops a
+  // reader.)
+  val aReaderGetsAllThatARemovedSenderSent = inStep implies CONNECTIONS.forall(k =>
+    and {
+      comp(k._1).state == L::NotInGraph or isGivenUp(k._1), comp(k._3).state == L::Blocked, F::w.placed.contains(k),
+      g.cut.get(k) == NOT_CUT,
+      F::sendersOf(k._3).forall(s => isLeavingOrGone(s) or F::w.since.get(s) == -1),
+    } implies F::w.done.get(k) == F::end(F::w, (k._1, k._2)))
+
+  // [G5, S3] A reader that was told to finish because its sender is removed is
+  // not too slow for that sender: the sender has ceased, so no push takes the
+  // place of the reader. (Stated where the one above is.)
+  val aReaderIsNotTooSlowForARemovedSender = inStep implies ALL.forall(c =>
+    comp(c).state == L::Blocked implies not(F::inError(F::w, c)))
+
+  // [G4, G5, P5] A change that says stop ends the processing of a component at
+  // once. Until it runs again it processes no record, also none of a sender
+  // that the change removes. (When the user has switched it off meanwhile, it
+  // processes nothing either until the user starts it.)
+  val aComponentThatStopsAtOnceProcessesNothingMore = CONNECTIONS.forall(k =>
+    g.cut.get(k).epoch == F::w.epoch.get(k._1) implies F::w.done.get(k) == g.cut.get(k).done)
+
+  // [G5, A11, P5] It keeps its place on each of its inputs, as every reader that
+  // is stopped. So what it had not processed of a sender that stays is there
+  // when it runs again. Only a push of that sender can take the place (S3), or
+  // a new beginning of that sender (B7). After a push the component is in error,
+  // until a person ends that with a start, also while its switch is off: then it
+  // has no place, and begins again (G9). (A component that was still loading its
+  // starting data has processed nothing, and loads again when it runs: B2.)
+  val aComponentThatStopsAtOnceKeepsItsPlace = CONNECTIONS.forall(k =>
+    g.cut.get(k).epoch == F::w.epoch.get(k._1) implies (F::w.placed.contains(k) or F::w.off.contains(k)))
+
+  // [G5, P5] A component that takes input from components that are removed is
+  // told to finish after the last of them has ended, and it waits for none of
+  // them. So when it has finished itself, it has processed every record of each
+  // of them, and it has its place there. That holds for a component with several
+  // senders, and for a short cut. (This speaks of a component that works, or is
+  // paused, with its starting data and its place on each input when the removal
+  // of the sender begins. When it has begun to finish before that, what comes
+  // after that is lost. A sender that has ceased by itself, or after one that
+  // has, or that has still to load, holds it (S1): then it has processed what was
+  // logged before that, and the rest is lost. When a second sender ceases by
+  // itself while it waits, it goes on waiting, and has processed only what was
+  // logged before the first one ceased (S2). One that has ceased because of a
+  // removal does not hold it.)
+  val aReaderFinishesTheOutputOfEachRemovedSender = inStep implies
+    owedNow.forall(k => g.owedAll.contains(k) implies not(hasEnded(k._3)))
+
+  // [G5, P5] A component that is removed finishes the records that wait for it.
+  // When it has finished, it has its place and has processed each record from
+  // before it was told to finish. (This speaks of a component that works, or is
+  // paused, with its starting data and its place on each input when its removal
+  // begins. What waits for one that is at rest or is starting then is lost, and
+  // so is what waits for one that the user has switched off. A sender that has
+  // ceased by itself holds it, as above.)
+  val aRemovedComponentFinishesWhatWaitsForIt = inStep implies
+    owedNow.forall(k => g.owedAll.contains(k) or not(hasEnded(k._3)))
+
+  // [S1, G4, G5] A paused component holds its readers, also while it is being
+  // removed: it has still to finish what waits for it. So no reader processes
+  // what was logged after the pause.
+  val aPausedComponentHoldsItsReaders = inStep implies CONNECTIONS.forall(k =>
+    isAtPause(k._1) implies F::noticed(F::w, k._3) <= F::w.since.get(k._1))
+
+  // [G5, P5] Nothing more is taken from a component whose removal waits because
+  // its `stop` has failed for good: it processes no more.
+  val nothingIsTakenFromASenderThatIsGivenUp = inStep implies ALL.forall(c => isGivenUp(c) implies flow(c) == "Off")
+
   // [G9, S3] A component that the graph has failed for its error is in
   // error until a start request has made it Running again. While it is
-  // Failed, the list of what needs fixing names it.
+  // Failed, the list of what needs fixing names it, unless it is being
+  // removed: then it does not run again (P13).
   val aComponentThatFailedForItsErrorIsNamed = g.errors.forall(c => and {
     F::inError(F::w, c),
-    comp(c).state == L::Failed implies L::needsFixing.exists(k => k.root == c),
+    (comp(c).state == L::Failed and comp(c).retire != L::Removal) implies L::needsFixing.exists(k => k.root == c),
   })
 
   // [G9, S3, S5] The graph never starts a component that is in
@@ -540,7 +848,8 @@ module graph_flow {
   // for the object of a sender. The check of `mcg` with this name says
   // nothing about such a moment: there a component that can begin is busy.
   val theNoticeGoesOnAlsoDuringAWaitForAnObject =
-    busyFlow or ALL.forall(r => F::sendersOf(r).forall(s => F::w.since.get(s) == -1) or F::w.since.get(r) != -1)
+    not(inStep) or busyFlow or ALL.forall(r => F::w.since.get(r) != -1 or F::inputsOf(r).forall(k =>
+      F::w.since.get(k._1) == -1 or F::isOver(F::w, k._1)))
 
   def allRun: bool = ALL.forall(c => runs(c))
   def allDone: bool = ALL.forall(c => F::upToDate(F::w, c))
@@ -556,7 +865,7 @@ module graph_flow {
   // [G4, A12] No drain is stuck. Whenever no step of the data can be taken,
   // no `stop` still waits for its drain: the drain is over, and `stop` can
   // return.
-  val noDrainIsStuck = (inStep and not(busyFlow)) implies
+  val noDrainIsStuck = (inStep and not(canStep)) implies
     ALL.forall(c => not(comp(c).state == L::Stopping and not(comp(c).stalled) and flow(c) != "Off"))
 
   // [G4] `stop` returns only after the drain: a component that left
@@ -571,9 +880,11 @@ module graph_flow {
   // that begin their output again is first, and each other one reads it, at
   // once or through others. No component above it and none beside it
   // begins again. (The removal of a resource that two components were built
-  // with changes two components.)
+  // with changes two components, and so does a change that removes two which do
+  // not read each other.)
   val oneChangeDisturbsOnlyWhatReadsIt =
-    (L::s.requests + L::s.faults + g.commands <= 1 and (USES.size() <= 1 or not(REQUESTS.contains("resource")))) implies or {
+    (L::s.requests + L::s.faults + g.commands <= 1 and (USES.size() <= 1 or not(REQUESTS.contains("resource")))
+      and not(REQUESTS.contains("removeOnceAllRun"))) implies or {
       begunASecondTime == Set(),
       begunASecondTime.exists(x => begunASecondTime.forall(c => F::above(c).contains(x))),
     }
@@ -584,6 +895,9 @@ module graph_flow {
     aComponentWithoutAnObjectHoldsNoPlace, aNewObjectBeginsAgain, theFlowNeverStopsByItself,
     everyWaitHasACauseThatTheGraphNames, aGraphWithoutACycleGetsItsStartingData,
     noDrainIsStuck, stopReturnsOnlyAfterTheDrain, oneChangeDisturbsOnlyWhatReadsIt, theSwitchIsTheUsers,
+    aComponentThatStopsAtOnceProcessesNothingMore, aComponentThatStopsAtOnceKeepsItsPlace,
+    nothingIsTakenFromASenderThatIsGivenUp, aReaderFinishesTheOutputOfEachRemovedSender, aPausedComponentHoldsItsReaders,
+    aRemovedComponentFinishesWhatWaitsForIt,
     aComponentThatTheUserStoppedIsOff,
     aComponentThatFailedForItsErrorIsNamed, onlyARequestOfTheUserEndsAnError,
     aPlaceIsTakenOnlyWhenEachSenderHasAnObject, theFirstObjectOfASenderRestartsNoReader,
@@ -608,7 +922,7 @@ module graph_flow {
           L::creationReturns, L::creationCleanupReturns, L::startReturns, L::ranWithoutFailure, L::pauseReturns,
           stopReturnsAfterTheDrain, L::disposeReturns,
         },
-        F::w' = F::w, g' = g,
+        F::w' = F::w, g' = noted,
       },
       all { dataStep, L::s' = L::s },
     }
@@ -683,6 +997,40 @@ module graph_flow {
     not(inStep and CONNECTIONS.exists(k => and {
       comp(k._1).state == L::NotInGraph, comp(k._3).state == L::Blocked, F::w.steps.get(k._3) > 0,
       F::w.placed.contains(k), F::w.done.get(k) == F::end(F::w, (k._1, k._2)) }))
+  // G5. A reader is Running and has taken a record that its sender logged
+  // after the sender was told to finish, because it is removed.
+  val noReaderTakesWhatIsSentDuringARemoval =
+    not(inStep and CONNECTIONS.exists(k => and {
+      comp(k._1).retire == L::Removal, comp(k._1).state == L::Stopping, flow(k._1) == "Draining", comp(k._3).state == L::Running,
+      F::w.placed.contains(k), F::w.done.get(k) < F::w.read.get(k),
+      F::recordOf(F::w, k, F::w.read.get(k)).at >= F::w.drainAt.get(k._1) }))
+  // G5, P5. Two senders of a component are removed, and one of them has
+  // ceased. The component has taken a record that the other one sent after
+  // that.
+  def goesOnAfter(k: F::Conn, j: F::Conn): bool = and {
+    k._3 == j._3, isLeavingOrGone(k._1), flow(k._1) == "Off", F::w.placed.contains(j), F::w.done.get(j) < F::w.read.get(j),
+    F::recordOf(F::w, j, F::w.read.get(j)).at >= F::w.since.get(k._1) }
+  val noReaderGoesOnAfterOneOfItsSenders =
+    not(inStep and CONNECTIONS.exists(k => CONNECTIONS.exists(j => isLeavingOrGone(j._1) and goesOnAfter(k, j))))
+  // G5. The same with a record of a sender that stays in the graph.
+  val noReaderGoesOnWithASenderThatStays =
+    not(inStep and CONNECTIONS.exists(k => CONNECTIONS.exists(j => not(isLeavingOrGone(j._1)) and goesOnAfter(k, j))))
+  // G5. The same with a record of another sender, after a sender has ceased
+  // that stays in the graph and whose own sender leaves.
+  val noReaderGoesOnBesideOneThatLostItsSender =
+    not(inStep and CONNECTIONS.exists(k => CONNECTIONS.exists(j =>
+      not(isRemoved(k._1)) and comp(k._1).state != L::NotInGraph and isLeavingOrGone(k._1) and goesOnAfter(k, j))))
+  // P5. A component stays in the graph while its sender leaves, and its `stop`
+  // has failed for good. The sender is added again. The user has that `stop`
+  // tried again before the sender has an object, and a record still waits.
+  val noStopIsTriedAgainBeforeTheNewObject = not(inStep and CONNECTIONS.exists(k => and {
+    L::s.requests == 2, comp(k._1).state == L::Creating, comp(k._3).state == L::Stopping, not(comp(k._3).stalled),
+    flow(k._3) == "Draining", F::w.placed.contains(k), F::w.done.get(k) < F::end(F::w, F::portOf(k)) }))
+  // G4, G5. A component that is removed is paused, its sender has still to
+  // finish, and a record waits for the component.
+  val noComponentLeavesFromItsPause = not(inStep and CONNECTIONS.exists(k => and {
+    isRemoved(k._1), isRemoved(k._3), isAtPause(k._3), L::finishesItsWork(comp(k._1)),
+    F::w.placed.contains(k), F::w.done.get(k) < F::end(F::w, F::portOf(k)) }))
   // G5. A sender pushes all its changes while a reader that had processed
   // a record is not in the graph.
   val noSenderGoesOnWithoutARemovedReader =
@@ -734,6 +1082,62 @@ module graph_flow {
   val noWaitHasACauseBeforeIt =
     not(atRest and ALL.exists(c => runs(c) and g.on.contains(c) and not(F::upToDate(F::w, c))
       and F::above(c).exclude(Set(c)).exists(d => hasANamedCause(d))))
+  // G5, P5. A change that says stop removes a sender: it and its reader stop at
+  // once. The reader had not processed a record of it, and that one is lost:
+  // the sender has left the graph, and the reader is Blocked.
+  val noRecordIsLostWithASenderThatStopsAtOnce =
+    not(inStep and CONNECTIONS.exists(k => and {
+      comp(k._1).state == L::NotInGraph, comp(k._3).state == L::Blocked, g.cut.get(k).epoch == F::w.epoch.get(k._1),
+      F::w.placed.contains(k), F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G5, P5. The component that is removed had not processed a record that waited
+  // for it, and it does not any more.
+  val noComponentLeavesWithARecordToProcess =
+    not(inStep and CONNECTIONS.exists(k => and {
+      comp(k._3).retire == L::Removal, comp(k._3).aborts, F::w.placed.contains(k),
+      F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G4. A component was paused when its removal began, and it finishes the
+  // record that waits for it.
+  val noPausedComponentFinishes =
+    not(inStep and CONNECTIONS.exists(k => and {
+      comp(k._3).retire == L::Removal, L::s.before.get(k._3) == L::Quiesced, flow(k._3) == "Draining",
+      F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G5, G3. The user has switched a component off, it is removed, and the record
+  // that waits for it is lost.
+  val noComponentLeavesSwitchedOff =
+    not(inStep and CONNECTIONS.exists(k => and {
+      comp(k._3).retire == L::Removal, comp(k._3).state == L::Stopping, not(g.on.contains(k._3)), flow(k._3) == "Off",
+      F::w.placed.contains(k), F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G5, A11. A reader of two senders is Blocked because a change that says stop
+  // has removed one of them. The other one runs, and a record of it waits for
+  // the reader.
+  val noRecordWaitsAtTheOtherSender =
+    not(inStep and CONNECTIONS.exists(k => CONNECTIONS.exists(j => and {
+      j._3 == k._3, comp(k._1).state == L::NotInGraph, comp(k._3).state == L::Blocked, runs(j._1),
+      g.cut.get(j).epoch == F::w.epoch.get(j._1), F::w.placed.contains(j),
+      F::w.done.get(j) < F::end(F::w, (j._1, j._2)) })))
+  // G5, P5. The `stop` of a component that is removed has failed for good, and
+  // it has not processed a record that waited for it.
+  val noSenderIsGivenUpWithARecordToProcess =
+    not(inStep and CONNECTIONS.exists(k => and {
+      isGivenUp(k._3), F::w.placed.contains(k), F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G4. A change that says stop restarts a component that had not processed
+  // everything. It runs again, and goes on with the record that it had not
+  // processed.
+  val noRestartGoesOnWhereItStopped =
+    not(CONNECTIONS.exists(k => and {
+      runs(k._3), L::s.before.get(k._3) == L::Starting, not(inStep), g.cut.get(k).epoch == F::w.epoch.get(k._1),
+      F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G3, G4. A change that says stop restarts a component, and the user switches
+  // it off meanwhile. It is Running again, and a record waits for it until the
+  // user starts it.
+  val noRestartEndsWithTheSwitchOff =
+    not(inStep and CONNECTIONS.exists(k => and {
+      runs(k._3), not(g.on.contains(k._3)), g.cut.get(k).epoch == F::w.epoch.get(k._1), F::w.placed.contains(k),
+      F::w.done.get(k) < F::end(F::w, (k._1, k._2)) }))
+  // G3, G9. A person ends the error of a component while its switch is off. It
+  // has no place, and begins again when the user switches it on.
+  val noErrorEndsWithTheSwitchOff =
+    not(inStep and F::w.used.starts > 0 and ALL.exists(c => runs(c) and not(g.on.contains(c)) and F::hasLost(F::w, c)))
   // The whole work is done with every component Running.
   val noWorkIsDone = not(inStep and allRun and allDone)
   // G2, S1. Two readers of one sender both wait for it, and a reader of
@@ -766,7 +1170,7 @@ module graph_flow_start {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 0, MAX_FAULTS = 0,
     REQUESTS = Set(), OFF_AT_FIRST = Set(1), COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).*
 }
@@ -786,7 +1190,7 @@ module graph_flow_stop {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start", "pause", "restart", "shutdown"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 1
   ).*
@@ -804,7 +1208,7 @@ module graph_flow_drain_stop {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 0, MAX_FAULTS = 0,
     REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set("drain", "stop"), MAX_COMMANDS = 2
   ).*
 }
@@ -823,7 +1227,7 @@ module graph_flow_failure {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 1, MAX_FAULTS = 2,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 2,
     REQUESTS = Set("start", "retry"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -839,7 +1243,7 @@ module graph_flow_stop_failure {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 1,
     REQUESTS = Set("stop", "start"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -863,8 +1267,53 @@ module graph_flow_remove {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 2), NO_BOOTSTRAP = Set(1), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1), USES = Set(0), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1), USES = Set(0), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("remove", "replace", "resource"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// The pair once more. The user pauses a component or switches it off, and
+// removes one. A component that is paused finishes the records that wait for it,
+// and one that is switched off does not.
+// check: graph_flow_pause invariant allTheRulesHold holds
+// check: graph_flow_pause temporal everyStopReturns holds
+// check: graph_flow_pause invariant noPausedComponentFinishes violated -- witness: `big-orders` is paused, an order waits for it, and it processes that order when it is removed
+// check: graph_flow_pause invariant noComponentLeavesSwitchedOff violated -- witness: `big-orders` is switched off and removed, and the order that waits for it is lost
+module graph_flow_pause {
+  import graph_flow(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 2), NO_BOOTSTRAP = Set(1), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    REQUESTS = Set("remove", "pause"), OFF_AT_FIRST = Set(), COMMANDS = Set("stop"), MAX_COMMANDS = 1
+  ).*
+}
+
+// The chain `orders` (0) -> `big-orders` (1) -> `email` (2). The user pauses a
+// component, and one change then removes two or all of them. A paused one still
+// holds its reader, until its sender has finished and it finishes itself.
+// check: graph_flow_pause_chain invariant allTheRulesHold holds
+// check: graph_flow_pause_chain invariant noComponentLeavesFromItsPause violated -- witness: `big-orders` is paused with a change to process, and one change removes it and `orders`
+module graph_flow_pause_chain {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(1, 2), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    REQUESTS = Set("removeWhilePaused"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// The pair `orders` (0) -> `big-orders` (1). The user removes `orders` and can
+// add it again. The `stop` of a component can fail, and then it has failed for
+// good: the user has it tried again.
+// check: graph_flow_remove_retry invariant allTheRulesHold holds
+// check: graph_flow_remove_retry temporal theGraphComesToRest holds
+// check: graph_flow_remove_retry invariant noStopIsTriedAgainBeforeTheNewObject violated -- witness: `big-orders` finishes the change of the first `orders` while the next one is built
+module graph_flow_remove_retry {
+  import graph_flow(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    REQUESTS = Set("remove", "retry"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
 
@@ -882,7 +1331,133 @@ module graph_flow_chain {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(2), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// The chain once more. The buffer of `big-orders` holds one record. The user
+// removes one component, and can add it again. When `big-orders` is removed,
+// it finishes the orders that it has, and `email` gets each result.
+// check: graph_flow_remove_drain invariant allTheRulesHold holds
+// check: graph_flow_remove_drain invariant aReaderGetsAllThatARemovedSenderSent holds
+// check: graph_flow_remove_drain invariant aReaderIsNotTooSlowForARemovedSender holds
+// check: graph_flow_remove_drain temporal everyStopReturns holds
+// check: graph_flow_remove_drain temporal theGraphComesToRest holds
+// check: graph_flow_remove_drain temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: graph_flow_remove_drain invariant noReaderTakesWhatIsSentDuringARemoval violated -- witness: `big-orders` is removed and finishes its work, and `email` reads what it still sends
+// check: graph_flow_remove_drain invariant noSubscriberFinishesTheOutputOfARemovedProducer violated -- witness: the producer left the graph, and its subscriber finished its output and is Blocked
+module graph_flow_remove_drain {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 2, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 2, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// Two senders that are removed by two changes: `left` (0) and `right` (1) feed
+// `joined` (2). The user removes one of the two, and then the other one.
+// check: graph_flow_two_senders invariant allTheRulesHold holds
+// check: graph_flow_two_senders invariant aReaderIsNotTooSlowForARemovedSender holds
+// check: graph_flow_two_senders invariant noReaderGoesOnAfterOneOfItsSenders violated -- witness: both leave, `left` has ceased, and `joined` takes what `right` sent after that
+// check: graph_flow_two_senders invariant noReaderGoesOnWithASenderThatStays violated -- witness: `left` leaves and has ceased, `right` stays, and `joined` takes what `right` sent after that
+module graph_flow_two_senders {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 2), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 1, 2 -> 0), TIME = Map((0, 1) -> 1, (1, 1) -> 2),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    REQUESTS = Set("removeASender"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// A short cut: `orders` (0) -> `big-orders` (1) -> `joined` (2), and `orders` ->
+// `joined`. One change removes two or three of them.
+// check: graph_flow_short_cut invariant allTheRulesHold holds
+// check: graph_flow_short_cut invariant aReaderGetsAllThatARemovedSenderSent holds
+// check: graph_flow_short_cut invariant aReaderIsNotTooSlowForARemovedSender holds
+// check: graph_flow_short_cut temporal everyStopReturns holds
+// check: graph_flow_short_cut temporal theGraphComesToRest holds
+// check: graph_flow_short_cut invariant noReaderGoesOnAfterOneOfItsSenders violated -- witness: `orders` has ceased, and `joined` takes what `big-orders` sent after that
+module graph_flow_short_cut {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2), (0, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    REQUESTS = Set("removeTogether"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// The two ways of a change (`component_state`, rule P5). The pair `orders` (0)
+// -> `big-orders` (1). The user makes one request for a change: a restart, a
+// new object or the removal of a component, with drain-then-stop or with stop.
+// check: graph_flow_ways invariant allTheRulesHold holds
+// check: graph_flow_ways temporal everyStopReturns holds
+// check: graph_flow_ways temporal theGraphComesToRest holds
+// check: graph_flow_ways temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: graph_flow_ways invariant noRecordIsLostWithASenderThatStopsAtOnce violated -- witness: `orders` is removed with stop, and a change that `big-orders` had not processed is lost
+// check: graph_flow_ways invariant noComponentLeavesWithARecordToProcess violated -- witness: `big-orders` is removed with stop, and does not process the change that waits for it
+// check: graph_flow_ways invariant noRestartGoesOnWhereItStopped violated -- witness: `big-orders` is restarted with stop, and runs again with the change that it had not processed still to come
+// check: graph_flow_ways invariant noSubscriberFinishesTheOutputOfARemovedProducer violated -- witness: with drain-then-stop `big-orders` finishes the output of `orders`
+module graph_flow_ways {
+  import graph_flow(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 2), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain", "Abort"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    REQUESTS = Set("remove", "replace", "restart"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// The same pair, with a change that says stop and the switch of the user. The
+// buffer of `orders` holds one change. The user restarts a component with stop,
+// starts one that has failed, and can switch a component off and on meanwhile.
+// check: graph_flow_ways_switch invariant allTheRulesHold holds
+// check: graph_flow_ways_switch temporal everyStopReturns holds
+// check: graph_flow_ways_switch temporal theGraphComesToRest holds
+// check: graph_flow_ways_switch invariant noRestartEndsWithTheSwitchOff violated -- witness: `big-orders` is restarted with stop and switched off, and the change that waits for it waits for the user's start
+// check: graph_flow_ways_switch invariant noErrorEndsWithTheSwitchOff violated -- witness: `orders` pushes `big-orders` off its place, and a person ends that error while the switch is off
+module graph_flow_ways_switch {
+  import graph_flow(
+    N = 2, CONNECTIONS = Set((0, 0, 1)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 2, 1 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Abort"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    REQUESTS = Set("restart", "start"), OFF_AT_FIRST = Set(), COMMANDS = Set("start", "stop"), MAX_COMMANDS = 2
+  ).*
+}
+
+// The chain `orders` (0) -> `big-orders` (1) -> `email` (2) with the two ways
+// and one failure. The user removes one component. Its `stop` can fail, and
+// then it has failed for good: nothing more is taken from the component.
+// check: graph_flow_ways_chain invariant allTheRulesHold holds
+// check: graph_flow_ways_chain invariant aReaderGetsAllThatARemovedSenderSent holds
+// check: graph_flow_ways_chain invariant aReaderIsNotTooSlowForARemovedSender holds
+// check: graph_flow_ways_chain temporal everyStopReturns holds
+// check: graph_flow_ways_chain temporal theGraphComesToRest holds
+// check: graph_flow_ways_chain invariant noReaderTakesWhatIsSentDuringARemoval violated -- witness: `big-orders` is removed with drain-then-stop, and `email` reads what it still sends
+// check: graph_flow_ways_chain invariant noSenderIsGivenUpWithARecordToProcess violated -- witness: the `stop` of `big-orders` fails for good while an order waits for it
+// check: graph_flow_ways_chain invariant noComponentLeavesWithARecordToProcess violated -- witness: `big-orders` is removed with stop, and does not process the order that waits for it
+module graph_flow_ways_chain {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain", "Abort"), MAX_REQUESTS = 1, MAX_FAULTS = 1,
+    REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// Two senders with the two ways: `left` (0) and `right` (1) feed `joined` (2).
+// The user removes one component. When `left` is removed with stop, `joined`
+// stops at once, and what `right` has for it waits there.
+// check: graph_flow_ways_join invariant allTheRulesHold holds
+// check: graph_flow_ways_join temporal everyStopReturns holds
+// check: graph_flow_ways_join temporal theGraphComesToRest holds
+// check: graph_flow_ways_join invariant noRecordWaitsAtTheOtherSender violated -- witness: `left` left the graph, `joined` is Blocked, and a record of `right` waits for it
+// check: graph_flow_ways_join invariant noRecordIsLostWithASenderThatStopsAtOnce violated -- witness: a record of `left` that `joined` had not processed is lost
+module graph_flow_ways_join {
+  import graph_flow(
+    N = 3, CONNECTIONS = Set((0, 0, 2), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
+    CHANGES = Map(0 -> 1, 1 -> 1, 2 -> 0), TIME = Map((0, 1) -> 1, (1, 1) -> 2),
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain", "Abort"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -899,7 +1474,7 @@ module graph_flow_fan_in {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 2), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 1, 2 -> 0), TIME = Map((0, 1) -> 1, (1, 1) -> 2),
-    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -918,7 +1493,7 @@ module graph_flow_empty_readers {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 1), (0, 0, 2)), SIZE = Map((0, 0) -> 1), NO_BOOTSTRAP = Set(1, 2), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("remove", "replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -936,7 +1511,7 @@ module graph_flow_empty_join {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 2), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(2), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 1, 2 -> 0), TIME = Map((0, 1) -> 1, (1, 1) -> 2),
-    AUTO_START = Set(0, 1, 2), USES = Set(0), RETRY_LIMIT = 0, MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2), USES = Set(0), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("resource"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -954,7 +1529,7 @@ module graph_flow_diamond {
     N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
     SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start", "remove", "replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -971,7 +1546,7 @@ module graph_flow_diamond_stop {
     N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
     SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -984,8 +1559,23 @@ module graph_flow_diamond_remove {
     N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
     SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
+  ).*
+}
+
+// Here every component runs, and one change removes two or more of the four.
+// `orders` and `rush-orders` leave, for example, and `big-orders` stays. It has
+// finished first, and `all-orders` still gets the last result of `rush-orders`.
+// check: graph_flow_diamond_remove_together invariant allTheRulesHold holds
+// check: graph_flow_diamond_remove_together invariant noReaderGoesOnBesideOneThatLostItsSender violated -- witness: `big-orders` has ceased because `orders` leaves, and `all-orders` takes what `rush-orders` sent after that
+module graph_flow_diamond_remove_together {
+  import graph_flow(
+    N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
+    SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
+    CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    REQUESTS = Set("removeOnceAllRun"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
 
@@ -998,7 +1588,7 @@ module graph_flow_diamond_remove_stops {
     N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
     SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("remove"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -1012,7 +1602,7 @@ module graph_flow_diamond_replace {
     N = 4, CONNECTIONS = Set((0, 0, 1), (0, 0, 2), (1, 0, 3), (2, 0, 3)),
     SIZE = Map((0, 0) -> 1, (1, 0) -> 1, (2, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = Map(0 -> 1, 1 -> 0, 2 -> 0, 3 -> 0), TIME = Map((0, 1) -> 1),
-    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2, 3), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -1030,7 +1620,7 @@ module graph_flow_chain_stop {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 2, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 2, MAX_FAULTS = 0,
     REQUESTS = Set("stop", "start", "restart"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -1047,7 +1637,7 @@ module graph_flow_chain_failure {
   import graph_flow(
     N = 3, CONNECTIONS = Set((0, 0, 1), (1, 0, 2)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 2, 1 -> 0, 2 -> 0), TIME = Map((0, 1) -> 1, (0, 2) -> 2),
-    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 0, MAX_FAULTS = 1,
+    AUTO_START = Set(0, 1, 2), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 0, MAX_FAULTS = 1,
     REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }
@@ -1065,7 +1655,7 @@ module graph_flow_cycle {
   import graph_flow(
     N = 2, CONNECTIONS = Set((0, 0, 1), (1, 0, 0)), SIZE = Map((0, 0) -> 1, (1, 0) -> 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = Map(0 -> 0, 1 -> 0), TIME = Map(),
-    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    AUTO_START = Set(0, 1), USES = Set(), RETRY_LIMIT = 0, WAYS = Set("Drain"), MAX_REQUESTS = 0, MAX_FAULTS = 0,
     REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).*
 }

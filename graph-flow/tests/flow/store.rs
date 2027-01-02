@@ -505,6 +505,8 @@ impl<P: Clone, L: Kept<P>> GraphFlow<P, L> {
     }
 
     actions! {
+        leaves(component: ComponentId) -> ();
+        stays(component: ComponentId) -> ();
         follow(component: ComponentId, report: Report) -> Followed;
         command(component: ComponentId, command: Command) -> ();
         create(source: ComponentId, source_time: u64, outputs: Vec<Output<P>>) -> ();

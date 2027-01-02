@@ -122,7 +122,7 @@ module tutorial_chain {
   import graph_flow(
     N = 3, CONNECTIONS = CHAIN, SIZE = buffers(CHAIN, 1), NO_BOOTSTRAP = Set(2), FROM_PROVIDER = Set(), WINDOW = 0,
     CHANGES = changesOf(3, Set(0), 2), TIME = timesOf(Set(0), 2),
-    AUTO_START = 0.to(2), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = 0.to(2), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("remove", "replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).* from "./graph_flow"
 }
@@ -141,7 +141,7 @@ module tutorial_triangle {
   import graph_flow(
     N = 4, CONNECTIONS = TRIANGLE, SIZE = buffers(TRIANGLE, 1), NO_BOOTSTRAP = Set(3), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(4, Set(0), 1), TIME = timesOf(Set(0), 1),
-    AUTO_START = 0.to(3), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = 0.to(3), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).* from "./graph_flow"
 }
@@ -157,7 +157,7 @@ module tutorial_triangle_two_changes {
   import graph_flow(
     N = 4, CONNECTIONS = TRIANGLE, SIZE = buffers(TRIANGLE, 1), NO_BOOTSTRAP = Set(3), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(4, Set(0), 2), TIME = timesOf(Set(0), 2),
-    AUTO_START = 0.to(3), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 1, MAX_FAULTS = 0,
+    AUTO_START = 0.to(3), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 1, MAX_FAULTS = 0,
     REQUESTS = Set("replace"), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).* from "./graph_flow"
 }
@@ -172,7 +172,7 @@ module tutorial_containers {
   import graph_flow(
     N = 5, CONNECTIONS = CONTAINERS, SIZE = buffers(CONTAINERS, 1), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(5, Set(0, 2), 1), TIME = timesOf(Set(0, 2), 1),
-    AUTO_START = 0.to(4), USES = Set(), RETRY_LIMIT = 1, MAX_REQUESTS = 0, MAX_FAULTS = 0,
+    AUTO_START = 0.to(4), USES = Set(), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 0, MAX_FAULTS = 0,
     REQUESTS = Set(), OFF_AT_FIRST = Set(), COMMANDS = Set(), MAX_COMMANDS = 0
   ).* from "./graph_flow"
 }
@@ -187,7 +187,7 @@ module tutorial_containers_with_alerts {
   import graph_flow(
     N = 6, CONNECTIONS = CONTAINERS_WITH_ALERTS, SIZE = buffers(CONTAINERS_WITH_ALERTS, 2), NO_BOOTSTRAP = Set(5), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(6, Set(0, 2), 2), TIME = timesOf(Set(0, 2), 2),
-    AUTO_START = 0.to(5), USES = Set(2), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 2,
+    AUTO_START = 0.to(5), USES = Set(2), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 3, MAX_FAULTS = 2,
     REQUESTS = Set("start", "stop", "pause", "restart", "replace", "remove", "retry", "resource"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).* from "./graph_flow"
@@ -203,7 +203,7 @@ module tutorial_getting_started {
   import graph_flow(
     N = 8, CONNECTIONS = GETTING_STARTED, SIZE = buffers(GETTING_STARTED, 2), NO_BOOTSTRAP = Set(7), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(8, Set(0, 1), 2), TIME = timesOf(Set(0, 1), 2),
-    AUTO_START = 0.to(7), USES = Set(0), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 2,
+    AUTO_START = 0.to(7), USES = Set(0), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 3, MAX_FAULTS = 2,
     REQUESTS = Set("start", "stop", "pause", "restart", "replace", "remove", "retry", "resource"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).* from "./graph_flow"
@@ -217,7 +217,7 @@ module tutorial_building_comfort {
   import graph_flow(
     N = 9, CONNECTIONS = BUILDING_COMFORT, SIZE = buffers(BUILDING_COMFORT, 2), NO_BOOTSTRAP = Set(8), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(9, Set(0), 2), TIME = timesOf(Set(0), 2),
-    AUTO_START = 0.to(8), USES = Set(0), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 2,
+    AUTO_START = 0.to(8), USES = Set(0), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 3, MAX_FAULTS = 2,
     REQUESTS = Set("start", "stop", "pause", "restart", "replace", "remove", "retry", "resource"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).* from "./graph_flow"
@@ -232,7 +232,7 @@ module tutorial_curbside {
   import graph_flow(
     N = 10, CONNECTIONS = CURBSIDE, SIZE = buffers(CURBSIDE, 2), NO_BOOTSTRAP = Set(), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(10, Set(0, 1), 2), TIME = timesOf(Set(0, 1), 2),
-    AUTO_START = 0.to(9), USES = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 2,
+    AUTO_START = 0.to(9), USES = Set(0, 1), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 3, MAX_FAULTS = 2,
     REQUESTS = Set("start", "stop", "pause", "restart", "replace", "remove", "retry", "resource"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).* from "./graph_flow"
@@ -246,7 +246,7 @@ module tutorial_observability {
   import graph_flow(
     N = 12, CONNECTIONS = OBSERVABILITY, SIZE = buffers(OBSERVABILITY, 2), NO_BOOTSTRAP = Set(11), FROM_PROVIDER = Set(), WINDOW = 1,
     CHANGES = changesOf(12, Set(0, 1, 2), 1), TIME = timesOf(Set(0, 1, 2), 1),
-    AUTO_START = 0.to(11), USES = Set(0), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 2,
+    AUTO_START = 0.to(11), USES = Set(0), RETRY_LIMIT = 1, WAYS = Set("Drain"), MAX_REQUESTS = 3, MAX_FAULTS = 2,
     REQUESTS = Set("start", "stop", "pause", "restart", "replace", "remove", "retry", "resource"), OFF_AT_FIRST = Set(),
     COMMANDS = Set("start", "stop", "drain"), MAX_COMMANDS = 2
   ).* from "./graph_flow"

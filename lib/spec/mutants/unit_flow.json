@@ -62,5 +62,62 @@
     "instance": "unit_flow_empty_reader",
     "property": "theFirstObjectOfASenderRestartsNoReader",
     "note": "a reader has a place to lose at the first object of its sender"
+  },
+  {
+    "rule": "UF1",
+    "find": "    if (flow(c) == \"On\" and U::stops(c) and not(U::stoppedAtOnce(c)) and not(isGivenUp(c))) \"drain\"\n",
+    "replace": "    if (flow(c) == \"On\" and U::stops(c) and (U::endsItsWorkAtOnce(c) or not(U::stoppedAtOnce(c)))) \"drain\"\n",
+    "more": [{"find": "(not(U::stops(c)) or U::stoppedAtOnce(c) or isGivenUp(c))) \"stop\"", "replace": "(not(U::stops(c)) or (U::stoppedAtOnce(c) and not(U::endsItsWorkAtOnce(c))))) \"stop\""}],
+    "instance": "unit_flow_ways",
+    "property": "aComponentThatStopsAtOnceDoesNotDrain",
+    "note": "a component that a change stops at once for its switch drains all the same"
+  },
+  {
+    "rule": "UF2",
+    "find": "notCounted(F::w, F::commanded(x0, c, a)) else x0",
+    "replace": "notCounted(F::w, F::commanded(if (U::endsItsWorkAtOnce(c)) { ...x0, done: x0.read } else x0, c, a)) else x0",
+    "instance": "unit_flow_ways",
+    "property": "aComponentThatKeepsItsDataProcessesEachRecordOnce",
+    "note": "a component that is stopped at once does not give back what it had read, and the new object goes on after it"
+  },
+  {
+    "rule": "UF6",
+    "find": "  def leavesForGood(c: int): bool = or {\n    hasLeft(c),\n    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n  }\n",
+    "replace": "  def leavesForGood(c: int): bool = false\n",
+    "instance": "unit_flow_removal_join",
+    "property": "nothingIsLostThroughARemoval",
+    "note": "the flow does not know that a component leaves for good, so a reader waits for it from its end on, and what another sender has sent is lost when the reader is removed too"
+  },
+{
+    "rule": "UF6",
+    "find": "(not(U::stops(c)) or U::stoppedAtOnce(c) or isGivenUp(c))) \"stop\"",
+    "replace": "(not(U::stops(c)) or U::stoppedAtOnce(c))) \"stop\"",
+    "instance": "unit_flow_removal_failure",
+    "property": "nothingIsTakenFromASenderThatIsGivenUp",
+    "note": "a component that is removed goes on with its work after its `stop` has failed for good"
+  },
+  {
+    "rule": "UF6",
+    "find": "    all { not(restartWaits(c)), F::canRestart(F::w, c),",
+    "replace": "    all { F::canRestart(F::w, c),",
+    "instance": "unit_flow_three_definitions",
+    "property": "nothingIsLostThroughARemoval",
+    "note": "`big-orders` restarts completely while `email`, which is removed, has still a result of it to process, and that result is gone"
+  },
+  {
+    "rule": "UF6",
+    "find": "(not(U::stops(c)) or U::stoppedAtOnce(c) or isGivenUp(c))) \"stop\"\n",
+    "replace": "(not(U::stops(c)) or U::stoppedAtOnce(c) or U::stopHasFailed(c))) \"stop\"\n",
+    "instance": "unit_flow_removal_failure",
+    "property": "nothingIsLostThroughARemoval",
+    "note": "a reader that stays in the graph is switched off when its `stop` has failed for good, and what waits for it is lost although no sender has begun again"
+  },
+  {
+    "rule": "UF6",
+    "find": "    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n",
+    "replace": "",
+    "instance": "unit_flow_removal_diamond",
+    "property": "nothingIsLostThroughARemoval",
+    "note": "`email` waits for `big-orders`, which has stopped because `orders` leaves, and the last result of `rush-orders`, which leaves too, is lost"
   }
 ]

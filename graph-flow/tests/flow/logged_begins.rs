@@ -205,6 +205,11 @@ impl<L: Kind> Twin<GraphFlow<Payload, L>> {
         }
     }
 
+    /// P5: the graph has begun to remove the component.
+    pub(crate) fn leaves(&mut self, c: ComponentId) {
+        assert_eq!(self.new.leaves(c), Ok(()));
+    }
+
     pub(crate) fn stores_all(&mut self) {
         let waits = |flow: &GraphFlow<Payload, L>| {
             let log = flow.flow().log();

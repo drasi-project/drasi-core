@@ -95,6 +95,9 @@ pub struct ComponentState {
     /// S1: the Graph Time at which it ceased processing. None while it is
     /// normal, which the model writes as -1.
     pub since: Option<u64>,
+    /// S1, G5: it or a sender of it leaves the graph for good, so nothing more comes from it once
+    /// it is off. Nobody waits for it then.
+    pub leaves: bool,
     /// A6: it goes up when the buffers of the component begin again.
     pub epoch: u64,
     /// The steps that it has taken in this epoch.
@@ -251,6 +254,7 @@ impl ComponentState {
             phase: first_phase(source),
             held: false,
             since: (!source || !switched_on).then_some(0),
+            leaves: false,
             epoch: 0,
             steps: 0,
             made: 0,
@@ -461,6 +465,7 @@ impl<P> World<P> {
                 phase,
                 held: false,
                 since: row.since,
+                leaves: false,
                 epoch: row.epoch,
                 steps: row.steps,
                 made: row.made,
@@ -563,14 +568,32 @@ impl<P> World<P> {
         self.components.get(c).and_then(|state| state.since)
     }
 
+    /// S1, G5: nothing more comes from the component until it begins its output again. It or a
+    /// sender of it leaves the graph for good, and it is off or has to restart completely.
+    fn is_over(&self, graph: &Graph, c: usize) -> bool {
+        let state = self.components.get(c);
+        state.is_some_and(|state| {
+            state.leaves && (state.switch == Switch::Off || self.has_lost(graph, c))
+        })
+    }
+
+    /// The senders that hold the component: each has ceased, and can go on. So can one that leaves
+    /// and only waits. It can send a record with an earlier Source Time than what the component
+    /// would take from another sender meanwhile, and a join must not overtake that. The model's
+    /// `ceasedFor`, between two actions.
+    fn ceased_senders<'a>(&'a self, graph: &'a Graph, r: usize) -> impl Iterator<Item = u64> + 'a {
+        let senders = graph.senders(r);
+        senders.filter_map(|s| self.since(s).filter(|_| !self.is_over(graph, s)))
+    }
+
     pub(crate) fn sender_ceased(&self, graph: &Graph, r: usize) -> bool {
-        graph.senders(r).any(|s| self.since(s).is_some())
+        self.ceased_senders(graph, r).next().is_some()
     }
 
     /// S1, A12: a component processes only a record that was logged before this
     /// Graph Time. None: it may process every record.
     fn limit(&self, graph: &Graph, r: usize) -> Option<u64> {
-        let noticed = graph.senders(r).filter_map(|s| self.since(s)).min();
+        let noticed = self.ceased_senders(graph, r).min();
         let drain = self
             .components
             .get(r)
@@ -1051,11 +1074,13 @@ impl<P> World<P> {
                 }
             }
         }
-        // S2: a component that waits for a sender works again when all its senders are normal.
+        // S2: a component that waits for a sender works again when all its senders are normal. It
+        // does not wait for one from which nothing more comes.
+        let goes_on = |s| self.normal(graph, s) || self.is_over(graph, s);
         let up: Vec<usize> = (0..graph.len())
             .filter(|c| {
                 self.components.get(*c).is_some_and(|state| state.held)
-                    && graph.senders(*c).all(|s| self.normal(graph, s))
+                    && graph.senders(*c).all(goes_on)
             })
             .collect();
         for c in &up {

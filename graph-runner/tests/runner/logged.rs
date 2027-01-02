@@ -17,8 +17,8 @@ use drasi_core_types::interface::{
     GraphLog, GraphLogError, GraphLogStore, GraphWrite, IndexSet, LogPart, StorageDurability,
 };
 use drasi_graph_runner::{
-    Command, ComponentFlow, ComponentPorts, Doing, EndedBy, Input, LineNow, LogOptions, Options,
-    RunnerError, Start, StartedBy, Switch,
+    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, EndedBy, Input, LineNow,
+    LogOptions, Options, RunnerError, Start, StartedBy, Switch,
 };
 use drasi_scripted_components::{
     Keep, Script, ScriptedModel, ScriptedReaction, ScriptedSource, ScriptedStateStore, Scripts,
@@ -523,6 +523,39 @@ async fn a14_a_command_and_a_change_of_size_go_through_the_line() {
     assert_eq!(size(&graph), 7);
     graph.is_stored().await;
     assert_eq!(graph.disk.writes(), before + 2);
+}
+
+/// P5: it comes after what the graph is doing, and it is no write.
+#[tokio::test(start_paused = true)]
+async fn p5_l2_a_component_begins_to_leave_when_the_store_has_what_came_before() {
+    let mut graph = Logged::new(0).await;
+    graph.source("left", 100).await;
+    graph.source("right", 100).await;
+    let inputs = json!({"inputs": ["l", "r"]});
+    let empty = |plan: &mut ComponentPlan| plan.start = Start::Empty;
+    graph
+        .host
+        .add_with::<ScriptedModel>("joined", 100, inputs, empty);
+    for (port, sender) in [("l", "left"), ("r", "right")] {
+        graph.is_stored().await;
+        graph.host.connect_to("joined", port, sender);
+    }
+    graph.begins("joined").await;
+    graph.host.stop("left").await;
+    graph.is_stored().await;
+    let writes = |graph: &Logged| graph.written.writes.lock_recover().len();
+    let before = writes(&graph);
+    let held = graph.disk.hold_write();
+    let push = graph.push_beside("right", "1");
+    held.entered().await.expect("the push");
+    let leaves = graph.host.runner.begins_to_leave(&id("left"));
+    leaves.expect("it leaves");
+    held.release();
+    push.await.expect("no panic").expect("a push");
+    graph.is_stored().await;
+    assert_eq!(graph.host.received("joined"), ["1"]);
+    assert_eq!(writes(&graph) - before, 2, "the push and the step");
+    replays(&mut graph.host, &["left", "right", "joined"]);
 }
 
 /// Two callers meet one free place. One takes it between the wait of the other and its call:

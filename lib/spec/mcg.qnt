@@ -70,7 +70,10 @@
 //   those readers processes every available record that was logged before
 //   that Graph Time. It then puts its position in each input buffer back to
 //   the record it must process next, drops its inside buffer, and waits. The
-//   same now happens to its own readers.
+//   same now happens to its own readers. (Added by Claude on 2026-12-31, for
+//   the owner's review: a sender that leaves the graph for good holds nobody
+//   back, and neither does a reader of it that has stopped because of that.
+//   Nothing more comes from it until it begins again. See G5.)
 // - S2. Working again. A component works again only when all its IN ports
 //   show normal operation.
 // - S3. A sender never waits for a reader. At a full buffer the oldest record
@@ -209,9 +212,10 @@
 // - Building, connecting and disposing a component, and adding or removing
 //   one while the graph runs: `component_state.qnt` and
 //   `dependency_wait.qnt`, and `graph_flow.qnt` for those states and this
-//   flow together. For the flow a removed sender is a sender that has
-//   stopped, and a sender that is added again begins its buffers again, so
-//   its readers restart completely.
+//   flow together. This model is told from which components nothing more comes
+//   once they are off (`leaves`): such a sender holds no reader back (S1).
+//   A sender that is added again begins its buffers again, so its readers
+//   restart completely.
 // - Speeds (S4, S7). The model has no lengths of time, so it has no rate of
 //   a reader. The graph calls a reader slow from its position and from what
 //   it is doing.
@@ -309,6 +313,7 @@ module mcg {
     placed: Set[Conn],                        // the IN ports on which the reader has its position
     lost: Set[Conn],                          // S3, B7: the IN ports on which the reader has lost its place
     off: Set[Conn],                           // S3: the IN ports on which a push or a reduce took the place of the reader. The reader is in error, and the graph shows these inputs.
+    leaves: Set[int],                         // S1: the components from which nothing more comes once they are off, because they or a sender of them leave the graph for good. No component leaves it here, so it is empty. `graph_flow.qnt` sets it (G5).
     done: Conn -> int,                        // how many records of the port the reader has processed, or has in its starting data
     read: Conn -> int,                        // how many the join has read into the inside buffer
     inside: int -> List[Entry],               // C5: the inside buffer of each component
@@ -347,11 +352,18 @@ module mcg {
   pure def normal(x: World, c: int): bool = and {
     not(x.failed.contains(c)), x.flow.get(c) != "Off", x.phase.get(c) == "Ready", x.mode.get(c) == "Working",
     not(hasLost(x, c)), not(inError(x, c)) }
-  pure def senderCeased(x: World, r: int): bool = sendersOf(r).exists(s => not(normal(x, s)))
+  // S1, G5: nothing more comes from the component until it begins its output again. It or a sender of it leaves the
+  // graph for good, and it is off or has to restart completely.
+  pure def isOver(x: World, c: int): bool = x.leaves.contains(c) and (x.flow.get(c) == "Off" or hasLost(x, c))
+  // The sender of this IN port has ceased, and its reader is told so and waits for it. A sender from which nothing more
+  // comes holds no reader. While a sender that leaves only waits it still does: it can go on and send a record with an
+  // earlier Source Time than what the reader would take from another sender meanwhile, and a join must not overtake that.
+  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1)) and not(isOver(x, k._1))
+  pure def senderCeased(x: World, r: int): bool = inputsOf(r).exists(k => ceasedFor(x, k))
   // S1, A12: a component processes only a record that was logged before this Graph Time: the earliest Graph Time
   // at which a sender of it ceased, and the Graph Time at which its own drain was asked for.
   pure def noticed(x: World, r: int): int =
-    sendersOf(r).filter(s => not(normal(x, s))).fold(x.now + 1, (m, s) => if (x.since.get(s) < m) x.since.get(s) else m)
+    inputsOf(r).filter(k => ceasedFor(x, k)).fold(x.now + 1, (m, k) => if (x.since.get(k._1) < m) x.since.get(k._1) else m)
   pure def limit(x: World, r: int): int =
     if (x.flow.get(r) == "Draining" and x.drainAt.get(r) < noticed(x, r)) x.drainAt.get(r) else noticed(x, r)
 
@@ -484,7 +496,7 @@ module mcg {
     val late = rec.t < x.passed.get(r)
     val faults = Set(
       if (e.n != x.cover.get(e.k) + 1) "order" else "",
-      if (sendersOf(r).exists(s => not(normal(x, s)) and rec.at >= x.since.get(s))) "later" else "",
+      if (inputsOf(r).exists(k => ceasedFor(x, k) and rec.at >= x.since.get(k._1))) "later" else "",
       if (x.flow.get(r) == "Draining" and rec.at >= x.drainAt.get(r)) "drain" else "",
       if (x.flow.get(r) == "Off" or x.failed.contains(r) or x.phase.get(r) != "Ready" or x.mode.get(r) != "Working" or hasLost(x, r)
           or inError(x, r)) "off" else "",
@@ -518,7 +530,7 @@ module mcg {
   // For the checks only: a record that was logged before the notice is still not processed.
   pure def leftEarlier(x: World, r: int): bool = inputsOf(r).exists(k => x.placed.contains(k) and
     x.done.get(k).to(end(x, portOf(k)) - 1).exists(n =>
-      sendersOf(r).forall(s => normal(x, s) or recordOf(x, k, n + 1).at < x.since.get(s))))
+      inputsOf(r).forall(j => not(ceasedFor(x, j)) or recordOf(x, k, n + 1).at < x.since.get(j._1))))
   pure def held(x: World, r: int): World = { val y = givenBack(x, r) { ...y,
     mode: y.mode.set(r, "Held"), broke: if (leftEarlier(x, r)) y.broke.union(Set("early")) else y.broke } }
 
@@ -613,7 +625,7 @@ module mcg {
     broke: if (inputsOf(c).exists(k =>
                  if (x.placed.contains(k) and x.done.get(k) < end(x, portOf(k)))
                    recordOf(x, k, x.done.get(k) + 1).at < x.drainAt.get(c) and
-                   sendersOf(c).forall(s => normal(x, s) or recordOf(x, k, x.done.get(k) + 1).at < x.since.get(s))
+                   inputsOf(c).forall(j => not(ceasedFor(x, j)) or recordOf(x, k, x.done.get(k) + 1).at < x.since.get(j._1))
                  else false)) y.broke.union(Set("undrained")) else y.broke } }
   pure def canFail(x: World, c: int): bool = x.used.failures < MAX_FAILURES and TARGETS.contains(c) and not(x.failed.contains(c))
   pure def broken(x: World, c: int): World = { val y = halted(x, c) { ...y,
@@ -659,7 +671,7 @@ module mcg {
       phase: ALL.mapBy(c => if (isSource(c)) "Ready" else "New"), mode: ALL.mapBy(c => "Working"), since: ALL.mapBy(c => 0),
       epoch: ALL.mapBy(c => 0), steps: ALL.mapBy(c => 0), made: ALL.mapBy(c => 0),
       buf: PORTS.mapBy(p => []), size: PORTS.mapBy(p => SIZE.get(p)), base: PORTS.mapBy(p => 0), placed: Set(), lost: Set(),
-      off: Set(), done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), inside: ALL.mapBy(c => []),
+      off: Set(), leaves: Set(), done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), inside: ALL.mapBy(c => []),
       waited: ALL.mapBy(c => 0), worked: ALL.mapBy(c => 0), passed: ALL.mapBy(c => 0), lates: ALL.mapBy(c => 0),
       cover: CONNECTIONS.mapBy(k => 0), broke: Set(), used: { commands: 0, failures: 0, restarts: 0, starts: 0, resizes: 0 } }
     stamped(x, x)
@@ -799,7 +811,8 @@ module mcg {
   // [S1] The notice goes on down the graph: whenever nothing more can happen by itself, each reader of a component
   // that has ceased processing has ceased too.
   val theNoticeGoesOnDownTheGraph =
-    busy(w) or ALL.forall(r => sendersOf(r).forall(s => w.since.get(s) == -1) or w.since.get(r) != -1)
+    busy(w) or ALL.forall(r => w.since.get(r) != -1 or inputsOf(r).forall(k =>
+      w.since.get(k._1) == -1 or isOver(w, k._1)))
   // Every check above, together. An instance checks them in one run.
   val theSharedRulesHold = and {
     everyPositionIsInsideItsBuffer,

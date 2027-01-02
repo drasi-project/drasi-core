@@ -70,6 +70,10 @@ pub enum Observed {
         /// and gets the same report again (LG1).
         due: Option<Due>,
     },
+    /// `leaves`: the graph has begun to remove the component (P5).
+    Leaves(ComponentId),
+    /// `stays`: the component stays in the graph after all.
+    Stays(ComponentId),
     /// `command`.
     Command(ComponentId, Command),
     /// `create`: a push of a source.

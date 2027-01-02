@@ -24,8 +24,8 @@ pub(crate) type InMemory<P> = Logged<P>;
 
 /// The fields of the model's `disk` that A14 says are not stored, and those
 /// that only the checks and the bounds of the model have.
-const NOT_STORED: [&str; 9] = [
-    "failed", "mode", "inside", "read", "waited", "worked", "cover", "broke", "used",
+const NOT_STORED: [&str; 10] = [
+    "failed", "mode", "inside", "read", "waited", "worked", "cover", "broke", "used", "leaves",
 ];
 
 /// One of the two graphs, as the replay drives it.
@@ -293,6 +293,7 @@ fn world_of(graph: &Graph, stored: &Stored<Payload>) -> World<Payload> {
         phase: row.phase,
         held: false,
         since: row.since,
+        leaves: false,
         epoch: row.epoch,
         steps: row.steps,
         made: row.made,

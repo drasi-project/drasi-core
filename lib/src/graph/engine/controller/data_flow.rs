@@ -2024,6 +2024,24 @@ impl DataFlow {
         behind.chain(&places.without_room.0).cloned().collect()
     }
 
+    /// P5: the removal of these components has begun. Once one of them works no more, no reader
+    /// waits for it (S1, G5). A component that is not in the flow has no reader there.
+    pub(super) fn begin_to_leave<'a>(&self, ids: impl IntoIterator<Item = &'a ComponentId>) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        for id in ids {
+            let _ = running.runner.begins_to_leave(id);
+        }
+    }
+
+    /// The component stays in the graph after all.
+    pub(super) fn stays(&self, id: &ComponentId) {
+        if let Some(running) = &self.running {
+            let _ = running.runner.stays(id);
+        }
+    }
+
     /// S7: the runner hears of each component that is Failed now and was not, or the other way
     /// round. It knows only the failures of the work, and not what ends a failure.
     pub(in crate::graph::engine) fn tells_who_is_failed(&self, now: &Components) {

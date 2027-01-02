@@ -76,6 +76,8 @@ of_the_flow! {
     mut fn remove_connection(connection: Connection) -> Result<(), GraphError>;
     mut fn change_component(at: Place, change: Change) -> Result<(), GraphError>;
     mut fn changed(at: Place, report: Report) -> Result<Due, FlowError>;
+    mut fn leaves(at: Place) -> Result<(), FlowError>;
+    mut fn stays(at: Place) -> Result<(), FlowError>;
     mut fn command(at: Place, command: Command) -> Result<(), FlowError>;
     mut fn create(at: Place, source_time: u64, outputs: Vec<Output<Stored>>) -> Result<(), FlowError>;
     mut fn take(connection: Connection) -> Result<Ticket, FlowError>;

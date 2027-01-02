@@ -180,6 +180,8 @@ pub(crate) struct View<'a> {
     lost: Vec<bool>,
     in_error: Vec<bool>,
     normal: Vec<bool>,
+    /// The model's `isOver`.
+    over: Vec<bool>,
     limit: Vec<u64>,
 }
 
@@ -203,10 +205,16 @@ impl<'a> View<'a> {
                     && !in_error[c]
             })
             .collect();
+        let over: Vec<bool> = (0..s.n)
+            .map(|c| {
+                let state = &w.components[c];
+                state.leaves && (state.switch == Switch::Off || lost[c])
+            })
+            .collect();
         let limit = (0..s.n)
             .map(|r| {
                 // The model writes `since` as -1 where the code has none. It is asked only of a sender that has ceased.
-                let ceased = s.senders[r].iter().filter(|d| !normal[**d]);
+                let ceased = s.senders[r].iter().filter(|d| !normal[**d] && !over[**d]);
                 let noticed = ceased
                     .filter_map(|d| w.components[*d].since)
                     .fold(w.now + 1, u64::min);
@@ -224,6 +232,7 @@ impl<'a> View<'a> {
             lost,
             in_error,
             normal,
+            over,
             limit,
         }
     }
@@ -275,13 +284,30 @@ impl<'a> View<'a> {
         self.normal[c]
     }
 
+    /// The model's `isOver`: nothing more comes from the component until it begins again.
+    pub(crate) fn is_over(&self, c: usize) -> bool {
+        self.over[c]
+    }
+
+    /// The model's `ceasedFor`: the sender has ceased, and its readers wait for it.
+    pub(crate) fn has_ceased(&self, s: usize) -> bool {
+        !self.normal(s) && !self.is_over(s)
+    }
+
     pub(crate) fn sender_ceased(&self, r: usize) -> bool {
-        self.s.senders[r].iter().any(|s| !self.normal(*s))
+        self.s.senders[r].iter().any(|s| self.has_ceased(*s))
+    }
+
+    /// The Graph Time at which the first of the senders ceased that it waits for.
+    pub(crate) fn noticed(&self, r: usize) -> u64 {
+        let ceased = self.s.senders[r].iter().filter(|s| self.has_ceased(**s));
+        let since = ceased.filter_map(|s| self.c(*s).since);
+        since.fold(self.w.now + 1, u64::min)
     }
 
     /// Whether a record was logged before each sender that has ceased did so.
     pub(crate) fn before_the_notice(&self, r: usize, record: &Record<Payload>) -> bool {
-        let ceased = self.s.senders[r].iter().filter(|s| !self.normal(**s));
+        let ceased = self.s.senders[r].iter().filter(|s| self.has_ceased(**s));
         let mut since = ceased.map(|s| self.c(*s).since);
         since.all(|since| since.is_some_and(|since| record.graph_time < since))
     }
@@ -551,11 +577,16 @@ impl<'a> View<'a> {
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.busy_but(|_| false)
+        self.busy_but(|_| false, |_| false)
     }
 
-    /// `busy`, asked about the flow without the two steps with which a component takes its place, where one waits.
-    pub(crate) fn busy_but(&self, waits: impl Fn(usize) -> bool) -> bool {
+    /// `busy`, asked about the flow without the two steps with which a component takes its
+    /// place, where one waits, and without a complete restart that waits.
+    pub(crate) fn busy_but(
+        &self,
+        waits: impl Fn(usize) -> bool,
+        restart_waits: impl Fn(usize) -> bool,
+    ) -> bool {
         self.all().any(|c| {
             self.can_create(c)
                 || self.can_process(c)
@@ -563,7 +594,7 @@ impl<'a> View<'a> {
                 || (self.can_begin(c) && !waits(c))
                 || self.can_open(c)
                 || (self.can_finish_load(c) && !waits(c))
-                || self.can_restart(c)
+                || (self.can_restart(c) && !restart_waits(c))
                 || self.can_finish_drain(c)
                 || self.c(c).failed
         }) || self.connections().any(|k| self.can_take(k))

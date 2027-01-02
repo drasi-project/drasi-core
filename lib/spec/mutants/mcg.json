@@ -39,8 +39,8 @@
  },
  {
   "rule": "S1",
-  "find": "pure def senderCeased(x: World, r: int): bool = sendersOf(r).exists(s => not(normal(x, s)))",
-  "replace": "pure def senderCeased(x: World, r: int): bool = sendersOf(r).exists(s => not(normal(x, s)) and x.mode.get(s) != \"Held\")",
+  "find": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1)) and not(isOver(x, k._1))\n",
+  "replace": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1)) and x.mode.get(k._1) != \"Held\" and not(isOver(x, k._1))\n",
   "instance": "late_start",
   "property": "theNoticeGoesOnDownTheGraph",
   "note": "the notice stops at the first reader: it does not go on down the graph"
@@ -463,5 +463,14 @@
   "instance": "process_restart",
   "property": "theRestartOfTheProcessEndsEveryError",
   "note": "a component that was in error is in error still after a restart of the process"
+ },
+ {
+  "rule": "S1",
+  "find": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1)) and not(isOver(x, k._1))\n",
+  "replace": "  pure def ceasedFor(x: World, k: Conn): bool = not(normal(x, k._1))\n",
+  "file": "graph_flow.qnt",
+  "instance": "graph_flow_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "a sender that leaves the graph for good holds its readers from its end on, as every other one that has ceased"
  }
 ]

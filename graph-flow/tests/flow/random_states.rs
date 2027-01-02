@@ -8,8 +8,15 @@
 //! [`Host`] stands for the graph. It has only as much of `component_state.qnt`
 //! as makes the reports that the flow can get: additions, objects, starts, stops
 //! with a drain and without, failures with a retry, pauses, removals,
-//! replacements and a crash. A reader of a component that left the graph stops
-//! with a drain, and starts again when the component is back.
+//! replacements and a crash. A reader of a component that left the graph stops,
+//! and starts again when the component is back.
+//!
+//! P5: a change that removes, replaces or restarts a component says how it stops
+//! components. Each of these events has the way in its name. With drain-then-stop
+//! what leaves finishes from the senders to the readers. With stop ("at once") the
+//! component and its readers stop in the same step. No script removes a
+//! component that is paused, nor a sender of one: the code does not let a paused
+//! component finish its work yet (G4).
 //!
 //! The flow follows a component step by step, and in a logged graph the store
 //! and a crash come between two of these steps. Each time the script also
@@ -29,7 +36,7 @@ use crate::logged_begins::Twin;
 use crate::logged_run::{InMemory, Kind};
 use crate::model_run::{Payload, NO_TICKET};
 use crate::properties::{
-    JointCheck, LOGGED_WITH_STATES, LOGGED_WITNESSES_WITH_STATES, WITH_STATES,
+    JointCheck, Says, LOGGED_WITH_STATES, LOGGED_WITNESSES_WITH_STATES, WITH_STATES,
     WITNESSES_WITH_STATES,
 };
 use crate::random_scripts::{
@@ -55,12 +62,19 @@ pub(crate) enum Event {
     Request,
     Pause,
     Replace,
+    ReplaceAtOnce,
+    RestartAtOnce,
     Remove,
-    /// The environment.
+    RemoveAtOnce,
+    /// A `stop` that has failed for good is tried again.
+    Retry,
+    // The environment does these.
     Fail,
+    /// The `stop` of the component has failed for good.
+    StopFails,
 }
 
-const EVENTS: [Event; 13] = [
+const EVENTS: [Event; 18] = [
     Event::Build,
     Event::Start,
     Event::Returned,
@@ -72,8 +86,13 @@ const EVENTS: [Event; 13] = [
     Event::Request,
     Event::Pause,
     Event::Replace,
+    Event::ReplaceAtOnce,
+    Event::RestartAtOnce,
     Event::Remove,
+    Event::RemoveAtOnce,
+    Event::Retry,
     Event::Fail,
+    Event::StopFails,
 ];
 
 impl Event {
@@ -101,6 +120,12 @@ struct Component {
     object: Option<u64>,
     by_request: bool,
     paused: bool,
+    /// It was Running when it was paused, and has not been started or stopped since.
+    at_pause: bool,
+    /// A change that says stop has stopped it, and its `stop` has not returned.
+    aborts: bool,
+    /// Its `stop` has failed for good.
+    stalled: bool,
     /// It has failed, and is not Running again.
     failed: bool,
     /// The graph does not start it again by itself.
@@ -116,6 +141,9 @@ const OUT: Component = Component {
     object: None,
     by_request: false,
     paused: false,
+    at_pause: false,
+    aborts: false,
+    stalled: false,
     failed: false,
     for_good: false,
     replacing: false,
@@ -123,6 +151,41 @@ const OUT: Component = Component {
     built: false,
     retries: 0,
 };
+
+impl Component {
+    /// The model's `isPresent`.
+    fn is_present(&self) -> bool {
+        self.state != State::Out && !self.leaving
+    }
+
+    /// The model's `isActive`.
+    fn is_active(&self) -> bool {
+        self.state == State::Running || self.at_pause
+    }
+
+    /// Its `stop` lets it finish its work.
+    fn drains(&self) -> bool {
+        self.state == State::Stopping { abort: false } && !self.stalled
+    }
+
+    /// P5: the model's `finishesItsWork`.
+    fn finishes_its_work(&self) -> bool {
+        self.leaving && (self.is_active() || self.drains())
+    }
+
+    fn stop(&mut self, abort: bool) {
+        if self.is_active() {
+            self.state = State::Stopping { abort };
+            self.at_pause = false;
+        }
+    }
+
+    /// A change that says stop.
+    fn stop_at_once(&mut self) {
+        self.aborts |= self.is_active();
+        self.stop(true);
+    }
+}
 
 /// The graph around the flow.
 #[derive(Clone, Debug)]
@@ -133,41 +196,129 @@ struct Host {
 }
 
 impl Host {
+    fn senders(&self, c: usize) -> impl Iterator<Item = &Component> {
+        self.senders[c].iter().map(|d| &self.all[*d])
+    }
+
+    fn readers(&self, c: usize) -> impl Iterator<Item = usize> + '_ {
+        let all = 0..self.all.len();
+        all.filter(move |r| self.senders[*r].contains(&c))
+    }
+
+    /// Whether this is so of a component after this one.
+    fn any_after(&self, c: usize, test: &dyn Fn(usize) -> bool) -> bool {
+        self.readers(c).any(|r| test(r) || self.any_after(r, test))
+    }
+
+    fn any_before(&self, c: usize, test: &dyn Fn(usize) -> bool) -> bool {
+        let mut senders = self.senders[c].iter();
+        senders.any(|d| test(*d) || self.any_before(*d, test))
+    }
+
+    /// P5: the model's `worksForARemoval`.
+    fn works_for_a_removal(&self, c: usize) -> bool {
+        let x = self.all[c];
+        x.finishes_its_work()
+            || ((x.is_active() || x.drains()) && self.senders(c).any(|d| !d.is_present()))
+            || (x.drains() && self.senders(c).any(|d| d.object.is_none()))
+    }
+
+    /// P5: a complete restart and the addition of this component wait.
+    fn is_before_a_removal(&self, c: usize) -> bool {
+        self.any_after(c, &|d| self.works_for_a_removal(d))
+    }
+
+    /// P5: an update of this component waits.
+    fn waits_for_a_removal(&self, c: usize) -> bool {
+        self.works_for_a_removal(c) || self.is_before_a_removal(c)
+    }
+
+    /// P5: the model's `isOnItsWay`.
+    fn is_on_its_way(&self, c: usize) -> bool {
+        let x = self.all[c];
+        let goes_on = match x.state {
+            State::Idle => !x.at_pause,
+            State::Stopping { .. } => !x.stalled,
+            _ => false,
+        };
+        let held = x.by_request || x.failed || x.for_good || x.replacing || x.leaving;
+        goes_on && !held && self.senders(c).all(Component::is_present)
+    }
+
+    fn waits_for_one_on_its_way(&self, c: usize) -> bool {
+        self.any_before(c, &|d| self.is_on_its_way(d))
+    }
+
+    /// P5: it is the turn of the component to finish its work. The model's `isItsTurn`.
+    fn is_its_turn(&self, c: usize) -> bool {
+        let x = self.all[c];
+        x.is_active()
+            && (x.leaving || self.senders(c).any(|d| !d.is_present()))
+            && !self.senders(c).any(Component::finishes_its_work)
+            && !self.waits_for_one_on_its_way(c)
+    }
+
     fn can(&self, event: Event, c: usize, switch: Switch) -> bool {
         let x = self.all[c];
-        let its_senders = || {
-            let mut senders = self.senders[c].iter();
-            senders.all(|d| self.all[*d].state != State::Out)
-        };
-        let stays = x.state != State::Out && !x.leaving;
+        let its_senders = || self.senders(c).all(Component::is_present);
+        let stays = x.is_present();
         match event {
-            Event::Build => x.state == State::Pending && !x.leaving && its_senders(),
+            Event::Build => {
+                let waits = x.leaving || self.is_before_a_removal(c);
+                x.state == State::Pending && !waits && its_senders()
+            }
             Event::Start => {
                 let waits = x.by_request || x.paused || x.for_good || x.replacing;
                 x.state == State::Idle && stays && !waits && its_senders()
             }
-            Event::Returned => matches!(x.state, State::Stopping { .. }) && switch == Switch::Off,
-            Event::Dispose => x.state == State::Idle && (x.replacing || x.leaving),
+            Event::Returned => {
+                let stops = matches!(x.state, State::Stopping { .. });
+                stops && !x.stalled && switch == Switch::Off
+            }
+            // P5: what is removed stays as long as a component that works reads from it.
+            Event::Dispose => {
+                let is_read = || self.readers(c).any(|r| self.works_for_a_removal(r));
+                x.state == State::Idle && (x.replacing || (x.leaving && !is_read()))
+            }
             Event::Leave => x.state == State::Pending && x.leaving,
-            Event::Add => x.state == State::Out,
+            Event::Add => x.state == State::Out && !self.is_before_a_removal(c),
             Event::Stop | Event::Abort => stays && !x.by_request,
             Event::Request => stays && (x.by_request || x.paused || x.for_good),
-            Event::Pause => x.state == State::Running,
-            Event::Replace => stays && x.object.is_some() && !x.replacing,
-            Event::Remove => stays,
-            Event::Fail => {
-                matches!(x.state, State::Running | State::Stopping { abort: false })
+            Event::Pause => {
+                x.state == State::Running && stays && !self.waits_for_a_removal(c) && its_senders()
             }
+            Event::Replace | Event::ReplaceAtOnce => {
+                let waits = x.replacing || self.waits_for_a_removal(c);
+                stays && x.object.is_some() && !waits
+            }
+            Event::RestartAtOnce => {
+                x.state == State::Running && stays && !self.waits_for_a_removal(c)
+            }
+            Event::Remove | Event::RemoveAtOnce => {
+                let is_paused = |r: usize| self.all[r].at_pause;
+                stays && !x.at_pause && !self.readers(c).any(is_paused)
+            }
+            Event::Retry => x.stalled,
+            Event::Fail => {
+                let stops = State::Stopping { abort: false };
+                (x.state == State::Running || x.state == stops) && !x.stalled
+            }
+            Event::StopFails => matches!(x.state, State::Stopping { .. }) && !x.stalled,
         }
     }
 
     fn take(&mut self, event: Event, c: usize) {
-        let x = &mut self.all[c];
-        let stop = |x: &mut Component, abort| {
-            if x.state == State::Running {
-                x.state = State::Stopping { abort };
+        self.takes(event, c);
+        // P5: the graph stops each component whose turn it is.
+        for c in 0..self.all.len() {
+            if self.is_its_turn(c) {
+                self.all[c].stop(false);
             }
-        };
+        }
+    }
+
+    fn takes(&mut self, event: Event, c: usize) {
+        let x = &mut self.all[c];
         match event {
             Event::Build => {
                 self.objects += 1;
@@ -177,22 +328,20 @@ impl Host {
             }
             Event::Start => {
                 x.state = State::Running;
+                x.at_pause = false;
                 x.failed = false;
             }
-            Event::Returned => x.state = State::Idle,
+            Event::Returned => {
+                x.state = State::Idle;
+                x.aborts = false;
+            }
             Event::Dispose => {
                 x.state = State::Pending;
                 x.object = None;
+                x.at_pause = false;
                 x.replacing = false;
             }
-            Event::Leave => {
-                *x = OUT;
-                for r in 0..self.all.len() {
-                    if self.senders[r].contains(&c) {
-                        stop(&mut self.all[r], false);
-                    }
-                }
-            }
+            Event::Leave => *x = OUT,
             Event::Add => {
                 *x = Component {
                     state: State::Pending,
@@ -201,7 +350,7 @@ impl Host {
             }
             Event::Stop | Event::Abort => {
                 x.by_request = true;
-                stop(x, event == Event::Abort);
+                x.stop(event == Event::Abort);
             }
             Event::Request => {
                 *x = Component {
@@ -215,15 +364,27 @@ impl Host {
             Event::Pause => {
                 x.state = State::Idle;
                 x.paused = true;
+                x.at_pause = true;
             }
             Event::Replace => {
                 x.replacing = true;
-                stop(x, false);
+                x.stop(false);
             }
-            Event::Remove => {
+            Event::ReplaceAtOnce => {
+                x.replacing = true;
+                x.stop_at_once();
+            }
+            Event::RestartAtOnce => x.stop_at_once(),
+            Event::Remove => x.leaving = true,
+            Event::RemoveAtOnce => {
                 x.leaving = true;
-                stop(x, false);
+                x.stop_at_once();
+                for r in self.readers(c).collect::<Vec<_>>() {
+                    self.all[r].stop_at_once();
+                }
             }
+            Event::Retry => x.stalled = false,
+            Event::StopFails => x.stalled = true,
             Event::Fail => {
                 x.state = State::Stopping { abort: true };
                 x.failed = true;
@@ -247,12 +408,48 @@ impl Host {
             *x = Component {
                 state: State::Pending,
                 object: None,
+                at_pause: false,
+                aborts: false,
+                stalled: false,
                 failed: false,
                 for_good: false,
                 replacing: false,
                 ..*x
             };
         }
+    }
+
+    /// What the states say of each component beside its report. `before` is the state before the
+    /// last step of a state.
+    fn says(&self, before: &[Component]) -> Vec<Says> {
+        let all = self.all.iter().zip(before).enumerate();
+        all.map(|(c, (x, before))| {
+            let held = x.at_pause || x.failed || x.leaving || x.replacing;
+            let given_up = x.leaving && x.stalled;
+            Says {
+                removed: x.leaving,
+                active: x.is_active(),
+                blocked: x.state == State::Idle
+                    && !held
+                    && !self.senders(c).all(Component::is_present),
+                paused: x.at_pause,
+                aborts: x.aborts,
+                stalled: x.stalled,
+                on_its_way: self.is_on_its_way(c) || self.waits_for_one_on_its_way(c),
+                excused: x.failed || given_up || x.aborts || x.by_request,
+                restart_waits: self.is_before_a_removal(c),
+                was_starting: before.state == State::Idle && !before.at_pause,
+                was_paused: before.at_pause,
+            }
+        })
+        .collect()
+    }
+
+    /// P5: the components whose removal has begun.
+    fn leaving(&self) -> Vec<ComponentId> {
+        let all = self.all.iter().enumerate();
+        let leaving = all.filter(|(_, x)| x.leaving);
+        leaving.map(|(c, _)| ComponentId(c)).collect()
     }
 
     /// The components that the definition has.
@@ -268,7 +465,10 @@ impl Host {
                 State::Out => Lifecycle::NotInGraph,
                 State::Pending | State::Idle => Lifecycle::AtRest,
                 State::Running => Lifecycle::Running,
-                State::Stopping { abort } => Lifecycle::Stopping { abort },
+                // G5: nothing more is taken from a removed component whose `stop` has failed for good.
+                State::Stopping { abort } => Lifecycle::Stopping {
+                    abort: abort || (x.leaving && x.stalled),
+                },
             },
             object: x.object.map(|number| Object {
                 number,
@@ -312,13 +512,15 @@ fn at_work(n: usize) -> Vec<Line> {
     lines
 }
 
+/// The user sets the switch of component 1.
+fn command(command: Command) -> Line {
+    let with = COMMANDS.iter().position(|other| *other == command);
+    Line::Call(Action::Command, 1, with.expect("a command"))
+}
+
 /// F2: component 1 drains with a record to process, and the user stops it. Later it goes on.
 /// `after` comes after each step that a logged graph puts on the line of writes.
 fn a_stop_in_a_drain(after: &[Line]) -> Vec<Line> {
-    let command = |command| {
-        let with = COMMANDS.iter().position(|other| *other == command);
-        Line::Call(Action::Command, 1, with.expect("a command"))
-    };
     let mut lines = at_work(2);
     lines.extend([Line::More(1), Line::Call(Action::Create, 0, 0)]);
     for of_the_user in [Command::Drain, Command::Stop] {
@@ -327,6 +529,101 @@ fn a_stop_in_a_drain(after: &[Line]) -> Vec<Line> {
     }
     lines.extend([Line::Rest(3), command(Command::Start), Line::Rest(4)]);
     lines
+}
+
+/// P5, G5: a component has still something to do when it is removed or restarted. In the graph
+/// 0 sends to 1 and to 2, and 1 sends to 2. `after` is as above.
+fn changes_at_work(after: &[Line]) -> Vec<Vec<Line>> {
+    let call = |action, at| Line::Call(action, at, 0);
+    let state = Line::State;
+    let [from_0_to_1, from_0_to_2, from_1_to_2] = [0, 1, 2].map(|k| call(Action::Take, k));
+    let sends = call(Action::Create, 0);
+    let finishes = |c| {
+        [
+            state(Event::Remove, c),
+            Line::Follow(c),
+            call(Action::FinishDrain, c),
+        ]
+    };
+    // 2 has processed the record, and 1 has not.
+    let one_record = [sends, from_0_to_2, call(Action::Process, 2)];
+    let drains = [state(Event::Remove, 1), Line::Follow(1)];
+    let scripts = [
+        // 1 has ceased, and 2 goes on with what 0 sends after that.
+        [&finishes(1)[..], &[sends, from_0_to_2]].concat(),
+        // 0 has ceased, and 2 goes on with what 1 sends after that.
+        [
+            &one_record[..],
+            &[from_0_to_1],
+            &finishes(0),
+            &[call(Action::Process, 1), from_1_to_2],
+        ]
+        .concat(),
+        // 2 gets what 1 sends while it finishes.
+        [
+            &one_record[..],
+            &drains,
+            &[from_0_to_1, call(Action::Process, 1), from_1_to_2],
+        ]
+        .concat(),
+        // The `stop` of 1 fails for good before it has finished.
+        [
+            &[sends][..],
+            &drains,
+            &[state(Event::StopFails, 1), Line::Follow(1)],
+        ]
+        .concat(),
+        vec![
+            sends,
+            state(Event::RemoveAtOnce, 1),
+            Line::Follow(1),
+            Line::Follow(2),
+        ],
+        // 2 does not get what 1 had sent.
+        vec![
+            sends,
+            from_0_to_1,
+            call(Action::Process, 1),
+            state(Event::RemoveAtOnce, 1),
+            Line::Follow(1),
+            Line::Follow(2),
+            state(Event::Returned, 1),
+            state(Event::Returned, 2),
+            state(Event::Dispose, 1),
+            Line::Follow(1),
+            state(Event::Leave, 1),
+            Line::Follow(1),
+        ],
+        // G3: the user has switched 1 off.
+        vec![sends, command(Command::Stop), state(Event::Remove, 1)],
+        vec![
+            sends,
+            state(Event::RestartAtOnce, 1),
+            Line::Follow(1),
+            state(Event::Returned, 1),
+            state(Event::Start, 1),
+        ],
+        // The same, and the user switches it off meanwhile.
+        vec![
+            sends,
+            state(Event::RestartAtOnce, 1),
+            Line::Follow(1),
+            command(Command::Stop),
+            state(Event::Returned, 1),
+            state(Event::Start, 1),
+        ],
+    ];
+    let whole = scripts.into_iter().map(|script| {
+        let mut lines = at_work(3);
+        lines.push(Line::More(2));
+        for line in script {
+            lines.push(line);
+            lines.extend(after);
+        }
+        lines.push(Line::Rest(3));
+        lines
+    });
+    whole.collect()
 }
 
 impl Joined for Memory {
@@ -345,11 +642,60 @@ impl Joined for Memory {
         // S7: the source stops, both senders of the join wait for it, and the join for them.
         let mut stopped = at_work(4);
         stopped.extend([Line::State(Event::Stop, 0), Line::Rest(2)]);
-        vec![
+        // P5: `big-orders` has still a record of `orders`, and its `stop` is tried again when
+        // `orders` is in the graph again and has no object yet.
+        let mut retried = at_work(2);
+        retried.extend([
+            Line::More(1),
+            Line::Call(Action::Create, 0, 0),
+            Line::State(Event::Remove, 0),
+            Line::Follow(0),
+            Line::State(Event::Returned, 0),
+            Line::Follow(1),
+            Line::State(Event::StopFails, 1),
+            Line::State(Event::Dispose, 0),
+            Line::Follow(0),
+            Line::State(Event::Leave, 0),
+            Line::State(Event::Add, 0),
+            Line::State(Event::Retry, 1),
+            Line::Rest(3),
+        ]);
+        // G5: 0 is removed, and 1 has finished for that before 2 has. 3 reads both, and goes on
+        // with what 2 sends.
+        let call = |action, at| Line::Call(action, at, 0);
+        let mut beside = at_work(4);
+        beside.extend([
+            // In its first step 2 sends nothing.
+            Line::More(1),
+            Line::Rest(2),
+            Line::More(1),
+            call(Action::Create, 0),
+            Line::State(Event::Remove, 0),
+            Line::Follow(0),
+            call(Action::FinishDrain, 0),
+            Line::State(Event::Returned, 0),
+            Line::Follow(1),
+            Line::Follow(2),
+            call(Action::Take, 0),
+            call(Action::Process, 1),
+            call(Action::FinishDrain, 1),
+            call(Action::Take, 1),
+            call(Action::Process, 2),
+            call(Action::Take, 2),
+            call(Action::Process, 3),
+            call(Action::Take, 3),
+            Line::Rest(3),
+        ]);
+        let mut all = vec![
             ("graph_flow_diamond", replaced),
             ("graph_flow_diamond", stopped),
             ("graph_flow_drain_stop", a_stop_in_a_drain(&[])),
-        ]
+            ("graph_flow_remove_retry", retried),
+            ("graph_flow_diamond_remove_together", beside),
+        ];
+        let changes = changes_at_work(&[]).into_iter();
+        all.extend(changes.map(|lines| ("graph_flow_short_cut", lines)));
+        all
     }
 }
 
@@ -374,14 +720,28 @@ impl Joined for InMemory<Payload> {
             Line::Call(Action::Crash, 0, 0),
         ];
         early.extend(at_work(3));
-        vec![
+        let store = [Line::Call(Action::Store, 0, 0)];
+        // P5, LG4: the process ends while 1 finishes its work for its removal.
+        let mut finishing = at_work(3);
+        finishing.extend([
+            Line::More(1),
+            Line::Call(Action::Create, 0, 0),
+            store[0],
+            Line::State(Event::Remove, 1),
+            Line::Follow(1),
+            store[0],
+            Line::Call(Action::Crash, 0, 0),
+            Line::Rest(3),
+        ]);
+        let mut all = vec![
             ("graph_flow_logged_chain", replaced),
             ("graph_flow_logged_chain", early),
-            (
-                "graph_flow_logged_drain_stop",
-                a_stop_in_a_drain(&[Line::Call(Action::Store, 0, 0)]),
-            ),
-        ]
+            ("graph_flow_logged_drain_stop", a_stop_in_a_drain(&store)),
+            ("graph_flow_logged_short_cut", finishing),
+        ];
+        let changes = changes_at_work(&store).into_iter();
+        all.extend(changes.map(|lines| ("graph_flow_logged_short_cut", lines)));
+        all
     }
 }
 
@@ -391,6 +751,8 @@ struct Runner<L> {
     twin: Option<Twin<GraphFlow<Payload, L>>>,
     watch: JointWatch,
     host: Host,
+    /// The components as they were before the last step of a state.
+    before: Vec<Component>,
     /// The components that the flow was asked to follow since the graph changed them.
     told: BTreeSet<usize>,
     guards: bool,
@@ -423,6 +785,7 @@ impl<L: Joined> Runner<L> {
             code,
             twin: None,
             watch,
+            before: host.all.clone(),
             host,
             told: BTreeSet::new(),
             guards: guards(),
@@ -527,6 +890,7 @@ impl<L: Joined> Runner<L> {
     fn check(&mut self) -> Result<(), Failure> {
         self.steps += 1;
         let behind = self.watch.behind(&self.code);
+        self.watch.says(self.host.says(&self.before), &behind);
         let around = &mut self.watch.around;
         around.in_step = behind.is_empty();
         let of_the_graph = |event: &Event| event.is_of_the_graph();
@@ -566,12 +930,8 @@ impl<L: Joined> Runner<L> {
         if !wrong.is_empty() {
             return Err(wrong);
         }
-        let reached = self.watch.look(&self.code, |j| {
-            let broken = L::WITNESSES.iter().filter(|(_, never)| !never(j));
-            broken.map(|(name, _)| *name).collect::<Vec<_>>()
-        });
-        for name in reached {
-            self.counts.add(format!("witness {name}"), 1);
+        for reached in self.watch.reached(&self.code, L::WITNESSES) {
+            self.counts.add(reached, 1);
         }
         Ok(())
     }
@@ -580,12 +940,17 @@ impl<L: Joined> Runner<L> {
         if !self.watch.around.in_step || !self.host.can(event, c, self.switch(c)) {
             return Ok(());
         }
+        self.watch.notes(&self.code);
+        self.before.clone_from(&self.host.all);
         self.host.take(event, c);
         self.counts.add(format!("state {event:?}"), 1);
         let around = &mut self.watch.around;
         *around.requests.get_or_insert(0) += u64::from(event.is_a_request());
-        around.faults += u64::from(event == Event::Fail);
-        let old = around.reports.clone();
+        around.faults += u64::from(event >= Event::Fail);
+        if self.host.all[c].leaving && !self.before[c].leaving {
+            self.leaves(ComponentId(c))?;
+        }
+        let old = self.watch.around.reports.clone();
         self.watch.states(&self.code, self.host.reports());
         self.told.clear();
         // The graph also reports what the flow has nothing to do for.
@@ -604,6 +969,15 @@ impl<L: Joined> Runner<L> {
             }
         }
         self.after(Step::Follow)
+    }
+
+    /// P5: the graph says that it has begun to remove the component, before it stops it.
+    fn leaves(&mut self, c: ComponentId) -> Result<(), Failure> {
+        let answer = self.code.leaves(c);
+        if let Some(twin) = &mut self.twin {
+            twin.leaves(c);
+        }
+        answer.map_err(|error| vec![format!("a removal is refused: {error}")])
     }
 
     /// A definition for the component that has most of its OUT ports still, in another order.
@@ -643,7 +1017,7 @@ impl<L: Joined> Runner<L> {
             return None;
         }
         let all = self.host.all.iter().enumerate();
-        let free = all.filter(|(_, x)| x.object.is_none() && x.built);
+        let free = all.filter(|(_, x)| x.object.is_none() && x.built && !x.leaving);
         let free: Vec<usize> = free.map(|(c, _)| c).collect();
         if free.is_empty() || !random.percent(15) {
             return None;
@@ -656,7 +1030,8 @@ impl<L: Joined> Runner<L> {
 
     /// The graph changes the component between two objects.
     fn change(&mut self, c: usize, seed: u64) -> Result<(), Failure> {
-        if L::LOGGED || !self.watch.around.in_step || self.host.all[c].object.is_some() {
+        let x = self.host.all[c];
+        if L::LOGGED || !self.watch.around.in_step || x.object.is_some() || x.leaving {
             return Ok(());
         }
         let (id, change) = (ComponentId(c), self.drawn_change(c, seed));
@@ -690,10 +1065,14 @@ impl<L: Joined> Runner<L> {
         if readers.iter().any(|x| x.state == State::Running) {
             self.counts.add(CHANGED_UNDER_A_READER, 1);
         }
+        self.watch.notes(&self.code);
         self.code = code;
         self.watch
             .watch
             .changed_in_place(self.code.flow(), c, &stay);
+        self.watch.around.cut = vec![None; self.watch.watch.shape.connections.len()];
+        self.watch.around.owed.clear();
+        self.watch.around.owed_all.clear();
         self.host.senders = self.watch.watch.shape.senders.clone();
         self.check()
     }
@@ -756,6 +1135,10 @@ impl<L: Joined> Runner<L> {
         let room = self.watch.watch.disk().is_none_or(|disk| disk.has_room());
         let before = self.code.clone();
         let mut watch = self.watch.clone();
+        watch.notes(&self.code);
+        // Its error ends with a start, also where the user has its switch off.
+        let begins_again = object.is_some() || error == Some("end");
+        watch.cuts(&self.code, c, flow, begins_again);
         watch.follows(&self.code, c);
         self.told.insert(c);
         let name = format!("follow {flow:?} {object:?} {error:?}");
@@ -780,6 +1163,7 @@ impl<L: Joined> Runner<L> {
                 self.counts.add(name, 1);
                 self.watch = watch;
                 if followed == Followed::Fails {
+                    self.before.clone_from(&self.host.all);
                     self.host.fail_for_its_error(c);
                     self.watch.states(&self.code, self.host.reports());
                 }
@@ -806,6 +1190,9 @@ impl<L: Joined> Runner<L> {
         let named = self.code.behind().next().is_some();
         // The flow can only refuse a step once it knows that it is behind.
         if !self.watch.around.in_step && !named && !of_disk {
+            return Ok(());
+        }
+        if self.waits_for_a_removal(call) {
             return Ok(());
         }
         let must = self.allowed(call);
@@ -858,13 +1245,20 @@ impl<L: Joined> Runner<L> {
         if self.ends_a_drain(call) {
             self.counts.add(CUT, 1);
         }
+        self.watch.notes(&self.code);
         let before = std::mem::replace(&mut self.code, code);
         self.counts.add(format!("action {name}"), 1);
         match action {
             Action::Command => self.watch.commanded(at, COMMANDS[with]),
             Action::Crash => {
+                self.before.clone_from(&self.host.all);
                 self.host.crash();
                 self.watch.crashed();
+                // The crash took it away with everything else that was only in the memory.
+                for c in self.host.leaving() {
+                    let told = self.code.leaves(c);
+                    told.map_err(|error| vec![format!("a removal is refused: {error}")])?;
+                }
                 // LG5: the flow hears at the crash which components the graph has, so it knows of each.
                 self.told = (0..self.host.all.len()).collect();
                 for event in due {
@@ -883,6 +1277,12 @@ impl<L: Joined> Runner<L> {
             after = self.a_new_process(&before);
         }
         unless_wrong(must, after, guard)
+    }
+
+    /// P5: the graph takes no complete restart of a component while one after it works for a
+    /// removal. The flow would do it.
+    fn waits_for_a_removal(&self, (action, at, _): (Action, usize, usize)) -> bool {
+        action == Action::Restart && self.host.is_before_a_removal(at)
     }
 
     /// The component began, and the store does not have that.
@@ -911,6 +1311,9 @@ impl<L: Joined> Runner<L> {
             return Ok(());
         };
         let mut twin = Twin::new(new, self.code.flow());
+        for c in self.host.leaving() {
+            twin.leaves(c);
+        }
         self.twin = None;
         self.counts.add("a new process", 1);
         let mut open = Vec::new();
@@ -936,9 +1339,11 @@ impl<L: Joined> Runner<L> {
         }
         for c in open {
             self.counts.add("an erase that was open", 1);
-            for event in [Event::Remove, Event::Leave] {
-                self.state(event, c.0)?;
+            if !self.host.all[c.0].leaving {
+                self.state(Event::Remove, c.0)?;
+                twin.leaves(c);
             }
+            self.state(Event::Leave, c.0)?;
             twin.hears(c, self.host.reports()[c.0]);
             self.all_followed()?;
             self.state(Event::Add, c.0)?;
@@ -995,6 +1400,7 @@ impl<L: Joined> Runner<L> {
             }
         };
         let calls = calls.into_iter().filter(open);
+        let calls = calls.filter(|call| !self.waits_for_a_removal(*call));
         lines.extend(calls.map(|(action, at, with)| Line::Call(action, at, with)));
         lines
     }
@@ -1038,7 +1444,7 @@ impl<L: Joined> Runner<L> {
     }
 }
 
-fn weight(runner_n: usize, seldom: &[usize; 13], line: &Line) -> usize {
+fn weight(runner_n: usize, seldom: &[usize; EVENTS.len()], line: &Line) -> usize {
     match line {
         Line::State(event, _) if event.is_of_the_graph() => 6_000,
         Line::State(event, _) => seldom[*event as usize] * 100 / runner_n,
@@ -1058,10 +1464,15 @@ fn random_script<L: Joined>(setup: &Setup, random: &mut Random, length: usize) -
     let mut runner = Runner::<L>::new(setup);
     let n = runner.host.all.len();
     let mood = Mood::drawn(n, random);
-    let mut seldom = [0; 13];
+    let mut seldom = [0; EVENTS.len()];
     for event in EVENTS {
         seldom[event as usize] = match event {
-            Event::Add | Event::Request => random.one_of(&[10, 60]),
+            Event::Add | Event::Request | Event::Retry => random.one_of(&[10, 60]),
+            // With both ways they come about as often as one of the others.
+            Event::Replace | Event::ReplaceAtOnce | Event::Remove | Event::RemoveAtOnce => {
+                random.one_of(&[0, 0, 0, 1, 2, 6])
+            }
+            Event::RestartAtOnce | Event::StopFails => random.one_of(&[0, 0, 0, 1, 4]),
             _ => random.one_of(&[0, 0, 1, 4, 12]),
         };
     }
@@ -1190,14 +1601,22 @@ fn scripts<L: Joined>() -> Report {
     report
 }
 
+/// G4: the code does not let a paused component finish its work yet, so no script removes one.
+const NOT_YET: [&str; 2] = [
+    "no_component_leaves_from_its_pause",
+    "no_paused_component_finishes",
+];
+
 fn reach_everything<L: Joined>(report: &Report) {
     let actions = Runner::<L>::actions();
     let actions = actions.iter().map(|a| a.model_name().to_string());
     let mut left = missing(&report.counts, "action", actions.collect());
     let events = EVENTS.iter().map(|event| format!("{event:?}"));
     left.extend(missing(&report.counts, "state", events.collect()));
-    let witnesses = L::WITNESSES.iter().map(|(name, _)| (*name).to_string());
-    left.extend(missing(&report.counts, "witness", witnesses.collect()));
+    let witnesses = L::WITNESSES.iter().map(|(name, _)| *name);
+    let witnesses = witnesses.filter(|name| !NOT_YET.contains(name));
+    let witnesses = witnesses.map(str::to_string).collect();
+    left.extend(missing(&report.counts, "witness", witnesses));
     left.extend(missing(
         &report.counts,
         "scripts in which",

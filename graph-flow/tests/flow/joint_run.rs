@@ -14,21 +14,31 @@
 //! In a run of `graph_flow_logged.qnt` the store can take a step, or the process
 //! can end, between two steps `follow` of one component. So there the driver
 //! calls `follow` once for each of them, and compares after every step.
+//!
+//! P5: the run also says that the graph has begun to remove a component. The
+//! driver says so before the next step `follow`. The code then knows at once who
+//! leaves for good, and the model one step `follow` later. So who leaves is
+//! compared when the model has followed everything.
+//!
+//! G4: the code does not let a component that is paused finish its work when it
+//! is stopped. So a run ends here where the model does that ([`FINISHES`]).
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use drasi_graph_flow::{
     Action, Command, ComponentId, Due, FlowError, Followed, Graph, GraphError, Lifecycle, Object,
-    Report, Ticket,
+    Report, Switch, Ticket,
 };
 use serde_json::{json, Map, Value};
 
+use crate::actions::{snake_case, text};
 use crate::logged_run::{Kind, ModelLog, Situations};
 use crate::model_run::{
     command, component, connection, graph, list, of_connection, outputs, place, source_time,
     update, world, Payload, Tickets, NO_TICKET,
 };
+use crate::properties::{JointCheck, Says, OF_A_REMOVAL};
 use crate::random_scripts::outside_of;
 use crate::random_states::Joined;
 use crate::store::GraphFlow;
@@ -44,6 +54,9 @@ pub(crate) struct Tally {
     pub(crate) kinds: BTreeSet<String>,
     pub(crate) situations: Situations,
 }
+
+/// The code does not do this step yet.
+pub(crate) const FINISHES: &str = "a paused component finishes its work";
 
 /// The steps of the data that the two models with states take.
 pub(crate) const DATA: [Action; 10] = [
@@ -110,7 +123,7 @@ impl<L: Kind> Driver<'_, L> {
     fn report(&mut self, c: usize, seen: &Map<String, Value>) -> Report {
         let said = &seen["reports"][c];
         let before = self.reports[c];
-        let abort = said[1] == json!(true);
+        let abort = said[1] == json!(true) || is_given_up(c, seen);
         let lifecycle = match said[0].as_str().expect("a state") {
             "NotInGraph" => Lifecycle::NotInGraph,
             "Running" => Lifecycle::Running,
@@ -138,17 +151,38 @@ impl<L: Kind> Driver<'_, L> {
         report
     }
 
+    /// P5: what the graph has begun to remove, and what it has put back. One that is not in the
+    /// graph any more stays gone.
+    fn says_who_leaves(&mut self, seen: &Map<String, Value>) -> Result<(), FlowError> {
+        let in_graph = in_graph(seen);
+        for (c, says) in says(seen).into_iter().enumerate() {
+            let id = ComponentId(c);
+            let told = self.code.joint(id)?.removed;
+            if says.removed && !told {
+                self.code.leaves(id)?;
+            } else if !says.removed && told && in_graph.contains(&id) {
+                self.code.stays(id)?;
+            }
+        }
+        Ok(())
+    }
+
     fn differences(
         &self,
         expected: &Map<String, Value>,
         joint: &Map<String, Value>,
         log: &ModelLog,
+        in_step: bool,
     ) -> Vec<String> {
         let used = json!({
             "commands": 0, "failures": 0, "restarts": self.crashes, "resizes": 0, "starts": self.starts,
         });
         let mut actual = world(self.code.flow(), &used);
         let mut all = expected.clone();
+        if !in_step {
+            actual.remove("leaves");
+            all.remove("leaves");
+        }
         let joints: Vec<_> = (0..self.reports.len())
             .map(|c| *self.code.joint(ComponentId(c)).expect("a component"))
             .collect();
@@ -288,11 +322,61 @@ impl<L: Kind> Driver<'_, L> {
     }
 }
 
-/// Whether the model's `follow` has something to do for a component.
-fn behind(seen: &Map<String, Value>) -> Vec<usize> {
+/// The components for which the model's `follow` has something to do of their state, their object
+/// or their error.
+fn with_events(seen: &Map<String, Value>) -> Vec<usize> {
     let due = |events: &Value| list(events).iter().any(|event| event != &json!(""));
     let events = list(&seen["events"]).iter().enumerate();
     events.filter(|(_, e)| due(e)).map(|(c, _)| c).collect()
+}
+
+/// The same, with those of which the model's flow does not know yet that they leave or are
+/// paused. The model's `behind`.
+fn behind(seen: &Map<String, Value>) -> Vec<usize> {
+    let events = with_events(seen);
+    let due = list(&seen["due"]).iter().enumerate();
+    let due = due.filter(|(c, due)| !list(due).is_empty() || events.contains(c));
+    due.map(|(c, _)| c).collect()
+}
+
+/// What the states say of each component beside its report, in the words of the run.
+fn says(seen: &Map<String, Value>) -> Vec<Says> {
+    let said = list(&seen["says"]).iter();
+    said.map(|words| {
+        let has = |word: &str| list(words).contains(&json!(word));
+        Says {
+            removed: has("removed"),
+            active: has("active"),
+            blocked: has("blocked"),
+            paused: has("paused"),
+            aborts: has("aborts"),
+            stalled: has("stalled"),
+            on_its_way: has("onItsWay"),
+            excused: has("excused"),
+            restart_waits: has("restartWaits"),
+            was_starting: has("wasStarting"),
+            was_paused: has("wasPaused"),
+        }
+    })
+    .collect()
+}
+
+/// G5: the graph takes nothing more from a removed component whose `stop` has failed for good, so
+/// it reports that one as stopped at once.
+fn is_given_up(c: usize, seen: &Map<String, Value>) -> bool {
+    let says = says(seen)[c];
+    says.removed && says.stalled
+}
+
+/// The properties of a removal that the model has for this example graph.
+fn of_a_removal(model: &str, graph: &str) -> Vec<JointCheck> {
+    let start = format!("// check: {graph} invariant ");
+    let model = text(&format!("../lib/spec/{model}.qnt"));
+    let lines = model.lines().filter_map(|line| line.strip_prefix(&start));
+    let holds = lines.filter_map(|line| Some(snake_case(line.split_once(" holds")?.0)));
+    let holds: BTreeSet<String> = holds.collect();
+    let all = OF_A_REMOVAL.iter().copied();
+    all.filter(|(name, _)| holds.contains(*name)).collect()
 }
 
 /// The components that the model has in the graph. The code hears it at a crash (LG5).
@@ -320,13 +404,14 @@ pub(crate) fn is_refused(path: &Path) {
 
 /// What the run says now of each component. The number of an object does not matter here.
 fn reports(seen: &Map<String, Value>, before: &[Report]) -> Vec<Report> {
-    let said = list(&seen["reports"]).iter().zip(before);
-    said.map(|(said, before)| Report {
+    let said = list(&seen["reports"]).iter().zip(before).enumerate();
+    said.map(|(c, (said, before))| Report {
         lifecycle: match said[0].as_str().expect("a state") {
             "NotInGraph" => Lifecycle::NotInGraph,
             "Running" => Lifecycle::Running,
             "Stopping" => Lifecycle::Stopping {
                 abort: said[1] == json!(true)
+                    || is_given_up(c, seen)
                     || before.lifecycle == (Lifecycle::Stopping { abort: true }),
             },
             _ => Lifecycle::AtRest,
@@ -365,11 +450,12 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
             crashes: 0,
         };
         let mut watch = JointWatch::new(&driver.code, outside_of(&file["given"]));
-        let properties = if driver.user_has_switches {
-            L::PROPERTIES
-        } else {
-            &[]
-        };
+        let mut properties = Vec::new();
+        if driver.user_has_switches {
+            let graph = file["graph"].as_str().expect("the name of the graph");
+            properties.extend(L::PROPERTIES);
+            properties.extend(of_a_removal(L::MODEL, graph));
+        }
         let mut log = ModelLog::default();
         let (mut expected, mut joint, mut seen) = (Map::new(), Map::new(), Map::new());
         // The component whose steps `follow` are under way, whether the graph fails it, and the answer of the code.
@@ -389,6 +475,28 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
             let refused = |error: FlowError| check(vec![format!("the code refuses it: {error}")]);
             // The component that a step `follow` of the logged graph was for.
             let mut followed: Option<usize> = None;
+            if at > 0 {
+                watch.notes(&driver.code);
+            }
+            if name == "follow" {
+                driver.says_who_leaves(&seen).unwrap_or_else(refused);
+                let c = behind(&seen)[0];
+                let events = &seen["events"][c];
+                if events[0] == json!("finish") {
+                    let report = driver.report(c, &seen);
+                    let answer = driver.code.changed(ComponentId(c), report);
+                    let off = driver.code.switch(ComponentId(c)) == Ok(Switch::Off);
+                    if answer.is_err() || !off {
+                        let now = "the code lets a paused component finish: replay the rest too";
+                        check(vec![format!("{now}: {answer:?}")]);
+                    }
+                    *tally.situations.entry(FINISHES.to_string()).or_default() += 1;
+                    break;
+                }
+                let flow = events[0].as_str().filter(|event| !event.is_empty());
+                let begins_again = events[1] != json!("") || events[2] == json!("end");
+                watch.cuts(&driver.code, c, flow.map(command), begins_again);
+            }
             if matches!(name, "command" | "begin" | "tick") {
                 *tally.situations.entry(name.to_string()).or_default() += 1;
             }
@@ -400,8 +508,10 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
                     let events = seen["events"][c].clone();
                     let wanted = if events[2] == json!("fail") {
                         Followed::Fails
-                    } else {
+                    } else if with_events(&seen).contains(&c) {
                         Followed::OneStep
+                    } else {
+                        Followed::Everything
                     };
                     driver.starts += u64::from(events[2] == json!("end"));
                     let report = driver.report(c, &seen);
@@ -536,12 +646,13 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
                 if follows.is_none() {
                     check(watch.watch.after(driver.code.flow(), its_step));
                     check(watch.broken(&driver.code, &[]));
-                    check(driver.differences(&expected, &joint, &log));
+                    check(driver.differences(&expected, &joint, &log, false));
                 }
                 break;
             };
             update(&mut seen, changes);
             let behind = behind(&seen);
+            watch.says(says(&seen), &behind);
             if let Some((c, fails, due)) = follows {
                 if behind.first() == Some(&c) {
                     continue;
@@ -562,7 +673,8 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
                     )]);
                 }
             }
-            check(driver.differences(&expected, &joint, &log));
+            let in_step = behind.is_empty();
+            check(driver.differences(&expected, &joint, &log, in_step));
             if name == "state" || name == "follow" {
                 let reports = reports(&seen, &watch.around.reports);
                 if reports != watch.around.reports {
@@ -571,15 +683,24 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
             }
             watch.takes_a_step(its_step);
             check(watch.watch.after(driver.code.flow(), its_step));
-            watch.around.in_step = behind.is_empty();
+            watch.around.in_step = in_step;
+            let (mut behind, all_behind) = (with_events(&seen), behind);
+            behind.retain(|c| seen["events"][*c][0] != json!("finish"));
             if driver.user_has_switches && watch.behind(&driver.code) != behind {
                 let ours = watch.behind(&driver.code);
                 check(vec![format!("`behind` is {behind:?}, and here {ours:?}")]);
             }
-            check(watch.broken(&driver.code, properties));
-            if name == "state" {
-                // The graph reports each change of a state. For these the flow has nothing to do.
-                for c in (0..driver.reports.len()).filter(|c| !behind.contains(c)) {
+            check(watch.broken(&driver.code, &properties));
+            if driver.user_has_switches {
+                for reached in watch.reached(&driver.code, L::WITNESSES) {
+                    *tally.situations.entry(reached).or_default() += 1;
+                }
+            }
+            if name == "state" || name == "follow" {
+                // The graph reports each change of a state. For these the flow has nothing to do, or
+                // the model has done it with the step of another component: one step says of all of
+                // them that they leave.
+                for c in (0..driver.reports.len()).filter(|c| !all_behind.contains(c)) {
                     let report = driver.report(c, &seen);
                     driver
                         .code
@@ -587,7 +708,10 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
                         .map(|_| ())
                         .unwrap_or_else(refused);
                 }
-                check(driver.differences(&expected, &joint, &log));
+                check(driver.differences(&expected, &joint, &log, in_step));
+            }
+            if name == "state" {
+                // The code hears of the others with the next step `follow`.
             } else if L::LOGGED && matches!(name, "store" | "accept" | "follow") {
                 // The code knows of a component that is behind once it had its report, or did it itself.
                 let code: Vec<usize> = driver.code.behind().map(|c| c.0).collect();
@@ -605,9 +729,9 @@ pub(crate) fn replay<L: Joined>(path: &Path) -> Tally {
                     )]);
                 }
             }
-            check(driver.differences_seen_when(&behind, &seen, &mut tally));
-            if L::LOGGED && !behind.is_empty() {
-                check(driver.differences_of_follow(behind[0], &seen));
+            check(driver.differences_seen_when(&all_behind, &seen, &mut tally));
+            if L::LOGGED && !in_step {
+                check(driver.differences_of_follow(all_behind[0], &seen));
             }
         }
         tally.runs += 1;

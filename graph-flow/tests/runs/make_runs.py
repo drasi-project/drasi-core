@@ -33,7 +33,9 @@ also checks that the code refuses an action exactly when the model does. The
 steps are the model's own: the action `step`, unchanged. For the models
 with states, `seen` also says what the flow sees of each component: its state
 (`reports`), what the model's `follow` has to do for it (`events`), and whether
-its `stop` may return.
+its `stop` may return. `says` has what the properties of a removal ask of the
+states beside that, a list of words for each component (P5), and `due` whether
+the model's flow has still to hear that a component leaves or is paused.
 
 In a run of the models with states, `do` is `state` for a step of the
 states, `follow` for the step of the flow after it, and else the name of the
@@ -56,13 +58,14 @@ lists; any other map is a list of [key, value] pairs.
 Which runs. Quint makes `--samples` random runs with the seed, and the script
 drops the ones that are there twice. It asks for every run: when it asks for
 fewer, Quint hands over the longest, and those are the runs in which no reader
-loses its place. Without `--all` the script keeps, one after the other, the
-run that adds the most kinds of steps that no kept run has (a
+loses its place. Without `--all` the script first keeps, for each situation of a
+removal (`removals`), the run that has it most often. Then it keeps, one after
+the other, the run that adds the most kinds of steps that no kept run has (a
 kind is the action, its picks and what every component was doing), up to `--keep`.
 A step of the states alone is no kind: the flow does nothing in it.
 Of runs that add the same number it takes the longest. For the steps that a
 random run seldom takes it also makes runs with a part of the steps (`LATE`,
-`IN_A_DRAIN`).
+`IN_A_DRAIN`, `REMOVALS`).
 Of a wider graph it first keeps, for each situation that the graph is there
 for (`situations`), the run that has it most often.
 """
@@ -70,6 +73,7 @@ for (`situations`), the run that has it most often.
 import argparse
 import collections
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -126,7 +130,7 @@ JOINED = """
     skips: Set[(int, int, int)], offAtFirst: Set[int], keeps: Set[int] }
   type Seen = { create: Set[int], take: Set[(int, int, int)], process: Set[int], hold: Set[int], begin: Set[int], openStreams: Set[int],
     finishLoad: Set[int], restart: Set[int], finishDrain: Set[int], tick: bool, command: Set[(int, str)],
-    reports: int -> (str, bool, bool), events: int -> (str, str, str), mayReturn: Set[int] }
+    reports: int -> (str, bool, bool), events: int -> (str, str, str), due: int -> Set[str], says: int -> Set[str], mayReturn: Set[int] }
   var seen: Seen
   def seenNow: Seen = {
     create: ALL.filter(c => inStep and F::canCreate(F::w, c)), take: CONNECTIONS.filter(k => inStep and F::canTake(F::w, k)),
@@ -137,6 +141,8 @@ JOINED = """
     command: @COMMAND@,
     reports: ALL.mapBy(c => (@STATE@, @ABORT@(c), @OBJECT@)),
     events: ALL.mapBy(c => (flowEvent(c), objectEvent(c), @ERROR@)),
+    due: ALL.mapBy(c => Set(("leaves", leavingChange(c)), ("pause", @PAUSE@)).filter(x => x._2).map(x => x._1)),
+    says: ALL.mapBy(c => @SAYS@.filter(x => x._2).map(x => x._1)),
     mayReturn: ALL.filter(c => @STATE@ == "Stopping" and flow(c) == "Off") }
   action initSeen = all { init, given' = {
     n: N, connections: CONNECTIONS, size: CONNECTIONS.map(k => (k._1, k._2)).mapBy(p => SIZE.get(p)), grows: Set(), sizes: Set(),
@@ -144,7 +150,7 @@ JOINED = """
     time: tuples(ALL, 1.to(10)).filter(((c, i)) => i <= CHANGES.get(c)).mapBy(k => TIME.get(k)),
     skips: Set(), offAtFirst: @OFF@, keeps: @KEEPS@ },
     seen' = { create: Set(), take: Set(), process: Set(), hold: Set(), begin: Set(), openStreams: Set(), finishLoad: Set(), restart: Set(),
-      finishDrain: Set(), tick: false, command: Set(), reports: Map(), events: Map(), mayReturn: Set() } }
+      finishDrain: Set(), tick: false, command: Set(), reports: Map(), events: Map(), due: Map(), says: Map(), mayReturn: Set() } }
   action stepSeen = all { step, seen' = seenNow, given' = given }
 """
 FILL = {
@@ -152,12 +158,19 @@ FILL = {
         "COMMAND": """tuples(ALL, Set("start", "stop", "drain")).filter(((c, what)) => inStep and comp(c).state != L::NotInGraph
       and (if (what == "start") not(g.on.contains(c)) else (g.on.contains(c) or (what == "stop" and flow(c) == "Draining"))))""",
         "STATE": "comp(c).state", "ABORT": "aborted", "OBJECT": "comp(c).object", "ERROR": "errorEvent(c)",
+        "PAUSE": "pauseChange(c)",
+        "SAYS": """Set(("removed", isRemoved(c)), ("active", L::isActive(comp(c).state)), ("blocked", comp(c).state == L::Blocked),
+      ("paused", isAtPause(c)), ("aborts", comp(c).aborts), ("stalled", comp(c).stalled),
+      ("onItsWay", L::isOnItsWay(L::s.components, c) or L::waitsForOneOnItsWay(L::s.components, c)),
+      ("excused", comp(c).failure != L::NoFailure or isGivenUp(c) or comp(c).aborts or L::s.shutdown or not(comp(c).toRun)),
+      ("restartWaits", restartWaits(c)), ("wasStarting", L::s.before.get(c) == L::Starting), ("wasPaused", L::s.before.get(c) == L::Quiesced))""",
         "PROVIDER": "FROM_PROVIDER", "OFF": "OFF_AT_FIRST", "KEEPS": "Set()",
     },
     "unit_flow": {
         "COMMAND": "Set()",
         "STATE": 'if (not(U::inGraph(c))) "NotInGraph" else if (runs(c)) "Running" else if (U::stops(c)) "Stopping" else "AtRest"',
         "ABORT": "U::stoppedAtOnce", "OBJECT": "U::hasObject(c)", "ERROR": 'if (errorDue(c)) "fail" else ""',
+        "PAUSE": "false", "SAYS": 'Set(("removed", U::isRemoved(c)), ("stalled", U::stopHasFailed(c)), ("restartWaits", restartWaits(c)))',
         "PROVIDER": "Set()", "OFF": "Set()", "KEEPS": "KEEPS",
     },
 }
@@ -199,13 +212,23 @@ STEP_IN_A_DRAIN = """
   def hasToProcess: bool = ALL.exists(c => flow(c) != "Off" and (F::w.inside.get(c) != [] or F::inputsOf(c).exists(k => F::canTake(F::w, k))))
   action stepInADrain = all { @STEP@, seen' = seenNow, given' = given }
 """
+# Nor does a random run often remove a component that has still something to do (P5, G5). For these graphs the script also makes runs
+# in which a request and a failure come only when a component has a record to process, or a component works for a removal already.
+REMOVALS = ("graph_flow_pause", "graph_flow_pause_chain", "graph_flow_remove_retry", "graph_flow_remove_drain", "graph_flow_two_senders",
+            "graph_flow_short_cut", "graph_flow_ways", "graph_flow_ways_chain", "graph_flow_ways_join", "graph_flow_diamond_remove_together",
+            "graph_flow_logged_ways", "graph_flow_logged_remove_failure", "graph_flow_logged_short_cut")
+STEP_REMOVAL = """
+  def hasWork: bool = hasToProcess or ALL.exists(c => L::worksForARemoval(L::s.components, c))
+  def isDraining: bool = inStep and hasToProcess and ALL.exists(c => isRemoved(c) and flow(c) == "Draining")
+  action stepRemoval = all { @REMOVAL@, seen' = seenNow, given' = given }
+"""
 STEP_LATE = """
   def isLate: bool = or {
     g.errors != Set(), ALL.exists(c => F::w.inside.get(c) != []), ALL.forall(c => F::w.made.get(c) == CHANGES.get(c)) }
   action stepLate = all {
     if (not(inStep)) any { follow, all { diskStep, L::s' = L::s, g' = g } }
     else any {
-      all { if (isLate) any { stateStep, request } else stateStep, F::inMemory(F::w, F::notes), g' = g },
+      all { if (isLate) any { stateStep, request } else stateStep, F::inMemory(F::w, F::notes), g' = noted },
       all { dataStep, L::s' = L::s },
       command,
     },
@@ -214,15 +237,22 @@ STEP_LATE = """
 
 STEP_OF = {
     "graph_flow": """if (not(inStep)) follow else any {
-      all { stateStep, F::w' = F::w, g' = g }, all { dataStep, L::s' = L::s }, all { hasToProcess, command } }""",
+      all { stateStep, F::w' = F::w, g' = noted }, all { dataStep, L::s' = L::s }, all { hasToProcess, command } }""",
     "graph_flow_logged": "if (g.stopped != Set()) step else stepWithoutACrash(hasToProcess)",
+}
+REMOVAL_OF = {
+    "graph_flow": """if (hasWork or not(inStep)) any { step, all { isDraining, L::stopFails, F::w' = F::w, g' = noted } }
+      else any { ownStep, all { L::requestAdd, F::w' = F::w, g' = noted } }""",
+    "graph_flow_logged": """if (isDraining) any { step, all { L::stopFails, F::inMemory(F::w, F::notes), g' = noted } }
+      else if (ALL.exists(c => isRemoved(c))) step else if (hasWork or not(inStep)) stepWithoutACrash(hasWork)
+      else any { ownStep, all { L::requestAdd, F::inMemory(F::w, F::notes), g' = noted } }""",
 }
 
 # The same for the wider graphs. A random run takes the crash early, before there is anything to lose. Each of these is a part of
 # the model's steps too: the crash, the requests and the commands come only at the moments that the graph is there for.
 STEPS_OF_WIDE_GRAPHS = {
     "logged_deep": ("stepSeen", "stepWithLateRecords"),
-    "graph_flow_logged_removals": ("stepErased", "stepBehind"),
+    "graph_flow_logged_removals": ("stepErased", "stepBehind", "stepRebuilt"),
     "graph_flow_logged_wide": ("stepFar", "stepInError", "stepCutShort"),
 }
 FIRST_WIDE = 6
@@ -237,7 +267,7 @@ STEP_WIDE = """
   action stepWithoutACrash(more: bool): bool =
     if (not(inStep)) any { follow, all { diskStep, L::s' = L::s, g' = g } }
     else any {
-      all { if (more) any { stateStep, request } else stateStep, F::inMemory(F::w, F::notes), g' = g },
+      all { if (more) any { stateStep, request } else stateStep, F::inMemory(F::w, F::notes), g' = noted },
       all { dataStep, L::s' = L::s },
       all { more, command },
     }
@@ -247,6 +277,9 @@ STEP_WIDE = """
   // A reader has its starting data. The crash comes when the flow has not followed a state after that.
   def isLoaded: bool = ALL.exists(c => not(F::isSource(c)) and F::w.phase.get(c) == "Ready")
   action stepBehind = all { if (isLoaded and not(inStep)) step else stepWithoutACrash(isLoaded), seen' = seenNow, given' = given }
+  // A component has a new object after a reader had its starting data, and the flow has not followed that.
+  def isRebuilt: bool = isLoaded and ALL.exists(c => objectEvent(c) == "new")
+  action stepRebuilt = all { if (isRebuilt) any { crash, follow } else stepWithoutACrash(isLoaded), seen' = seenNow, given' = given }
   // Three components have data.
   def isFar: bool = ALL.filter(c => F::w.steps.get(c) > 0 or not(F::isSource(c)) and F::w.phase.get(c) == "Ready").size() >= 3
   action stepFar = all { if (isFar) step else stepWithoutACrash(false), seen' = seenNow, given' = given }
@@ -297,7 +330,7 @@ def model_copy(model):
     if model in LOGGED_MODELS:
         added = logged(added, model in FILL)
     if model in STEP_OF:
-        added += STEP_IN_A_DRAIN.replace("@STEP@", STEP_OF[model])
+        added += STEP_IN_A_DRAIN.replace("@STEP@", STEP_OF[model]) + STEP_REMOVAL.replace("@REMOVAL@", REMOVAL_OF[model])
     end = text.index("\n}\n", text.index(f"\nmodule {model} {{"))
     graphs = [name for name in re.findall(r"^module (\w+) \{", text, re.M) if name != model]
     return text[:end] + "\n" + added + text[end:], graphs
@@ -362,7 +395,7 @@ def small(states):
         if at and joints[at] is not None:
             if name in ("store", "accept", "crash"):
                 pass
-            elif any(any(events) for events in seen[at - 1]["events"]):
+            elif any(any(events) for events in seen[at - 1]["events"]) or any(seen[at - 1]["due"]):
                 name = "follow"
             elif worlds[at] == worlds[at - 1] and name != "command":
                 name = "state"
@@ -428,7 +461,7 @@ def situations(run, given):
         elif name in ("command", "begin", "tick"):
             found[name] += 1
         elif name == "follow":
-            erased = next(events[1] for events in seen["events"] if any(events)) == "erased"
+            erased = next((events[1] for events in seen["events"] if any(events)), "") == "erased"
             found["a removal takes records out of a buffer"] += erased and "base" in step["set"]
         now.update(step["set"])
         disk.update(step["disk"])
@@ -451,11 +484,52 @@ def situations(run, given):
     return +found
 
 
+def removals(run):
+    """In how many states of the run a removal, or a change that stops a component at once, is in the middle of something (P5, G4, G5)."""
+    found = collections.Counter()
+    now, joint, seen = {}, {}, {}
+    for step in run:
+        now.update(step["set"])
+        joint.update(step.get("joint", {}))
+        seen.update(step.get("seen", {}))
+        if "says" not in seen or "seen" not in step:
+            continue
+        states, says = [report[0] for report in seen["reports"]], seen["says"]
+        base, buffer, done, read = (dict((tuple(key), value) for key, value in now[field]) for field in ("base", "buf", "done", "read"))
+        placed = [tuple(k) for k in now["placed"]]
+        more = [k for k in placed if done[k] < base[k[:2]] + len(buffer[k[:2]])]
+
+        def leaves(c):
+            senders = {k[0] for k in done if k[2] == c}
+            return any("removed" in says[d] or states[d] == "NotInGraph" for d in senders | {c})
+
+        def taken_since(k, time):
+            return k in placed and done[k] < read[k] and buffer[k[:2]][read[k] - base[k[:2]] - 1]["at"] >= time
+
+        for k in done:
+            sender, _, reader = k
+            removed, flow = "removed" in says[reader], now["flow"]
+            found["a removed component drains"] += removed and flow[reader] == "Draining" and k in more
+            found["a removed component stops at once"] += removed and "aborts" in says[reader] and k in more
+            found["a removed component is given up"] += removed and "stalled" in says[reader] and states[reader] == "Stopping" and k in more
+            found["a removed component is switched off"] += (
+                removed and states[reader] == "Stopping" and reader not in joint.get("on", [reader]) and k in more)
+            found["a component leaves from its pause"] += seen["events"][reader][0] == "finish" and k in more
+            found["a reader is Blocked with a record"] += states[sender] == "NotInGraph" and "blocked" in says[reader] and k in more
+            found["a component starts with a record to process"] += seen["events"][reader][0] == "start" and "wasStarting" in says[reader] and k in more
+            drains = "removed" in says[sender] and states[sender] == "Stopping" and flow[sender] == "Draining"
+            found["a reader runs on while its sender drains"] += drains and states[reader] == "Running" and taken_since(k, now["drainAt"][sender])
+            for other in done:
+                after = other[2] == reader and leaves(sender) and flow[sender] == "Off" and taken_since(other, now["since"][sender])
+                found[f"a reader goes on after a sender, with one that {'leaves' if leaves(other[0]) else 'stays'}"] += after
+    return +found
+
+
 def chosen(runs, keep, given=None):
-    """The runs that together have the most kinds of steps. With `given`, first one run for each situation."""
+    """The runs that together have the most kinds of steps. First one run for each situation: of a removal, and with `given` of a wider graph."""
     left = [(kinds(run), run) for run in runs]
     have, kept = set(), []
-    counts = [situations(run, given) for run in runs] if given else []
+    counts = [removals(run) + (situations(run, given) if given else collections.Counter()) for run in runs]
     for name in sorted({name for count in counts for name in count}):
         most = runs[max(range(len(runs)), key=lambda at: counts[at][name])]
         if most not in kept:
@@ -480,7 +554,8 @@ def simulate(graph, step, seed, copy, args, folder, model=None):
     command = ["quint", "run", str(copy), "--main", graph, "--init", "initSeen", "--step", step, "--mbt",
                "--n-traces", str(samples), "--max-samples", str(samples), "--max-steps", str(steps),
                "--seed", seed, "--verbosity", "0", "--out-itf", str(folder / (graph + "_{seq}.itf.json"))]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    # Quint keeps all runs of a graph in its memory, and with four components that is more than Node takes by itself.
+    done = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, "NODE_OPTIONS": "--max-old-space-size=8192"})
     if done.returncode != 0:
         sys.exit(f"{' '.join(command)}\n{done.stdout}{done.stderr}")
     runs, given, seen = [], None, set()
@@ -502,7 +577,7 @@ def make(graph, seed, copy, args, folder, model, made_in):
     keep = args.keep or (6 if model in JOINED_MODELS else 10)
     wide = copy.name == WIDE
     made, kept = 0, []
-    more = [step for step, graphs in (("stepLate", LATE), ("stepInADrain", IN_A_DRAIN)) if graph in graphs]
+    more = [step for step, graphs in (("stepLate", LATE), ("stepInADrain", IN_A_DRAIN), ("stepRemoval", REMOVALS)) if graph in graphs]
     for step in STEPS_OF_WIDE_GRAPHS.get(graph, ("stepSeen", *more)):
         runs, given = simulate(graph, step, seed, copy, args, folder, model)
         made += len(runs)
@@ -514,8 +589,8 @@ def make(graph, seed, copy, args, folder, model, made_in):
     lengths = [len(run) - 1 for run in kept]
     print(f"{graph}: {len(kept)} runs ({made} different ones made), {sum(lengths)} steps, the longest {max(lengths)}, "
           f"{file.stat().st_size // 1024} KB", flush=True)
-    if wide:
-        total = sum((situations(run, given) for run in kept), collections.Counter())
+    total = sum((removals(run) + (situations(run, given) if wide else collections.Counter()) for run in kept), collections.Counter())
+    if total:
         print("   ", ", ".join(f"{name}: {count}" for name, count in sorted(total.items())), flush=True)
 
 

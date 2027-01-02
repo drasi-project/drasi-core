@@ -94,5 +94,61 @@
   "instance": "graph_flow_logged_empty_readers",
   "property": "theFlowNeverStopsByItself",
   "note": "the wait for the object of a sender never ends"
+ },
+ {
+  "rule": "LG1",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and comp(c).failure == L::NoFailure and not(isGivenUp(c))\n",
+  "instance": "graph_flow_logged_ways",
+  "property": "aComponentThatStopsAtOnceProcessesNothingMore",
+  "note": "a component that a change stops at once drains all the same"
+ },
+ {
+  "rule": "LG1",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and not(aborted(c))\n",
+  "instance": "graph_flow_logged_remove_failure",
+  "property": "nothingIsTakenFromASenderThatIsGivenUp",
+  "note": "a component that is removed goes on with its work after its `stop` has failed for good"
+ },
+ {
+  "rule": "LG1",
+  "find": "  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {\n    hasLeft(c),\n    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n  }\n",
+  "replace": "  def leavesForGood(c: int): bool = false\n",
+  "instance": "graph_flow_logged_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "the flow does not know that a component leaves for good, so a reader of two removed senders waits for the one that has ended (S1), and what the other one sends after that does not reach it"
+ },
+ {
+  "rule": "LG1",
+  "find": "comp(c).retire == L::Removal or\n    (F::w.leaves.contains(c) and (not(comp(c).object) or not(g.live.contains(c))))\n",
+  "replace": "comp(c).retire == L::Removal\n",
+  "instance": "graph_flow_logged_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "a component counts again as soon as it has left the graph, so a reader that still finishes waits for it, and its drain leaves out what the other one sent later"
+ },
+ {
+  "rule": "LG1",
+  "find": "  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {\n    hasLeft(c),\n    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n  }\n",
+  "replace": "  def leavesForGood(c: int): bool = false\n",
+  "instance": "graph_flow_logged_short_cut",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "the flow does not know that a component leaves for good, so a reader of two removed senders is told to finish while it waits for the one that has ended (S1)"
+ },
+ {
+  "rule": "LG1",
+  "find": "if (flow(c) == \"On\" and drains) \"drain\"",
+  "replace": "if (flow(c) == \"On\" and drains and comp(c).retire != L::Removal) \"drain\"",
+  "instance": "graph_flow_logged_replace",
+  "property": "aRemovedComponentFinishesWhatWaitsForIt",
+  "note": "a component that is removed is switched off without finishing the records that wait for it"
+ },
+ {
+  "rule": "LG1",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and not(aborted(c)) and not(comp(c).stalled)\n",
+  "instance": "graph_flow_logged_remove_failure",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "a reader that stays in the graph is switched off when its `stop` has failed for good, and what waits for it is lost although no sender has begun again"
  }
 ]

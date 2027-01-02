@@ -1,11 +1,35 @@
 [
   {
     "rule": "U1",
-    "find": "life: ShutDown, nodes: withoutObjects,",
-    "replace": "life: ShutDown, nodes: s.nodes,",
+    "find": "life: ShutDown, nodes: COMPONENTS.mapBy(c => if (removed.contains(c)) NO_NODE else withoutObjects.get(c)),",
+    "replace": "life: ShutDown, nodes: COMPONENTS.mapBy(c => if (removed.contains(c)) NO_NODE else s.nodes.get(c)),",
     "instance": "drasilib_unit_memory",
     "property": "shutDownHasNoObject",
     "note": "a shutdown keeps the objects"
+  },
+  {
+    "rule": "U1",
+    "find": "      val removed = COMPONENTS.filter(c => isRemoved(c))\n",
+    "replace": "      val removed = COMPONENTS.filter(c => isRemoved(c) and false)\n",
+    "instance": "drasilib_unit_memory",
+    "property": "aShutdownErasesWhatIsRemoved",
+    "note": "a shutdown carries out no removal: the data of a component that was removed stays"
+  },
+  {
+    "rule": "U1",
+    "find": "      val removed = COMPONENTS.filter(c => isRemoved(c))\n",
+    "replace": "      val removed = COMPONENTS.filter(c => isRemoved(c) and node(c).failure != Removal)\n",
+    "instance": "drasilib_unit_memory",
+    "property": "aShutdownErasesWhatIsRemoved",
+    "note": "a shutdown does not carry out a removal that has failed before"
+  },
+  {
+    "rule": "U1",
+    "find": "bool = inGraph(node(c)) and node(c).leaving and not(changedBy(c))\n",
+    "replace": "bool = inGraph(node(c)) and node(c).leaving\n",
+    "instance": "drasilib_unit_store",
+    "property": "aShutdownErasesWhatIsRemoved",
+    "note": "a shutdown erases the data of a component that an open change was to remove, and the next instance puts that change back"
   },
   {
     "rule": "U1",
@@ -206,6 +230,22 @@
     "instance": "drasilib_unit_best_effort",
     "property": "dataOnlyOfComponents",
     "note": "a removal does not erase the data of the component"
+  },
+  {
+    "rule": "U3",
+    "find": " and (x.active != 0 or x.staged != 0) and x.failure != Removal)",
+    "replace": " and (x.active != 0 or x.staged != 0))",
+    "instance": "drasilib_unit_removal",
+    "property": "aFailedRemovalWaitsForARetry",
+    "note": "the part goes away, and the object of a component whose removal failed is disposed with it, without a retry"
+  },
+  {
+    "rule": "U3",
+    "find": "node(c).state == Running, node(c).failure != Removal, s.faults < MAX_FAULTS,",
+    "replace": "node(c).state == Running, s.faults < MAX_FAULTS,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aFailedRemovalWaitsForARetry",
+    "note": "a component whose removal failed fails once more by itself, and the graph then removes it without a retry"
   },
   {
     "rule": "U4",
@@ -481,15 +521,15 @@
   },
   {
     "rule": "U1",
-    "find": "nodes: withoutObjects, change: NO_CHANGE }",
-    "replace": "nodes: withoutObjects, change: NO_CHANGE, disk: NO_COMPONENTS }",
+    "find": "disk: s.disk.exclude(removed), change: NO_CHANGE }",
+    "replace": "disk: NO_COMPONENTS, change: NO_CHANGE }",
     "instance": "drasilib_unit_store",
     "property": "onlyARemovedComponentLosesItsData",
     "note": "a shutdown erases the data of the components"
   },
   {
     "rule": "U2",
-    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0))",
+    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0) and x.failure != Removal)",
     "replace": "if (false)",
     "instance": "drasilib_unit_wait",
     "property": "noObjectOfALostPartStays",
@@ -497,8 +537,8 @@
   },
   {
     "rule": "U2",
-    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0))",
-    "replace": "if (USES.contains(c) and inGraph(x) and not(x.leaving) and (x.active != 0 or x.staged != 0))",
+    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0) and x.failure != Removal)",
+    "replace": "if (USES.contains(c) and inGraph(x) and not(x.leaving) and (x.active != 0 or x.staged != 0) and x.failure != Removal)",
     "instance": "drasilib_unit_wait",
     "property": "noObjectOfALostPartStays",
     "note": "the object of a component that an open change removes stays when its part goes away, and runs after a put-back"
@@ -580,34 +620,42 @@
   },
   {
     "rule": "U5",
-    "find": "        else if (x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)\n",
+    "find": "        else if (x.active == 0 or st.change.notBuilt.contains(c)) toBuild(x)\n",
+    "replace": "        else if (x.active == 0) toBuild(x)\n",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackBuildsAFailedCreationAgain",
+    "note": "a component that could not be built before the change keeps the object that it got with the settings of the change, and gets its previous settings as an update"
+  },
+  {
+    "rule": "U5",
+    "find": "        else if (x.active == 0 or st.change.notBuilt.contains(c)) toBuild(x)\n",
+    "replace": "        else if (st.change.notBuilt.contains(c)) { ...toBuild(x), state: CreationFailed, failure: Creation }\n        else if (x.active == 0) toBuild(x)\n",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aPutBackBuildsAFailedCreationAgain",
+    "note": "a put-back leaves a component CreationFailed that could not be built before the change, also when DrasiLib had begun to apply it"
+  },
+  {
+    "rule": "U5",
+    "find": "        else if (x.state == CreationFailed) x\n",
     "replace": "",
     "instance": "drasilib_unit_all_or_nothing",
-    "property": "aPutBackLeavesAFailedCreationAsItWas",
-    "note": "a put-back builds a component again that could not be built before the change"
-  },
-  {
-    "rule": "U5",
-    "find": "x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)",
-    "replace": "x.state == CreationFailed) failedCreation(x)",
-    "instance": "drasilib_unit_all_or_nothing",
-    "property": "aPutBackLeavesAFailedCreationAsItWas",
-    "note": "the same, only when DrasiLib had begun to apply the change"
-  },
-  {
-    "rule": "U5",
-    "find": "x.state == CreationFailed or st.change.notBuilt.contains(c)) failedCreation(x)",
-    "replace": "x.state == CreationFailed or (st.change.notBuilt.contains(c) and x.active == 0)) failedCreation(x)",
-    "instance": "drasilib_unit_all_or_nothing",
-    "property": "aPutBackLeavesAFailedCreationAsItWas",
-    "note": "the same, only when the component was built with the settings of the change: it gets its previous settings"
+    "property": "aPutBackBeforeTheApplyLeavesAFailedCreation",
+    "note": "a put-back before DrasiLib began to apply the change builds a component again that could not be built"
   },
   {
     "rule": "U5",
     "find": "notBuilt: COMPONENTS.filter(c => changedBy(c) and cfg(c) != 0 and node(c).state == CreationFailed)",
     "replace": "notBuilt: NO_COMPONENTS",
     "instance": "drasilib_unit_all_or_nothing",
-    "property": "aPutBackLeavesAFailedCreationAsItWas",
+    "property": "aPutBackBuildsAFailedCreationAgain",
     "note": "DrasiLib does not note which components could not be built when it begins to apply the change"
+  },
+  {
+    "rule": "U3",
+    "find": "not(s.part), not(partIsHeld),",
+    "replace": "not(s.part),",
+    "instance": "drasilib_unit_removal",
+    "property": "noObjectOfALostPartStays",
+    "note": "the part comes back while a component whose removal failed still holds the old one"
   }
 ]

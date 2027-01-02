@@ -17,8 +17,8 @@
  },
  {
   "rule": "G3",
-  "find": "                else g.errors },",
-  "replace": "                else g.errors,\n        on: if (a == \"stop\") g.on.exclude(Set(c)) else g.on },",
+  "find": "                else g.errors,\n        cut: cutAfter(c, a, o, e) },",
+  "replace": "                else g.errors,\n        on: if (a == \"stop\") g.on.exclude(Set(c)) else g.on,\n        cut: cutAfter(c, a, o, e) },",
   "instance": "graph_flow_failure",
   "property": "theSwitchIsTheUsers",
   "note": "a failure of a component sets its switch off"
@@ -83,7 +83,7 @@
  },
  {
   "rule": "G4",
-  "find": "    if (flow(c) == \"On\" and st == L::Stopping and not(aborted(c))) \"drain\"\n    else if (flow(c) == \"On\" and st != L::Running) \"stop\"",
+  "find": "    if (flow(c) == \"On\" and drains) \"drain\"\n    else if (flow(c) == \"On\" and st != L::Running) \"stop\"",
   "replace": "    if (false) \"drain\"\n    else if (flow(c) == \"On\" and st != L::Running and st != L::Stopping) \"stop\"",
   "instance": "graph_flow_stop",
   "property": "noDrainIsStuck",
@@ -161,5 +161,109 @@
   "instance": "graph_flow_empty_readers",
   "property": "theFlowNeverStopsByItself",
   "note": "the wait for the object of a sender never ends"
+ },
+ {
+  "rule": "G4",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and comp(c).failure == L::NoFailure and not(isGivenUp(c))\n",
+  "instance": "graph_flow_ways",
+  "property": "aComponentThatStopsAtOnceProcessesNothingMore",
+  "note": "a component that a change stops at once drains all the same"
+ },
+ {
+  "rule": "G5",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and not(aborted(c))\n",
+  "instance": "graph_flow_ways_chain",
+  "property": "nothingIsTakenFromASenderThatIsGivenUp",
+  "note": "a component that is removed goes on with its work after its `stop` has failed for good"
+ },
+ {
+  "rule": "G5",
+  "find": "    val x2 = if (o == \"gone\") released(x1, c)",
+  "replace": "    val x2 = if (o == \"gone\" or (a == \"stop\" and comp(c).aborts)) released(x1, c)",
+  "instance": "graph_flow_ways_join",
+  "property": "aComponentThatStopsAtOnceKeepsItsPlace",
+  "note": "a reader that is stopped at once with one sender gives up its place at the other one too"
+ },
+ {
+  "rule": "G5",
+  "find": "  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {\n    hasLeft(c),\n    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n  }\n",
+  "replace": "  def leavesForGood(c: int): bool = false\n",
+  "instance": "graph_flow_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "the flow does not know that a component leaves for good, so a reader of two removed senders waits for the one that has ended (S1), and what the other one sends after that does not reach it"
+ },
+ {
+  "rule": "G5",
+  "find": "comp(c).retire == L::Removal or\n    (F::w.leaves.contains(c) and (not(comp(c).object) or not(g.live.contains(c))))\n",
+  "replace": "comp(c).retire == L::Removal\n",
+  "instance": "graph_flow_short_cut",
+  "property": "aReaderGetsAllThatARemovedSenderSent",
+  "note": "a component counts again as soon as it has left the graph, so a reader that still finishes waits for it, and its drain leaves out what the other one sent later"
+ },
+ {
+  "rule": "G5",
+  "find": "if (flow(c) == \"On\" and drains) \"drain\"",
+  "replace": "if (flow(c) == \"On\" and drains and comp(c).retire != L::Removal) \"drain\"",
+  "instance": "graph_flow_remove_drain",
+  "property": "aRemovedComponentFinishesWhatWaitsForIt",
+  "note": "a component that is removed is switched off without finishing the records that wait for it"
+ },
+ {
+  "rule": "G5",
+  "find": "  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {\n    hasLeft(c),\n    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n  }\n",
+  "replace": "  def leavesForGood(c: int): bool = false\n",
+  "instance": "graph_flow_two_senders",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "the flow does not know that a component leaves for good, so `joined`, which runs on for `right`, waits for `left`, and is told to finish with a record of `right` still to process"
+ },
+ {
+  "rule": "G5",
+  "find": "{ ...F::w, leaves: ALL.filter(c => leavesForGood(c)) }",
+  "replace": "{ ...F::w, leaves: ALL.filter(c => leavesForGood(c)), placed: F::w.placed.filter(k => not(leavesForGood(k._1))) }",
+  "instance": "graph_flow_remove",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "a reader gives up its place on a sender as soon as that one is removed, so it finishes nothing of what the sender has sent"
+ },
+ {
+  "rule": "G4",
+  "find": "    else if (g.atPause.contains(c) and g.on.contains(c) and drains) \"finish\"\n",
+  "replace": "",
+  "instance": "graph_flow_pause",
+  "property": "aRemovedComponentFinishesWhatWaitsForIt",
+  "note": "a component that is paused when its removal begins finishes nothing, as if a person had stopped it"
+ },
+ {
+  "rule": "G5",
+  "find": "    val drains = st == L::Stopping and not(aborted(c)) and not(isGivenUp(c))\n",
+  "replace": "    val drains = st == L::Stopping and not(aborted(c)) and not(comp(c).stalled)\n",
+  "instance": "graph_flow_ways_chain",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "a reader that stays in the graph is switched off when its `stop` has failed for good, and what waits for it is lost although no sender has begun again"
+ },
+ {
+  "rule": "G5",
+  "find": "    F::w.phase.get(c) == \"Ready\" and F::sendersOf(c).exists(d => hasLeft(d)),\n    F::w.leaves.contains(c) and F::hasLost(F::w, c),\n",
+  "replace": "",
+  "instance": "graph_flow_diamond_remove_together",
+  "property": "aReaderFinishesTheOutputOfEachRemovedSender",
+  "note": "`all-orders` waits for `big-orders`, which has stopped because `orders` leaves, and the last result of `rush-orders`, which leaves too, is lost"
+ },
+ {
+  "rule": "G5",
+  "find": "  def leavesForGood(c: int): bool = not(isAtPause(c)) and or {\n",
+  "replace": "  def leavesForGood(c: int): bool = or {\n",
+  "instance": "graph_flow_pause_chain",
+  "property": "aPausedComponentHoldsItsReaders",
+  "note": "a paused component that is removed holds no reader, although it has still to finish what waits for it"
+ },
+ {
+  "rule": "G5",
+  "find": "comp(c).retire == L::Removal or\n    (F::w.leaves.contains(c) and (not(comp(c).object) or not(g.live.contains(c))))\n",
+  "replace": "comp(c).retire == L::Removal or (comp(c).state == L::NotInGraph and F::w.leaves.contains(c))\n",
+  "instance": "graph_flow_diamond_remove_together",
+  "property": "theNoticeGoesOnAlsoDuringAWaitForAnObject",
+  "note": "`big-orders` has lost its sender `orders` and holds nobody. It counts again as soon as `orders` is added again, and not when it begins again: `all-orders` has then taken a record that it may not process, and stands still"
  }
 ]

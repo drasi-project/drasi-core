@@ -46,6 +46,7 @@ impl StoredComponent {
             phase,
             held: _,
             since,
+            leaves: _,
             epoch,
             steps,
             made,

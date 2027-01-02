@@ -1336,11 +1336,12 @@ async fn u6_p7_b7_the_port_is_back_and_its_reader_loads_again() -> anyhow::Resul
     Ok(())
 }
 
-/// A removal waits for no build: `returns` is gone at once. The old object of `big-orders`
-/// has finished what `returns` had sent, and the flow holds it from then on (G2, G5): it is
-/// Running and takes nothing more. After the switch the new one goes on without `returns`.
+/// A removal waits for no build: `returns` is gone at once. Nothing more comes from it, so it
+/// does not hold the old object of `big-orders` (S1, G5): that one works on with what `orders`
+/// sends, until the switch. After the switch the new one goes on without `returns`.
 #[tokio::test]
-async fn u6_a_sender_that_the_same_change_removes_leaves_at_once() -> anyhow::Result<()> {
+async fn u6_g5_the_old_object_works_on_when_the_same_change_removes_a_sender() -> anyhow::Result<()>
+{
     let scripts = Scripts::new();
     let core = counting(&scripts, &reads_both(&two_sources())).await?;
     let [orders, model, email] = ALL.map(|name| scripts.script(name));
@@ -1356,22 +1357,16 @@ async fn u6_a_sender_that_the_same_change_removes_leaves_at_once() -> anyhow::Re
     assert_eq!(core.component("returns").await.ok().map(|it| it.name), None);
     assert_eq!(state(&core, "big-orders").await?, LifecycleState::Running);
     assert_eq!(model.count(Hook::Stop), 0);
-    // S1: it goes on only when each of its senders works, and `returns` never does again.
     push(&orders, 5).await?;
-    let metrics = core.progress_metrics()?;
-    let sender = metrics.iter().find(|it| it.name == "orders");
-    let reader = sender.map(|it| &it.outputs[0].readers[0]);
-    let held = reader.map(|it| (it.name.as_str(), it.behind, it.activity));
-    let waits = drasi_lib::status::Activity::WaitingForSender;
-    assert_eq!(held, Some(("big-orders", 1, waits)));
-    assert_eq!(counts(&email), [1, 2]);
+    records(&email, 3).await?;
+    assert_eq!(counts(&email), [1, 2, 3]);
     build.release();
     settled(&core, revision).await?;
     assert_eq!(core.needs_fixing().await?, []);
     // The new object begins with what comes after its start.
     push(&orders, 3).await?;
     in_time("the data", core.idle()).await?;
-    assert_eq!(counts(&email), [1, 2, 1]);
+    assert_eq!(counts(&email), [1, 2, 3, 1]);
     only_big_orders_is_switched(&scripts);
 
     // The flow has forgotten it, so a component with its name comes as a new one.
@@ -1379,7 +1374,7 @@ async fn u6_a_sender_that_the_same_change_removes_leaves_at_once() -> anyhow::Re
     assert_eq!(core.needs_fixing().await?, []);
     push(&returns, 4).await?;
     in_time("the data", core.idle()).await?;
-    assert_eq!(counts(&email).len(), 4);
+    assert_eq!(counts(&email).len(), 5);
     ended(core, &scripts).await
 }
 

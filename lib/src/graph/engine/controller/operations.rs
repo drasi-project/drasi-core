@@ -357,6 +357,7 @@ impl Operations {
         let mut stayed = Stayed::new();
         for id in stay {
             self.leaving.remove(&id);
+            graph.data_flow.stays(&id);
             let kept = self.kept.remove(&id);
             stayed.insert(id, kept);
         }

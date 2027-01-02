@@ -303,6 +303,8 @@ where
     L: Log<RecordId>,
 {
     match action {
+        Observed::Leaves(component) => flow.leaves(component),
+        Observed::Stays(component) => flow.stays(component),
         Observed::Command(component, command) => flow.command(component, command),
         Observed::Create {
             source,

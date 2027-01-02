@@ -462,6 +462,20 @@ fn lg3_lg5_a_crash_does_not_forget_a_removal_that_the_flow_had_not_followed() {
     }
 }
 
+/// P5: that a component leaves for good is only in the memory. So it needs no room on the line of
+/// writes, and after a crash only the definition says who is in the graph.
+#[test]
+fn lg1_lg5_that_a_component_leaves_is_not_on_the_line_and_a_crash_forgets_it() {
+    let mut host = Host::running(2, 1);
+    host.pushes(1).expect("a push that fills the line");
+    host.flow.leaves(EMAIL).expect("it leaves");
+    assert!(host.state(EMAIL).leaves);
+    assert_eq!(host.behind_by(), 1);
+    host.crashes();
+    host.comes_up().expect("the graph starts");
+    assert!(!host.state(EMAIL).leaves);
+}
+
 /// LG4, LG5: whether the flow had heard of a change and waited for the store, or
 /// had not heard of it yet, is the same after a crash. What counts is the definition.
 #[test]

@@ -23,7 +23,9 @@
 //! drain with nothing to finish is over (A12), a component whose senders are
 //! all normal works again (S2), and the Graph Time at which a component ceased
 //! processing is noted (S1, C8). These change `phase`, `readings`, `buffers`,
-//! `switch`, `held`, `since` and `now`, and stand in the last row.
+//! `switch`, `held`, `since` and `now`, and stand in the last row. A sender from
+//! which nothing more comes counts nowhere as one that has ceased (S1, G5):
+//! [`GraphFlow::leaves`] says which those are.
 //!
 //! | Model | Function | Inputs | What it changes | Rules |
 //! |---|---|---|---|---|
@@ -69,6 +71,8 @@
 //! | `errorEvent` | in [`GraphFlow::changed`] | none | `failed_for_its_error`, and as `startAgain` at the end of an error | G9, UF5 |
 //! | `released` | in [`GraphFlow::changed`] | the component | `readings`, `inside`, `waited`, `worked`, and `buffers` of its senders | G5, G9 |
 //! | `begunAgain` | in [`GraphFlow::changed`] | the component | as `restart` | G6, UF2 |
+//! | `hasLeft` | [`GraphFlow::leaves`], and [`GraphFlow::stays`] takes it back | the component | `removed`, and as `withWhatLeaves` | G5 |
+//! | `withWhatLeaves` | in each call after which another component leaves for good | none | `leaves`, and as `after` | G5 |
 //! | `failsForItsError` | [`Due::FailForItsError`] | none | the state, which the graph changes | G9, UF5 |
 //! | `stopReturnsAfterTheDrain` | [`GraphFlow::stop_may_return`], [`Due::StopMayReturn`] | the component | nothing | G4, UF1 |
 //! | `command` | [`GraphFlow::command`] | the component, the command | `on`, `fresh`, and as `command` of the flow | G3 |

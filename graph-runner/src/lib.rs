@@ -121,8 +121,10 @@
 //! and start it. After a crash it is the same. A memory graph keeps nothing: in a new runner
 //! [`Runner::built`] refuses `true`, and each component begins again.
 //!
-//! **A removal**: stop it, `dispose` with `Data::Erase`, and [`Runner::leaves`]. **The state
-//! is erased.** Its readers keep what it had sent (G5). [`Runner::remove`] forgets it when
+//! **A removal**: [`Runner::begins_to_leave`] for each component of the change that goes, then
+//! stop it, `dispose` with `Data::Erase`, and [`Runner::leaves`]. **The state
+//! is erased.** Its readers keep what it had sent (G5), and none waits for it (S1). When it is to
+//! stay after all: [`Runner::stays`]. [`Runner::remove`] forgets it when
 //! nothing reads it. Until then the way back is a new object: [`Runner::built`] with
 //! `false`, and start it. It has the plan that `add` or `replan` gave it, and the switch as the user left
 //! it. For another plan the readers are disconnected first, then `remove` and `add`.

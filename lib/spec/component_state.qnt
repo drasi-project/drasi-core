@@ -38,7 +38,11 @@
 //   refuses a new setting (`drasilib_unit.qnt`, rule U4), or a put-back gives
 //   it its damaged object back (`unit_change.qnt`, rule H3). `TRANSITIONS`
 //   has the two changes of state. No step of this model makes them, because
-//   it has no change of a host.
+//   it has no change of a host. A `stop` is told how to stop: `Abort` after a
+//   failure, and when the change that stops the component says stop (P5);
+//   `Drain` in every other case, also for a stop that a person asks for and
+//   for a shutdown. A `stop` that runs keeps its way when another request
+//   comes, and the retry of a `stop` that failed has the way of that `stop`.
 // - P4. Dependencies. A component depends on the resources the graph provides
 //   for it, and on the presence in the graph of the components it takes input
 //   from. It never depends on a component that takes input from it. A
@@ -48,12 +52,53 @@
 //   changes nothing in the state of a component that takes input from it.
 //   That component stays as it is, and may be Running before its producer is:
 //   `mcg.qnt` and `lcg.qnt` say that it waits for its data.
-// - P5. A producer that leaves the graph. Each started component that takes
-//   input from it finishes its work (`stop` with `StopMode::Drain`), is
-//   stopped, and is Blocked. This holds from the moment the removal of the
-//   producer begins, and also while the removal waits for a clean-up that
-//   failed. The component starts again when the producer is in the graph
-//   again.
+// - P5. A producer that leaves the graph. The request for a change says how
+//   the change stops components, and that holds for every component that it
+//   stops: drain-then-stop, which is used when the request does not say, or
+//   stop. One change can remove several components.
+//   With drain-then-stop what is removed finishes from the producers to the
+//   components after them. A component that is removed, or that takes input
+//   from one that is removed, runs on as long as a producer of it that is
+//   removed has work to finish, so that it gets what each of them still sends.
+//   Then it is its turn: it finishes its own work (`stop` with
+//   `StopMode::Drain`), is stopped, and is Blocked when it stays in the graph.
+//   So a component that takes input from several components that are removed
+//   runs on until the last of them has finished. That is one rule for a chain,
+//   for a component with several producers and for a short cut (`orders` ->
+//   `big-orders` -> `joined`, and `orders` -> `joined`). It is the same when
+//   one change removes them, and when a later change removes another one before
+//   it is the turn of the component. A producer has finished when its `stop`
+//   has returned or has failed for good, so also while the removal waits for a
+//   clean-up that failed. One that is at rest or not built when its removal
+//   begins finishes nothing. What waits for it is lost (`graph_flow.qnt`, rule
+//   G5), and the components after it are told to finish now. A component that is
+//   removed is disposed for that only when no started component takes input from
+//   it any more. When it is being disposed for a replacement already, that goes
+//   on, and then it waits in Pending, without an object.
+//   No update comes in between. A component works for a removal as long as it
+//   is removed, or takes input from one that is, and has not finished. Until
+//   then no change stops it or a component before it for an update, and none
+//   gives one of them a new object or adds a component before it, whatever that
+//   change says about stopping. A build that has begun goes on, and the graph
+//   takes its object only after that. A new object can begin its output again,
+//   also the one of a component that is added again. That would take away what
+//   a component after it has still to finish (`unit_flow.qnt`, rule UF6). An
+//   update at any other place of the graph goes on.
+//   An update that has begun goes on too: the graph has stopped a component for
+//   it, and is to start it again. A component after that one waits for it
+//   (`graph_flow.qnt`, rule S1). So it is told to finish for a removal only when
+//   that one works again, or has failed. Otherwise it would finish without what
+//   another producer of it has sent.
+//   A removal holds nothing else back. When its clean-up has failed for good it
+//   waits for a person, and every other change goes on. It is the same when the
+//   `stop` of a component that takes input from it has failed for good. What
+//   that can lose is in rule G5 of `graph_flow.qnt`.
+//   With stop the components that are removed, and each started component that
+//   takes input from one of them, are stopped in the step that accepts the
+//   request (`stop` with `StopMode::Abort`), and those that stay are Blocked.
+//   With either, from the moment the removal begins no component that takes
+//   input from the producer is started. It starts again when the producer is in
+//   the graph again.
 // - P6. A resource. A component built with a resource is disposed before the
 //   resource is released, and waits in Pending. The resource stands for any
 //   part that a component is built with and that the graph can lose: a store,
@@ -84,12 +129,21 @@
 //   and is to run already, and a stop for a component that is at rest or not
 //   built yet and is not to run. A start that comes while the component drains
 //   or stops is not such a request, and neither is a start for a component
-//   that is leaving the graph. A start or a stop request for a component that
-//   cannot start yet (Blocked), or whose object is not built yet (Pending,
-//   Creating), calls no hook: it records whether the component is to run.
-//   After a failed creation neither is valid: the request there is to create
-//   again. A stop request for a failed component whose object is damaged
-//   replaces the object and leaves the component Stopped.
+//   that is leaving the graph. No request stops, pauses or restarts a
+//   component that is leaving: it is told to finish when it is its turn (P5). A
+//   change that adds, restarts or replaces a component, or that takes the
+//   resource, waits as long as that component, or one after it, works for a
+//   removal (P5). A start or a stop request for a component that cannot start yet (Blocked),
+//   or whose object is not built yet (Pending, Creating), calls no hook: it
+//   records whether the component is to run. After a failed creation neither
+//   is valid: the request there is to create again. A start request for a
+//   failed component ends its failure. (One that is failed because its object
+//   refused a new setting is not started again: `drasilib_unit.qnt`, rule U4.
+//   This model has no such object.) While a producer of the component is not
+//   in the graph, or is leaving it, that request calls no hook either: the
+//   component is to run and is Blocked. A stop request for a failed component
+//   whose object is damaged replaces the object and leaves the component
+//   Stopped.
 // - P10. Saved state. A component's saved state is kept through every stop,
 //   failure, replacement and shutdown. Only the removal of its node erases
 //   it.
@@ -123,12 +177,18 @@
 //   component that runs and gets no data, because a producer of it has stopped
 //   or failed, has no cause here: `graph_flow.qnt` names what it waits for.
 //   The causes that need a person or a change from outside are a list
-//   (`needsFixing`), not a status of the graph. Each entry names the
+//   (`needsFixing`), not a status of the graph. A component that is being
+//   removed is on it only when its clean-up has failed. Each entry names the
 //   components that it holds back (`heldBack`). A component that is started
 //   has no cause and is in no entry, so a problem in one part of the graph
 //   says nothing about a part that runs.
-// - P14. Shutdown. After a shutdown, once nothing is in progress, no object
-//   is left, apart from one whose clean-up waits for a retry request.
+// - P14. Shutdown. A shutdown stops every started component with a drain, and
+//   disposes every object. A clean-up that had failed for good is called once
+//   more. A component whose removal was accepted is still told to erase its
+//   data. After a shutdown, once nothing is in progress, no object is left,
+//   apart from one whose clean-up has failed for good again. That object stays
+//   until the shutdown is asked for once more, which calls the clean-up again.
+//   It is the only request that is left then (`requestCleanupAgain`).
 //
 // Where DrasiLib differs today:
 // - A failure of a producer puts a failure on its dependents, across the
@@ -171,6 +231,47 @@
 //   (`Runtime::stop_component`, lib/src/graph/runtime.rs;
 //   `HandleRequest::validate`, controller/handle_requests.rs). Read in the
 //   code on 2026-12-31.
+// - A request has no word yet for how its change stops components (P5), and
+//   no change stops them at once: every change is drain-then-stop. A drain
+//   has a time limit there, and one that reaches it ends with an abort
+//   (`pause_reconciliation`, controller/reconcile/waits.rs). This model has
+//   no time. Read in the code on 2026-12-31.
+// - A shutdown tells a component to keep its data when the `stop` of the
+//   component had failed for good during its removal. The reason of a dispose is
+//   on record only from the moment that the `dispose` begins
+//   (`lease.retirement`, controller/launch.rs), and `cleanup`
+//   (controller/shutdown.rs) takes "keep" when there is none. In P14 the
+//   component is told to erase. When it was the `dispose` that had failed, the
+//   code erases. Read in the code on 2026-12-31.
+//
+// Drain-then-stop (P5) is not a difference, although DrasiLib takes other
+// steps for it. Read in the code on 2026-12-31:
+// - Here the `stop` with `StopMode::Drain` is the drain. A component goes to
+//   Stopping when its drain begins, and its `stop` returns when the drain is
+//   over.
+// - In the code a change first drains the components that it stops, one after
+//   the other, a producer before its subscribers. Each goes to Quiescing, and
+//   to Quiesced when its drain is over. Then the change calls their `stop`
+//   hooks, a subscriber before its producer, and each goes to Stopping and to
+//   Stopped (lib/src/graph/engine/controller/reconcile/execute.rs).
+//
+// So the drain and the `stop` hook of the code are together the one `stop`
+// here. In both, a subscriber of a component that is removed runs on until
+// that component has finished its work, and gets all that it still sends. Then
+// the subscriber finishes its work, is stopped, and is Blocked. One order is
+// not the same: in the code the subscriber is stopped before the `stop` hook
+// of the producer is called, and here after that `stop` has returned. Both
+// have finished their work by then, so for the data the two orders are the
+// same, and a comparison of a run of the code with a run of this model must
+// not take the order for a difference. `conformance.py` judges each change of
+// a state on its own, and `TRANSITIONS` has all of them. A `stop` that fails
+// for good while records still wait is in the code a drain that was cut at its
+// time limit, and then a `stop` hook that fails. A component that takes input
+// from several components that are removed is drained after all of them there
+// too. What it then gets of them is a difference: `graph_flow.qnt`, rule G5.
+// That no update comes in between is so there too: no exchange of an object
+// begins while such a change is carried out (`advance_exchange`,
+// controller/switch.rs).
 //
 // The environment is the component, an abstract implementation of its role's
 // trait: a creation or a hook may succeed or fail, a started component may
@@ -225,6 +326,9 @@ module component_state {
   // The components that are to run as soon as they are built
   // (`LifecyclePolicy::auto_start`).
   const AUTO_START: Set[int]
+  // The ways in which a change of this instance can stop components (P5):
+  // `Drain` is drain-then-stop, and `Abort` is stop.
+  const WAYS: Set[str]
   // The general setting for the number of retries: how often the graph tries
   // a failed creation or start again by itself, and how often it tries a
   // failed `stop` or `dispose` again.
@@ -317,6 +421,10 @@ module component_state {
     // are used up: the component then waits for a retry request.
     cleanups: int,
     stalled: bool,
+    // The `stop` that runs, or that waits for a retry request, ends the work at
+    // once, because the change that asked for it says stop (P5). A failure does
+    // that too, and has its own record.
+    aborts: bool,
     // It was ready in this run.
     ready: bool,
     // The node waits for its change: a change that is not applied yet added
@@ -397,7 +505,7 @@ module component_state {
     (Stopping, Failed),           // stopped after a failure
     (Failed, Starting),           // start again
     (Failed, Stopped),            // stop request
-    (Failed, Blocked),            // stop request, dependency missing
+    (Failed, Blocked),            // start or stop request, dependency missing
     (Failed, Disposing),          // dispose
     (Disposing, NotInGraph),      // removed
     (Disposing, Pending),         // replaced or shut down
@@ -431,7 +539,7 @@ module component_state {
 
   pure val NO_COMPONENT: Component = {
     state: NotInGraph, object: false, toRun: false, failure: NoFailure, damaged: false,
-    retries: 0, cleanups: 0, stalled: false, ready: false, awaitsChange: false,
+    retries: 0, cleanups: 0, stalled: false, aborts: false, ready: false, awaitsChange: false,
     retire: NoRetirement, reason: NoRetirement, built: false, saved: false,
   }
 
@@ -452,26 +560,85 @@ module component_state {
   pure def canStart(m: Components, c: int): bool =
     producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))
 
-  // The component is active and a producer it takes input from has left the
-  // graph, or its removal has begun.
-  pure def lostInput(m: Components, c: int): bool =
-    isActive(m.get(c).state) and producersOf(c).exists(p => not(isPresent(m.get(p))))
+  // P5: the component is leaving and has not finished its work yet. It is
+  // active as long as it is not its turn to finish, and then its `stop` is
+  // running. A `stop` that failed and that the graph tries again is still
+  // running. It is over when it has returned, or when it has failed as often
+  // as the limit allows. A `stop` that ends the work at once, because the
+  // change says stop, finishes nothing.
+  pure def finishesItsWork(x: Component): bool = isLeaving(x) and or {
+    isActive(x.state),
+    x.state == Stopping and not(x.stalled) and not(x.aborts),
+  }
 
-  // How a `stop` is told to stop: abort after a failure, otherwise drain.
-  pure def stopMode(x: Component): str = if (x.failure != NoFailure) Abort else Drain
+  // P5: the component is on its way back to work. The graph has stopped it for
+  // an update, or is starting it: soon it runs again, and nobody has to ask for
+  // that.
+  pure def isOnItsWay(m: Components, c: int): bool = {
+    val x = m.get(c)
+    and {
+      x.toRun, x.failure == NoFailure, x.retire == NoRetirement, canStart(m, c),
+      Set(Stopped, Starting).contains(x.state) or (x.state == Stopping and not(x.stalled)),
+    }
+  }
+  // P5: a component before this one is on its way back. Until it works again
+  // this one waits for it (`graph_flow.qnt`, rule S1).
+  pure def waitsForOneOnItsWay(m: Components, c: int): bool =
+    COMPONENTS.exists(p => UPSTREAM.contains((p, c)) and isOnItsWay(m, p))
+
+  // P5: it is the turn of the component to finish its work. It is active, it
+  // is leaving or a producer of it is, no producer of it has work to finish
+  // any more, and no component before it is on its way back to work. So what is
+  // removed finishes from the producers to the components after them, and a
+  // component that takes input from several producers that leave runs on until
+  // the last of them has finished.
+  pure def isItsTurn(m: Components, c: int): bool = and {
+    isActive(m.get(c).state),
+    isLeaving(m.get(c)) or producersOf(c).exists(p => not(isPresent(m.get(p)))),
+    producersOf(c).forall(p => not(finishesItsWork(m.get(p)))),
+    not(waitsForOneOnItsWay(m, c)),
+  }
+
+  // P5: the component works for a removal with drain-then-stop. It is removed
+  // and has work to finish. Or a producer of it is removed, and it runs on or
+  // finishes its own work. That producer can be in the graph again before the
+  // component has finished, and then it has no object yet. The rest of a removal
+  // does not count: one whose clean-up has failed for good waits for a person
+  // and holds nothing back.
+  pure def worksForARemoval(m: Components, c: int): bool = {
+    val x = m.get(c)
+    val finishes = x.state == Stopping and not(x.stalled) and stopMode(x) == Drain
+    or {
+      finishesItsWork(x),
+      (isActive(x.state) or finishes) and producersOf(c).exists(p => not(isPresent(m.get(p)))),
+      finishes and producersOf(c).exists(p => not(m.get(p).object)),
+    }
+  }
+  // P5: an update of the component waits, and so do its new object and its
+  // addition: it works for a removal, or a component after it does. Its stop
+  // would hold that one up, and a new object can begin its output again. An
+  // update at any other place of the graph goes on.
+  pure def waitsForARemoval(m: Components, c: int): bool =
+    COMPONENTS.exists(d => (d == c or UPSTREAM.contains((c, d))) and worksForARemoval(m, d))
+
+  // How a `stop` is told to stop: abort after a failure and when the change says
+  // stop, otherwise drain.
+  pure def stopMode(x: Component): str = if (x.failure != NoFailure or x.aborts) Abort else Drain
 
   pure def call(c: int, hook: Hook, from: ComponentState, arg: str): Call =
     { component: c, hook: hook, from: from, arg: arg }
 
   pure def stopping(x: Component): Component =
     { ...x, state: Stopping, cleanups: 0, stalled: false }
+  // P5: a change stops the component in its way.
+  pure def stoppingIn(x: Component, way: str): Component = { ...stopping(x), aborts: way == Abort }
 
   // What the graph does at once when components have changed. It stops each
-  // active component that lost an input: the component finishes its work.
+  // active component whose turn it is: the component finishes its work.
   // Then it records which components that are not started can start: Stopped
   // if every producer is present and every connection fits, Blocked if not.
   pure def settle(m: Components): Components = {
-    val m1 = COMPONENTS.mapBy(c => if (lostInput(m, c)) stopping(m.get(c)) else m.get(c))
+    val m1 = COMPONENTS.mapBy(c => if (isItsTurn(m, c)) stopping(m.get(c)) else m.get(c))
     COMPONENTS.mapBy(c => {
       val x = m1.get(c)
       if (x.state == Stopped and not(canStart(m1, c))) { ...x, state: Blocked }
@@ -481,7 +648,22 @@ module component_state {
   }
 
   pure def settleCalls(m: Components): Set[Call] =
-    COMPONENTS.filter(c => lostInput(m, c)).map(c => call(c, StopHook, m.get(c).state, Drain))
+    COMPONENTS.filter(c => isItsTurn(m, c)).map(c => call(c, StopHook, m.get(c).state, Drain))
+
+  // For the checks only (P5): the component is removed and has work to finish:
+  // it is started, or its `stop` drains and has not failed for good.
+  pure def hasWorkLeft(x: Component): bool = x.retire == Removal and or {
+    ACTIVE.contains(x.state), x.state == Stopping and not(x.stalled) and not(x.aborts) }
+  // For the checks only (P5): the graph is about to stop a component for a
+  // removal that is not the one of the component or of a producer of it, or
+  // while a producer of it that is removed has work to finish.
+  pure def stopsTooEarly(m: Components): bool = COMPONENTS.exists(c => isItsTurn(m, c) and {
+    val producers = INPUTS.filter(e => e._2 == c).map(e => m.get(e._1))
+    or {
+      m.get(c).retire != Removal and producers.forall(x => x.state != NotInGraph and not(x.awaitsChange) and x.retire != Removal),
+      producers.exists(x => hasWorkLeft(x)),
+    }
+  })
 
   // The state after a step that changed the components to `m` and called
   // `calls`.
@@ -489,10 +671,87 @@ module component_state {
     { ...st,
       components: settle(m),
       calls: calls.union(settleCalls(m)),
-      before: COMPONENTS.mapBy(c => st.components.get(c).state) }
+      before: COMPONENTS.mapBy(c => st.components.get(c).state),
+      broken: if (stopsTooEarly(m)) st.broken.union(Set("aProducerThatLeavesFinishesFirst")) else st.broken }
 
   pure def spendRequest(st: State): State = { ...st, requests: st.requests + 1 }
   pure def spendFault(st: State): State = { ...st, faults: st.faults + 1 }
+
+  // P5: a change stops the started components of `which` in the way `way`. `m`
+  // is the components with everything else that the change says of them.
+  pure def stoppedByAChange(st: State, m: Components, which: Set[int], way: str): State = {
+    val stops = which.filter(c => isActive(st.components.get(c).state))
+    spendRequest(after(st,
+      COMPONENTS.mapBy(c => if (stops.contains(c)) stoppingIn(m.get(c), way) else m.get(c)),
+      stops.map(c => call(c, StopHook, st.components.get(c).state, way))))
+  }
+  // P5: one change removes the components `which`. With stop the change stops
+  // them, and each component that takes input from one of them, in the step that
+  // accepts the request. With drain-then-stop each of them is leaving from
+  // this step on, and is told to finish when it is its turn (`settle`), which
+  // can be in this step.
+  pure def stopsWithThem(which: Set[int], way: str): Set[int] =
+    if (way == Abort) which.union(COMPONENTS.filter(d => producersOf(d).intersect(which) != Set())) else Set()
+  pure def removed(st: State, which: Set[int], way: str): State =
+    stoppedByAChange(st,
+      COMPONENTS.mapBy(c => if (which.contains(c)) { ...st.components.get(c), retire: Removal } else st.components.get(c)),
+      stopsWithThem(which, way), way)
+  pure def replaced(st: State, c: int, way: str): State =
+    stoppedByAChange(st, st.components.set(c, { ...st.components.get(c), retire: Replacement }), Set(c), way)
+
+  // For the checks only (P5): the components that a removal of `which` must stop
+  // in the step that accepts it. With stop these are also the ones that take
+  // input from them. With drain-then-stop it is each of them that has no
+  // producer with work to finish that is removed too, and no component before it
+  // that is on its way back to work.
+  pure def mustStopWith(before: State, which: Set[int], way: str): Set[int] = {
+    val m = COMPONENTS.mapBy(c =>
+      if (which.contains(c)) { ...before.components.get(c), retire: Removal } else before.components.get(c))
+    if (way == Abort) which.union(INPUTS.filter(e => which.contains(e._1)).map(e => e._2))
+    else which.filter(c => not(INPUTS.exists(e => e._2 == c and hasWorkLeft(m.get(e._1)))) and not(waitsForOneOnItsWay(m, c)))
+  }
+  // For the checks only (P5): the state after a request of a change that is to
+  // stop the components `which`. Each of them that was started is told so, in
+  // the way of the change. Any other component is told to stop only when it is
+  // leaving or a producer of it is, and no producer of it that leaves has work to
+  // finish. (One that is leaving can have waited for a component before it that was
+  // on its way back to work, and that a person stops now.)
+  pure def judgedStops(before: State, which: Set[int], way: str, result: State): State = {
+    def was(c) = before.components.get(c).state
+    def producers(c) = INPUTS.filter(e => e._2 == c).map(e => result.components.get(e._1))
+    val told = result.calls.filter(k => k.hook == StopHook and k.from != Stopping).map(k => k.component)
+    val broken = Set(
+      if (which.forall(c => isActive(was(c)) implies result.calls.contains(call(c, StopHook, was(c), way)))) ""
+      else "aChangeStopsInItsWay",
+      if (told.forall(c => which.contains(c) or
+            ((result.components.get(c).retire == Removal or producers(c).exists(x => x.retire == Removal))
+              and producers(c).forall(x => not(hasWorkLeft(x)))))) ""
+      else "aProducerThatLeavesFinishesFirst",
+    ).exclude(Set(""))
+    if (broken == Set()) result else { ...result, broken: result.broken.union(broken) }
+  }
+
+  // For the checks only (P5): the state after a step with which a change stops
+  // the components `which` for an update, gives them a new object or adds them,
+  // or with which the graph takes an object that it has built. Before that step
+  // none of them, and no component after them, is removed and has work to finish,
+  // or takes input from one that is or was removed and runs on or finishes its
+  // own work. In which way the change stops the components makes no difference.
+  pure def judgedUpdate(before: State, which: Set[int], result: State): State = {
+    def works(c) = {
+      val x = before.components.get(c)
+      val producers = INPUTS.filter(e => e._2 == c).map(e => before.components.get(e._1))
+      val stops = x.state == Stopping and not(x.stalled) and not(x.aborts) and x.failure == NoFailure
+      or {
+        hasWorkLeft(x),
+        ACTIVE.contains(x.state) and producers.exists(p => p.state == NotInGraph or p.retire == Removal),
+        stops and producers.exists(p => p.state == NotInGraph or p.retire == Removal or not(p.object)),
+      }
+    }
+    if (COMPONENTS.exists(c => works(c) and (which.contains(c) or UPSTREAM.exists(e => which.contains(e._1) and e._2 == c))))
+      { ...result, broken: result.broken.union(Set("noUpdateDuringARemoval")) }
+    else result
+  }
 
   // The node after its object was disposed.
   pure def disposed(x: Component): Component =
@@ -545,8 +804,14 @@ module component_state {
     not(s.shutdown),
   }
 
+  // P5: a started component takes input from the component.
+  def isStillRead(c: int): bool = COMPONENTS.exists(d => producersOf(d).contains(c) and isActive(comp(d).state))
+
+  // P5: the graph begins to dispose a component for its removal only when no
+  // started component takes input from it any more.
   def canBeginDispose(c: int): bool = and {
     comp(c).retire != NoRetirement,
+    comp(c).retire == Removal implies not(isStillRead(c)),
     or {
       Set(Blocked, Stopped, Failed).contains(comp(c).state),
       comp(c).retire == Removal and Set(Pending, CreationFailed).contains(comp(c).state),
@@ -568,10 +833,11 @@ module component_state {
     not(comp(c).toRun),
     comp(c).retire == NoRetirement,
   }
+  // A start request for a failed component whose object can be used. It is
+  // valid also while the component cannot start.
   def validStartAgain(c: int): bool = and {
     comp(c).state == Failed,
     not(comp(c).damaged),
-    canStart(s.components, c),
     comp(c).retire == NoRetirement,
   }
   def validStartDamaged(c: int): bool = and {
@@ -669,24 +935,28 @@ module component_state {
   }
 
   // start: the graph starts a component that is to run.
+  action autoStartOf(c: int): bool = all {
+    canAutoStart(c),
+    s' = after(s, withComponent(c, { ...comp(c), state: Starting }), Set(call(c, StartHook, Stopped, ""))),
+  }
+
   action autoStart = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      canAutoStart(c),
-      s' = after(s, withComponent(c, { ...comp(c), state: Starting }), Set(call(c, StartHook, Stopped, ""))),
-    }
+    autoStartOf(c)
   }
 
   // start again: the graph's own retry of a retryable failure, on the same
   // object.
+  action retryStartOf(c: int): bool = all {
+    canRetryStart(c),
+    s' = after(s,
+      withComponent(c, { ...comp(c), state: Starting, failure: NoFailure, retries: comp(c).retries + 1 }),
+      Set(call(c, StartHook, Failed, ""))),
+  }
+
   action retryStart = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      canRetryStart(c),
-      s' = after(s,
-        withComponent(c, { ...comp(c), state: Starting, failure: NoFailure, retries: comp(c).retries + 1 }),
-        Set(call(c, StartHook, Failed, ""))),
-    }
+    retryStartOf(c)
   }
 
   // dispose: the graph begins a dispose that is wanted, from a state at
@@ -736,7 +1006,9 @@ module component_state {
   // The factory and `initialize` return. After a failure with no object
   // built, the component is CreationFailed. If an object was built, the
   // graph disposes it with `DisposeReason::InitializationFailure`, and the
-  // component stays in Creating until that clean-up returns.
+  // component stays in Creating until that clean-up returns. P5: a build that
+  // has begun goes on while a component after it works for a removal, and the
+  // graph takes the new object only after that.
   action creationReturns = {
     nondet c = COMPONENTS.oneOf()
     nondet outcome = Set(NoFailure, Retryable, Terminal).oneOf()
@@ -745,9 +1017,10 @@ module component_state {
       comp(c).state == Creating,
       not(cleansUpCreation(comp(c))),
       outcome != NoFailure implies s.faults < MAX_FAULTS,
-      outcome == NoFailure implies objectBuilt,
+      outcome == NoFailure implies (objectBuilt and not(waitsForARemoval(s.components, c))),
       s' = if (outcome == NoFailure)
-          after(s, withComponent(c, { ...comp(c), state: Stopped, object: true, built: true, saved: true, retries: 0 }), Set())
+          judgedUpdate(s, Set(c), after(s,
+            withComponent(c, { ...comp(c), state: Stopped, object: true, built: true, saved: true, retries: 0 }), Set()))
         else if (objectBuilt)
           spendFault(after(s,
             withComponent(c, { ...comp(c), failure: outcome, reason: InitializationFailure, cleanups: 0, stalled: false }),
@@ -835,7 +1108,8 @@ module component_state {
     comp(c).state == Stopping,
     not(comp(c).stalled),
     s' = after(s,
-      withComponent(c, { ...comp(c), state: if (comp(c).failure != NoFailure) Failed else Stopped, ready: false, cleanups: 0 }),
+      withComponent(c, { ...comp(c), state: if (comp(c).failure != NoFailure) Failed else Stopped, ready: false, cleanups: 0,
+        aborts: false }),
       Set()),
   }
 
@@ -898,13 +1172,16 @@ module component_state {
   // Requests. A request is valid only in the states given here.
   // ------------------------------------------------------------------
 
-  // added.
+  // added. An addition waits as long as a component after it works for a
+  // removal (P5).
   action requestAdd = {
     nondet c = COMPONENTS.oneOf()
     all {
       validAdd(c),
       not(s.shutdown),
-      s' = after(s, withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c) }), Set()),
+      not(waitsForARemoval(s.components, c)),
+      s' = judgedUpdate(s, Set(c),
+        after(s, withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c) }), Set())),
     }
   }
 
@@ -915,8 +1192,9 @@ module component_state {
     all {
       validAdd(c),
       not(s.shutdown),
-      s' = after(s,
-        withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c), awaitsChange: true }), Set()),
+      not(waitsForARemoval(s.components, c)),
+      s' = judgedUpdate(s, Set(c), after(s,
+        withComponent(c, { ...NO_COMPONENT, state: Pending, toRun: AUTO_START.contains(c), awaitsChange: true }), Set())),
     }
   }
 
@@ -931,50 +1209,77 @@ module component_state {
   }
 
   // A start request for a stopped component.
+  action requestStartOf(c: int): bool = all {
+    mayRequest,
+    validStart(c),
+    s' = spendRequest(after(s,
+      withComponent(c, { ...comp(c), state: Starting, toRun: true, retries: 0 }),
+      Set(call(c, StartHook, Stopped, "")))),
+  }
   action requestStart = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      mayRequest,
-      validStart(c),
-      s' = spendRequest(after(s,
-        withComponent(c, { ...comp(c), state: Starting, toRun: true, retries: 0 }),
-        Set(call(c, StartHook, Stopped, "")))),
-    }
+    requestStartOf(c)
   }
 
-  // A start request for a failed component whose object can be used: start
-  // again, on the same object.
+  // For the checks only: the state after the answer to a start request for
+  // the failed component `c`. If the component cannot start, the answer calls
+  // no hook, ends the failure, records that the component is to run, and
+  // changes no other component.
+  pure def judgedStartAgain(before: State, c: int, result: State): State = {
+    val x = result.components.get(c)
+    val recorded = and {
+      result.calls == Set(), x.state == Blocked, x.toRun, x.failure == NoFailure, x.object,
+      result.components.set(c, before.components.get(c)) == before.components,
+    }
+    if (canStart(before.components, c) or recorded) result
+    else { ...result, broken: result.broken.union(Set("aStartOfAFailedComponentThatCannotStartIsRecorded")) }
+  }
+
+  // A start request for a failed component whose object can be used: the
+  // failure ends, and the component starts again, on the same object. While
+  // it cannot start, because a producer of it is not in the graph or is
+  // leaving it, no hook runs. The component is to run and is Blocked, and the
+  // graph starts it when it can.
+  action requestStartAgainOf(c: int): bool = all {
+    mayRequest,
+    validStartAgain(c),
+    s' = {
+      val starts = canStart(s.components, c)
+      val x = { ...comp(c), state: if (starts) Starting else Blocked, toRun: true, failure: NoFailure, retries: 0 }
+      judgedStartAgain(s, c, spendRequest(after(s,
+        withComponent(c, x), if (starts) Set(call(c, StartHook, Failed, "")) else Set())))
+    },
+  }
   action requestStartAgain = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      mayRequest,
-      validStartAgain(c),
-      s' = spendRequest(after(s,
-        withComponent(c, { ...comp(c), state: Starting, toRun: true, failure: NoFailure, retries: 0 }),
-        Set(call(c, StartHook, Failed, "")))),
-    }
+    requestStartAgainOf(c)
   }
 
   // A start request for a failed component whose object is damaged: the
   // graph replaces the object first.
+  action requestStartDamagedOf(c: int): bool = all {
+    mayRequest,
+    validStartDamaged(c),
+    s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true, retire: Replacement }), Set())),
+  }
   action requestStartDamaged = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      mayRequest,
-      validStartDamaged(c),
-      s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true, retire: Replacement }), Set())),
-    }
+    requestStartDamagedOf(c)
   }
+
+  // P9: the component is started, and a request can stop it, pause it or restart
+  // it. One that is leaving the graph is told to stop when it is its turn (P5).
+  def takesRequests(c: int): bool = isActive(comp(c).state) and not(isLeaving(comp(c)))
 
   // A stop request for a started component: it finishes its work.
   action requestStop = {
     nondet c = COMPONENTS.oneOf()
     all {
       mayRequest,
-      isActive(comp(c).state),
-      s' = spendRequest(after(s,
+      takesRequests(c),
+      s' = judgedStops(s, Set(c), Drain, spendRequest(after(s,
         withComponent(c, stopping({ ...comp(c), toRun: false })),
-        Set(call(c, StopHook, comp(c).state, Drain)))),
+        Set(call(c, StopHook, comp(c).state, Drain))))),
     }
   }
 
@@ -995,13 +1300,14 @@ module component_state {
   // A start request for a component that waits for a producer: no hook runs.
   // The graph records that the component is to run and starts it when it
   // can.
+  action requestStartBlockedOf(c: int): bool = all {
+    mayRequest,
+    validStartBlocked(c),
+    s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),
+  }
   action requestStartBlocked = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      mayRequest,
-      validStartBlocked(c),
-      s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),
-    }
+    requestStartBlockedOf(c)
   }
 
   // A stop request for a component that waits for a producer: no hook runs.
@@ -1019,13 +1325,14 @@ module component_state {
   // A start request before the object is built: no hook runs. The graph
   // records that the component is to run and starts it when it is built and
   // can start.
+  action requestStartUnbuiltOf(c: int): bool = all {
+    mayRequest,
+    validStartUnbuilt(c),
+    s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),
+  }
   action requestStartUnbuilt = {
     nondet c = COMPONENTS.oneOf()
-    all {
-      mayRequest,
-      validStartUnbuilt(c),
-      s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set())),
-    }
+    requestStartUnbuiltOf(c)
   }
 
   // A stop request before the object is built: no hook runs. The graph
@@ -1037,6 +1344,11 @@ module component_state {
       validStopUnbuilt(c),
       s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: false }), Set())),
     }
+  }
+
+  // Every start request that changes something, for one component.
+  action requestAnyStartOf(c: int): bool = any {
+    requestStartOf(c), requestStartAgainOf(c), requestStartDamagedOf(c), requestStartBlockedOf(c), requestStartUnbuiltOf(c),
   }
 
   // A stop request for a failed component whose object is damaged: the
@@ -1055,8 +1367,8 @@ module component_state {
   // already so. The answer may call no hook, and it may change nothing.
   pure def judgedAsSo(before: State, result: State): State =
     { ...result, broken:
-        if (result.calls == Set() and result.components == before.components) before.broken
-        else before.broken.union(Set("aRequestForWhatIsAlreadySoChangesNothing")) }
+        if (result.calls == Set() and result.components == before.components) result.broken
+        else result.broken.union(Set("aRequestForWhatIsAlreadySoChangesNothing")) }
 
   // A start request for a component that starts or runs, or that is to run as
   // soon as it can: it is so already. The answer is success, no hook runs and
@@ -1090,6 +1402,7 @@ module component_state {
     nondet held = Set(true, false).oneOf()
     all {
       mayRequest,
+      takesRequests(c),
       Set(Starting, Running).contains(comp(c).state),
       s' = spendRequest(after(s,
         withComponent(c, { ...comp(c), state: if (held) Quiesced else Quiescing }),
@@ -1119,47 +1432,60 @@ module component_state {
     }
   }
 
-  // A restart: an update that needs a stop. The component finishes its work
-  // and stops, and the graph starts it again because it is still to run.
+  // A restart: an update that needs a stop. The component stops in the way of
+  // the change, and the graph starts it again because it is still to run. This
+  // request and the next one wait as long as the component, or one after it,
+  // works for a removal (P5), and so does the removal of the resource.
   action requestRestart = {
     nondet c = COMPONENTS.oneOf()
+    nondet way = WAYS.oneOf()
     all {
       mayRequest,
-      isActive(comp(c).state),
-      s' = spendRequest(after(s, withComponent(c, stopping(comp(c))), Set(call(c, StopHook, comp(c).state, Drain)))),
+      takesRequests(c),
+      not(waitsForARemoval(s.components, c)),
+      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, stoppedByAChange(s, s.components, Set(c), way))),
     }
   }
 
   // A replacement: an update that needs a new object. A started component is
-  // stopped first.
+  // stopped first, in the way of the change.
   action requestReplace = {
     nondet c = COMPONENTS.oneOf()
+    nondet way = WAYS.oneOf()
     all {
       mayRequest,
       comp(c).retire == NoRetirement,
       WITH_OBJECT.contains(comp(c).state),
-      s' = {
-        val x = { ...comp(c), retire: Replacement }
-        spendRequest(after(s,
-          withComponent(c, if (isActive(x.state)) stopping(x) else x),
-          if (isActive(x.state)) Set(call(c, StopHook, x.state, Drain)) else Set()))
-      },
+      not(waitsForARemoval(s.components, c)),
+      s' = judgedUpdate(s, Set(c), judgedStops(s, Set(c), way, replaced(s, c, way))),
     }
   }
 
-  // A removal: valid for every component of the graph, in every state.
-  action requestRemove = {
-    nondet c = COMPONENTS.oneOf()
+  // A removal: valid for every component of the graph, in every state. With
+  // stop, the components that take input from it stop in the same step (P5).
+  def validRemove(c: int): bool = comp(c).state != NotInGraph and comp(c).retire != Removal
+  action requestRemoveOf(c: int): bool = {
+    nondet way = WAYS.oneOf()
     all {
       mayRequest,
-      comp(c).state != NotInGraph,
-      comp(c).retire != Removal,
-      s' = {
-        val x = { ...comp(c), retire: Removal }
-        spendRequest(after(s,
-          withComponent(c, if (isActive(x.state)) stopping(x) else x),
-          if (isActive(x.state)) Set(call(c, StopHook, x.state, Drain)) else Set()))
-      },
+      validRemove(c),
+      s' = judgedStops(s, mustStopWith(s, Set(c), way), way, removed(s, Set(c), way)),
+    }
+  }
+  action requestRemove = {
+    nondet c = COMPONENTS.oneOf()
+    requestRemoveOf(c)
+  }
+
+  // One change removes several components (P5). It is one request, so each of
+  // them is leaving from this step on.
+  action requestRemoveTogether = {
+    nondet which = COMPONENTS.powerset().filter(w => w.size() > 1).oneOf()
+    nondet way = WAYS.oneOf()
+    all {
+      mayRequest,
+      which.forall(c => validRemove(c)),
+      s' = judgedStops(s, mustStopWith(s, which, way), way, removed(s, which, way)),
     }
   }
 
@@ -1175,38 +1501,44 @@ module component_state {
     }
   }
 
+  // The clean-up of the component has failed for good, and it is called again:
+  // its `stop`, its `dispose` with the reason that it had, or the `dispose` of
+  // the object of a failed creation.
+  pure def cleanupAgain(x: Component): Component = { ...x, stalled: false, cleanups: 0 }
+  pure def cleanupCall(c: int, x: Component): Call =
+    if (x.state == Stopping) call(c, StopHook, Stopping, stopMode(x))
+    else if (x.state == Creating) call(c, DisposeHook, Creating, InitializationFailure)
+    else call(c, DisposeHook, Disposing, x.reason)
+
   // A retry request for a `stop`, a `dispose` or the clean-up of a failed
   // creation whose retries are used up. It is also valid after a shutdown
-  // began.
+  // began, and there it stands for the next shutdown (P14): a graph that is shut
+  // down takes no request for a component.
   action requestCleanupAgain = {
     nondet c = COMPONENTS.oneOf()
     all {
       s.requests < MAX_REQUESTS,
       validCleanupAgain(c),
-      s' = spendRequest(after(s,
-        withComponent(c, { ...comp(c), stalled: false, cleanups: 0 }),
-        Set(if (comp(c).state == Stopping) call(c, StopHook, Stopping, stopMode(comp(c)))
-            else if (comp(c).state == Creating) call(c, DisposeHook, Creating, InitializationFailure)
-            else call(c, DisposeHook, Disposing, comp(c).reason)))),
+      s' = spendRequest(after(s, withComponent(c, cleanupAgain(comp(c))), Set(cleanupCall(c, comp(c))))),
     }
   }
 
   // The configuration owner removes the resource. The graph first disposes
-  // each component built with it.
-  action requestRemoveResource = all {
-    mayRequest,
-    USES != Set(),
-    s.resource == Created,
-    not(s.resourceLeaving),
-    s' = {
-      val users = USES.filter(c => (comp(c).object or comp(c).state == Creating) and comp(c).retire == NoRetirement)
-      val m = COMPONENTS.mapBy(c => {
-        val x = if (users.contains(c)) { ...comp(c), retire: Replacement } else comp(c)
-        if (users.contains(c) and isActive(x.state)) stopping(x) else x
-      })
-      val calls = users.filter(c => isActive(comp(c).state)).map(c => call(c, StopHook, comp(c).state, Drain))
-      { ...spendRequest(after(s, m, calls)), resourceLeaving: true }
-    },
+  // each component built with it, and stops it in the way of the change.
+  action requestRemoveResource = {
+    nondet way = WAYS.oneOf()
+    val users = USES.filter(c => (comp(c).object or comp(c).state == Creating) and comp(c).retire == NoRetirement)
+    all {
+      mayRequest,
+      USES != Set(),
+      s.resource == Created,
+      not(s.resourceLeaving),
+      users.forall(c => not(waitsForARemoval(s.components, c))),
+      s' = {
+        val m = COMPONENTS.mapBy(c => if (users.contains(c)) { ...comp(c), retire: Replacement } else comp(c))
+        { ...judgedUpdate(s, users, judgedStops(s, users, way, stoppedByAChange(s, m, users, way))), resourceLeaving: true }
+      },
+    }
   }
 
   // The configuration owner provides the resource again.
@@ -1216,23 +1548,46 @@ module component_state {
     s' = { ...after(s, s.components, Set()), resource: Created },
   }
 
-  // A shutdown: every object is stopped if it is started, then disposed. The
-  // nodes stay, without objects.
-  action requestShutdown = all {
+  // For the checks only (P14): the state after a shutdown. Each started
+  // component is told to finish its work. Each clean-up that had failed for
+  // good is called again, in the state in which it failed. A removal that was
+  // accepted stays one, so the component is still told to erase its data.
+  pure def judgedShutdown(before: State, result: State): State = {
+    def was(c) = before.components.get(c)
+    val again = COMPONENTS.filter(c => was(c).stalled).forall(c => and {
+      not(result.components.get(c).stalled),
+      result.calls.exists(k => k.component == c and k.from == was(c).state
+        and k.hook == (if (was(c).state == Stopping) StopHook else DisposeHook)),
+    })
+    val erases = COMPONENTS.forall(c => was(c).retire == Removal implies result.components.get(c).retire == Removal)
+    val judged = judgedStops(before, COMPONENTS, Drain, result)
+    if (again and erases) judged else { ...judged, broken: judged.broken.union(Set("aShutdownCallsAFailedCleanupAgain")) }
+  }
+
+  // A shutdown: every object is stopped if it is started, then disposed. A
+  // clean-up that had failed for good is called again, and a component whose
+  // removal was accepted is told to erase its data. Every other node stays,
+  // without an object. `gone` are the components that a change has removed and
+  // whose removal the graph was not asked for yet (`unit_change`): they are
+  // removed with the shutdown.
+  action requestShutdownAfter(gone: Set[int]): bool = all {
     mayRequest,
     s' = {
       val m = COMPONENTS.mapBy(c => {
-        val x = comp(c)
+        val x = if (gone.contains(c)) { ...comp(c), retire: Removal } else comp(c)
         val y = if ((x.object or x.state == Creating) and x.retire != Removal) { ...x, retire: Shutdown } else x
-        if (isActive(y.state)) stopping(y) else y
+        if (isActive(y.state)) stopping(y) else if (y.stalled) cleanupAgain(y) else y
       })
       val calls = COMPONENTS.filter(c => isActive(comp(c).state)).map(c => call(c, StopHook, comp(c).state, Drain))
-      { ...spendRequest(after(s, m, calls)), shutdown: true }
+        .union(COMPONENTS.filter(c => comp(c).stalled).map(c => cleanupCall(c, comp(c))))
+      judgedShutdown(s, { ...spendRequest(after(s, m, calls)), shutdown: true })
     },
   }
+  action requestShutdown = requestShutdownAfter(Set())
 
   // Every step, apart from the two requests of a change that is applied as
-  // a whole. With this step alone no node waits for its change.
+  // a whole, and from the removal of several components by one change. With this
+  // step alone no node waits for its change.
   action stepWithoutWholeChange = any {
     create, createAgain, autoStart, retryStart, beginDispose, eraseCompletes, releaseResource,
     creationReturns, creationCleanupReturns, creationCleanupFails,
@@ -1245,7 +1600,7 @@ module component_state {
     requestCreateAgain, requestCleanupAgain, requestRemoveResource, requestAddResource, requestShutdown,
   }
 
-  action step = any { stepWithoutWholeChange, requestAddWithChange, requestApplyChange }
+  action step = any { stepWithoutWholeChange, requestAddWithChange, requestApplyChange, requestRemoveTogether }
 
   // ------------------------------------------------------------------
   // The graph's change status
@@ -1389,10 +1744,13 @@ module component_state {
       .union(problemsAmong(waitsFor.filter(w => w._1 == c).map(w => w._2)).filter(k => WHY_NOT_PRESENT.contains(k.problem)))
 
   // What needs fixing in the graph: the causes, for the components of the
-  // graph, that need a person or a change from outside.
+  // graph, that need a person or a change from outside. A component that is
+  // being removed does not run again, so the only one that counts for it is its
+  // own clean-up that failed.
   def needsFixing: Set[Cause] =
-    COMPONENTS.filter(c => comp(c).state != NotInGraph).map(c => causesOf(c)).flatten()
-      .filter(k => TO_FIX.contains(k.problem))
+    COMPONENTS.filter(c => comp(c).state != NotInGraph)
+      .map(c => causesOf(c).filter(k => isLeaving(comp(c)) implies k.root == c)).flatten()
+      .filter(k => TO_FIX.contains(k.problem) and (isLeaving(comp(k.root)) implies k.problem == CleanUpHasFailed))
 
   // The components of the graph that a cause holds back: the component
   // that has the problem, and every component that does not run because of
@@ -1450,22 +1808,96 @@ module component_state {
     not(comp(c).damaged),
   })
 
+  // The component is in the graph, its removal has begun, and it has work to
+  // finish: it is started, or its `stop` is running or is tried again. It does
+  // not end the work at once for a change that says stop.
+  def stillFinishes(p: int): bool = and {
+    comp(p).retire == Removal,
+    isActive(comp(p).state) or (comp(p).state == Stopping and not(comp(p).stalled) and not(comp(p).aborts)),
+  }
+  // A producer of the component is removed and has work to finish.
+  def readsOneThatFinishes(c: int): bool = producersOf(c).exists(p => stillFinishes(p))
+  // It is not the turn of the component to finish its work yet.
+  def runsOnForARemoval(c: int): bool = readsOneThatFinishes(c) or waitsForOneOnItsWay(s.components, c)
+
   // [P4, P5, P7] A started component is to run, has no failure on record and has every
-  // input: each producer is present, and every connection from a producer
-  // fits.
+  // input: each producer is in the graph and does not wait for its change, and
+  // every connection from it fits. Each producer is present, apart from two
+  // cases. As long as a producer that leaves the graph has work to finish, the
+  // component runs on, also when another one that leaves has finished. And so it
+  // does as long as a component before it is on its way back to work.
   val activeHasItsInputs = COMPONENTS.forall(c => isActive(comp(c).state) implies and {
     comp(c).toRun,
     comp(c).failure == NoFailure,
-    producersOf(c).forall(p => isPresent(comp(p)) and not(MISFITS.contains((p, c)))),
+    producersOf(c).forall(p => and {
+      comp(p).state != NotInGraph,
+      not(comp(p).awaitsChange),
+      isPresent(comp(p)) or runsOnForARemoval(c),
+      not(MISFITS.contains((p, c))),
+    }),
   })
 
   // [P5] A producer that leaves the graph blocks each component that takes input
-  // from it: from the moment its removal begins, and for as long as the
-  // removal waits for a clean-up that failed. Such a component is not
-  // started, and it is not Stopped, which means that it can start.
+  // from it. From the moment its removal begins no such component is started,
+  // and none is Stopped, which means that it can start. When the producer has
+  // finished its work, none is active, apart from one that takes input from
+  // another producer that leaves and has work to finish, or that waits for one
+  // that is on its way back to work. This holds also while the removal waits for
+  // a clean-up that failed.
   val aProducerThatLeavesBlocksItsSubscribers = INPUTS.forall(e =>
-    (comp(e._1).state == NotInGraph or comp(e._1).retire == Removal) implies
-      not(ACTIVE.union(Set(Stopped)).contains(comp(e._2).state)))
+    (comp(e._1).state == NotInGraph or comp(e._1).retire == Removal) implies and {
+      comp(e._2).state != Stopped,
+      not(s.calls.exists(k => k.component == e._2 and k.hook == StartHook)),
+      isActive(comp(e._2).state) implies runsOnForARemoval(e._2),
+    })
+
+  // [P5] What is removed finishes from the producers to the components after
+  // them. The graph stops a started component for the sake of a removal only
+  // when it is removed or a producer of it is, and when each producer of it
+  // that is removed has finished: its `stop` has returned or has failed for
+  // good, or it had nothing to finish.
+  val aProducerThatLeavesFinishesFirst = not(s.broken.contains("aProducerThatLeavesFinishesFirst"))
+
+  // [P5, P9] A component that is removed, or that takes input from one that is
+  // removed, is told to finish its work when it is its turn, and not before: no
+  // producer of it that is removed has work to finish then, and no component
+  // before it is on its way back to work. So a change that restarts it, replaces
+  // it or takes its resource does not stop it earlier, and neither does a person
+  // when it is removed itself. (A person can stop a component that stays in the
+  // graph at any time. A failure stops a component at once, and so do a change
+  // that says stop and a shutdown.)
+  val aComponentFinishesInItsTurn = s.shutdown or s.calls.forall(k => and {
+      k.hook == StopHook, k.arg == Drain, k.from != Stopping,
+      comp(k.component).toRun or comp(k.component).retire == Removal,
+    } implies and {
+      not(readsOneThatFinishes(k.component)),
+      (comp(k.component).retire == Removal or producersOf(k.component).exists(p => not(isPresent(comp(p)))))
+        implies not(waitsForOneOnItsWay(s.components, k.component)),
+    })
+
+  // [P5] No update in front of a removal. As long as a component works for a
+  // removal with drain-then-stop, no change stops it or a component before it
+  // for an update, and none gives one of them a new object or adds one before
+  // it, in whatever way that change stops components. The graph takes no new
+  // object of one before it either, also when it had begun to build it before
+  // the removal. So what is removed, and what reads it, finishes with the
+  // objects that are there. An update at any other place goes on.
+  val noUpdateDuringARemoval = not(s.broken.contains("noUpdateDuringARemoval"))
+
+  // [P5] A component that is removed stays in the graph as long as a started
+  // component takes input from it, and the graph does not begin to dispose it
+  // for its removal before that. (Its object can be gone earlier. When it was
+  // being disposed for a replacement as its removal was accepted, that `dispose`
+  // goes on, and then the component waits in Pending.)
+  val aProducerThatLeavesStaysWhileItIsRead = INPUTS.forall(e => isActive(comp(e._2).state) implies
+    (comp(e._1).state != NotInGraph and not(comp(e._1).reason == Removal and comp(e._1).state == Disposing)))
+
+  // [P5, P12] A removal comes to its end by itself: the graph is Changing as
+  // long as a component that is removed is in the graph, unless it waits for a
+  // clean-up that failed. So no component waits for its turn when nothing else
+  // can happen.
+  val aRemovalIsInProgressUntilItEnds = COMPONENTS.forall(c =>
+    (comp(c).retire == Removal and not(comp(c).stalled)) implies changing)
 
   // A start request or a stop request is valid for the component. The three
   // other stop requests are for a started, a Failed and a Blocked component.
@@ -1492,15 +1924,23 @@ module component_state {
   // starts or runs, or that is at rest or not built yet and is to run already,
   // and a stop for a component that is at rest or not built yet and is not to
   // run. It calls no hook and changes nothing. A start for a component that is
-  // leaving the graph is not such a request: it will not run.
+  // leaving the graph is not such a request, also while it runs on for its
+  // turn to finish: it will not run again.
   val aRequestForWhatIsAlreadySoChangesNothing =
     not(s.broken.contains("aRequestForWhatIsAlreadySoChangesNothing")) and COMPONENTS.forall(c => and {
-      Set(Starting, Running).contains(comp(c).state) implies validStartStarted(c),
+      (Set(Starting, Running).contains(comp(c).state) and comp(c).retire != Removal) implies validStartStarted(c),
       (Set(Pending, Creating, Blocked, Stopped).contains(comp(c).state) and comp(c).toRun and comp(c).retire != Removal)
         implies validStartStarted(c),
       comp(c).retire == Removal implies not(validStartStarted(c)),
       (Set(Pending, Creating, Blocked, Stopped).contains(comp(c).state) and not(comp(c).toRun)) implies validStopNotToRun(c),
     })
+
+  // [P9] A start request for a failed component that cannot start, because a
+  // producer of it is not in the graph or is leaving it, calls no hook and
+  // changes no other component. It ends the failure, and the component is to
+  // run and is Blocked.
+  val aStartOfAFailedComponentThatCannotStartIsRecorded =
+    not(s.broken.contains("aStartOfAFailedComponentThatCannotStartIsRecorded"))
 
   // [P3] A failure is on record exactly in the failed states, and while the
   // stop, the dispose or the clean-up of a creation that follows it is in
@@ -1517,9 +1957,12 @@ module component_state {
   val damagedObjectNeverStarted = COMPONENTS.forall(c =>
     comp(c).damaged implies Set(Stopping, Failed, Disposing).contains(comp(c).state))
 
-  // [P3] A component whose dispose is wanted is not started.
-  val retiringNeverActive = COMPONENTS.forall(c =>
-    isActive(comp(c).state) implies comp(c).retire == NoRetirement)
+  // [P3, P5] A component whose dispose is wanted is not started. The one
+  // exception is a component that is removed and that waits for its turn to
+  // finish: a producer of it that is removed too has work to finish, or a
+  // component before it is on its way back to work.
+  val retiringNeverActive = COMPONENTS.forall(c => isActive(comp(c).state) implies
+    (comp(c).retire == NoRetirement or (comp(c).retire == Removal and runsOnForARemoval(c))))
 
   // [P8] The graph's own retries stay within the limit, and a clean-up waits for a
   // request only when its retries are used up.
@@ -1544,6 +1987,11 @@ module component_state {
   // from one whose clean-up waits for a retry request.
   val shutdownLeavesNoObject = (s.shutdown and not(changing)) implies
     COMPONENTS.forall(c => not(comp(c).object) or comp(c).stalled)
+
+  // [P14] A shutdown calls each clean-up that had failed for good once more: a
+  // `stop`, a `dispose`, or the clean-up of a failed creation. A component whose
+  // removal was accepted is still told to erase its data.
+  val aShutdownCallsAFailedCleanupAgain = not(s.broken.contains("aShutdownCallsAFailedCleanupAgain"))
 
   def wanted(c: int): bool = comp(c).state != NotInGraph and comp(c).toRun and not(comp(c).awaitsChange)
   // [P4, P12, P13] Progress. When the graph is Settled and nothing needs fixing, every
@@ -1589,14 +2037,16 @@ module component_state {
 
   // [P5, P13] While the removal of a producer waits for a clean-up that failed,
   // that clean-up is a cause for each component in the graph that takes input
-  // from the producer. The list of what needs fixing has it and names the
-  // component as held back, and the request that fixes it is valid: clean up
-  // again. (A node that waits for its change waits for nothing else.)
+  // from the producer and is not started. The list of what needs fixing has it
+  // and names the component as held back, and the request that fixes it is
+  // valid: clean up again. (A node that waits for its change waits for nothing
+  // else. A component that is started runs on for another producer that is
+  // removed, and nothing holds it back yet: P5.)
   val aRemovalThatWaitsIsACauseForItsSubscribers = INPUTS.forall(e => {
     val cleanUp = { root: e._1, problem: CleanUpHasFailed }
     and {
       comp(e._1).retire == Removal, comp(e._1).stalled,
-      comp(e._2).state != NotInGraph, not(comp(e._2).awaitsChange),
+      comp(e._2).state != NotInGraph, not(comp(e._2).awaitsChange), not(isActive(comp(e._2).state)),
     } implies and {
       causesOf(e._2).contains(cleanUp), needsFixing.contains(cleanUp), heldBack(cleanUp).contains(e._2),
       validCleanupAgain(e._1),
@@ -1614,6 +2064,13 @@ module component_state {
   // sides are stated apart: one from the causes, one from the states.
   val needsFixingMatchesTheStates = (not(changing) and not(s.shutdown)) implies
     (COMPONENTS.exists(c => needsAttention(c)) == (needsFixing != Set()))
+
+  // [P13] The list names a component that is being removed for nothing but its
+  // clean-up that failed, and it names nothing that only such a component needs.
+  val whatLeavesNeedsOnlyItsCleanUp = needsFixing.forall(k => and {
+    comp(k.root).retire == Removal implies k.problem == CleanUpHasFailed,
+    heldBack(k).exists(c => c == k.root or comp(c).retire != Removal),
+  })
 
   // [P13] A component that is started has no cause, so no entry of the list holds
   // it back. A problem in one part of the graph says nothing about a part
@@ -1633,8 +2090,8 @@ module component_state {
 
   // [P9, P13] The request that fixes a problem is valid in the state of the component
   // that has the problem. A creation is requested again once the resource
-  // is there, and a failed component is started again once its producers
-  // are present.
+  // is there. A start request for a failed component is valid whether its
+  // producers are present or not: it ends the failure.
   val fixIsAValidRequest = (not(changing) and not(s.shutdown)) implies
     COMPONENTS.forall(c => {
       val p = problemsAt(c)
@@ -1642,7 +2099,7 @@ module component_state {
         p.contains(NotAdded) implies validAdd(c),
         p.contains(NoResource) implies validAddResource,
         (p.contains(CreationHasFailed) and not(p.contains(NoResource))) implies validCreateAgain(c),
-        (p.contains(HasFailed) and canStart(s.components, c)) implies validStartAgain(c),
+        p.contains(HasFailed) implies validStartAgain(c),
         p.contains(ObjectDamaged) implies (validStartDamaged(c) and validStopDamaged(c)),
         p.contains(CleanUpHasFailed) implies validCleanupAgain(c),
         p.contains(NotToRun) implies (validStart(c) or validStartBlocked(c)),
@@ -1657,20 +2114,39 @@ module component_state {
     not(canCreate(c)),
   })
 
+  // The component is told in this step to end its work at once, for a change
+  // that says stop, and it has no failure.
+  def isToldToAbort(c: int): bool = comp(c).failure == NoFailure and
+    s.calls.exists(k => k.component == c and k.hook == StopHook and k.arg == Abort and k.from != Stopping)
+
   // [P3, P4] One step changes one component. A step changes the state of at
   // most one component, apart from the record of whether a component that
   // is not started can start (Stopped or Blocked). The exceptions are the
-  // step in which the removal of a component begins, which also stops each
-  // started component that takes input from it and changes no other (P5), the
-  // removal of the resource (P6) and a shutdown (P14). So what one component
-  // does, its failure included, changes the state of no other component.
+  // step in which a component that is removed has finished its work, or is
+  // removed with stop, which also stops started components that take input from
+  // it and changes no other (P5), the request of one change that removes
+  // several components, which stops only them and started components that take
+  // input from them (P5), the step in which a component is back at work or is not
+  // on its way any more, which stops the components that waited for that and
+  // whose turn to finish it is then (P5), the removal of the resource (P6) and a
+  // shutdown (P14). So what one component does, its failure included, changes
+  // the state of no other component that is not stopped for a removal anyway.
   val oneStepChangesOneComponent = {
     val changed = COMPONENTS.filter(c =>
       comp(c).state != s.before.get(c) and Set(comp(c).state, s.before.get(c)) != Set(Stopped, Blocked))
     or {
       changed.size() <= 1,
-      COMPONENTS.exists(p => comp(p).retire == Removal and changed.exclude(Set(p)).forall(c =>
-        producersOf(c).contains(p) and isActive(s.before.get(c)) and comp(c).state == Stopping)),
+      COMPONENTS.exists(p => comp(p).retire == Removal and changed.exclude(Set(p)).forall(c => and {
+        producersOf(c).contains(p), isActive(s.before.get(c)), comp(c).state == Stopping,
+        not(stillFinishes(p)) or isToldToAbort(c) })),
+      changed.forall(c => and {
+        isActive(s.before.get(c)), comp(c).state == Stopping,
+        comp(c).retire == Removal or producersOf(c).exists(p => comp(p).retire == Removal),
+        not(readsOneThatFinishes(c)) or isToldToAbort(c) }),
+      COMPONENTS.exists(p => Set(Stopping, Stopped, Starting).contains(s.before.get(p))
+        and changed.exclude(Set(p)).forall(c => and {
+          UPSTREAM.contains((p, c)), isActive(s.before.get(c)), comp(c).state == Stopping, not(runsOnForARemoval(c)),
+          comp(c).retire == Removal or producersOf(c).exists(q => comp(q).retire == Removal) })),
       s.resourceLeaving and changed.subseteq(USES),
       s.shutdown,
     }
@@ -1688,11 +2164,27 @@ module component_state {
     (comp(c).state == Stopping and s.before.get(c) != Stopping) implies
       s.calls.exists(k => k.component == c and k.hook == StopHook))
 
-  // [P3, P5] A stop after a failure is an abort. Every other stop is a drain:
-  // the component finishes its work. So a component whose producer is
-  // removed finishes its work.
+  // [P3, P5] A stop after a failure is an abort, and so is a stop by a change
+  // that says stop. Every other stop is a drain: the component finishes its
+  // work. So a component whose producer is removed with drain-then-stop
+  // finishes its work. (Until decision 109 a change had no way to say stop, and
+  // only a failure aborted. The property has its name from then. It compares a
+  // call with what is on record at the component. That only a change which says
+  // stop puts an abort on record, and no person and no shutdown, is what the
+  // two properties after it say.)
   val onlyAFailureAborts = s.calls.forall(k => k.hook == StopHook implies
-    k.arg == (if (comp(k.component).failure != NoFailure) Abort else Drain))
+    k.arg == (if (comp(k.component).failure != NoFailure or comp(k.component).aborts) Abort else Drain))
+
+  // [P3, P5] A change stops each component in its way, in the step that accepts
+  // the request. A removal with stop also stops each started component that
+  // takes input from the one that is removed. A stop that a person asks for,
+  // and a shutdown, drain.
+  val aChangeStopsInItsWay = not(s.broken.contains("aChangeStopsInItsWay"))
+
+  // [P5] Only a change that says stop makes a `stop` end the work at once
+  // without a failure, and that ends with the `stop`.
+  val onlyAStopOfAChangeAborts = COMPONENTS.forall(c =>
+    comp(c).aborts implies (comp(c).state == Stopping and WAYS.contains(Abort)))
 
   // [P8] The graph counts its own retries of a failed start and of a failed
   // creation. While no request was made, only the graph starts a Failed
@@ -1810,7 +2302,13 @@ module component_state {
   val witnessNoFailed = not(moved(Stopping, Failed))
   val witnessNoStartAgain = not(moved(Failed, Starting))
   val witnessNoStopRequestOnFailed = not(moved(Failed, Stopped))
-  val witnessNoStopRequestOnFailedThenBlocked = not(moved(Failed, Blocked))
+  val witnessNoStopRequestOnFailedThenBlocked =
+    not(COMPONENTS.exists(c => s.before.get(c) == Failed and comp(c).state == Blocked and not(comp(c).toRun)))
+  // A start request for a failed component whose producer is not in the
+  // graph. The failure has ended, and the producer alone is the cause.
+  val witnessNoStartRequestOnFailedThenBlocked =
+    not(COMPONENTS.exists(c => s.before.get(c) == Failed and comp(c).state == Blocked and comp(c).toRun
+      and causesOf(c).forall(k => producersOf(c).contains(k.root) and k.problem == NotAdded)))
   val witnessNoDisposeOfFailed = not(moved(Failed, Disposing))
   val witnessNoRemoved = not(moved(Disposing, NotInGraph))
   val witnessNoReplacedOrShutDown = not(moved(Disposing, Pending))
@@ -1869,12 +2367,86 @@ module component_state {
   // Stopping with the wish cleared.
   val witnessNoStopRecordedWhileStarted =
     not(COMPONENTS.exists(c => comp(c).state == Stopping and not(comp(c).toRun)))
-  // The graph stops a started component because the removal of a producer of
-  // it began in this step. (Behind a producer that was leaving before, no
-  // component is started.)
+  // The graph stops a started component because the `stop` of a producer of it
+  // that is removed has returned in this step.
   val witnessNoStopOfDependent =
     not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
-      and producersOf(k.component).exists(p => comp(p).retire == Removal)))
+      and producersOf(k.component).exists(p =>
+        comp(p).retire == Removal and s.before.get(p) == Stopping and comp(p).state != Stopping)))
+  // The same for a producer that is removed and has nothing to finish: it was
+  // at rest or not built, and its state did not change in this step.
+  val witnessNoStopOfDependentNow =
+    not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
+      and producersOf(k.component).exists(p =>
+        comp(p).retire == Removal and s.before.get(p) == comp(p).state and comp(p).state != Stopping)))
+  // The same because the `stop` of the producer has failed for good.
+  val witnessNoStopOfDependentAfterTheLastFailure =
+    not(s.calls.exists(k => k.hook == StopHook and k.arg == Drain and k.from != Stopping
+      and producersOf(k.component).exists(p => comp(p).retire == Removal and comp(p).state == Stopping and comp(p).stalled)))
+  // P5: a change that says stop removes a producer. It and a component that
+  // takes input from it stop at once, in one step.
+  val witnessNoStopAtOnceWithItsProducer = not(INPUTS.exists(e =>
+    comp(e._1).retire == Removal and isToldToAbort(e._1) and isToldToAbort(e._2)))
+  // The same for a producer that is at rest or not built: only the component
+  // that takes input from it has work to end.
+  val witnessNoStopAtOnceBehindAProducerAtRest = not(INPUTS.exists(e =>
+    comp(e._1).retire == Removal and comp(e._1).state != Stopping and isToldToAbort(e._2)))
+  // A `stop` that runs keeps its way: the producer goes on with its drain when a
+  // change that says stop removes it, and the component that takes input from
+  // it stops at once.
+  val witnessNoStopAtOnceWhileItsProducerDrains = not(INPUTS.exists(e => and {
+    comp(e._1).retire == Removal, comp(e._1).state == Stopping, not(comp(e._1).aborts), comp(e._1).failure == NoFailure,
+    isToldToAbort(e._2) }))
+  // A `stop` that ends the work at once fails, and the graph calls it again in
+  // the same way.
+  val witnessNoAbortIsTriedAgain = not(s.calls.exists(k =>
+    k.hook == StopHook and k.from == Stopping and k.arg == Abort and comp(k.component).failure == NoFailure))
+  // A change that says stop replaces a component, and another one takes the
+  // resource from a component that is built with it.
+  val witnessNoReplacementAtOnce = not(COMPONENTS.exists(c =>
+    isToldToAbort(c) and comp(c).retire == Replacement and not(s.resourceLeaving)))
+  val witnessNoUserOfTheResourceStopsAtOnce = not(USES.exists(c =>
+    isToldToAbort(c) and comp(c).retire == Replacement and s.resourceLeaving))
+  // P5: the removal of a component waits for a clean-up that has failed for
+  // good, and a change stops another component for an update.
+  val witnessNoUpdateBesideARemovalThatWaits = not(COMPONENTS.exists(c => and {
+    comp(c).retire == Removal, comp(c).stalled,
+    COMPONENTS.exists(d => and {
+      comp(d).state == Stopping, comp(d).toRun, comp(d).failure == NoFailure, comp(d).retire != Removal,
+      producersOf(d).forall(p => isPresent(comp(p))),
+      s.calls.exists(k => k.component == d and k.hook == StopHook and k.from != Stopping) }) }))
+  // P5: a component that is removed has still work to finish, and a change stops
+  // another one for an update that is at another place of the graph.
+  val witnessNoUpdateBesideARemoval = not(COMPONENTS.exists(c => stillFinishes(c) and COMPONENTS.exists(d => and {
+    comp(d).state == Stopping, comp(d).toRun, comp(d).failure == NoFailure, comp(d).retire != Removal,
+    s.calls.exists(k => k.component == d and k.hook == StopHook and k.from != Stopping) })))
+  // P5: a producer of a component has finished for its removal. Another one was
+  // stopped for an update before, and the component runs on until it is back.
+  val witnessNoRunOnForOneOnItsWay = not(COMPONENTS.exists(c => comp(c).state == Running and not(readsOneThatFinishes(c))
+    and producersOf(c).exists(p => comp(p).retire == Removal)))
+  // P5: two producers of a component are removed. One of them has finished its
+  // work and the other one has not, so the component runs on.
+  def runsOnForTheLastProducer(c: int): bool = comp(c).state == Running and readsOneThatFinishes(c) and
+    producersOf(c).exists(p => comp(p).retire == Removal and not(stillFinishes(p)))
+  val witnessNoRunOnForTheLastProducer = not(COMPONENTS.exists(c => runsOnForTheLastProducer(c)))
+  // The same after two changes, each of which removed one of them.
+  val witnessNoRunOnAfterTwoChanges = not(s.requests == 2
+    and COMPONENTS.filter(c => comp(c).retire == Removal).size() == 2 and COMPONENTS.exists(c => runsOnForTheLastProducer(c)))
+  // P5: a component that is removed runs on, because a producer of it that is
+  // removed too has not finished.
+  val witnessNoRemovedComponentRunsOn = not(COMPONENTS.exists(c => comp(c).retire == Removal and comp(c).state == Running))
+  // P5, a short cut: a producer and the component after it are removed, and a
+  // third one takes input from both. The producer has finished, the second one
+  // finishes now, and the third one runs on.
+  val witnessNoRunOnBehindAShortCut = not(INPUTS.exists(e => INPUTS.exists(f => and {
+    e._2 == f._1, INPUTS.contains((e._1, f._2)), comp(e._1).retire == Removal, not(stillFinishes(e._1)),
+    comp(f._1).retire == Removal, comp(f._1).state == Stopping, runsOnForTheLastProducer(f._2) })))
+  // A component runs on while a producer of it that is removed finishes its
+  // work, also while the graph tries a `stop` that failed again.
+  val witnessNoDependentRunsOn =
+    not(INPUTS.exists(e => stillFinishes(e._1) and comp(e._2).state == Running))
+  val witnessNoDependentRunsOnWhileTheStopIsTriedAgain =
+    not(INPUTS.exists(e => stillFinishes(e._1) and comp(e._1).cleanups > 0 and comp(e._2).state == Running))
   // The `stop` of a producer that is removed failed as often as the limit
   // allows, so the removal waits for a request, and the graph is Settled. The
   // component after it is to run and is Blocked, and the list names the
@@ -2039,6 +2611,7 @@ module component_state {
 // check: component_state_pair invariant savedStateKeptUntilRemoval holds
 // check: component_state_pair invariant resourceOutlivesObjects holds
 // check: component_state_pair invariant shutdownLeavesNoObject holds
+// check: component_state_pair invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_pair invariant nothingToFixRunsWhatItCan holds
 // check: component_state_pair invariant witnessNoAdded violated -- witness
 // check: component_state_pair invariant witnessNoCreate violated -- witness
@@ -2073,6 +2646,7 @@ module component_state {
 // check: component_state_pair invariant witnessNoStartAgain violated -- witness
 // check: component_state_pair invariant witnessNoStopRequestOnFailed violated -- witness
 // check: component_state_pair invariant witnessNoStopRequestOnFailedThenBlocked violated -- witness
+// check: component_state_pair invariant witnessNoStartRequestOnFailedThenBlocked violated -- witness: a failed component whose producer is not in the graph is started: it is to run and is Blocked
 // check: component_state_pair invariant witnessNoDisposeOfFailed violated -- witness
 // check: component_state_pair invariant witnessNoRemoved violated -- witness
 // check: component_state_pair invariant witnessNoReplacedOrShutDown violated -- witness
@@ -2086,7 +2660,12 @@ module component_state {
 // check: component_state_pair invariant witnessNoDamagedObjectReplaced violated -- witness
 // check: component_state_pair invariant witnessNoCleanupOfFailedInitialization violated -- witness
 // check: component_state_pair invariant witnessNoAbort violated -- witness
-// check: component_state_pair invariant witnessNoStopOfDependent violated -- witness
+// check: component_state_pair invariant witnessNoStopOfDependent violated -- witness: the `stop` of a producer that is removed has returned, and the component after it is told to finish
+// check: component_state_pair invariant witnessNoStopOfDependentNow violated -- witness: a producer that is not started is removed, and the component after it is told to finish in that step
+// check: component_state_pair invariant witnessNoStopOfDependentAfterTheLastFailure violated -- witness: the `stop` of a producer that is removed has failed for good, and the component after it is told to finish
+// check: component_state_pair invariant witnessNoUpdateBesideARemovalThatWaits violated -- witness: the clean-up of a component that is removed has failed for good, and a change restarts or replaces the other one
+// check: component_state_pair invariant witnessNoDependentRunsOn violated -- witness: a producer that is removed finishes its work, and the component after it runs on
+// check: component_state_pair invariant witnessNoDependentRunsOnWhileTheStopIsTriedAgain violated -- witness: the `stop` of the producer failed and is tried again, and the component after it runs on
 // check: component_state_pair invariant witnessNoRunningProducerOfFailedSubscriber violated -- witness
 // check: component_state_pair invariant witnessNoBlockedBehindRemovedProducer violated -- witness
 // check: component_state_pair invariant witnessNoStartRecordedWhileBlocked violated -- witness
@@ -2097,6 +2676,7 @@ module component_state {
 // check: component_state_pair invariant everyWaitIsExplained holds
 // check: component_state_pair invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_pair invariant needsFixingMatchesTheStates holds
+// check: component_state_pair invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_pair invariant startedHasNoCause holds
 // check: component_state_pair invariant entryHoldsBackWhatWaits holds
 // check: component_state_pair invariant fixIsAValidRequest holds
@@ -2108,6 +2688,7 @@ module component_state {
 // check: component_state_pair invariant witnessNoCauseNotToRun violated -- witness
 // check: component_state_pair invariant witnessNoRunningBesideAProblem violated -- witness: a producer is Running while the component that takes input from it has failed
 // check: component_state_pair invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_pair invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_pair invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_pair invariant witnessNoNodeWaitsForItsChange violated -- witness: a node waits for its change, the graph is Settled and nothing needs fixing
 // check: component_state_pair invariant witnessNoWaitBehindAChange violated -- witness: a component is Blocked behind a producer that waits for its change
@@ -2122,10 +2703,17 @@ module component_state {
 // check: component_state_pair invariant callNamesTheStateBefore holds
 // check: component_state_pair invariant stoppingCallsStop holds
 // check: component_state_pair invariant onlyAFailureAborts holds
+// check: component_state_pair invariant onlyAStopOfAChangeAborts holds
+// check: component_state_pair invariant aChangeStopsInItsWay holds
 // check: component_state_pair invariant graphCountsItsRetries holds
 // check: component_state_pair invariant creationFailedAfterItsCleanup holds
 // check: component_state_pair invariant removalErasesSavedState holds
 // check: component_state_pair invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_pair invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_pair invariant aComponentFinishesInItsTurn holds
+// check: component_state_pair invariant noUpdateDuringARemoval holds
+// check: component_state_pair invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_pair invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_pair invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_pair invariant noStartOrStopWhileItStops holds
 // check: component_state_pair invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2149,6 +2737,7 @@ module component_state_pair {
     USES = Set(),
     AUTO_START = Set(0),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 3,
     MAX_FAULTS = 3
   ).*
@@ -2171,33 +2760,46 @@ module component_state_pair {
 // check: component_state_chain invariant savedStateKeptUntilRemoval holds
 // check: component_state_chain invariant resourceOutlivesObjects holds
 // check: component_state_chain invariant shutdownLeavesNoObject holds
+// check: component_state_chain invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_chain invariant nothingToFixRunsWhatItCan holds
 // check: component_state_chain invariant witnessNoStopOfDependent violated -- witness
 // check: component_state_chain invariant witnessNoStartOfABlockedComponent violated -- witness: a start request for a component that is Blocked and is to run already is answered, and nothing happens
+// check: component_state_chain invariant witnessNoDependentRunsOn violated -- witness
+// check: component_state_chain invariant witnessNoStopOfDependentAfterTheLastFailure violated -- witness
 // check: component_state_chain invariant witnessNoBlockedBehindARemovalThatWaits violated -- witness: `orders` is removed and its `stop` fails for good: `big-orders` is Blocked, and `email` is not held back
 // check: component_state_chain invariant witnessNoStoppedThenBlocked violated -- witness
 // check: component_state_chain invariant witnessNoBlockedBehindRemovedProducer violated -- witness
 // check: component_state_chain invariant witnessNoSettledAndRunning violated -- witness
+// check: component_state_chain invariant witnessNoStartRequestOnFailedThenBlocked violated -- witness
 // check: component_state_chain invariant witnessNoSettledWithBlocked violated -- witness
 // check: component_state_chain invariant everyWaitIsExplained holds
 // check: component_state_chain invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_chain invariant needsFixingMatchesTheStates holds
+// check: component_state_chain invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_chain invariant startedHasNoCause holds
 // check: component_state_chain invariant entryHoldsBackWhatWaits holds
 // check: component_state_chain invariant fixIsAValidRequest holds
 // check: component_state_chain invariant witnessNoRunningAfterAFailure violated -- witness: one component of the chain has failed, the failure holds back that component only, and the others are Running
 // check: component_state_chain invariant witnessNoRunningBehindStoppedProducer violated -- witness: a component is Running behind a producer that was stopped by request, and nothing needs fixing
 // check: component_state_chain invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_chain invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_chain invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_chain invariant witnessNoRunningBeforeItsProducer violated -- witness
 // check: component_state_chain invariant oneStepChangesOneComponent holds
 // check: component_state_chain invariant callNamesTheStateBefore holds
 // check: component_state_chain invariant stoppingCallsStop holds
 // check: component_state_chain invariant onlyAFailureAborts holds
+// check: component_state_chain invariant onlyAStopOfAChangeAborts holds
+// check: component_state_chain invariant aChangeStopsInItsWay holds
 // check: component_state_chain invariant graphCountsItsRetries holds
 // check: component_state_chain invariant creationFailedAfterItsCleanup holds
 // check: component_state_chain invariant removalErasesSavedState holds
 // check: component_state_chain invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_chain invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_chain invariant aComponentFinishesInItsTurn holds
+// check: component_state_chain invariant noUpdateDuringARemoval holds
+// check: component_state_chain invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_chain invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_chain invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_chain invariant noStartOrStopWhileItStops holds
 // check: component_state_chain invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2209,14 +2811,16 @@ module component_state_chain {
     USES = Set(),
     AUTO_START = Set(0, 1, 2),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 2,
     MAX_FAULTS = 2
   ).*
 }
 
-// One component that takes input from two producers: it can start only
-// while both are in the graph, and it stops when the removal of either
-// begins.
+// One component that takes input from two producers, `left` (0) and `right` (1)
+// -> `joined` (2). It can start only while both are in the graph. When one of
+// them is removed, `joined` stops when that one has finished its work. When both
+// are removed, by one change or by two, it runs on until both have finished.
 // check: component_state_fan_in invariant documentedTransitions holds
 // check: component_state_fan_in invariant onlyAChangeOfAHostFailsAtRest holds
 // check: component_state_fan_in invariant hooksOnlyWhereValid holds
@@ -2232,29 +2836,42 @@ module component_state_chain {
 // check: component_state_fan_in invariant savedStateKeptUntilRemoval holds
 // check: component_state_fan_in invariant resourceOutlivesObjects holds
 // check: component_state_fan_in invariant shutdownLeavesNoObject holds
+// check: component_state_fan_in invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_fan_in invariant nothingToFixRunsWhatItCan holds
 // check: component_state_fan_in invariant witnessNoStopOfDependent violated -- witness
 // check: component_state_fan_in invariant witnessNoBuiltBlocked violated -- witness
+// check: component_state_fan_in invariant witnessNoRunOnForTheLastProducer violated -- witness: `left` and `right` are removed, `left` has finished, and `joined` runs on for `right`
+// check: component_state_fan_in invariant witnessNoRunOnAfterTwoChanges violated -- witness: the same when `right` is removed by a later change, while `left` still finishes
+// check: component_state_fan_in invariant witnessNoRunOnForOneOnItsWay violated -- witness: `left` is stopped for an update, then `right` is removed and has finished, and `joined` runs on until `left` is back
 // check: component_state_fan_in invariant witnessNoDependencyLost violated -- witness
 // check: component_state_fan_in invariant witnessNoSettledAndRunning violated -- witness
 // check: component_state_fan_in invariant witnessNoSettledWithBlocked violated -- witness
 // check: component_state_fan_in invariant everyWaitIsExplained holds
 // check: component_state_fan_in invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_fan_in invariant needsFixingMatchesTheStates holds
+// check: component_state_fan_in invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_fan_in invariant startedHasNoCause holds
 // check: component_state_fan_in invariant entryHoldsBackWhatWaits holds
 // check: component_state_fan_in invariant fixIsAValidRequest holds
 // check: component_state_fan_in invariant witnessNoRunningBesideAnAbsentProducer violated -- witness: one producer is not in the graph, the subscriber is Blocked and the list names that producer, and the other producer is Running
 // check: component_state_fan_in invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_fan_in invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_fan_in invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_fan_in invariant oneStepChangesOneComponent holds
 // check: component_state_fan_in invariant callNamesTheStateBefore holds
 // check: component_state_fan_in invariant stoppingCallsStop holds
 // check: component_state_fan_in invariant onlyAFailureAborts holds
+// check: component_state_fan_in invariant onlyAStopOfAChangeAborts holds
+// check: component_state_fan_in invariant aChangeStopsInItsWay holds
 // check: component_state_fan_in invariant graphCountsItsRetries holds
 // check: component_state_fan_in invariant creationFailedAfterItsCleanup holds
 // check: component_state_fan_in invariant removalErasesSavedState holds
 // check: component_state_fan_in invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_fan_in invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_fan_in invariant aComponentFinishesInItsTurn holds
+// check: component_state_fan_in invariant noUpdateDuringARemoval holds
+// check: component_state_fan_in invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_fan_in invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_fan_in invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_fan_in invariant noStartOrStopWhileItStops holds
 // check: component_state_fan_in invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2266,8 +2883,76 @@ module component_state_fan_in {
     USES = Set(),
     AUTO_START = Set(0, 1, 2),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 2,
     MAX_FAULTS = 2
+  ).*
+}
+
+// A short cut: `orders` (0) -> `big-orders` (1) -> `joined` (2), and `orders` ->
+// `joined`. One request removes one of them, or several. When `orders` and
+// `big-orders` go, `orders` finishes first and `big-orders` after it, and
+// `joined` runs on for both.
+// check: component_state_short_cut invariant documentedTransitions holds
+// check: component_state_short_cut invariant onlyAChangeOfAHostFailsAtRest holds
+// check: component_state_short_cut invariant hooksOnlyWhereValid holds
+// check: component_state_short_cut invariant initializationFailureOnlyFromCreating holds
+// check: component_state_short_cut invariant stateMatchesObject holds
+// check: component_state_short_cut invariant stoppedCanStart holds
+// check: component_state_short_cut invariant blockedWaitsForInput holds
+// check: component_state_short_cut invariant activeHasItsInputs holds
+// check: component_state_short_cut invariant failureIsShown holds
+// check: component_state_short_cut invariant damagedObjectNeverStarted holds
+// check: component_state_short_cut invariant retiringNeverActive holds
+// check: component_state_short_cut invariant retriesWithinLimit holds
+// check: component_state_short_cut invariant savedStateKeptUntilRemoval holds
+// check: component_state_short_cut invariant resourceOutlivesObjects holds
+// check: component_state_short_cut invariant shutdownLeavesNoObject holds
+// check: component_state_short_cut invariant aShutdownCallsAFailedCleanupAgain holds
+// check: component_state_short_cut invariant nothingToFixRunsWhatItCan holds
+// check: component_state_short_cut invariant everyWaitIsExplained holds
+// check: component_state_short_cut invariant causeIsOwnOrAbsentProducerOrHeldResource holds
+// check: component_state_short_cut invariant needsFixingMatchesTheStates holds
+// check: component_state_short_cut invariant whatLeavesNeedsOnlyItsCleanUp holds
+// check: component_state_short_cut invariant startedHasNoCause holds
+// check: component_state_short_cut invariant entryHoldsBackWhatWaits holds
+// check: component_state_short_cut invariant fixIsAValidRequest holds
+// check: component_state_short_cut invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_short_cut invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
+// check: component_state_short_cut invariant onlyAPendingNodeWaitsForItsChange holds
+// check: component_state_short_cut invariant oneStepChangesOneComponent holds
+// check: component_state_short_cut invariant callNamesTheStateBefore holds
+// check: component_state_short_cut invariant stoppingCallsStop holds
+// check: component_state_short_cut invariant onlyAFailureAborts holds
+// check: component_state_short_cut invariant onlyAStopOfAChangeAborts holds
+// check: component_state_short_cut invariant aChangeStopsInItsWay holds
+// check: component_state_short_cut invariant graphCountsItsRetries holds
+// check: component_state_short_cut invariant creationFailedAfterItsCleanup holds
+// check: component_state_short_cut invariant removalErasesSavedState holds
+// check: component_state_short_cut invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_short_cut invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_short_cut invariant aComponentFinishesInItsTurn holds
+// check: component_state_short_cut invariant noUpdateDuringARemoval holds
+// check: component_state_short_cut invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_short_cut invariant aRemovalIsInProgressUntilItEnds holds
+// check: component_state_short_cut invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+// check: component_state_short_cut invariant noStartOrStopWhileItStops holds
+// check: component_state_short_cut invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: component_state_short_cut temporal theGraphSettles holds
+// check: component_state_short_cut temporal everyRemovalEnds holds
+// check: component_state_short_cut invariant witnessNoRunOnBehindAShortCut violated -- witness: `orders` and `big-orders` are removed, `orders` has finished, `big-orders` finishes now, and `joined` runs on
+// check: component_state_short_cut invariant witnessNoRemovedComponentRunsOn violated -- witness: `big-orders` is removed and runs on, because `orders` has not finished
+module component_state_short_cut {
+  import component_state(
+    N = 3,
+    INPUTS = Set((0, 1), (1, 2), (0, 2)),
+    MISFITS = Set(),
+    USES = Set(),
+    AUTO_START = Set(0, 1, 2),
+    RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
+    MAX_REQUESTS = 1,
+    MAX_FAULTS = 1
   ).*
 }
 
@@ -2287,6 +2972,7 @@ module component_state_fan_in {
 // check: component_state_retries invariant savedStateKeptUntilRemoval holds
 // check: component_state_retries invariant resourceOutlivesObjects holds
 // check: component_state_retries invariant shutdownLeavesNoObject holds
+// check: component_state_retries invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_retries invariant nothingToFixRunsWhatItCan holds
 // check: component_state_retries invariant witnessNoStalledStop violated -- witness
 // check: component_state_retries invariant witnessNoStalledDispose violated -- witness
@@ -2298,20 +2984,29 @@ module component_state_fan_in {
 // check: component_state_retries invariant everyWaitIsExplained holds
 // check: component_state_retries invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_retries invariant needsFixingMatchesTheStates holds
+// check: component_state_retries invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_retries invariant startedHasNoCause holds
 // check: component_state_retries invariant entryHoldsBackWhatWaits holds
 // check: component_state_retries invariant fixIsAValidRequest holds
 // check: component_state_retries invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_retries invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_retries invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_retries invariant witnessNoStalledCleanupOfFailedCreation violated -- witness
 // check: component_state_retries invariant oneStepChangesOneComponent holds
 // check: component_state_retries invariant callNamesTheStateBefore holds
 // check: component_state_retries invariant stoppingCallsStop holds
 // check: component_state_retries invariant onlyAFailureAborts holds
+// check: component_state_retries invariant onlyAStopOfAChangeAborts holds
+// check: component_state_retries invariant aChangeStopsInItsWay holds
 // check: component_state_retries invariant graphCountsItsRetries holds
 // check: component_state_retries invariant creationFailedAfterItsCleanup holds
 // check: component_state_retries invariant removalErasesSavedState holds
 // check: component_state_retries invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_retries invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_retries invariant aComponentFinishesInItsTurn holds
+// check: component_state_retries invariant noUpdateDuringARemoval holds
+// check: component_state_retries invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_retries invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_retries invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_retries invariant noStartOrStopWhileItStops holds
 // check: component_state_retries invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2330,6 +3025,7 @@ module component_state_retries {
     USES = Set(),
     AUTO_START = Set(0),
     RETRY_LIMIT = 2,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 3,
     MAX_FAULTS = 4
   ).*
@@ -2352,6 +3048,7 @@ module component_state_retries {
 // check: component_state_resource invariant savedStateKeptUntilRemoval holds
 // check: component_state_resource invariant resourceOutlivesObjects holds
 // check: component_state_resource invariant shutdownLeavesNoObject holds
+// check: component_state_resource invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_resource invariant nothingToFixRunsWhatItCan holds
 // check: component_state_resource invariant witnessNoWaitForResource violated -- witness
 // check: component_state_resource invariant witnessNoRunningBehindProducerWithoutResource violated -- witness: the producer waits in Pending for the resource, and the component after it stays Running
@@ -2362,21 +3059,30 @@ module component_state_retries {
 // check: component_state_resource invariant everyWaitIsExplained holds
 // check: component_state_resource invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_resource invariant needsFixingMatchesTheStates holds
+// check: component_state_resource invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_resource invariant startedHasNoCause holds
 // check: component_state_resource invariant entryHoldsBackWhatWaits holds
 // check: component_state_resource invariant fixIsAValidRequest holds
 // check: component_state_resource invariant heldResourceHasAFix holds
 // check: component_state_resource invariant witnessNoCauseNoResource violated -- witness
 // check: component_state_resource invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_resource invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_resource invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_resource invariant oneStepChangesOneComponent holds
 // check: component_state_resource invariant callNamesTheStateBefore holds
 // check: component_state_resource invariant stoppingCallsStop holds
 // check: component_state_resource invariant onlyAFailureAborts holds
+// check: component_state_resource invariant onlyAStopOfAChangeAborts holds
+// check: component_state_resource invariant aChangeStopsInItsWay holds
 // check: component_state_resource invariant graphCountsItsRetries holds
 // check: component_state_resource invariant creationFailedAfterItsCleanup holds
 // check: component_state_resource invariant removalErasesSavedState holds
 // check: component_state_resource invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_resource invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_resource invariant aComponentFinishesInItsTurn holds
+// check: component_state_resource invariant noUpdateDuringARemoval holds
+// check: component_state_resource invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_resource invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_resource invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_resource invariant noStartOrStopWhileItStops holds
 // check: component_state_resource invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2392,8 +3098,152 @@ module component_state_resource {
     USES = Set(0),
     AUTO_START = Set(0, 1),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 3,
     MAX_FAULTS = 1
+  ).*
+}
+
+// The two ways of a change (P5). `orders` (0) sends to `big-orders` (1), which
+// is built with the resource. Each request for a change, a restart, a
+// replacement, a removal and the removal of the resource, says drain-then-stop
+// or stop. The instances without `Abort` in WAYS are those from before
+// decision 109.
+// check: component_state_ways invariant documentedTransitions holds
+// check: component_state_ways invariant onlyAChangeOfAHostFailsAtRest holds
+// check: component_state_ways invariant hooksOnlyWhereValid holds
+// check: component_state_ways invariant initializationFailureOnlyFromCreating holds
+// check: component_state_ways invariant stateMatchesObject holds
+// check: component_state_ways invariant stoppedCanStart holds
+// check: component_state_ways invariant blockedWaitsForInput holds
+// check: component_state_ways invariant activeHasItsInputs holds
+// check: component_state_ways invariant failureIsShown holds
+// check: component_state_ways invariant damagedObjectNeverStarted holds
+// check: component_state_ways invariant retiringNeverActive holds
+// check: component_state_ways invariant retriesWithinLimit holds
+// check: component_state_ways invariant savedStateKeptUntilRemoval holds
+// check: component_state_ways invariant resourceOutlivesObjects holds
+// check: component_state_ways invariant shutdownLeavesNoObject holds
+// check: component_state_ways invariant aShutdownCallsAFailedCleanupAgain holds
+// check: component_state_ways invariant nothingToFixRunsWhatItCan holds
+// check: component_state_ways invariant everyWaitIsExplained holds
+// check: component_state_ways invariant causeIsOwnOrAbsentProducerOrHeldResource holds
+// check: component_state_ways invariant needsFixingMatchesTheStates holds
+// check: component_state_ways invariant whatLeavesNeedsOnlyItsCleanUp holds
+// check: component_state_ways invariant startedHasNoCause holds
+// check: component_state_ways invariant entryHoldsBackWhatWaits holds
+// check: component_state_ways invariant fixIsAValidRequest holds
+// check: component_state_ways invariant heldResourceHasAFix holds
+// check: component_state_ways invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_ways invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
+// check: component_state_ways invariant onlyAPendingNodeWaitsForItsChange holds
+// check: component_state_ways invariant oneStepChangesOneComponent holds
+// check: component_state_ways invariant callNamesTheStateBefore holds
+// check: component_state_ways invariant stoppingCallsStop holds
+// check: component_state_ways invariant onlyAFailureAborts holds
+// check: component_state_ways invariant aChangeStopsInItsWay holds
+// check: component_state_ways invariant graphCountsItsRetries holds
+// check: component_state_ways invariant creationFailedAfterItsCleanup holds
+// check: component_state_ways invariant removalErasesSavedState holds
+// check: component_state_ways invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_ways invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_ways invariant aComponentFinishesInItsTurn holds
+// check: component_state_ways invariant noUpdateDuringARemoval holds
+// check: component_state_ways invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_ways invariant aRemovalIsInProgressUntilItEnds holds
+// check: component_state_ways invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+// check: component_state_ways invariant noStartOrStopWhileItStops holds
+// check: component_state_ways invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: component_state_ways invariant onlyAStopOfAChangeAborts holds
+// check: component_state_ways temporal theGraphSettles holds
+// check: component_state_ways temporal everyStopReturns holds
+// check: component_state_ways temporal everyRemovalEnds holds
+// check: component_state_ways temporal everyShutdownEnds holds
+// check: component_state_ways invariant witnessNoStopAtOnceWithItsProducer violated -- witness: a change that says stop removes `orders`: `orders` and `big-orders` stop at once
+// check: component_state_ways invariant witnessNoStopAtOnceBehindAProducerAtRest violated -- witness: the same while `orders` is at rest or not built
+// check: component_state_ways invariant witnessNoStopAtOnceWhileItsProducerDrains violated -- witness: `orders` drains for an earlier request and goes on with that, and `big-orders` stops at once
+// check: component_state_ways invariant witnessNoAbortIsTriedAgain violated -- witness: that `stop` fails, and the graph calls it again in the same way
+// check: component_state_ways invariant witnessNoReplacementAtOnce violated -- witness
+// check: component_state_ways invariant witnessNoUserOfTheResourceStopsAtOnce violated -- witness
+// check: component_state_ways invariant witnessNoDependentRunsOn violated -- witness: with drain-then-stop `big-orders` runs on while `orders` finishes its work
+// check: component_state_ways invariant witnessNoStopOfDependent violated -- witness: then `big-orders` drains and stops
+module component_state_ways {
+  import component_state(
+    N = 2,
+    INPUTS = Set((0, 1)),
+    MISFITS = Set(),
+    USES = Set(1),
+    AUTO_START = Set(0, 1),
+    RETRY_LIMIT = 1,
+    WAYS = Set("Drain", "Abort"),
+    MAX_REQUESTS = 2,
+    MAX_FAULTS = 1
+  ).*
+}
+
+// The short cut once more, with the two ways of a change and two requests. So a
+// change that says stop can come while an earlier one with drain-then-stop is
+// still carried out, and the other way round. Nothing fails here.
+// check: component_state_ways_short_cut invariant documentedTransitions holds
+// check: component_state_ways_short_cut invariant onlyAChangeOfAHostFailsAtRest holds
+// check: component_state_ways_short_cut invariant hooksOnlyWhereValid holds
+// check: component_state_ways_short_cut invariant initializationFailureOnlyFromCreating holds
+// check: component_state_ways_short_cut invariant stateMatchesObject holds
+// check: component_state_ways_short_cut invariant stoppedCanStart holds
+// check: component_state_ways_short_cut invariant blockedWaitsForInput holds
+// check: component_state_ways_short_cut invariant activeHasItsInputs holds
+// check: component_state_ways_short_cut invariant failureIsShown holds
+// check: component_state_ways_short_cut invariant damagedObjectNeverStarted holds
+// check: component_state_ways_short_cut invariant retiringNeverActive holds
+// check: component_state_ways_short_cut invariant retriesWithinLimit holds
+// check: component_state_ways_short_cut invariant savedStateKeptUntilRemoval holds
+// check: component_state_ways_short_cut invariant resourceOutlivesObjects holds
+// check: component_state_ways_short_cut invariant shutdownLeavesNoObject holds
+// check: component_state_ways_short_cut invariant aShutdownCallsAFailedCleanupAgain holds
+// check: component_state_ways_short_cut invariant nothingToFixRunsWhatItCan holds
+// check: component_state_ways_short_cut invariant everyWaitIsExplained holds
+// check: component_state_ways_short_cut invariant causeIsOwnOrAbsentProducerOrHeldResource holds
+// check: component_state_ways_short_cut invariant needsFixingMatchesTheStates holds
+// check: component_state_ways_short_cut invariant whatLeavesNeedsOnlyItsCleanUp holds
+// check: component_state_ways_short_cut invariant startedHasNoCause holds
+// check: component_state_ways_short_cut invariant entryHoldsBackWhatWaits holds
+// check: component_state_ways_short_cut invariant fixIsAValidRequest holds
+// check: component_state_ways_short_cut invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_ways_short_cut invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
+// check: component_state_ways_short_cut invariant onlyAPendingNodeWaitsForItsChange holds
+// check: component_state_ways_short_cut invariant oneStepChangesOneComponent holds
+// check: component_state_ways_short_cut invariant callNamesTheStateBefore holds
+// check: component_state_ways_short_cut invariant stoppingCallsStop holds
+// check: component_state_ways_short_cut invariant onlyAFailureAborts holds
+// check: component_state_ways_short_cut invariant onlyAStopOfAChangeAborts holds
+// check: component_state_ways_short_cut invariant aChangeStopsInItsWay holds
+// check: component_state_ways_short_cut invariant graphCountsItsRetries holds
+// check: component_state_ways_short_cut invariant creationFailedAfterItsCleanup holds
+// check: component_state_ways_short_cut invariant removalErasesSavedState holds
+// check: component_state_ways_short_cut invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_ways_short_cut invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_ways_short_cut invariant aComponentFinishesInItsTurn holds
+// check: component_state_ways_short_cut invariant noUpdateDuringARemoval holds
+// check: component_state_ways_short_cut invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_ways_short_cut invariant aRemovalIsInProgressUntilItEnds holds
+// check: component_state_ways_short_cut invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
+// check: component_state_ways_short_cut invariant noStartOrStopWhileItStops holds
+// check: component_state_ways_short_cut invariant aRequestForWhatIsAlreadySoChangesNothing holds
+// check: component_state_ways_short_cut temporal theGraphSettles holds
+// check: component_state_ways_short_cut temporal everyRemovalEnds holds
+// check: component_state_ways_short_cut invariant witnessNoRunOnAfterTwoChanges violated -- witness: two changes remove `orders` and `big-orders`, `orders` has finished, and `joined` runs on for `big-orders`
+// check: component_state_ways_short_cut invariant witnessNoStopAtOnceWhileItsProducerDrains violated -- witness: `orders` is removed with drain-then-stop and finishes, and a later change that says stop stops `big-orders` and `joined` at once
+module component_state_ways_short_cut {
+  import component_state(
+    N = 3,
+    INPUTS = Set((0, 1), (1, 2), (0, 2)),
+    MISFITS = Set(),
+    USES = Set(),
+    AUTO_START = Set(0, 1, 2),
+    RETRY_LIMIT = 0,
+    WAYS = Set("Drain", "Abort"),
+    MAX_REQUESTS = 2,
+    MAX_FAULTS = 0
   ).*
 }
 
@@ -2415,14 +3265,17 @@ module component_state_resource {
 // check: component_state_shared invariant savedStateKeptUntilRemoval holds
 // check: component_state_shared invariant resourceOutlivesObjects holds
 // check: component_state_shared invariant shutdownLeavesNoObject holds
+// check: component_state_shared invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_shared invariant nothingToFixRunsWhatItCan holds
 // check: component_state_shared invariant everyWaitIsExplained holds
 // check: component_state_shared invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_shared invariant needsFixingMatchesTheStates holds
+// check: component_state_shared invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_shared invariant startedHasNoCause holds
 // check: component_state_shared invariant entryHoldsBackWhatWaits holds
 // check: component_state_shared invariant fixIsAValidRequest holds
 // check: component_state_shared invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_shared invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_shared invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_shared invariant heldResourceHasAFix holds
 // check: component_state_shared invariant witnessNoProducerWaitsForResourceOfItsSubscriber violated -- witness: the subscriber's clean-up waits for a person, the producer waits in Pending for the resource, and the list of what needs fixing names the subscriber's clean-up as what holds the producer back
@@ -2432,10 +3285,17 @@ module component_state_resource {
 // check: component_state_shared invariant callNamesTheStateBefore holds
 // check: component_state_shared invariant stoppingCallsStop holds
 // check: component_state_shared invariant onlyAFailureAborts holds
+// check: component_state_shared invariant onlyAStopOfAChangeAborts holds
+// check: component_state_shared invariant aChangeStopsInItsWay holds
 // check: component_state_shared invariant graphCountsItsRetries holds
 // check: component_state_shared invariant creationFailedAfterItsCleanup holds
 // check: component_state_shared invariant removalErasesSavedState holds
 // check: component_state_shared invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_shared invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_shared invariant aComponentFinishesInItsTurn holds
+// check: component_state_shared invariant noUpdateDuringARemoval holds
+// check: component_state_shared invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_shared invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_shared invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_shared invariant noStartOrStopWhileItStops holds
 // check: component_state_shared invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2451,6 +3311,7 @@ module component_state_shared {
     USES = Set(0, 1),
     AUTO_START = Set(0, 1),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 4,
     MAX_FAULTS = 2
   ).*
@@ -2475,10 +3336,12 @@ module component_state_shared {
 // check: component_state_misfit invariant savedStateKeptUntilRemoval holds
 // check: component_state_misfit invariant resourceOutlivesObjects holds
 // check: component_state_misfit invariant shutdownLeavesNoObject holds
+// check: component_state_misfit invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_misfit invariant nothingToFixRunsWhatItCan holds
 // check: component_state_misfit invariant everyWaitIsExplained holds
 // check: component_state_misfit invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_misfit invariant needsFixingMatchesTheStates holds
+// check: component_state_misfit invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_misfit invariant startedHasNoCause holds
 // check: component_state_misfit invariant entryHoldsBackWhatWaits holds
 // check: component_state_misfit invariant fixIsAValidRequest holds
@@ -2487,15 +3350,23 @@ module component_state_shared {
 // check: component_state_misfit invariant witnessNoRunningBesideAProblem violated -- witness
 // check: component_state_misfit invariant witnessNoSettledWithSomethingToFix violated -- witness
 // check: component_state_misfit invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_misfit invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_misfit invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_misfit invariant oneStepChangesOneComponent holds
 // check: component_state_misfit invariant callNamesTheStateBefore holds
 // check: component_state_misfit invariant stoppingCallsStop holds
 // check: component_state_misfit invariant onlyAFailureAborts holds
+// check: component_state_misfit invariant onlyAStopOfAChangeAborts holds
+// check: component_state_misfit invariant aChangeStopsInItsWay holds
 // check: component_state_misfit invariant graphCountsItsRetries holds
 // check: component_state_misfit invariant creationFailedAfterItsCleanup holds
 // check: component_state_misfit invariant removalErasesSavedState holds
 // check: component_state_misfit invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_misfit invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_misfit invariant aComponentFinishesInItsTurn holds
+// check: component_state_misfit invariant noUpdateDuringARemoval holds
+// check: component_state_misfit invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_misfit invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_misfit invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_misfit invariant noStartOrStopWhileItStops holds
 // check: component_state_misfit invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2511,6 +3382,7 @@ module component_state_misfit {
     USES = Set(),
     AUTO_START = Set(0, 1),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 2,
     MAX_FAULTS = 1
   ).*
@@ -2534,26 +3406,37 @@ module component_state_misfit {
 // check: component_state_apart invariant savedStateKeptUntilRemoval holds
 // check: component_state_apart invariant resourceOutlivesObjects holds
 // check: component_state_apart invariant shutdownLeavesNoObject holds
+// check: component_state_apart invariant aShutdownCallsAFailedCleanupAgain holds
 // check: component_state_apart invariant nothingToFixRunsWhatItCan holds
 // check: component_state_apart invariant everyWaitIsExplained holds
 // check: component_state_apart invariant causeIsOwnOrAbsentProducerOrHeldResource holds
 // check: component_state_apart invariant needsFixingMatchesTheStates holds
+// check: component_state_apart invariant whatLeavesNeedsOnlyItsCleanUp holds
 // check: component_state_apart invariant startedHasNoCause holds
 // check: component_state_apart invariant entryHoldsBackWhatWaits holds
 // check: component_state_apart invariant fixIsAValidRequest holds
+// check: component_state_apart invariant witnessNoUpdateBesideARemoval violated -- witness: one component finishes its work for its removal, and the other one is stopped for an update
 // check: component_state_apart invariant witnessNoRunningBesideAProblem violated -- witness: one component has failed and the other, which has no connection to it, is Running
 // check: component_state_apart invariant witnessNoSettledWithSomethingToFix violated -- witness
 // check: component_state_apart invariant witnessNoSettledAndRunning violated -- witness
 // check: component_state_apart invariant noStartOrStopAfterFailedCreation holds
+// check: component_state_apart invariant aStartOfAFailedComponentThatCannotStartIsRecorded holds
 // check: component_state_apart invariant onlyAPendingNodeWaitsForItsChange holds
 // check: component_state_apart invariant oneStepChangesOneComponent holds
 // check: component_state_apart invariant callNamesTheStateBefore holds
 // check: component_state_apart invariant stoppingCallsStop holds
 // check: component_state_apart invariant onlyAFailureAborts holds
+// check: component_state_apart invariant onlyAStopOfAChangeAborts holds
+// check: component_state_apart invariant aChangeStopsInItsWay holds
 // check: component_state_apart invariant graphCountsItsRetries holds
 // check: component_state_apart invariant creationFailedAfterItsCleanup holds
 // check: component_state_apart invariant removalErasesSavedState holds
 // check: component_state_apart invariant aProducerThatLeavesBlocksItsSubscribers holds
+// check: component_state_apart invariant aProducerThatLeavesFinishesFirst holds
+// check: component_state_apart invariant aComponentFinishesInItsTurn holds
+// check: component_state_apart invariant noUpdateDuringARemoval holds
+// check: component_state_apart invariant aProducerThatLeavesStaysWhileItIsRead holds
+// check: component_state_apart invariant aRemovalIsInProgressUntilItEnds holds
 // check: component_state_apart invariant aRemovalThatWaitsIsACauseForItsSubscribers holds
 // check: component_state_apart invariant noStartOrStopWhileItStops holds
 // check: component_state_apart invariant aRequestForWhatIsAlreadySoChangesNothing holds
@@ -2569,6 +3452,7 @@ module component_state_apart {
     USES = Set(),
     AUTO_START = Set(0, 1),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 2,
     MAX_FAULTS = 1
   ).*
@@ -2590,6 +3474,7 @@ module component_state_chain_finish {
     USES = Set(),
     AUTO_START = Set(0, 1, 2),
     RETRY_LIMIT = 1,
+    WAYS = Set("Drain"),
     MAX_REQUESTS = 1,
     MAX_FAULTS = 1
   ).*

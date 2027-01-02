@@ -290,6 +290,8 @@ pub(crate) fn fields_of(graph: &Graph, world: &World<Payload>, used: &Value) -> 
         "placed": which(&|r| r.place == Place::Placed),
         "lost": which(&|r| r.place == Place::Lost),
         "off": which(&|r| r.in_error),
+        "leaves": world.components.iter().enumerate()
+            .filter(|(_, c)| c.leaves).map(|(at, _)| at).collect::<Vec<_>>(),
         "done": each_reading(&|r| json!(r.done)),
         "read": each_reading(&|r| json!(r.read)),
         "inside": each(&|c| c.inside.iter().map(|entry| json!({
@@ -661,6 +663,8 @@ pub(crate) fn replay<L: Scripted>(path: &Path) -> Tally {
                 tally.steps += 1;
             }
             update(&mut expected, &step["set"]);
+            // No component leaves a graph that has no states, and the older runs do not say it.
+            expected.entry("leaves").or_insert_with(|| json!([]));
             log.update(step, &expected);
             check(driver.differences(&expected, &log));
             check(watch.broken(&driver.flow, L::PROPERTIES));

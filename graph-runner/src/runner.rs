@@ -916,6 +916,28 @@ impl Runner {
         self.at(id, World::leaves)
     }
 
+    /// P5: the graph has begun to remove the component, in whatever state it is. Once it works no
+    /// more, no reader waits for it, and none waits for a reader of it that has stopped for that
+    /// (S1, G5): they go on with what their other senders send. Call it before the
+    /// [`Self::stops`] of the removal. It never waits: a logged graph does it in its turn, and the
+    /// next process knows nothing of it.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn begins_to_leave(&self, id: &ComponentId) -> Result<(), RunnerError> {
+        self.at(id, |world, at| world.is_to_leave(at, true))
+    }
+
+    /// The component stays in the graph after all: this takes [`Self::begins_to_leave`] back.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn stays(&self, id: &ComponentId) -> Result<(), RunnerError> {
+        self.at(id, |world, at| world.is_to_leave(at, false))
+    }
+
     /// The object that works gets new settings, when only settings with the mark
     /// `live` have changed. `settings_changed` is called between two steps, never
     /// during one, and after a load that goes on, also while the switch is off. `run`

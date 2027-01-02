@@ -1324,6 +1324,32 @@ impl World {
         Ok(self.numbers_anew(at)?)
     }
 
+    /// P5: whether the component is to leave the graph.
+    pub(crate) fn is_to_leave(&mut self, at: Place, leaves: bool) -> Result<(), RunnerError> {
+        self.follows(Rest::IsToLeave(at, leaves))
+    }
+
+    pub(super) fn follows_who_leaves(
+        &mut self,
+        at: Place,
+        leaves: bool,
+    ) -> Result<(), RunnerError> {
+        if !self.is_free() {
+            self.leaves_for_later(Rest::IsToLeave(at, leaves));
+            return Ok(());
+        }
+        match leaves {
+            true => self.flow.leaves(at)?,
+            false => self.flow.stays(at)?,
+        }
+        self.observe(|| match leaves {
+            true => Observed::Leaves(at),
+            false => Observed::Stays(at),
+        });
+        // A reader that waited only for it goes on.
+        self.settle()
+    }
+
     /// The component is Running, and a task gets its object. Returns the number of
     /// its work.
     pub(crate) fn runs(

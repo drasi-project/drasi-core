@@ -38,6 +38,7 @@
     "rule": "H2",
     "find": "all { not(urgent), any {",
     "replace": "all { not(seeDue), not(noticeDue), any {",
+    "more": [{"find": "all { not(waitsForAnotherObject(c)), any { L::autoStartOf(c), L::retryStartOf(c) } }", "replace": "any { L::autoStartOf(c), L::retryStartOf(c) }"}],
     "instance": "unit_change_best_effort",
     "property": "theOldObjectIsNotStartedAgain",
     "note": "the graph can start the old object again between the stop and the exchange"
@@ -100,7 +101,7 @@
   },
   {
     "rule": "H4",
-    "find": "mode(c) != NoUpdate and comp(c).stalled,",
+    "find": "(mode(c) != NoUpdate or (u.undone.get(c) != 0 and comp(c).object)) and comp(c).stalled,",
     "replace": "false,",
     "instance": "unit_change_pipeline",
     "property": "anOpenChangeNeverRests",
@@ -108,8 +109,8 @@
   },
   {
     "rule": "H4",
-    "find": "u.phase == Preparing and COMPS.forall(c => changedBy(c) implies prepared(c))",
-    "replace": "u.phase == Preparing",
+    "find": "(changedBy(c) implies ((u.undone.get(c) == 0 or comp(c).stalled) and prepared(c)))",
+    "replace": "(changedBy(c) implies (u.undone.get(c) == 0 or comp(c).stalled))",
     "instance": "unit_change_all_or_nothing",
     "property": "anOpenChangeNeverRests",
     "note": "DrasiLib applies the bundle before every part is prepared"
@@ -134,9 +135,41 @@
     "rule": "H4",
     "find": "not(hasFailure(c)) or u.failedBefore.contains(c),",
     "replace": "not(hasFailure(c)),",
-    "instance": "unit_change_all_or_nothing",
+    "instance": "unit_change_failed_creation",
     "property": "anOpenChangeNeverRests",
     "note": "a component that was Failed before the change was applied holds the change open"
+  },
+  {
+    "rule": "H4",
+    "find": "    undone: COMPS.mapBy(c => if (v.notBuilt.contains(c)) v.config.get(c) else v.undone.get(c)),\n",
+    "replace": "    undone: v.undone,\n",
+    "instance": "unit_change_all_or_nothing",
+    "property": "aPutBackBuildsAFailedCreationAgain",
+    "note": "a put-back does not build a component again that could not be built before the change"
+  },
+  {
+    "rule": "H4",
+    "find": "    not(L::s.shutdown), u.undone.get(c) != 0, L::WITH_OBJECT",
+    "replace": "    false, u.undone.get(c) != 0, L::WITH_OBJECT",
+    "instance": "unit_change_all_or_nothing",
+    "property": "aPutBackBuildsAFailedCreationAgain",
+    "note": "the same, only when the component got an object with the settings of the change: it keeps that object"
+  },
+  {
+    "rule": "H4",
+    "find": "        limit: bundle,\n",
+    "replace": "        limit: bundle,\n        notBuilt: if (bundle) COMPS.filter(c => target.get(c) != cfg(c) and comp(c).state == L::CreationFailed) else NOBODY,\n",
+    "instance": "unit_change_all_or_nothing",
+    "property": "aPutBackBeforeTheApplyLeavesAFailedCreation",
+    "note": "a put-back before DrasiLib began to apply the change builds a component again that could not be built"
+  },
+  {
+    "rule": "H4",
+    "find": "    u.undone.get(c) != 0 or (u.phase == Applying and u.notBuilt.contains(c) and u.failedBefore.contains(c)),\n",
+    "replace": "    u.undone.get(c) != 0,\n",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anAppliedChangeHasBuiltAFailedCreation",
+    "note": "DrasiLib ends a change as applied and has not built a component that could not be built before"
   },
   {
     "rule": "H5",
@@ -180,8 +213,8 @@
   },
   {
     "rule": "H6",
-    "find": "cfg(c) == 0, not(removedByChange(c)), inGraph(c)",
-    "replace": "cfg(c) == 0, inGraph(c)",
+    "find": "cfg(c) == 0 and not(removedByChange(c)) and inGraph(c)",
+    "replace": "cfg(c) == 0 and inGraph(c)",
     "instance": "unit_change_whole_membership",
     "property": "removalsAreLast",
     "note": "the removals of an open change are not last"
@@ -212,7 +245,7 @@
   },
   {
     "rule": "H4",
-    "find": "    failedBefore: u.failedBefore.filter(c => not(newlyBuilt(c))),\n",
+    "find": "    failedBefore: u.failedBefore.filter(c => not(builtForTheChange(c))),\n",
     "replace": "",
     "instance": "unit_change_pipeline",
     "property": "noChangeIsAppliedBesideANewFailure",
@@ -244,16 +277,16 @@
   },
   {
     "rule": "H4",
-    "find": "    if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c) else cfg(c)",
-    "replace": "    cfg(c)",
+    "find": "    else if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c)\n",
+    "replace": "",
     "instance": "unit_change_all_or_nothing",
     "property": "nothingIsAppliedWhileTheChangeIsPrepared",
     "note": "while a change is prepared, the graph builds a component with the settings of the change"
   },
   {
     "rule": "H4",
-    "find": "    if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c) else cfg(c)",
-    "replace": "    cfg(c)",
+    "find": "    else if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c)\n",
+    "replace": "",
     "instance": "unit_change_all_or_nothing",
     "property": "noObjectHasTheSettingsOfAChangeThatIsPrepared",
     "note": "while a change is prepared, an object has the settings of the change"
@@ -291,5 +324,184 @@
     "instance": "unit_change_best_effort",
     "property": "lifecycleStillHolds",
     "note": "a switch to a new object makes a component at rest Failed, and no damaged object comes back"
+  },
+  {
+    "rule": "H6",
+    "find": "    val which = COMPS.filter(c => canRetire(c) and u.way.get(c) == way)\n",
+    "replace": "    nondet one = COMPS.filter(c => canRetire(c) and u.way.get(c) == way).oneOf()\n    val which = Set(one)\n",
+    "instance": "unit_change_short_cut",
+    "property": "removalsGoDownTheGraph",
+    "note": "DrasiLib asks for the removals of a definition one by one and in any order, so a component is told to finish before a producer of it that goes too"
+  },
+  {
+    "rule": "H1",
+    "find": "L::stoppedByAChange(L::s, L::s.components, Set(c), u.way.get(c))",
+    "replace": "L::stoppedByAChange(L::s, L::s.components, Set(c), L::Drain)",
+    "instance": "unit_change_ways",
+    "property": "lifecycleStillHolds",
+    "note": "the stop for a switch is a drain although the change says stop"
+  },
+  {
+    "rule": "H1",
+    "find": "    putBacks: v.putBacks + 1,\n",
+    "replace": "    putBacks: v.putBacks + 1, way: COMPS.mapBy(_ => L::Drain),\n",
+    "instance": "unit_change_ways",
+    "property": "aChangeStopsInTheWayThatItSaid",
+    "note": "a put-back drains although its change says stop"
+  },
+ {
+  "rule": "H6",
+  "find": "L::isActive(comp(c).state) and not(waitsForARemoval(c))\n",
+  "replace": "L::isActive(comp(c).state)\n",
+  "instance": "unit_change_removal_and_switch",
+  "property": "removalsGoDownTheGraph",
+  "note": "DrasiLib stops a component for its switch while a producer of it that the same definition removes still has work to finish"
+ },
+  {
+    "rule": "H6",
+    "find": "L::isActive(comp(c).state) and not(waitsForARemoval(c))\n",
+    "replace": "L::isActive(comp(c).state) and not(L::producersOf(c).exists(p => isDueToLeave(p) or L::finishesItsWork(comp(p))))\n",
+    "instance": "unit_change_removal_and_switch",
+    "property": "lifecycleStillHolds",
+    "note": "a component is stopped for its switch while the component after it still works for a removal"
+  },
+{
+ "rule": "H6",
+ "find": "restsForItsSwitch(c) and (L::canAutoStart(c) or not(waitsForARemoval(c)))\n",
+ "replace": "restsForItsSwitch(c)\n",
+ "instance": "unit_change_removal_and_switch",
+ "property": "lifecycleStillHolds",
+ "note": "a component that has failed gets its new object while the component after it still works for a removal"
+},
+{
+ "rule": "H6",
+ "find": "L::isActive(comp(c).state) and not(waitsForARemoval(c))\n",
+ "replace": "L::isActive(comp(c).state) and (u.way.get(c) == L::Abort or not(waitsForARemoval(c)))\n",
+ "instance": "unit_change_removal_and_switch",
+ "property": "lifecycleStillHolds",
+ "note": "a later change that says stop does not wait for a component that finishes its work for a removal with drain-then-stop"
+},
+{
+ "rule": "H2",
+ "find": "all { not(waitsForAnotherObject(c)), any { L::autoStartOf(c), L::retryStartOf(c) } }",
+ "replace": "any { L::autoStartOf(c), L::retryStartOf(c) }",
+ "instance": "unit_change_removal_and_switch",
+ "property": "theOldObjectIsNotStartedAgain",
+ "note": "the graph starts the old object again before the component has its new one"
+},
+{
+    "rule": "H4",
+    "find": "not(isToBeCreated(c)), not(L::inProgress(c))",
+    "replace": "not(L::inProgress(c))",
+    "instance": "unit_change_damaged_blocked",
+    "property": "anAppliedChangeHasBuiltAFailedCreation",
+    "note": "DrasiLib ends a change as applied while the build of a component still waits for a removal"
+  },
+{
+ "rule": "H6",
+ "find": "isToBeCreated(c) and not(waitsForARemoval(c))\n",
+ "replace": "isToBeCreated(c)\n",
+ "instance": "unit_change_damaged_blocked",
+ "property": "lifecycleStillHolds",
+ "note": "a component that could not be built is built again while the component after it still works for a removal"
+},
+{
+    "rule": "H4",
+    "find": "notBuilt: COMPS.filter(c => changedBy(c) and cfg(c) != 0 and comp(c).state == L::CreationFailed)",
+    "replace": "notBuilt: NOBODY",
+    "instance": "unit_change_all_or_nothing",
+    "property": "theChangeKnowsWhatCouldNotBeBuilt",
+    "note": "DrasiLib does not note which components could not be built when it begins to apply the change"
+  },
+{
+ "rule": "H4",
+ "find": "    not(isToBeAdded(c)) and (changedBy(c) implies",
+ "replace": "    (changedBy(c) implies",
+ "instance": "unit_change_all_or_nothing",
+ "property": "noChangeIsAppliedBeforeItsComponentsAreThere",
+ "note": "an all-or-nothing change is carried out before the components of the definition before it are in the graph"
+},
+{
+ "rule": "H6",
+ "find": "isToBeAdded(c) and not(waitsForARemoval(c))\n",
+ "replace": "isToBeAdded(c)\n",
+ "instance": "unit_change_removal_and_switch",
+ "property": "lifecycleStillHolds",
+ "note": "a component that has left is added again while the component after it still finishes what it had sent"
+},
+{
+ "rule": "H6",
+ "find": "    L::worksForARemoval(L::s.components, c), isDueToLeave(c),\n",
+ "replace": "    comp(c).retire == L::Removal, isDueToLeave(c),\n",
+ "instance": "unit_change_removal_that_waits",
+ "property": "everyGapHasACause",
+ "note": "a switch waits until a removal has ended, also when its clean-up has failed for good and waits for a retry"
+},
+{
+    "rule": "H1",
+    "find": "    putBacks: v.putBacks + 1,\n",
+    "replace": "    putBacks: v.putBacks + 1, way: COMPS.mapBy(_ => L::Drain),\n",
+    "instance": "unit_change_ways_added",
+    "property": "aChangeStopsInTheWayThatItSaid",
+    "note": "a put-back drains a component that the change had added, although the change says stop"
+  },
+{
+ "rule": "H6",
+ "find": "L::isActive(comp(c).state) and not(waitsForARemoval(c))\n",
+ "replace": "L::isActive(comp(c).state)\n",
+ "file": "unit_flow.qnt",
+ "instance": "unit_flow_removal",
+ "property": "nothingIsLostThroughARemoval",
+ "note": "`email` is stopped for its new object while `big-orders`, which is removed, has still to send, and that result never reaches `email`"
+},
+{
+ "rule": "H6",
+ "find": "L::isActive(comp(c).state) and not(waitsForARemoval(c))\n",
+ "replace": "L::isActive(comp(c).state) and not(L::producersOf(c).exists(p => isDueToLeave(p) or L::finishesItsWork(comp(p))))\n",
+ "file": "unit_flow.qnt",
+ "instance": "unit_flow_removal",
+ "property": "nothingIsLostThroughARemoval",
+ "note": "`orders` gets a new object that begins again while `big-orders`, which is removed, has still an order of it to finish"
+},
+  {
+    "rule": "U1",
+    "find": "    L::requestShutdownAfter(COMPS.filter(c => canRetire(c))),\n",
+    "replace": "    L::requestShutdown,\n",
+    "instance": "unit_change_membership",
+    "property": "aShutdownErasesWhatWasRemoved",
+    "note": "a shutdown keeps the data of a component that a definition had removed, because the graph was not asked for that removal yet"
+  },
+  {
+    "rule": "H4",
+    "find": "(u.undone.get(c) == 0 or comp(c).stalled)",
+    "replace": "(u.undone.get(c) == 0)",
+    "instance": "unit_change_failed_creation",
+    "property": "anOpenChangeNeverRests",
+    "note": "an all-or-nothing change stays open while the build that an earlier put-back asks for waits for a person, and only its time limit ends it"
+  },
+  {
+    "rule": "H1",
+    "find": "        way: COMPS.mapBy(c => if (target.get(c) == cfg(c)) u.way.get(c) else way),\n",
+    "replace": "        way: COMPS.mapBy(c => if (target.get(c) == cfg(c) or (u.changes > 0 and u.checks.said.get(c) == L::Abort)) u.way.get(c) else way),\n",
+    "instance": "unit_change_removal_and_switch",
+    "property": "aChangeStopsInTheWayThatItSaid",
+    "note": "a component that an earlier definition changed with stop is stopped at once for the last definition too, although that one says drain-then-stop"
+  },
+  {
+    "rule": "H6",
+    "find": "restsForItsSwitch(c) and (L::canAutoStart(c) or not(waitsForARemoval(c)))\n",
+    "replace": "restsForItsSwitch(c) and not(waitsForARemoval(c))\n",
+    "instance": "unit_change_removal_and_switch",
+    "property": "theGraphSettles",
+    "kind": "temporal",
+    "note": "an exchange that has begun waits for the removal of the component after it, and that one waits for the exchange"
+  },
+  {
+    "rule": "H4",
+    "find": "(u.undone.get(c) != 0 and comp(c).object)",
+    "replace": "u.undone.get(c) != 0",
+    "instance": "unit_change_failed_creation",
+    "property": "anEarlierFailureDoesNotFailAPreparedChange",
+    "note": "the next all-or-nothing change is put back because of a clean-up that had failed before it"
   }
 ]
