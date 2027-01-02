@@ -23,7 +23,14 @@ fn graph(metrics: &RecordingMetrics) -> GraphTelemetry {
 }
 
 fn graph_with(recorder: Arc<dyn metrics::Recorder + Send + Sync>) -> GraphTelemetry {
-    TelemetryOptions::new(TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false))
+    graph_of(TelemetrySettings::new(TelemetryProfile::Basic), recorder)
+}
+
+fn graph_of(
+    settings: TelemetrySettings,
+    recorder: Arc<dyn metrics::Recorder + Send + Sync>,
+) -> GraphTelemetry {
+    TelemetryOptions::new(settings.with_tracing(false))
         .with_instance_id("metrics-tests")
         .with_metric_context(
             MetricRegistrationContext::new(recorder, RegistrationLimits::default()).unwrap(),
@@ -164,6 +171,8 @@ fn each_moment_counts_at_its_port_and_with_its_time() {
         outcome,
         took,
         commit,
+        // It is no reaction, so nothing counts this.
+        since_push: Some(took),
     };
     let loads = |commit| Moment::LoadWentOn {
         port: 1,
@@ -315,6 +324,27 @@ fn each_moment_counts_at_its_port_and_with_its_time() {
     let again = all.filter(|(.., values)| values.registrations != 1);
     let again: Vec<_> = again.map(|(name, labels, _)| (name, labels)).collect();
     assert!(wrong.is_empty() && again.is_empty(), "{wrong:#?} {again:?}");
+}
+
+/// The runner keeps the time of a push beside each record, and only when a reaction shows it.
+#[test]
+fn a_source_times_its_pushes_only_for_a_series_that_is_on() {
+    for (excluded, expected) in [("end_to_end", false), ("operation.duration", true)] {
+        let settings = TelemetrySettings::new(TelemetryProfile::Basic).exclude_metrics(excluded);
+        let graph = graph_of(settings, Arc::new(RecordingMetrics::default()));
+        let counters = FlowCounters::of(&graph).expect("the metrics are on");
+        let orders = scoped("orders", ComponentRole::Source);
+        let component = orders.id.clone();
+        counters.describes([orders]);
+        let heard = counters.watches(&Watched {
+            component: &component,
+            in_ports: &[],
+            out_ports: &["out".into()],
+            notice_ports: &[],
+        });
+        let wants = heard.map(|heard| heard.wants_push_times());
+        assert_eq!(wants, Some(expected), "without {excluded}");
+    }
 }
 
 /// The work of `orders` is its `run`, and that of `email` its steps. `email` can fail in its load

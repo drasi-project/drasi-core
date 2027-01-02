@@ -79,6 +79,10 @@ pub(crate) struct Stored {
     /// Where the record stands in the log of the outside system that its source
     /// reads, when the source said it (B4).
     pub(crate) log_position: Option<u64>,
+    /// When the graph took the push that the record comes from, as [`World::looked_at`] says a
+    /// time. None when nobody wants to know it, for a notice and what comes from one, and for what
+    /// comes from a record that an earlier process left in the log: no stored form has this.
+    pub(crate) accepted: Option<u64>,
 }
 
 /// The IN port at which a connection ends, by its name.
@@ -292,8 +296,8 @@ pub(crate) enum Next {
     /// It gives these new settings to the object.
     Settings(Value),
     /// It gives this record to the component. For who hears of the step: the number of the IN
-    /// port, and [`World::looked_at`].
-    Step((Ticket, usize), u64, Record),
+    /// port, [`World::looked_at`], and [`Stored::accepted`].
+    Step((Ticket, usize), (u64, Option<u64>), Record),
     /// It loads its starting data.
     Load(Load),
     /// It empties the index, because the component has begun again. The number is
@@ -1717,7 +1721,8 @@ impl World {
                 // C4: the transforms of the IN port are a part of the step, so the work of the
                 // component runs them, with the state that they remember in.
                 let step = (next.ticket, number);
-                return Ok(Next::Step(step, self.looked_at, record));
+                let times = (self.looked_at, stored.accepted);
+                return Ok(Next::Step(step, times, record));
             }
             if let Some(connection) = self.flow.next_to_take(at) {
                 let ticket = self.flow.take(connection)?;
@@ -1813,14 +1818,14 @@ impl World {
         let Some(next) = next.filter(|next| next.ticket == ticket) else {
             return Ok(false);
         };
-        let cause = next.record.payload.id.clone();
+        let cause = &next.record.payload;
         let source_time = SourceTime::from_millis(next.record.source_time);
         let step_failed = |error| Failure::Step {
-            record: cause.clone(),
+            record: cause.id.clone(),
             error,
         };
         let (outputs, records) = self
-            .outputs(at, writes.records, source_time, Some(&cause), None)
+            .outputs(at, writes.records, source_time, Some(cause), None)
             .map_err(|refusal| step_failed(refusal.into()))?;
         let done = self.done(&next, port);
         // The component has this ticket, so the flow takes the step after this.
@@ -1876,14 +1881,20 @@ impl World {
     ///
     /// C8: a change that says no time gets `time`, here and once, so every reader
     /// sees it.
+    ///
+    /// `cause` is the record of the step. A push and a notice have none.
     fn outputs(
         &self,
         at: Place,
         records: Vec<(String, Changes)>,
         time: SourceTime,
-        cause: Option<&RecordId>,
+        cause: Option<&Stored>,
         log_position: Option<u64>,
     ) -> Result<(Vec<Output<Stored>>, Vec<(usize, RecordId)>), PushError> {
+        let accepted = match cause {
+            Some(cause) => cause.accepted,
+            None => self.accepts_at(at),
+        };
         let mut outputs: Vec<Output<Stored>> = Vec::with_capacity(records.len());
         let mut ids = Vec::new();
         for (name, changes) in records {
@@ -1898,7 +1909,8 @@ impl World {
                 .epochs
                 .of_output(self.epoch(at), self.sent_to(port) + 1);
             let sender = self.node(at).map_err(not_taken)?.id.clone();
-            let id = graph_side::record_id(sender, name, position, cause.cloned());
+            let cause = cause.map(|cause| cause.id.clone());
+            let id = graph_side::record_id(sender, name, position, cause);
             if self.observer.is_some() {
                 ids.push((port.port, id.clone()));
             }
@@ -1908,10 +1920,18 @@ impl World {
                     id,
                     changes: with_times(changes, time).into(),
                     log_position,
+                    accepted,
                 },
             });
         }
         Ok((outputs, ids))
+    }
+
+    /// [`Stored::accepted`] for a push that the graph takes now. Nobody hears of the sender of
+    /// notices, so a notice has none.
+    fn accepts_at(&self, sender: Place) -> Option<u64> {
+        let hears = self.node(sender).ok()?.hears.as_ref()?;
+        hears.wants_push_times.then_some(self.looked_at)
     }
 
     // ---- The graph's side of the contract

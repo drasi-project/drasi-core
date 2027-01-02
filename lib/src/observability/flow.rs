@@ -22,6 +22,10 @@
 //! Example: one order that is big. `orders` has sent one record with one new item. `big-orders`
 //! has processed it in one step and has sent one, and `email` has processed that in one step.
 //!
+//! Each step that a reaction ends also says how long ago the graph took the push that caused it.
+//! The runner keeps that time beside each record, when who hears of the source wants it. `email`
+//! and `audit` each have their own series of it.
+//!
 //! The runner asks who hears of a component when it gets the component, and the answer has a
 //! handle for each of its ports ([`ComponentCounters`]). After that a record costs its adds: no
 //! lookup, no lock and no allocation. What most components never have is registered when it
@@ -403,11 +407,21 @@ impl Series {
         Arc::ptr_eq(self, other) || self.0.scope() == other.0.scope()
     }
 
+    fn role(&self) -> Option<ComponentRole> {
+        self.0.scope().and_then(TelemetryScope::role)
+    }
+
     fn has_steps(&self) -> bool {
         matches!(
-            self.0.scope().and_then(TelemetryScope::role),
+            self.role(),
             Some(ComponentRole::ContinuousModel | ComponentRole::Reaction)
         )
+    }
+
+    fn end_to_end(&self) -> Option<Histogram> {
+        let name = metric_names::PIPELINE_END_TO_END_DURATION;
+        let is_reaction = self.role() == Some(ComponentRole::Reaction);
+        is_reaction.then(|| self.histogram(name, &[]))
     }
 
     fn counter(&self, name: &str, labels: &[(&str, &str)]) -> Counter {
@@ -584,6 +598,8 @@ struct ComponentCounters {
     outputs: Vec<Output>,
     /// None for a component that has no steps.
     step: Option<Calls>,
+    /// From the push of a source to the end of the step. None for what is no reaction.
+    end_to_end: Option<Histogram>,
     load: Rarely<Calls>,
     commit: Rarely<Calls>,
     reconfigure: Rarely<Calls>,
@@ -630,6 +646,7 @@ impl ComponentCounters {
             inputs: inputs.map(input).collect(),
             outputs: outputs.map(output).collect(),
             step: series.has_steps().then(|| series.calls("step")),
+            end_to_end: series.end_to_end(),
             load: Rarely::new(),
             commit: Rarely::new(),
             reconfigure: Rarely::new(),
@@ -776,10 +793,14 @@ impl ComponentWatcher for ComponentCounters {
                 outcome,
                 took,
                 commit,
+                since_push,
                 ..
             } => {
                 if let Some(step) = &self.step {
                     step.ended(outcome.into(), took);
+                }
+                if let (Some(end_to_end), Some(since)) = (&self.end_to_end, since_push) {
+                    end_to_end.record(since.as_secs_f64());
                 }
                 if let Some(took) = commit {
                     self.committed(outcome.into(), took);
@@ -830,5 +851,10 @@ impl ComponentWatcher for ComponentCounters {
 
     fn wants_beginnings(&self) -> bool {
         false
+    }
+
+    fn wants_push_times(&self) -> bool {
+        let policy = self.series.0.policy();
+        policy.allows_metric(metric_names::PIPELINE_END_TO_END_DURATION)
     }
 }

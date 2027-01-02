@@ -299,6 +299,7 @@ fn id_of(links: Vec<LinkForm<'_>>) -> Option<RecordId> {
     })
 }
 
+/// Without [`Stored::accepted`], which is a time of the clock of this process.
 pub(super) fn record_to_bytes(record: &Record<Stored>) -> Result<Vec<u8>, FormError> {
     let Record {
         number: _,
@@ -306,11 +307,13 @@ pub(super) fn record_to_bytes(record: &Record<Stored>) -> Result<Vec<u8>, FormEr
         step,
         source_time,
         graph_time,
-        payload: Stored {
-            id,
-            changes,
-            log_position,
-        },
+        payload:
+            Stored {
+                id,
+                changes,
+                log_position,
+                accepted: _,
+            },
     } = record;
     let row = RecordRow {
         step: *step,
@@ -345,6 +348,7 @@ pub(super) fn record_from_bytes(
             id: id_of(row.id).ok_or_else(|| damaged("its id has no link"))?,
             changes,
             log_position: row.log_position,
+            accepted: None,
         },
     })
 }

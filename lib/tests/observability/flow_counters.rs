@@ -2,8 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the metrics say of the data of a graph: each record, step, load, refused push and
-//! failure is counted once, where it happens. Once a second the gauges say what each component
-//! does, how full each buffer is and how far each reader is behind.
+//! failure is counted once, where it happens, and each step of a reaction says how long ago the
+//! push was that caused it. Once a second the gauges say what each component does, how full each
+//! buffer is and how far each reader is behind.
 //!
 //! The source `orders` feeds the continuous model `big-orders`, which feeds the reaction
 //! `email`. The reaction `audit` reads `orders` too.
@@ -62,6 +63,7 @@ const RESTARTS: &str = "drasi.component.restarts";
 const NOTICES: &str = "drasi.component.notices";
 const SLOW: &str = "drasi.reader.slow";
 const LOST: &str = "drasi.reader.places_lost";
+const END_TO_END: &str = "drasi.pipeline.end_to_end.duration";
 const ACTIVITY: &str = "drasi.component.activity";
 const HELD: &str = "drasi.buffer.records";
 const SIZE: &str = "drasi.buffer.size";
@@ -180,6 +182,13 @@ impl Shop {
         let id = self.id(name);
         let labels = [("component_id", id.as_str()), operation, ("outcome", outcome)];
         self.metrics.histogram(DURATION, &labels)
+    }
+
+    /// How long ago the push was at the end of each step of this reaction, in seconds.
+    fn since_pushes(&self, name: &str) -> Vec<f64> {
+        let id = self.id(name);
+        let labels = [("component_id", id.as_str())];
+        self.metrics.histogram(END_TO_END, &labels)
     }
 
     async fn ends(self) -> anyhow::Result<()> {
@@ -540,6 +549,73 @@ async fn c6_a_failed_step_and_its_retry_are_two_calls_and_one_record() -> anyhow
     let processing = [STEP, ("error_kind", "processing")];
     assert_eq!(shop.count("email", ERRORS, &processing), 1);
     assert_eq!(shop.count("email", ERRORS, &[]), 1);
+    shop.ends().await
+}
+
+// ---- From a source to the end of a reaction
+
+/// `audit` begins with an order that `orders` had before, and its first step asks for a notice.
+#[tokio::test(start_paused = true)]
+async fn the_time_from_orders_to_email_has_one_sample_for_a_record() -> anyhow::Result<()> {
+    let order = |id: &str, total: i64| {
+        let order = Node::new("Order", id).set("id", id).set("total", total);
+        Change::insert(order)
+    };
+    let scripts = Scripts::new();
+    scripts.script("orders").present_state([order("9", 900)]);
+    let audit = "{ kind: test.reaction/scripted, config: { notices: [soon] }, inputs: [orders] }";
+    let shop = Shop::starts(scripts, &format!("{QUERY}  audit: {audit}\n")).await?;
+    shop.idle().await?;
+    let times = || ["email", "audit"].map(|name| shop.since_pushes(name));
+    assert_eq!(shop.count("audit", CALLS, &[LOAD]), 1);
+    assert!(times().concat().is_empty(), "starting data");
+
+    shop.script("audit")
+        .notify("soon", "1", Duration::from_secs(20));
+    let step = shop.script("email").hold_step();
+    let pushed = shop.script("orders").push("out", order("1", 150)).await;
+    pushed.map_err(anyhow::Error::msg)?;
+    entered(&step).await?;
+    sleep(Duration::from_secs(3)).await;
+    step.release();
+    shop.idle().await?;
+    assert_eq!(times(), [vec![3.0], vec![0.0]], "a big order");
+
+    shop.sends(order("2", 50)).await?;
+    assert_eq!(times(), [vec![3.0], vec![0.0, 0.0]], "a small order");
+
+    sleep(Duration::from_secs(20)).await;
+    shop.idle().await?;
+    assert_eq!(shop.count("audit", NOTICES, &[]), 1);
+    assert_eq!(shop.count("audit", CALLS, &[STEP]), 3);
+    assert_eq!(times(), [vec![3.0], vec![0.0, 0.0]], "a notice");
+
+    // Each reaction has its own series, and nothing else has one.
+    let reactions = ["email", "audit"].map(|name| shop.id(name).to_string());
+    let of = shop.metrics.labels(END_TO_END).into_iter();
+    let of: BTreeSet<_> = of.map(|labels| labels["component_id"].clone()).collect();
+    assert_eq!(of, BTreeSet::from(reactions));
+    shop.ends().await
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_time_to_email_includes_the_wait_for_a_retry() -> anyhow::Result<()> {
+    let shop = Shop::of(SHOP).await?;
+    let email = shop.script("email");
+    email.fail_next(Hook::Step, Error::permanent("no mail server"));
+    let begin = tokio::time::Instant::now();
+    shop.sends(order("1")).await?;
+    wait_status(&shop.core, "email", LifecycleState::Failed).await;
+    assert!(shop.since_pushes("email").is_empty());
+    sleep(Duration::from_secs(40)).await;
+    shop.core.start_component("email").await?;
+    shop.has_done("email", 1).await?;
+    let most = begin.elapsed().as_secs_f64();
+    let times = shop.since_pushes("email");
+    assert!(
+        matches!(times[..], [time] if (40.0..=most).contains(&time)),
+        "{times:?} of {most}"
+    );
     shop.ends().await
 }
 

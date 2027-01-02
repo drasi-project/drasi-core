@@ -143,17 +143,19 @@ fn record(random: &mut Random, id: RecordId, changes: Changes) -> Record<Stored>
             id,
             changes: changes.into(),
             log_position: random.maybe(),
+            accepted: Some(1),
         },
     }
 }
 
-/// The record comes back as it was. Its bytes do too, so also what two equal values can
-/// differ in, such as the sign of a zero.
+/// The record comes back as it was, without the time of its push. Its bytes do too, so also what
+/// two equal values can differ in, such as the sign of a zero.
 fn comes_back(record: &Record<Stored>) {
     let bytes = values::record_to_bytes(record).expect("the bytes");
     let back = values::record_from_bytes((record.epoch, record.number), &bytes);
     let back = back.expect("the record");
     assert_eq!(back, *record);
+    assert_eq!(back.payload.accepted, None);
     assert_eq!(values::record_to_bytes(&back).expect("the bytes"), bytes);
 }
 
@@ -427,6 +429,7 @@ fn c9_two_different_records_never_have_one_id() {
                 id: id.clone(),
                 changes: Vec::new().into(),
                 log_position: None,
+                accepted: None,
             },
         };
         comes_back(&record);

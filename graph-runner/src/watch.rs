@@ -98,6 +98,13 @@ pub trait ComponentWatcher: Send + Sync {
     fn wants_beginnings(&self) -> bool {
         true
     }
+
+    /// Whether the steps that come from a push of this component say how long ago the push was
+    /// ([`Moment::StepEnded`]). Only who hears of the source is asked, and when it does not want
+    /// that, no component after it says it. It is asked once too.
+    fn wants_push_times(&self) -> bool {
+        true
+    }
 }
 
 /// A component and its ports, for [`Watcher::watches`]. A [`Moment`] says a port by its place in
@@ -242,6 +249,15 @@ pub enum Moment<'a> {
         /// logged graph always None: the step ends when the graph has it, and the store gets
         /// it later.
         commit: Option<Duration>,
+        /// How long ago the push was that this record comes from, and not one that the component
+        /// has in its state (C6). The time is from the look at the graph that took the push to the
+        /// one that takes the step. So in a logged graph every wait for the store between the two
+        /// is in it.
+        ///
+        /// Only for a step that is [`StepOutcome::Done`]. None for a notice and for what comes from
+        /// one, for what comes from a record that an earlier process left in the log, and when
+        /// nobody [wants it](ComponentWatcher::wants_push_times).
+        since_push: Option<Duration>,
     },
     /// C10: a notice that the component asked for is due, and it is on its way to it. The
     /// component then takes and processes it as a record with the mark `notice`. No other
@@ -441,6 +457,7 @@ pub(crate) struct Hears {
     watcher: Option<Arc<dyn ComponentWatcher>>,
     pub(crate) wants_takes: bool,
     wants_beginnings: bool,
+    pub(crate) wants_push_times: bool,
     /// When the clock of the graph began to count.
     clock_began: Instant,
 }
@@ -455,16 +472,21 @@ impl Hears {
                 out_ports: &ports.outs,
                 notice_ports: &ports.notices,
             })?;
-            let wants = (watcher.wants_takes(), watcher.wants_beginnings());
+            let wants = (
+                watcher.wants_takes(),
+                watcher.wants_beginnings(),
+                watcher.wants_push_times(),
+            );
             Some((watcher, wants))
         }));
         let (watcher, wants) = answer.ok().flatten().unzip();
-        let (wants_takes, wants_beginnings) = wants.unwrap_or_default();
+        let (wants_takes, wants_beginnings, wants_push_times) = wants.unwrap_or_default();
         Arc::new(Self {
             ports,
             watcher,
             wants_takes,
             wants_beginnings,
+            wants_push_times,
             clock_began,
         })
     }
@@ -616,14 +638,20 @@ pub(crate) struct StepWatch {
     began: u64,
     /// None: the graph was not looked at for it, so the clock is read for the end.
     ended: Option<u64>,
+    /// When the graph took the push that the record comes from, if somebody wants to know.
+    accepted: Option<u64>,
     commit: Option<Duration>,
     outcome: StepOutcome,
 }
 
 impl StepWatch {
     /// The component got this record at `began`, through the port with this number, and its step
-    /// begins now.
-    pub(crate) fn begins(hears: &Arc<Hears>, (port, began): (usize, u64), record: &Record) -> Self {
+    /// begins now. `accepted` is the one of the record ([`Stored`](crate::world::Stored)).
+    pub(crate) fn begins(
+        hears: &Arc<Hears>,
+        (port, (began, accepted)): (usize, (u64, Option<u64>)),
+        record: &Record,
+    ) -> Self {
         let notice = record.is_notice();
         let step = Self {
             hears: hears.clone(),
@@ -631,6 +659,7 @@ impl StepWatch {
             notice,
             began,
             ended: None,
+            accepted,
             commit: None,
             outcome: StepOutcome::Undone,
         };
@@ -677,12 +706,15 @@ impl Drop for StepWatch {
             let counted = self.hears.clock_began.elapsed().as_nanos();
             u64::try_from(counted).unwrap_or(u64::MAX)
         });
+        let since = |time: u64| Duration::from_nanos(ended.saturating_sub(time));
+        let accepted = self.accepted.filter(|_| outcome == StepOutcome::Done);
         self.hears.tell(Moment::StepEnded {
             port: self.port,
             notice: self.notice,
             outcome,
-            took: Duration::from_nanos(ended.saturating_sub(self.began)),
+            took: since(self.began),
             commit: self.commit,
+            since_push: accepted.map(since),
         });
     }
 }

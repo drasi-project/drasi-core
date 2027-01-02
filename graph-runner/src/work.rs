@@ -273,9 +273,9 @@ impl Work<'_> {
                         return failure;
                     }
                 }
-                Ok(Next::Step(step, asked_at, record)) => {
+                Ok(Next::Step(step, times, record)) => {
                     let turn = turn.clone();
-                    if let Err(failure) = self.step(&side, turn, (step, asked_at), record).await {
+                    if let Err(failure) = self.step(&side, turn, (step, times), record).await {
                         return failure;
                     }
                     // Steps that never wait leave room for the other tasks.
@@ -316,12 +316,12 @@ impl Work<'_> {
         &self,
         side: &Arc<dyn GraphSide>,
         turn: watch::Receiver<()>,
-        ((ticket, port), asked_at): ((Ticket, usize), u64),
+        ((ticket, port), times): ((Ticket, usize), (u64, Option<u64>)),
         record: Record,
     ) -> Result<(), Failure> {
         let id = record.id().clone();
         // Dropped at any `await`, it tells that the step was undone.
-        let begins = |hears| StepWatch::begins(hears, (port, asked_at), &record);
+        let begins = |hears| StepWatch::begins(hears, (port, times), &record);
         let mut watch = self.hears.map(begins);
         // The step is dropped before its session, which rolls back then.
         let mut session = None;

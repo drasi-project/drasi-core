@@ -84,6 +84,7 @@ struct Ended {
     outcome: StepOutcome,
     took: Duration,
     commit: Option<Duration>,
+    since_push: Option<Duration>,
 }
 
 /// Hears of one component.
@@ -149,12 +150,14 @@ impl Of {
                 outcome,
                 took,
                 commit,
+                since_push,
                 ..
             } => Is::Ended(Ended {
                 record: self.record.lock_recover().take().expect("a step"),
                 outcome,
                 took,
                 commit,
+                since_push,
             }),
             Moment::LoadEnded { took, .. } => Is::LoadEnded(took),
             Moment::BeganAgain => Is::BeganAgain,
@@ -294,14 +297,27 @@ impl Seen {
         told
     }
 
-    /// The outcome, the time and the commit of each step of the component.
-    fn steps(&self, name: &str) -> Vec<(StepOutcome, Duration, Option<Duration>)> {
+    /// How each step of the component ended.
+    fn ends(&self, name: &str) -> impl Iterator<Item = Ended> {
         let of = self.all().into_iter().filter(|heard| heard.is_of(name));
         let ended = of.filter_map(|heard| match heard.is {
-            Is::Ended(step) => Some((step.outcome, step.took, step.commit)),
+            Is::Ended(step) => Some(step),
             _ => None,
         });
-        ended.collect()
+        ended.collect::<Vec<_>>().into_iter()
+    }
+
+    /// The outcome, the time and the commit of each step of the component.
+    fn steps(&self, name: &str) -> Vec<(StepOutcome, Duration, Option<Duration>)> {
+        let steps = self.ends(name);
+        steps
+            .map(|step| (step.outcome, step.took, step.commit))
+            .collect()
+    }
+
+    /// How long ago the push was, at the end of each step of the component.
+    fn since_pushes(&self, name: &str) -> Vec<Option<Duration>> {
+        self.ends(name).map(|step| step.since_push).collect()
     }
 }
 
@@ -699,6 +715,9 @@ async fn c6_a_step_tells_its_record_its_changes_and_its_times() {
     let done = StepOutcome::Done;
     assert_eq!(seen.steps("big-orders"), [(done, ms(30), Some(ms(30)))]);
     assert_eq!(seen.steps("email"), [(done, ms(20), None)]);
+    // Since the push of `orders`, and not since the record of `big-orders`.
+    assert_eq!(seen.since_pushes("big-orders"), [Some(ms(30))]);
+    assert_eq!(seen.since_pushes("email"), [Some(ms(50))]);
     // The record that `email` got, and no other.
     let its = host.script("email").records()[0].id().clone();
     let of_email = seen.all().into_iter().filter(|heard| heard.is_of("email"));
@@ -745,6 +764,39 @@ async fn c6_a_failed_step_and_its_retry_are_two_steps_and_one_record() {
     );
 }
 
+/// `joined` has the order of `left` when the one of `right` comes, and sends both then.
+#[tokio::test(start_paused = true)]
+async fn c6_a_join_has_the_time_of_the_record_that_caused_the_step() {
+    let (mut host, seen) = watched();
+    for sender in ["left", "right"] {
+        host.source(sender, 10).await;
+    }
+    let two = json!({ "inputs": ["l", "r"] });
+    let empty = |plan: &mut ComponentPlan| plan.start = Start::Empty;
+    host.add_with::<ScriptedModel>("joined", 10, two, empty);
+    host.connect_to("joined", "l", "left");
+    host.connect_to("joined", "r", "right");
+    host.begins("joined").await;
+    host.reaction("email", "joined").await;
+    let both = |record: &Record| match record.port() {
+        "r" => orders(["l1", "r1"]),
+        _ => Changes::default(),
+    };
+    host.script("joined").sends("out", both);
+    let email = host.script("email").hold_step();
+    host.push_at("left", "l1", 1).await;
+    sleep(Duration::from_secs(10)).await;
+    host.push_at("right", "r1", 2).await;
+    email.entered().await.expect("a step");
+    sleep(Duration::from_secs(3)).await;
+    email.release();
+    quiet().await;
+    assert_eq!(host.received("email"), ["l1", "r1"]);
+    assert_eq!(seen.since_pushes("joined"), [Some(Duration::ZERO); 2]);
+    let three = Duration::from_secs(3);
+    assert_eq!(seen.since_pushes("email"), [Some(three)]);
+}
+
 /// A stop drops the step. Each beginning has one end all the same.
 #[tokio::test(start_paused = true)]
 async fn a11_a_step_that_is_dropped_is_told_as_undone() {
@@ -755,6 +807,7 @@ async fn a11_a_step_that_is_dropped_is_told_as_undone() {
     host.fail("email").await;
     let steps: Vec<_> = seen.steps("email").iter().map(|step| step.0).collect();
     assert_eq!(steps, [StepOutcome::Undone]);
+    assert_eq!(seen.since_pushes("email"), [None]);
     assert!(seen.only("email", "processed").is_empty());
 }
 
@@ -1071,6 +1124,57 @@ async fn lg4_an_object_that_gives_up_the_data_of_the_log_is_told() {
     let all = ["orders", "big-orders", "email"];
     let again = all.map(|name| seen.only(name, "began again").len());
     assert_eq!(again, [0, 1, 1]);
+}
+
+/// The graph takes the push before the store has it. `big-orders` gets the order at once, and
+/// `email` only what the store has.
+#[tokio::test(start_paused = true)]
+async fn l3_the_wait_for_the_store_is_in_the_time_since_the_push() {
+    let seen = Arc::<Seen>::default();
+    let options = Options {
+        watcher: Some(seen.clone()),
+        ..Options::default()
+    };
+    let graph = Logged::line_with(5, options).await;
+    let held = graph.disk.hold_stored();
+    let push = graph.push_beside("orders", "o1");
+    held.entered().await.expect("asked");
+    sleep(Duration::from_secs(5)).await;
+    held.release();
+    push.await.expect("no panic").expect("a push");
+    graph.is_stored().await;
+    assert_eq!(seen.since_pushes("big-orders"), [Some(Duration::ZERO)]);
+    let five = Duration::from_secs(5);
+    assert_eq!(seen.since_pushes("email"), [Some(five)]);
+}
+
+/// The log has the order, and not when it was pushed: the clock of that process is gone.
+#[tokio::test(start_paused = true)]
+async fn l4_a_record_from_the_log_has_no_time() {
+    let mut graph = Logged::line(1).await;
+    let step = graph.host.script("big-orders").hold_step();
+    graph.host.push("o1").await.expect("a push");
+    step.entered().await.expect("a step");
+    graph.ends().await;
+    let seen = Arc::<Seen>::default();
+    let options = Options {
+        graph_time: Some(BEGIN),
+        watcher: Some(seen.clone()),
+        ..Options::default()
+    };
+    let begun = graph.tries_next(1, options, &[]).await;
+    begun.expect("the graph begins");
+    graph.all_go_on(&["orders", "big-orders", "email"]).await;
+    graph.host.push("o2").await.expect("a push");
+    graph.is_stored().await;
+    assert_eq!(graph.host.received("email"), ["o1", "o2"]);
+    // What `big-orders` makes of the first one in this process has no time either.
+    for name in ["big-orders", "email"] {
+        let outcomes = seen.ends(name).map(|step| step.outcome);
+        assert!(outcomes.eq([StepOutcome::Done; 2]), "{name}");
+        let times = [None, Some(Duration::ZERO)];
+        assert_eq!(seen.since_pushes(name), times, "{name}");
+    }
 }
 
 /// The ports of a component have changed while no process was there. So it begins again with the
@@ -1437,6 +1541,48 @@ async fn who_wants_no_takes_hears_none() {
         };
         expected.retain(|told| !is_left_out(told));
         assert_eq!(less.0.of(name), expected);
+    }
+}
+
+/// Hears everything, and `orders` wants no times of its pushes.
+#[derive(Default)]
+struct TimesNoOrders(Seen);
+
+struct Untimed(Arc<dyn ComponentWatcher>);
+
+impl Watcher for TimesNoOrders {
+    fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
+        let seen = self.0.watches(of)?;
+        match *of.component == id("orders") {
+            true => Some(Arc::new(Untimed(seen))),
+            false => Some(seen),
+        }
+    }
+}
+
+impl ComponentWatcher for Untimed {
+    fn sees(&self, moment: Moment<'_>) {
+        self.0.sees(moment);
+    }
+
+    fn wants_push_times(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_does_not_want_the_time_gets_none() {
+    let untimed = Arc::<TimesNoOrders>::default();
+    let (mut host, seen) = watched();
+    let mut other = hears(untimed.clone());
+    let now = Some(Duration::ZERO);
+    for (host, seen, expected) in [(&mut host, &*seen, now), (&mut other, &untimed.0, None)] {
+        line(host).await;
+        host.push("1").await.expect("a push");
+        quiet().await;
+        for name in ["big-orders", "email"] {
+            assert_eq!(seen.since_pushes(name), [expected], "{name}");
+        }
     }
 }
 
