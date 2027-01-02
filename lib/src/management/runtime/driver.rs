@@ -1447,6 +1447,7 @@ impl Driver {
             basis: driver.published.subscribe(),
             shutdown: driver.shutdown.clone(),
             confirmed: driver.confirmed.clone(),
+            switches: Arc::default(),
         };
         let mut reads = FuturesUnordered::<Read>::new();
         let mut waiting = VecDeque::<Turn>::new();

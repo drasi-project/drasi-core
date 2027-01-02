@@ -16,7 +16,7 @@ use drasi_lib::{
     definition::{ExportOptions, GraphDefinition, GraphDefinitionExt as _},
     graph::LifecycleState,
     management::{ApplyOutcome, Request},
-    status::{ChangeEnd, ChangeStatus, ComponentFilter, Fix, Problem, Started},
+    status::{ChangeEnd, ChangeStatus, ComponentFilter, Fix, Flow, Problem, Started},
     DrasiError, DrasiLib, DrasiLibBuilder,
 };
 use drasi_scripted_components::{Gate, Hook, Scripts};
@@ -238,6 +238,22 @@ async fn a_read_is_answered_while_a_change_is_carried_out() -> anyhow::Result<()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_read_is_answered_while_a_change_is_carried_out_on_two_threads() -> anyhow::Result<()> {
     reads_are_answered().await
+}
+
+/// Unit rule 6: a command is no change, so the change that goes on does not hold it back.
+#[tokio::test]
+async fn g3_a_switch_is_set_while_a_change_is_carried_out() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = started(&scripts).await?;
+    let (_, gate) = changing(&core, &scripts).await?;
+    for name in ["orders", "email"] {
+        in_time("the command", core.set_flow(name, Flow::Off)).await?;
+        assert_eq!(core.component(name).await?.flow, Flow::Off, "{name}");
+    }
+    gate.release();
+    settled(&core, 2).await?;
+    assert_eq!(core.component("email").await?.flow, Flow::Off);
+    ended(&core).await
 }
 
 /// What a new setting of `email` does depends on the object that the change makes, so the

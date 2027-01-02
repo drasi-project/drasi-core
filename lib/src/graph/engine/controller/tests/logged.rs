@@ -44,7 +44,7 @@ use crate::{
     observability::{
         MetricRegistrationContext, TelemetryOptions, TelemetryProfile, TelemetrySettings,
     },
-    status::{Cause, ChangeStatus, Problem},
+    status::{Activity, Cause, ChangeStatus, Flow, Problem},
     test_fixtures::{
         creation::BuilderFixtures as _,
         metrics::RecordingMetrics,
@@ -179,6 +179,10 @@ impl Reaction for OtherReader {
     async fn step(&self, _: Record, _: &mut Step<'_>) -> Result<()> {
         Ok(())
     }
+}
+
+async fn flow_of(core: &DrasiLib, name: &str) -> Flow {
+    core.component(name).await.unwrap().flow
 }
 
 /// The three components, with this entry of `big-orders`. Each starts empty.
@@ -985,6 +989,151 @@ async fn lg4_a_load_that_was_cut_begins_again() {
 }
 
 const COUNTED: &str = "kind: test.continuous-model/counted";
+
+/// The switch is set while the store does not say that it has it. So a crash can take it from the
+/// log, and the configuration store has it all the same.
+#[tokio::test]
+async fn lg5_a_switch_that_is_off_stays_off() {
+    for (crashes, steps_behind) in [(false, 0), (true, 0), (true, 2)] {
+        let mut shop = Shop::that_counts();
+        shop.text = components(KIND) + DISK + &logged(steps_behind);
+        let core = shop.starts().await;
+        all_are(&core, LifecycleState::Running).await;
+        shop.sends("first", 1).await;
+        in_time(core.idle()).await.unwrap();
+        if crashes {
+            let _never_opens = shop.disk.hold_stored();
+            in_time(core.set_flow("big-orders", Flow::Off))
+                .await
+                .unwrap();
+            shop.crashes(core).await;
+        } else {
+            in_time(core.set_flow("big-orders", Flow::Off))
+                .await
+                .unwrap();
+            shut_down(core).await;
+        }
+
+        let core = shop.starts().await;
+        all_are(&core, LifecycleState::Running).await;
+        assert_eq!(flow_of(&core, "big-orders").await, Flow::Off);
+        push(&shop.scripts, "second").await;
+        in_time(core.idle()).await.unwrap();
+        assert_eq!(shop.counts(), [1]);
+        in_time(core.set_flow("big-orders", Flow::On))
+            .await
+            .unwrap();
+        shop.sends("third", 3).await;
+        in_time(core.idle()).await.unwrap();
+        assert_eq!(shop.counts(), [1, 2, 3], "{crashes}, {steps_behind}");
+        shop.epoch_of("email");
+        shut_down(core).await;
+    }
+}
+
+/// The store has no room for the command of `email`. A host reads it at once, and a drain that has
+/// still to begin is no switch that is off. The flow has it when the store has gone on.
+#[tokio::test]
+async fn l2_set_flow_returns_while_the_store_is_behind() {
+    for flow in [Flow::Off, Flow::Drain] {
+        let shop = Shop::that_counts();
+        let core = shop.starts().await;
+        all_are(&core, LifecycleState::Running).await;
+        in_time(core.idle()).await.unwrap();
+        let gate = shop.disk.hold_stored();
+        let out = shop.scripts.script("orders").outputs().await.unwrap();
+        let pushes = async { out.push("out", order("first")).await };
+        let sets = async {
+            gate.entered().await.unwrap();
+            line_is(&core, 1, |line| line.not_stored == 1).await;
+            core.set_flow("email", flow).await.unwrap();
+            assert_eq!(flow_of(&core, "email").await, flow);
+            // The flow has still to follow (LG1, P12).
+            while core.status().await.unwrap().change != ChangeStatus::Changing {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(line(&core).unwrap().not_stored, 1);
+            gate.release();
+        };
+        in_time(async { tokio::join!(pushes, sets).0 })
+            .await
+            .unwrap();
+        in_time(core.idle()).await.unwrap();
+        in_time(async {
+            while flow_of(&core, "email").await != Flow::Off {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        let sender = core.component("big-orders").await.unwrap();
+        assert_eq!(sender.readers[0].activity, Activity::Stopped);
+        let before = shop.counts();
+        push(&shop.scripts, "second").await;
+        in_time(core.idle()).await.unwrap();
+        assert_eq!(shop.counts(), before);
+        in_time(core.set_flow("email", Flow::On)).await.unwrap();
+        in_time(core.idle()).await.unwrap();
+        assert_eq!(shop.counts(), [1, 2], "{flow:?}");
+        shut_down(core).await;
+    }
+}
+
+/// The runner is not there yet, because the store of the log is absent.
+#[tokio::test]
+async fn lg5_a_switch_that_is_set_before_the_log_is_open_counts() {
+    let (_, store) = scripted_disk();
+    let scripts = Scripts::new();
+    let core = started(&scripts, store, &(components(KIND) + &logged(0))).await;
+    all_are(&core, LifecycleState::Pending).await;
+    in_time(core.set_flow("big-orders", Flow::Off))
+        .await
+        .unwrap();
+    assert_eq!(flow_of(&core, "big-orders").await, Flow::Off);
+    assert!(line(&core).is_none());
+
+    applied(&core, &format!("version: 1\n{DISK}")).await;
+    all_are(&core, LifecycleState::Running).await;
+    push(&scripts, "first").await;
+    in_time(core.idle()).await.unwrap();
+    assert_eq!(scripts.script("email").records().len(), 0);
+    in_time(core.set_flow("big-orders", Flow::On))
+        .await
+        .unwrap();
+    order_reaches_email(&scripts, "second").await;
+    shut_down(core).await;
+}
+
+/// `big-orders` came back and could not be built, so the runner takes no command for it. Its next
+/// object is a write, and with that the line is full: the switch waits for the store, and the
+/// component does not run before it has it.
+#[tokio::test]
+async fn g3_lg5_the_next_object_has_the_switch_that_was_set_without_one() {
+    let shop = Shop::new(KIND);
+    let core = shop.starts().await;
+    all_are(&core, LifecycleState::Running).await;
+    core.save_snapshot("before-sale").await.unwrap();
+    let big_orders = shop.scripts.script("big-orders");
+    let removal = core.apply(Request::removal("big-orders")).await.unwrap();
+    in_time(core.settled(removal.revision)).await.unwrap();
+    big_orders.fail_next(Hook::Initialize, Error::permanent("no"));
+    let back = core.apply_snapshot("before-sale").await.unwrap();
+    in_time(core.settled(back.revision)).await.unwrap();
+    wait_state(&core, "big-orders", LifecycleState::CreationFailed).await;
+    in_time(core.set_flow("big-orders", Flow::Off))
+        .await
+        .unwrap();
+    in_time(core.retry_component("big-orders")).await.unwrap();
+    all_are(&core, LifecycleState::Running).await;
+    push(&shop.scripts, "first").await;
+    in_time(core.idle()).await.unwrap();
+    assert_eq!(big_orders.records().len(), 0);
+    in_time(core.set_flow("big-orders", Flow::On))
+        .await
+        .unwrap();
+    in_time(core.idle()).await.unwrap();
+    order_reaches_email(&shop.scripts, "second").await;
+    shut_down(core).await;
+}
 
 /// What the log has of a component: its own rows, its places at its inputs, and the count of its
 /// index.

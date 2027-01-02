@@ -47,8 +47,8 @@ use drasi_contracts::{
 };
 use drasi_graph_runner::{
     Command, ComponentFlow, ComponentPorts, Doing, EndedBy, Event, Failure, GraphClock, IndexStore,
-    Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, Returned, Runner, RunnerError,
-    SettingsAnswer, StartedBy, TaskScope, Watcher,
+    Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, PutOffCall, Returned, Runner,
+    RunnerError, SettingsAnswer, StartedBy, Switch, TaskScope, Watcher,
 };
 use im::ordmap::DiffItem;
 use serde_json::Value;
@@ -248,13 +248,128 @@ struct Running {
     /// The components as they were when the runner heard last which of them are Failed
     /// ([`DataFlow::tells_who_is_failed`]), without those that it got after that.
     seen: Mutex<Components>,
-    /// The components whose switch the user has off (G3), also while they have no object or are
-    /// not in the graph. Only [`Running::command`] changes it.
-    switched_off: Mutex<BTreeSet<ComponentId>>,
+    switches: Arc<Switches>,
     changes: MetadataChanges,
     counters: Counters,
     /// None while the metrics are off.
     gauges: Option<GaugeTask>,
+}
+
+/// The switch of each component as the user set it, by ID (G3). The graph has them from its
+/// beginning on, before it has a runner (A13), and also those of components that have no place in
+/// the flow now: without an object, without a plan, or not in the graph. What the runner cannot
+/// take it gets later.
+#[derive(Default)]
+struct Switches(Mutex<SwitchBook>);
+
+#[derive(Default)]
+struct SwitchBook {
+    off: BTreeSet<ComponentId>,
+    /// None before the graph has one.
+    runner: Weak<Runner>,
+    /// The commands for which the store had no room ([`WithoutRoom`]). Whoever looks at the places
+    /// next finds their components there ([`DataFlow::places`]).
+    waits: BTreeMap<ComponentId, Command>,
+}
+
+impl Switches {
+    /// The instance begins with these switches off. The graph has no component yet.
+    fn begins_with(&self, off: BTreeSet<ComponentId>) {
+        self.0.lock_recover().off = off;
+    }
+
+    /// This is the one place that is told of a change of a switch.
+    ///
+    /// # Errors
+    ///
+    /// Returns only that the store has no room, and the command waits then.
+    fn command(&self, id: &ComponentId, command: Command) -> Result<(), RunnerError> {
+        let mut book = self.0.lock_recover();
+        match command {
+            Command::Start => book.off.remove(id),
+            Command::Stop | Command::Drain => book.off.insert(id.clone()),
+        };
+        book.tells(id, command)
+    }
+
+    fn is_on(&self, id: &ComponentId) -> bool {
+        !self.0.lock_recover().off.contains(id)
+    }
+
+    fn off(&self) -> BTreeSet<ComponentId> {
+        self.0.lock_recover().off.clone()
+    }
+
+    /// The graph has this runner from now on, with these components. It began with the switches,
+    /// and one can have been set since.
+    fn has_a_runner(&self, runner: &Arc<Runner>, components: &[ComponentId]) {
+        let mut book = self.0.lock_recover();
+        book.runner = Arc::downgrade(runner);
+        for id in components {
+            book.gives(id);
+        }
+    }
+
+    /// The runner has an object of the component again, and its switch is as the user set it last.
+    /// Returns whether the runner has it: the line can have no room for it.
+    fn gives(&self, id: &ComponentId) -> bool {
+        self.0.lock_recover().gives(id)
+    }
+
+    fn waits_to_drain(&self, id: &ComponentId) -> bool {
+        self.0.lock_recover().waits.get(id) == Some(&Command::Drain)
+    }
+
+    /// The components whose command waits for room.
+    fn who_waits(&self) -> Vec<ComponentId> {
+        self.0.lock_recover().waits.keys().cloned().collect()
+    }
+
+    /// Gives the command of this component that waits, when it still does.
+    ///
+    /// # Errors
+    ///
+    /// Returns only that the store has no room.
+    fn gives_what_waits(&self, id: &ComponentId) -> Result<(), RunnerError> {
+        let mut book = self.0.lock_recover();
+        let waits = book.waits.get(id).copied();
+        waits.map_or(Ok(()), |command| book.tells(id, command))
+    }
+}
+
+impl SwitchBook {
+    /// Returns only the error that the store has no room, and the command waits then.
+    fn tells(&mut self, id: &ComponentId, command: Command) -> Result<(), RunnerError> {
+        self.waits.remove(id);
+        let Some(runner) = self.runner.upgrade() else {
+            return Ok(());
+        };
+        match runner.command(id, command) {
+            Err(RunnerError::WaitsForTheStore) => {
+                self.waits.insert(id.clone(), command);
+                return Err(RunnerError::WaitsForTheStore);
+            }
+            Ok(()) | Err(RunnerError::SwitchIsThere { .. }) => {}
+            // It has its switch with its plan, or with its next object.
+            Err(RunnerError::UnknownComponent(_) | RunnerError::HasLeft(_)) => {}
+            Err(error) => log::debug!("the data flow does not take the switch of {id}: {error}"),
+        }
+        Ok(())
+    }
+
+    /// Returns whether the runner has the switch of the component as the user set it.
+    fn gives(&mut self, id: &ComponentId) -> bool {
+        let runner = self.runner.upgrade();
+        let flow = runner.and_then(|runner| runner.flow_of(id).ok());
+        let is_on = !self.off.contains(id);
+        let command = if is_on { Command::Start } else { Command::Stop };
+        if flow.is_some_and(|flow| flow.switched_on != is_on) {
+            return self.tells(id, command).is_ok();
+        }
+        // What it waited for is so already.
+        self.waits.remove(id);
+        true
+    }
 }
 
 /// Counts the data that flows. None while the metrics are off.
@@ -365,7 +480,7 @@ impl Running {
             told,
             exchanged: Mutex::default(),
             seen: Mutex::default(),
-            switched_off: Mutex::default(),
+            switches: Arc::default(),
             changes,
             counters,
             gauges,
@@ -397,41 +512,6 @@ impl Running {
         };
         // The call that comes next says what is wrong with the runner.
         let _ = self.calls(waits).await;
-    }
-
-    /// The user sets the switch of the component. The runner takes no command for one that has
-    /// left, and that has no object since: it hears of it with the next one
-    /// ([`Self::gives_its_switch`]).
-    fn command(&self, id: &ComponentId, command: Command) -> Result<(), RunnerError> {
-        let mut off = self.switched_off.lock_recover();
-        let done = match self.runner.command(id, command) {
-            Err(RunnerError::HasLeft(_)) => Ok(()),
-            done => done,
-        };
-        if matches!(done, Ok(()) | Err(RunnerError::SwitchIsThere { .. })) {
-            match command {
-                Command::Start => off.remove(id),
-                Command::Stop | Command::Drain => off.insert(id.clone()),
-            };
-        }
-        done
-    }
-
-    fn is_switched_on(&self, id: &ComponentId) -> bool {
-        !self.switched_off.lock_recover().contains(id)
-    }
-
-    /// The component has an object again, and its switch is as the user set it last.
-    fn gives_its_switch(&self, id: &ComponentId) {
-        let off = self.switched_off.lock_recover();
-        let command = match off.contains(id) {
-            true => Command::Stop,
-            false => Command::Start,
-        };
-        match self.runner.command(id, command) {
-            Ok(()) | Err(RunnerError::SwitchIsThere { .. }) => {}
-            Err(error) => log::debug!("the switch of {id} stays as it was: {error}"),
-        }
     }
 
     /// Forgets a component without a reader. Returns why the runner does not.
@@ -707,6 +787,7 @@ pub(in crate::graph::engine) struct DataFlow {
     running: Option<Arc<Running>>,
     /// Only through [`DataFlow::places`].
     its_places: Mutex<Places>,
+    switches: Arc<Switches>,
     /// Asks the controller to publish the status again.
     changes: MetadataChanges,
     /// The Graph Time, when the host gives it.
@@ -932,7 +1013,7 @@ impl DataFlow {
                 self.clock.clone(),
                 self.counters.clone(),
             ) {
-                Ok(running) => self.running.insert(Arc::new(running)).clone(),
+                Ok(running) => self.has_a_runner(running),
                 Err(error) => {
                     // Nothing can be built without a runner, and the build says so.
                     log::error!("The data flow of the graph did not begin: {error:#}");
@@ -966,6 +1047,14 @@ impl DataFlow {
         }
     }
 
+    /// The graph has this runner from now on, with the components of its places.
+    fn has_a_runner(&mut self, mut running: Running) -> Arc<Running> {
+        running.switches = self.switches.clone();
+        let components: Vec<_> = self.places().members.keys().cloned().collect();
+        self.switches.has_a_runner(&running.runner, &components);
+        self.running.insert(Arc::new(running)).clone()
+    }
+
     /// The places, as the runner has them now.
     fn places(&self) -> MutexGuard<'_, Places> {
         let mut places = self.its_places.lock_recover();
@@ -974,6 +1063,7 @@ impl DataFlow {
             for moved in moved {
                 places.moves(running, moved);
             }
+            places.without_room.0.extend(running.switches.who_waits());
         }
         places
     }
@@ -1139,7 +1229,7 @@ impl Places {
                     &flow,
                     self.is_logged,
                 );
-                plan.switched_on = running.is_switched_on(&id);
+                plan.switched_on = running.switches.is_on(&id);
                 match self.without_room.calls([&id], || runner.add(plan)) {
                     Ok(()) => {
                         (store, is_taken) = (planned, true);
@@ -1227,6 +1317,12 @@ impl Places {
                 self.waits_for_a_switch(input.sender.clone(), input);
             } else {
                 self.connects_or_says_why(runner, input);
+            }
+        }
+        for id in running.switches.who_waits() {
+            let gives = || running.switches.gives_what_waits(&id);
+            if self.without_room.calls([&id], gives).is_err() {
+                log::debug!("the switch of {id} waits until the store has gone on");
             }
         }
         let still = self.unconnected.iter().filter(|it| it.waits_for_room());
@@ -1948,12 +2044,14 @@ impl DataFlow {
     }
 
     pub(in crate::graph::engine) fn view(&self) -> FlowView {
-        FlowView(
-            self.running
+        FlowView {
+            running: self
+                .running
                 .as_ref()
                 .map(Arc::downgrade)
                 .unwrap_or_default(),
-        )
+            switches: self.switches.clone(),
+        }
     }
 
     /// What the runner told of its readers since the last call: the slow ones, and those that
@@ -2040,30 +2138,67 @@ pub(crate) fn lost_inputs(failure: &GraphError) -> Option<&[LostInput]> {
 /// The data flow, for a host that looks at a component or sets its switch. It keeps
 /// nothing alive.
 #[derive(Clone, Default)]
-pub(crate) struct FlowView(Weak<Running>);
+pub(crate) struct FlowView {
+    running: Weak<Running>,
+    switches: Arc<Switches>,
+}
 
 impl FlowView {
-    /// F2, G3: the user sets the switch. None for a component that is not in the flow.
-    pub(crate) fn command(
-        &self,
-        id: &ComponentId,
-        command: Command,
-    ) -> Option<Result<(), RunnerError>> {
-        let running = self.0.upgrade()?;
-        let done = running.command(id, command);
+    /// The instance begins with the switches of these components off (A13). It says so before the
+    /// graph has its first component.
+    pub(crate) fn begins_with(&self, switched_off: BTreeSet<ComponentId>) {
+        self.switches.begins_with(switched_off);
+    }
+
+    /// F2, G3: the user sets the switch, in any state of the component. It has its effect when the
+    /// component runs.
+    pub(crate) fn command(&self, id: &ComponentId, command: Command) {
+        let waits = self.switches.command(id, command).is_err();
+        let Some(running) = self.running.upgrade() else {
+            return;
+        };
         // What the component does changes with it.
         running.changes.notify();
-        match done {
-            Err(RunnerError::UnknownComponent(_)) => None,
-            done => Some(done),
+        if waits {
+            // The controller looks at the line only between two changes. It ends with the runner.
+            let id = id.clone();
+            tokio::spawn(async move {
+                while running.switches.gives_what_waits(&id).is_err() {
+                    running.has_room().await;
+                }
+                running.changes.notify();
+            });
         }
+    }
+
+    /// G3: the switch as the user set it, also of a component that is not in the flow.
+    pub(crate) fn is_switched_on(&self, id: &ComponentId) -> bool {
+        self.switches.is_on(id)
+    }
+
+    /// F2: a drain that the user asked for has not ended. It can have still to begin: after a
+    /// commit, or when the store has gone on (L2).
+    pub(crate) fn drains(&self, id: &ComponentId) -> bool {
+        let is_put_off = |flow: &ComponentFlow| {
+            let mut last_first = flow.put_off.iter().rev();
+            let last = last_first.find(|call| matches!(call, PutOffCall::Command(_)));
+            last == Some(&PutOffCall::Command(Command::Drain))
+        };
+        let flow = self.flow_of(id);
+        flow.is_some_and(|flow| flow.switch == Switch::Draining || is_put_off(&flow))
+            || self.switches.waits_to_drain(id)
+    }
+
+    /// The components whose switch is off.
+    pub(crate) fn switched_off(&self) -> BTreeSet<ComponentId> {
+        self.switches.off()
     }
 
     /// Whether the component has data to lose: it has run since it last began with none. In a
     /// logged graph that can have been in another process, so there each component counts as one
     /// that has.
     pub(crate) fn has_data(&self, id: &ComponentId) -> bool {
-        let Some(running) = self.0.upgrade() else {
+        let Some(running) = self.running.upgrade() else {
             return false;
         };
         let mailbox = running.mailboxes.lock_recover().get(id).cloned();
@@ -2075,9 +2210,8 @@ impl FlowView {
 
     /// S7: what the component does; None for one that is not in the flow.
     pub(crate) fn flow_of(&self, id: &ComponentId) -> Option<ComponentFlow> {
-        let running = self.0.upgrade()?;
-        let mut flow = running.runner.flow_of(id).ok()?;
-        flow.switched_on = running.is_switched_on(id);
+        let mut flow = self.running.upgrade()?.runner.flow_of(id).ok()?;
+        flow.switched_on = self.switches.is_on(id);
         Some(flow)
     }
 
@@ -2092,7 +2226,7 @@ impl FlowView {
     /// Waits until the runner has no work ([`Runner::idle`]) and what it said is in the
     /// mailboxes. It returns the count of its events, which is 0 without a runner.
     pub(crate) async fn idle(&self) -> Result<u64, RunnerError> {
-        let Some(running) = self.0.upgrade() else {
+        let Some(running) = self.running.upgrade() else {
             return Ok(0);
         };
         let told = running.runner.idle().await?;
@@ -2106,7 +2240,7 @@ impl FlowView {
     /// come to that. It knows of a lost place before the graph fails the component for it (G9).
     /// A component without a place in the flow has nothing to be told.
     pub(crate) fn works(&self, id: &ComponentId) -> bool {
-        let Some(running) = self.0.upgrade() else {
+        let Some(running) = self.running.upgrade() else {
             return true;
         };
         let mailbox = running.mailboxes.lock_recover().get(id).cloned();
@@ -2121,7 +2255,7 @@ impl FlowView {
     /// Each component that is published as Running works, so the graph has nothing to
     /// publish that the runner knows already.
     pub(crate) fn has_followed(&self, observed: &ObservedGraph) -> bool {
-        let Some(running) = self.0.upgrade() else {
+        let Some(running) = self.running.upgrade() else {
             return true;
         };
         let mailboxes = running.mailboxes.lock_recover();
@@ -2138,12 +2272,12 @@ impl FlowView {
     /// graph.
     #[cfg(test)]
     pub(crate) fn line(&self) -> Option<drasi_graph_runner::LineNow> {
-        self.0.upgrade()?.runner.line().ok()?
+        self.running.upgrade()?.runner.line().ok()?
     }
 
     /// S4, S7: the ports of the component now; None for one that is not in the flow.
     pub(crate) fn ports_of(&self, id: &ComponentId) -> Option<ComponentPorts> {
-        self.0.upgrade()?.runner.ports_of(id).ok()
+        self.running.upgrade()?.runner.ports_of(id).ok()
     }
 }
 
@@ -2437,8 +2571,12 @@ impl Wired<'_> {
                         object: Returned::Whole(object),
                         ended_by: None,
                     };
-                    running.gives_its_switch(&self.link.id);
-                    return self.gets_its_index(index);
+                    self.gets_its_index(index)?;
+                    // It does not start before that, or data flows while the switch is off.
+                    while !running.switches.gives(&self.link.id) {
+                        running.has_room().await;
+                    }
+                    return Ok(());
                 }
                 Err(refused) => refused,
             };

@@ -12,7 +12,11 @@
 use std::{future::IntoFuture as _, time::Duration};
 
 use drasi_contracts::contract::prelude::*;
-use drasi_lib::{graph::LifecycleState, management::Request, status::Problem};
+use drasi_lib::{
+    graph::LifecycleState,
+    management::Request,
+    status::{ChangeEnd, Problem},
+};
 use drasi_scripted_components::{Hook, Keep, Scripts};
 
 use crate::support::{
@@ -578,18 +582,19 @@ async fn uf5_a_new_beginning_ends_the_error() -> anyhow::Result<()> {
 // A change that the graph cannot take yet (P12).
 // ---------------------------------------------------------------------
 
-/// Three readers of `orders` fail one after the other, and the `stop` of each takes nearly its
-/// whole limit. So the graph waits longer for them than one look at the change may wait. The
-/// change is accepted, so the graph looks at it again.
-#[tokio::test(start_paused = true)]
-async fn p12_a_change_that_comes_too_early_is_carried_out_later() -> anyhow::Result<()> {
+const FAIL: [&str; 3] = ["big-orders", "rush-orders", "audit"];
+
+/// The readers [`FAIL`] of `orders` fail one after the other, and the `stop` of each takes nearly its
+/// whole limit. So the graph waits longer for them than one look at a change may wait, which is
+/// 2,100 ms. The change of `email` comes with the first failure, and the last `stop` returns after
+/// 1,800 ms and `last`.
+async fn a_change_comes_too_early(last: u64) -> anyhow::Result<Flowing> {
     let limits = "instance: { activationTimeoutMs: 100, constructionTimeoutMs: 100, \
                   resourceConstructionTimeoutMs: 100, cleanupTimeoutMs: 1000 }";
     let shop = Flowing::open(Scripts::new(), &format!("{DEFINITION}{limits}\n")).await?;
-    let fail = ["big-orders", "rush-orders", "audit"];
-    let stops = fail.map(|name| shop.script(name).hold(Hook::Stop));
-    for (at, name) in fail.iter().enumerate() {
-        let reader = shop.script(name);
+    let stops = FAIL.map(|name| shop.script(name).hold(Hook::Stop));
+    for (at, takes) in [900, 900, last].into_iter().enumerate() {
+        let reader = shop.script(FAIL[at]);
         reader.fail_step(1, Error::permanent("no"));
         push(&shop.script("orders"), at + 1).await?;
         entered(&stops[at]).await?;
@@ -597,16 +602,40 @@ async fn p12_a_change_that_comes_too_early_is_carried_out_later() -> anyhow::Res
             0 => shop.change("email", "liveSetting").await?,
             _ => stops[at - 1].release(),
         }
-        tokio::time::sleep(Duration::from_millis(900)).await;
+        tokio::time::sleep(Duration::from_millis(takes)).await;
     }
     stops[2].release();
+    Ok(shop)
+}
+
+/// The change is accepted, so the graph looks at it again.
+#[tokio::test(start_paused = true)]
+async fn p12_a_change_that_comes_too_early_is_carried_out_later() -> anyhow::Result<()> {
+    let shop = a_change_comes_too_early(900).await?;
     shop.at_rest().await?;
     let email = shop.script("email");
     assert_eq!(email.count(Hook::SettingsChanged), 1);
     shop.all_run(&["orders", "all-orders", "email"]).await?;
-    for name in fail {
+    for name in FAIL {
         let state = state(&shop.core, name).await?;
         assert_eq!(state, LifecycleState::Failed, "{name}");
     }
+    shop.shut_down().await
+}
+
+/// The first look ended after 2,100 ms, and the next one is to come 100 ms later. An all-or-nothing
+/// change comes before that, and with it the look. So the change does not wait for the clock.
+#[tokio::test(start_paused = true)]
+async fn p12_a_whole_change_does_not_wait_for_a_look_that_has_come() -> anyhow::Result<()> {
+    let shop = a_change_comes_too_early(310).await?;
+    let change = shop
+        .core
+        .update_component("email", |entry| entry.setting("keptSetting", 3));
+    let change = change
+        .all_or_nothing(Duration::from_millis(50))
+        .into_future();
+    let revision = in_time("the request", change).await?.revision;
+    let settled = in_time("the change", shop.core.settled(revision)).await?;
+    assert_eq!(settled.ended, ChangeEnd::Applied);
     shop.shut_down().await
 }

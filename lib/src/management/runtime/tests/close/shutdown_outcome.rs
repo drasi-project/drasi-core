@@ -102,6 +102,14 @@ impl ConfigurationSession for ProbeSession {
         self.inner.end_change(revision).await
     }
 
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> Result<CommittedConfiguration> {
+        self.inner.set_switch(component, is_on).await
+    }
+
     async fn receipt(&self, request_id: &str) -> Result<Option<AcceptanceReceipt>> {
         self.inner.receipt(request_id).await
     }

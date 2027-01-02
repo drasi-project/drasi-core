@@ -344,6 +344,17 @@ impl ConfigurationSession for Store {
             .stored
             .end_change(revision)
     }
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration> {
+        self.state
+            .lock()
+            .expect("component creation identity fixture")
+            .stored
+            .set_switch(component, is_on)
+    }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         Ok(self
             .state

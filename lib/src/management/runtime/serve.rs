@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the loop of the driver does with a command that arrives: a command that only reads
-//! is answered at once, from what is committed, and any other command takes its turn.
+//! is answered at once, from what is committed, and so is one that sets a switch. Any other
+//! command takes its turn.
 
 use super::*;
 
@@ -71,6 +72,9 @@ pub(super) struct Reads {
     pub(super) basis: watch::Receiver<Arc<Basis>>,
     pub(super) shutdown: Arc<AtomicBool>,
     pub(super) confirmed: Arc<AtomicBool>,
+    /// Held from the write of a switch until the graph has it, so the store and the graph hear of
+    /// two commands in the same order.
+    pub(super) switches: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Reads {
@@ -122,6 +126,23 @@ impl Reads {
                         None => Some(preview_in_turn(request, expected, request_id, mode, reply)),
                     }
                 }))
+            }
+
+            // It changes no configuration, so no change holds it back (unit rule 6).
+            Command::SetSwitch {
+                component,
+                command,
+                reply,
+            } => {
+                let (switches, graph) = (self.switches.clone(), self.basis.borrow().graph.clone());
+                now(reply, async move {
+                    let _in_order = switches.lock().await;
+                    let is_on = command == drasi_graph_runner::Command::Start;
+                    store.set_switch(&component, is_on).await?;
+                    let publication = graph.get().await?.control().registry_snapshot();
+                    publication.flow.command(&component, command);
+                    Ok(())
+                })
             }
 
             // They change the configuration, or have the graph follow it.

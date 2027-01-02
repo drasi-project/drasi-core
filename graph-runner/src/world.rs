@@ -1435,9 +1435,9 @@ impl World {
         Ok(())
     }
 
+    /// G3: in any state, so also for a component without a plan.
     pub(crate) fn command(&mut self, at: Place, command: Command) -> Result<(), RunnerError> {
         self.takes_a_call()?;
-        self.require_a_plan(at)?;
         self.takes_a_command(at, command)
     }
 

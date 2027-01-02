@@ -5,6 +5,8 @@
 //! no room for is done when the store has gone on (LG1), the graph is Changing until then (P12),
 //! and nobody fails because of it.
 
+use drasi_graph_runner::Switch;
+
 use super::*;
 use crate::management::ApplyOutcome;
 
@@ -354,4 +356,39 @@ async fn p14_a_shutdown_ends_a_call_that_waits_for_the_store() {
         let script = shop.scripts.script(name);
         assert_eq!(script.count(Hook::Dispose), 1, "{name}");
     }
+}
+
+/// A change waits for the `stop` of `email`, and the line is full. The user sets the switch of
+/// `big-orders` meanwhile: it waits for the store, and not for the change (F2, G3).
+#[tokio::test(start_paused = true)]
+async fn g3_a_switch_waits_for_room_and_not_for_a_change() {
+    let shop = Shop::new(KIND);
+    let core = shop.starts().await;
+    all_are(&core, LifecycleState::Running).await;
+    in_time(core.idle()).await.unwrap();
+    let big_orders = handle(&core, "big-orders").id().clone();
+    let stop = shop.scripts.script("email").hold(Hook::Stop);
+    let removal = Request::merge(yaml("version: 1")).remove("email");
+    let removal = in_time(core.apply(removal).into_future()).await.unwrap();
+    in_time(stop.entered()).await.unwrap();
+
+    let answer = shop.an_order_is_written(&core, "orders").await;
+    let has_switch = || {
+        let publication = core.graph_control().unwrap().registry_snapshot();
+        publication.flow.flow_of(&big_orders).unwrap().switch
+    };
+    in_time(core.set_flow("big-orders", Flow::Off))
+        .await
+        .unwrap();
+    assert_eq!(has_switch(), Switch::On);
+    answer.release();
+    // A clean-up has 5 s, and the order took one.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(has_switch(), Switch::Off);
+    assert_eq!(flow_of(&core, "big-orders").await, Flow::Off);
+
+    stop.release();
+    in_time(core.settled(removal.revision)).await.unwrap();
+    assert_eq!(has_switch(), Switch::Off);
+    shut_down(core).await;
 }

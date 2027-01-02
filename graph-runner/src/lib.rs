@@ -184,8 +184,8 @@
 //!
 //! For a component without a plan ("A component without a plan" below) each call that needs the
 //! plan is refused with [`RunnerError::HasNoPlan`]: `replan`, `graph_side`, `built`, `prepares`,
-//! `built_with`, `runs`, `command`, `settings_changed`, and `connect` for an input of it. The
-//! others answer as for a component at rest without an object.
+//! `built_with`, `runs`, `settings_changed`, and `connect` for an input of it. The others answer
+//! as for a component at rest without an object, `command` too: a switch needs no plan (G3).
 //!
 //! | Call | Refused for | The event that follows |
 //! |---|---|---|

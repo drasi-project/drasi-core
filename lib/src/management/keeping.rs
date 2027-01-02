@@ -24,7 +24,7 @@ use super::{
     ConfigurationSeed, ConfigurationSession, ConfigurationSnapshotSummary, ConfigurationStore,
     DesiredInstance, ManagementError,
 };
-use crate::status::Persistence;
+use crate::{graph::ComponentId, status::Persistence};
 
 /// How many snapshots of the store one read lists.
 const PAGE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(255);
@@ -41,6 +41,8 @@ pub(crate) struct KeepingSession {
     /// The begin of each request ID that this session makes in memory.
     own: String,
     ended: OnceLock<Ended>,
+    /// Held while a switch is set, and while the keeping ends with the switches of that moment.
+    switches: tokio::sync::Mutex<()>,
 }
 
 /// What there is once the keeping has ended.
@@ -70,6 +72,7 @@ impl KeepingSession {
             is_persistent,
             own: format!("{}/", uuid::Uuid::new_v4()),
             ended: OnceLock::new(),
+            switches: tokio::sync::Mutex::default(),
         }
     }
 
@@ -100,6 +103,7 @@ impl KeepingSession {
         creation: Option<&AcceptedComponentCreation>,
         change: Option<&ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
+        let _switches = self.switches.lock().await;
         let before = self.store.load().await?;
         let memory = MemoryConfigStore::after(&before)?.open("").await?;
         let receipt = memory
@@ -293,6 +297,18 @@ impl ConfigurationSession for KeepingSession {
         match self.ended.get() {
             Some(ended) => ended.memory.end_change(revision).await,
             None => self.store.end_change(revision).await,
+        }
+    }
+
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> Result<CommittedConfiguration> {
+        let _switches = self.switches.lock().await;
+        match self.ended.get() {
+            Some(ended) => ended.memory.set_switch(component, is_on).await,
+            None => self.store.set_switch(component, is_on).await,
         }
     }
 

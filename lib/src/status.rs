@@ -464,8 +464,8 @@ pub struct ComponentInfo {
     pub dependencies: Vec<ComponentId>,
     /// The components that take input from it.
     pub dependents: Vec<ComponentId>,
-    /// Whether data flows through it: the switch that
-    /// [`crate::DrasiLib::set_flow`] sets. Data flows only while it is also Running.
+    /// Whether data flows through it: the switch as [`crate::DrasiLib::set_flow`] set it, in every
+    /// state of the component. Data flows only while it is also Running.
     pub flow: Flow,
     /// How many records it processed late: after a record of another input with a later
     /// time. A larger `reorderWindowMs` makes them fewer.
@@ -689,7 +689,8 @@ pub enum Flow {
     /// No data flows through it. It takes nothing new, and it keeps its state and its
     /// place at its inputs.
     Off,
-    /// It processes what waited when the switch was set, and then the switch is off.
+    /// It processes what waited when the switch was set, and then the switch is off. So it is
+    /// after a restart of the process, also when it had not processed all of that.
     Drain,
 }
 

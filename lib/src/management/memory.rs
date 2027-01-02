@@ -18,6 +18,7 @@ use super::{
     ConfigurationSnapshotSummary, ConfigurationStore, DesiredInstance, ManagementError,
     StoredConfiguration,
 };
+use crate::graph::ComponentId;
 
 /// The most journal entries the memory store keeps. An entry with an
 /// incomplete component update is kept beyond it until the update
@@ -170,6 +171,14 @@ impl ConfigurationSession for Session {
 
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
         self.state()?.stored.end_change(revision)
+    }
+
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration> {
+        self.state()?.stored.set_switch(component, is_on)
     }
 
     async fn receipt(&self, request_id: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {

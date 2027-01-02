@@ -156,6 +156,12 @@ enum Command {
         oneshot::Sender<Result<Vec<ConfigurationSnapshotSummary>>>,
     ),
     DeleteSnapshot(String, u64, oneshot::Sender<Result<bool>>),
+    /// The user sets the switch of a component.
+    SetSwitch {
+        component: ComponentId,
+        command: drasi_graph_runner::Command,
+        reply: oneshot::Sender<Result<()>>,
+    },
     /// `confirm_cleanup` requires confirmed instance cleanup before a shutdown close;
     /// a terminal shutdown failure releases the store without it.
     Close {

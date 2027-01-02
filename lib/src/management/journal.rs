@@ -640,6 +640,9 @@ pub struct StoredConfiguration {
     earlier_directives: Vec<AcceptedDirective>,
     /// The revision of the newest entry dropped by retention.
     dropped_through: u64,
+    /// The components whose switch the user has off.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    switched_off: BTreeSet<ComponentId>,
     receipts: BTreeMap<String, (DesiredInstance, AcceptanceReceipt)>,
     retention: Option<NonZeroUsize>,
     durable: bool,
@@ -676,6 +679,7 @@ impl StoredConfiguration {
             earlier_updates: Vec::new(),
             earlier_directives: Vec::new(),
             dropped_through: 0,
+            switched_off: BTreeSet::new(),
             receipts: BTreeMap::new(),
             retention,
             durable,
@@ -703,6 +707,7 @@ impl StoredConfiguration {
             earlier_updates: committed.pending_updates.clone(),
             earlier_directives: committed.pending_directives.clone(),
             dropped_through: committed.revision,
+            switched_off: committed.switched_off.clone(),
             ..Self::new(Some(retention), false)
         })
     }
@@ -729,12 +734,13 @@ impl StoredConfiguration {
                 .open_entry()?
                 .map(|entry| open_change(&self.desired, entry).map(Box::new))
                 .transpose()?,
+            switched_off: self.switched_off.clone(),
         })
     }
 
     /// The committed configuration as a snapshot keeps it: without the open
-    /// change, which belongs to the present and not to a saved configuration, and without
-    /// the beginnings of the components, which say what data is there now.
+    /// change and the switches, which belong to the present and not to a saved configuration,
+    /// and without the beginnings of the components, which say what data is there now.
     ///
     /// # Errors
     ///
@@ -744,6 +750,7 @@ impl StoredConfiguration {
         Ok(CommittedConfiguration {
             open: None,
             desired: super::beginnings::without(committed.desired),
+            switched_off: BTreeSet::new(),
             ..committed
         })
     }
@@ -905,6 +912,23 @@ impl StoredConfiguration {
             self.complete(replaced);
         }
         self.open = None;
+        self.load()
+    }
+
+    /// Keeps a switch as [`super::ConfigurationSession::set_switch`] does.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::load`].
+    pub fn set_switch(
+        &mut self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration> {
+        match is_on {
+            true => self.switched_off.remove(component),
+            false => self.switched_off.insert(component.clone()),
+        };
         self.load()
     }
 

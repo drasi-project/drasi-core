@@ -208,6 +208,14 @@ impl ConfigurationSession for Kept {
         Ok(ended)
     }
 
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> Result<CommittedConfiguration> {
+        self.stored().set_switch(component, is_on)
+    }
+
     async fn receipt(&self, request: &str) -> Result<Option<AcceptanceReceipt>> {
         let is_refused = self.fails(|faults| &mut faults.unread_receipts);
         anyhow::ensure!(!is_refused, "the disk is away");

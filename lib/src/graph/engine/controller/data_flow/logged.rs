@@ -581,7 +581,8 @@ impl DataFlow {
         let failed =
             |error: anyhow::Error| format!("the data flow of the graph did not begin: {error:#}");
         let trial = self.tries(&desired).map_err(failed)?;
-        let graph = whole_graph(desired.clone(), &trial, Vec::new(), |_| true);
+        let is_on = |id: &ComponentId| self.switches.is_on(id);
+        let graph = whole_graph(desired.clone(), &trial, Vec::new(), is_on);
         let inputs = graph.inputs.clone();
         let runtime = tokio::runtime::Handle::try_current();
         let options = LogOptions {
@@ -605,7 +606,7 @@ impl DataFlow {
         let counters = self.counters.clone();
         let running = Running::over(made, mailboxes, self.changes.clone(), counters);
         *self.its_places.lock_recover() = places;
-        self.running = Some(Arc::new(running));
+        self.has_a_runner(running);
         Ok(())
     }
 

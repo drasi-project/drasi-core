@@ -26,7 +26,7 @@ use drasi_lib::{
     definition::{Entry, ExportOptions, GraphDefinition},
     graph::LifecycleState,
     management::{PermanentValues, Request, StoredConfiguration},
-    status::{ChangeEnd, ChangeStatus, Persistence},
+    status::{ChangeEnd, ChangeStatus, Flow, Persistence},
     DrasiError, DrasiLib,
 };
 use drasi_scripted_components::{Hook, Scripts};
@@ -191,6 +191,30 @@ async fn u7_a_new_instance_starts_from_the_revision_before() -> anyhow::Result<(
     let kept = applied(&next, audit()?).await?;
     assert_eq!(kept, before.revision + 1);
     assert_eq!(stored(&store).load()?.revision, kept);
+    ended(next).await
+}
+
+/// Rules 47 and 48: the switches of that moment go along into memory, and a later command writes
+/// nothing to the disk.
+#[tokio::test]
+async fn u47_a_switch_is_in_memory_when_the_keeping_has_ended() -> anyhow::Result<()> {
+    let (scripts, store) = (Scripts::new(), KeptStore::default());
+    let core = opened(&scripts, &store).await?;
+    core.set_flow("orders", Flow::Off).await?;
+    takes_email(&core).await?;
+    let before = stored(&store);
+    let flow = async |core: &DrasiLib, name: &str| core.component(name).await.map(|it| it.flow);
+    assert_eq!(flow(&core, "orders").await?, Flow::Off);
+    core.set_flow("orders", Flow::On).await?;
+    core.set_flow("big-orders", Flow::Off).await?;
+    assert_eq!(flow(&core, "orders").await?, Flow::On);
+    assert_eq!(flow(&core, "big-orders").await?, Flow::Off);
+    assert_eq!(stored(&store), before);
+    ended(core).await?;
+
+    let next = opened(&scripts, &store).await?;
+    assert_eq!(flow(&next, "orders").await?, Flow::Off);
+    assert_eq!(flow(&next, "big-orders").await?, Flow::On);
     ended(next).await
 }
 

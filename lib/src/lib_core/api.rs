@@ -20,7 +20,7 @@ use drasi_contracts::contract::{
     graph_side::{ReadOutPort, ReadPorts},
     Loss,
 };
-use drasi_graph_runner::{Command, Doing, RunnerError, Switch};
+use drasi_graph_runner::{Command, Doing, RunnerError};
 
 use crate::application::{self, supplied::ADD_AGAIN, ProgramInput, ResultsView};
 use crate::builder::{Beside, Entry, IntoEntry, WrittenEntry};
@@ -753,18 +753,25 @@ impl DrasiLib {
             .map_err(|error| self.refusal(name, error))
     }
 
-    /// Sets the switch of the component `name`, in any state of it: whether data flows
-    /// through it. Its object stays as it is, and a component whose switch is off keeps
-    /// its state and its place at its inputs. A stop, a failure and a new start leave the
-    /// switch as it is set here, and so does a snapshot that brings the component back. It is
-    /// a command and no change of the graph, so it makes no revision, and a new instance on
-    /// the same store has every switch on.
+    /// Sets the switch of the component `name`: whether data flows through it. It can be set in
+    /// every state of the component, also before the component is built, and it has its effect
+    /// while the component is Running. The object stays as it is, and a component whose switch is
+    /// off keeps its state and its place at its inputs.
+    ///
+    /// The switch stays as it is set here. A stop, a failure, a new start and a change of the graph
+    /// leave it, and so does a snapshot that brings the component back. The configuration store
+    /// keeps it, so the next instance on this store begins with it. It is a command and no change
+    /// of the graph: it makes no revision, no export and no snapshot has it, and a change that
+    /// goes on does not hold it back. When a change puts another component under the name, a
+    /// command that comes before that is for the component that is there still.
     ///
     /// [`Flow::Off`] has its effect at once, also while a drain that was asked for here goes
     /// on: the drain ends, and what the component has not processed waits until the switch is
     /// on again. A step that is being committed still counts. While a stop of the component
     /// drains, that drain goes on to its end, and the switch is off when the component runs
-    /// again.
+    /// again. A drain that goes on when the process ends is over, and the switch is off.
+    ///
+    /// The switch of a component that runs in an isolation group cannot be set yet.
     ///
     /// ```no_run
     /// # async fn example(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
@@ -778,28 +785,42 @@ impl DrasiLib {
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no component has the name;
-    /// [`DrasiError::InvalidState`] for a component of the older form, which has no
-    /// switch.
+    /// [`DrasiError::InvalidState`] for a component in an isolation group;
+    /// [`DrasiError::Store`] when the store does not keep the switch, which is as it was then.
     pub async fn set_flow(&self, name: &str, flow: Flow) -> Result<()> {
-        let (id, ..) = self.component_state(name)?;
-        let view = self
-            .graph_runtime
-            .control()?
-            .registry_snapshot()
-            .flow
-            .clone();
+        let id = self.component_with_a_switch(name)?;
         let command = match flow {
             Flow::On => Command::Start,
             Flow::Off => Command::Stop,
             Flow::Drain => Command::Drain,
         };
-        match view.command(&id, command) {
-            None => Err(DrasiError::InvalidState {
-                message: format!("the graph has no data flow for `{name}`"),
+        let set = self.management()?.set_switch(id, command).await;
+        set.map_err(|error| match DrasiError::from(error).answer() {
+            DrasiError::Internal(error) => DrasiError::Store(error),
+            other => other,
+        })
+    }
+
+    /// The component of this name: the one that the graph has, or one that is accepted and is not
+    /// in the graph yet.
+    fn component_with_a_switch(&self, name: &str) -> Result<ComponentId> {
+        let committed = self.management()?.committed_updates();
+        let desired = &committed.borrow().desired;
+        let id = match self.component_state(name) {
+            Ok((id, ..)) => id,
+            Err(error @ DrasiError::NotFound { .. }) => {
+                let accepted = crate::management::apply::declared(desired, name);
+                accepted.cloned().ok_or(error)?
+            }
+            Err(error) => return Err(error),
+        };
+        match crate::management::isolation::group_of(desired, &id) {
+            None => Ok(id),
+            Some(group) => Err(DrasiError::InvalidState {
+                message: format!(
+                    "`{name}` runs in the isolation group `{group}`, and its switch cannot be set yet"
+                ),
             }),
-            // The switch can be there already.
-            Some(Ok(()) | Err(RunnerError::SwitchIsThere { .. })) => Ok(()),
-            Some(Err(error)) => Err(DrasiError::Internal(error.into())),
         }
     }
 
@@ -909,9 +930,12 @@ impl DrasiLib {
     /// [`DrasiError::Store`] while the store cannot confirm a commit.
     pub fn configuration(&self) -> Result<CommittedConfiguration> {
         self.ready()?;
-        self.management()?
-            .configuration()
-            .map_err(|error| DrasiError::from(error).answer())
+        let accepted = self.management()?.configuration();
+        let mut accepted = accepted.map_err(|error| DrasiError::from(error).answer())?;
+        // A switch is set beside the configuration.
+        let publication = self.graph_runtime.control()?.registry_snapshot();
+        accepted.switched_off = publication.flow.switched_off();
+        Ok(accepted)
     }
 
     /// Stores the accepted configuration as the snapshot `name`.
@@ -1870,11 +1894,10 @@ fn info(
             .into_iter()
             .filter(|other| public.contains_key(other))
             .collect(),
-        // A component that is not in the flow has no switch, and nothing can hold it.
-        flow: match &flow {
-            Some(flow) if flow.switch == Switch::Draining => Flow::Drain,
-            Some(flow) if !flow.switched_on => Flow::Off,
-            _ => Flow::On,
+        flow: match publication.flow.is_switched_on(&id) {
+            true => Flow::On,
+            false if publication.flow.drains(&id) => Flow::Drain,
+            false => Flow::Off,
         },
         late: flow.map_or(0, |flow| flow.late),
         readers: outputs.into_iter().flat_map(|port| port.readers).collect(),

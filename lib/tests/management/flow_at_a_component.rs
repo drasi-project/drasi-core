@@ -6,18 +6,21 @@
 //!
 //! The scripted source `orders` feeds the scripted reactions `email` and `audit`.
 
+use std::sync::Arc;
+
 use drasi_contracts::contract::prelude::*;
 use drasi_lib::{
     definition::{ExportOptions, GraphDefinition, GraphDefinitionExt},
     graph::LifecycleState,
+    management::Request,
     status::{Activity, Fix, Flow, Problem, Reader},
-    DrasiError, DrasiLib,
+    DrasiError, DrasiLib, DrasiLibBuilder,
 };
-use drasi_scripted_components::{Hook, Script, Scripts};
+use drasi_scripted_components::{Hook, Script, ScriptedSource, Scripts};
 
 use crate::real_query::{builder, in_time, settled, waits};
 use crate::stores;
-use crate::support::{scripted_instance::starts_without, wait_status};
+use crate::support::{kept_store::KeptStore, scripted_instance::starts_without, wait_status};
 
 const DEFINITION: &str = "
 version: 1
@@ -488,6 +491,218 @@ async fn g3_the_switch_can_be_set_before_the_first_start() -> anyhow::Result<()>
     assert_eq!(scripts.script("audit").records().len(), 0);
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------
+// The switch is as the user left it (G3, A13, LG5).
+// ---------------------------------------------------------------------
+
+/// The next process on this store.
+async fn next_process(store: &KeptStore) -> anyhow::Result<(Scripts, DrasiLib)> {
+    let scripts = Scripts::new();
+    let core = started_on(store, builder(&scripts, DEFINITION)).await?;
+    Ok((scripts, core))
+}
+
+async fn started_on(store: &KeptStore, program: DrasiLibBuilder) -> anyhow::Result<DrasiLib> {
+    let program = program.with_configuration_store(Arc::new(store.clone()));
+    let core = program.build().await?;
+    in_time("the start", core.start()).await?;
+    settled(&core).await?;
+    Ok(core)
+}
+
+async fn ends(core: DrasiLib) -> anyhow::Result<()> {
+    in_time("the shutdown", core.shutdown()).await.result?;
+    Ok(())
+}
+
+/// The switch of `audit`, which runs, is so: it gets the next order only when it is on.
+async fn its_switch_is(
+    flow: Flow,
+    (scripts, core): (&Scripts, &DrasiLib),
+    id: &str,
+) -> anyhow::Result<()> {
+    let info = core.component("audit").await?;
+    assert_eq!((info.state, info.flow), (LifecycleState::Running, flow));
+    let (audit, email) = (scripts.script("audit"), scripts.script("email"));
+    let before = (audit.records().len(), email.records().len());
+    push(&scripts.script("orders"), id).await?;
+    waits(&email, before.1 + 1).await?;
+    in_time("the data", core.idle()).await?;
+    let is_on = flow == Flow::On;
+    assert_eq!(audit.records().len(), before.0 + usize::from(is_on), "{id}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a13_a_switch_is_as_the_user_left_it_after_a_restart() -> anyhow::Result<()> {
+    let store = KeptStore::default();
+    let mut is = Flow::On;
+    for (at, set) in [Flow::Off, Flow::On, Flow::Off, Flow::On]
+        .into_iter()
+        .enumerate()
+    {
+        let (scripts, core) = next_process(&store).await?;
+        its_switch_is(is, (&scripts, &core), &at.to_string()).await?;
+        core.set_flow("audit", set).await?;
+        is = set;
+        ends(core).await?;
+    }
+
+    // The process ends while `audit` drains.
+    let (scripts, core) = next_process(&store).await?;
+    let held = scripts.script("audit").hold_step();
+    push(&scripts.script("orders"), "4").await?;
+    in_time("the step", held.entered())
+        .await
+        .map_err(anyhow::Error::msg)?;
+    core.set_flow("audit", Flow::Drain).await?;
+    assert_eq!(core.component("audit").await?.flow, Flow::Drain);
+    drop(core);
+    let (scripts, core) = next_process(&store).await?;
+    its_switch_is(Flow::Off, (&scripts, &core), "5").await?;
+    ends(core).await
+}
+
+const ORDERS: &str = "
+sources:
+  orders: { kind: test.source/scripted, ports: { out: { buffer: 2 } } }";
+
+/// `component` says at once that the switch is off, and so it is when the component runs.
+#[tokio::test]
+async fn g3_a_switch_is_set_in_every_state() -> anyhow::Result<()> {
+    use LifecycleState::{Blocked, CreationFailed, Failed, Pending, Stopped};
+    for state in [CreationFailed, Blocked, Stopped, Failed] {
+        let scripts = Scripts::new();
+        let (orders, audit) = (scripts.script("orders"), scripts.script("audit"));
+        let definition = match state {
+            Blocked => DEFINITION.replace(ORDERS, ""),
+            _ => DEFINITION.to_owned(),
+        };
+        if state == CreationFailed {
+            audit.fail_next(Hook::Initialize, Error::permanent("no paper"));
+        }
+        let core = builder(&scripts, &definition).build().await?;
+        // The start says so when a component cannot run.
+        let _ = in_time("the start", core.start()).await;
+        settled(&core).await?;
+        match state {
+            Stopped => in_time("the stop", core.stop_component("audit")).await?,
+            Failed => {
+                audit.fail_step(1, Error::permanent("no paper"));
+                push(&orders, "0").await?;
+                wait_status(&core, "audit", Failed).await;
+            }
+            _ => {}
+        }
+        assert_eq!(core.component("audit").await?.state, state);
+        core.set_flow("audit", Flow::Off).await?;
+        assert_eq!(core.component("audit").await?.flow, Flow::Off, "{state}");
+
+        match state {
+            Stopped => in_time("the start", core.start_component("audit"))
+                .await
+                .map(drop)?,
+            Blocked => {
+                let sources = GraphDefinition::from_yaml(&format!("version: 1{ORDERS}"))?;
+                core.apply(Request::merge(sources)).await?;
+            }
+            _ => in_time("the retry", core.retry_component("audit")).await?,
+        }
+        settled(&core).await?;
+        its_switch_is(Flow::Off, (&scripts, &core), "1").await?;
+        ends(core).await?;
+    }
+
+    // The plugin of `audit` is missing in the second process.
+    let store = KeptStore::default();
+    let (_, core) = next_process(&store).await?;
+    ends(core).await?;
+    let scripts = Scripts::new();
+    let program = DrasiLib::builder().with_id(scripts.instance().as_str());
+    let core = started_on(&store, program.with_component::<ScriptedSource>()).await?;
+    assert_eq!(core.component("audit").await?.state, Pending);
+    core.set_flow("audit", Flow::Off).await?;
+    assert_eq!(core.component("audit").await?.flow, Flow::Off);
+    ends(core).await?;
+    let (scripts, core) = next_process(&store).await?;
+    its_switch_is(Flow::Off, (&scripts, &core), "1").await?;
+    ends(core).await
+}
+
+#[tokio::test]
+async fn lg5_a_switch_that_the_store_does_not_take_changes_nothing() -> anyhow::Result<()> {
+    let store = KeptStore::default();
+    let (scripts, core) = next_process(&store).await?;
+    store.refuse_switches(1);
+    let refused = core.set_flow("audit", Flow::Off).await;
+    assert!(
+        matches!(&refused, Err(DrasiError::Store(why)) if why.to_string() == "the disk is full"),
+        "{refused:?}"
+    );
+    its_switch_is(Flow::On, (&scripts, &core), "1").await?;
+    ends(core).await?;
+    let (scripts, core) = next_process(&store).await?;
+    its_switch_is(Flow::On, (&scripts, &core), "2").await?;
+    ends(core).await
+}
+
+/// The store, the graph and what a host reads have the same last word.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lg5_two_commands_at_once_end_in_one_order() -> anyhow::Result<()> {
+    let store = KeptStore::default();
+    let (scripts, core) = next_process(&store).await?;
+    let core = Arc::new(core);
+    let commands = [Flow::Off, Flow::On, Flow::Drain, Flow::On].map(|flow| {
+        let core = core.clone();
+        tokio::spawn(async move { core.set_flow("audit", flow).await })
+    });
+    for command in commands {
+        in_time("the command", command).await??;
+    }
+    // A drain ends, and then the switch is off.
+    in_time("the data", core.idle()).await?;
+    let said = core.component("audit").await?.flow;
+    its_switch_is(said, (&scripts, &core), "1").await?;
+    in_time("the shutdown", core.shutdown()).await.result?;
+    let (scripts, core) = next_process(&store).await?;
+    its_switch_is(said, (&scripts, &core), "2").await?;
+    ends(core).await
+}
+
+/// It is an operation and no change (unit rule 6), and only a command sets it.
+#[tokio::test]
+async fn u6_a_switch_is_in_no_revision_no_snapshot_and_no_export() -> anyhow::Result<()> {
+    let store = KeptStore::default();
+    let (scripts, core) = next_process(&store).await?;
+    let before = core.configuration()?;
+    let exported = core.export_definition(ExportOptions::exact()).await?;
+    core.set_flow("audit", Flow::Off).await?;
+    let now = core.configuration()?;
+    assert_eq!(
+        (now.revision, &now.desired),
+        (before.revision, &before.desired)
+    );
+    assert_eq!(now.switched_off.len(), 1);
+    assert_eq!(core.configuration_changes(before.revision).await?, []);
+    let again = core.export_definition(ExportOptions::exact()).await?;
+    assert_eq!(again, exported);
+
+    core.save_snapshot("off").await?;
+    let snapshot = core.snapshot("off").await?;
+    assert!(snapshot.switched_off.is_empty(), "{snapshot:?}");
+    core.set_flow("audit", Flow::On).await?;
+    core.apply_snapshot("off").await?;
+    settled(&core).await?;
+    its_switch_is(Flow::On, (&scripts, &core), "1").await?;
+    core.set_flow("audit", Flow::Off).await?;
+    core.apply(Request::removal("audit")).await?;
+    settled(&core).await?;
+    core.apply_snapshot("off").await?;
+    settled(&core).await?;
+    its_switch_is(Flow::Off, (&scripts, &core), "2").await?;
+    ends(core).await
 }
 
 // ---------------------------------------------------------------------

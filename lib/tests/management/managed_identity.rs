@@ -206,6 +206,17 @@ impl ConfigurationSession for Session {
         save(&self.0.path, &document)?;
         Ok(current)
     }
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration> {
+        let _lock = self.0.writes.lock().expect("managed identity fixture");
+        let mut document = load(&self.0.path)?;
+        let current = document.stored.set_switch(component, is_on)?;
+        save(&self.0.path, &document)?;
+        Ok(current)
+    }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
         Ok(load(&self.0.path)?.stored.receipt(request))

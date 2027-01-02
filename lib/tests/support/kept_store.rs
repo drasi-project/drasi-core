@@ -15,7 +15,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_contracts::configuration_change::ConfigurationChange;
-use drasi_lib::management::*;
+use drasi_lib::{graph::ComponentId, management::*};
 use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
 
 #[derive(Clone)]
@@ -26,6 +26,7 @@ pub struct KeptStore {
     completions: Arc<RwLock<()>>,
     refused: Arc<AtomicUsize>,
     reads_no_snapshot: Arc<AtomicBool>,
+    refused_switches: Arc<AtomicUsize>,
 }
 
 impl Default for KeptStore {
@@ -44,6 +45,7 @@ impl KeptStore {
             completions: Arc::default(),
             refused: Arc::default(),
             reads_no_snapshot: Arc::default(),
+            refused_switches: Arc::default(),
         }
     }
 
@@ -67,10 +69,22 @@ impl KeptStore {
         self.reads_no_snapshot.store(true, Ordering::SeqCst);
     }
 
+    /// The store refuses the next `count` switches.
+    pub fn refuse_switches(&self, count: usize) {
+        self.refused_switches.store(count, Ordering::SeqCst);
+    }
+
     /// All that the store has: the configuration, the journal and the receipts.
     pub fn stored(&self) -> MutexGuard<'_, StoredConfiguration> {
         self.stored.lock().expect("the stored configuration")
     }
+}
+
+/// Refuses while there are refusals left, and takes one of them.
+fn has_room(refused: &AtomicUsize) -> anyhow::Result<()> {
+    let left = refused.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |it| it.checked_sub(1));
+    anyhow::ensure!(left.is_err(), "the disk is full");
+    Ok(())
 }
 
 #[async_trait]
@@ -96,9 +110,7 @@ impl ConfigurationSession for KeptStore {
         creation: Option<&AcceptedComponentCreation>,
         change: Option<&ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
-        let refused = &self.refused;
-        let left = refused.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |it| it.checked_sub(1));
-        anyhow::ensure!(left.is_err(), "the disk is full");
+        has_room(&self.refused)?;
         self.stored()
             .commit(expected, request, desired, creation, change)
     }
@@ -128,6 +140,14 @@ impl ConfigurationSession for KeptStore {
     }
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
         self.stored().end_change(revision)
+    }
+    async fn set_switch(
+        &self,
+        component: &ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration> {
+        has_room(&self.refused_switches)?;
+        self.stored().set_switch(component, is_on)
     }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         let _given = self.receipts.read().await;

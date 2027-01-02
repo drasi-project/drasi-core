@@ -2783,9 +2783,6 @@ async fn lg2_a_call_that_needs_the_plan_of_a_place_holder_is_refused() {
     has_no_plan(runner.replan(plan.clone()));
     has_no_plan(runner.prepares(plan, Vec::new()).map(drop));
     has_no_plan(runner.settings_changed(&big_orders, json!({})));
-    for command in [Command::Start, Command::Stop, Command::Drain] {
-        has_no_plan(runner.command(&big_orders, command));
-    }
     let another = Input {
         in_port: "another".to_owned(),
         ..graph.host.input("big-orders", "orders")
@@ -2832,6 +2829,36 @@ async fn lg2_a_call_that_needs_the_plan_of_a_place_holder_is_refused() {
     assert!(matches!(refused, Err(RunnerError::HasAPlan(_))));
     graph.all_go_on(&["orders", "big-orders", "email"]).await;
     assert_eq!(graph.counts(), counted(["o1"]));
+}
+
+/// G3: a switch needs no plan. The component has it when its plan comes, and nothing of it is
+/// written while it does not run.
+#[tokio::test(start_paused = true)]
+async fn lg5_a_place_holder_takes_a_command() {
+    for off in [Command::Stop, Command::Drain] {
+        let mut graph = stock(1).await;
+        graph.host.push("o1").await.expect("a push");
+        graph.is_stored().await;
+        graph.crashes_without(&["big-orders"], 1).await;
+        let big_orders = id("big-orders");
+        let writes = graph.disk.writes();
+        let runner = graph.host.runner.clone();
+        let is_on = || {
+            runner
+                .flow_of(&big_orders)
+                .expect("it is there")
+                .switched_on
+        };
+        for (command, on) in [(off, false), (Command::Start, true), (off, false)] {
+            runner.command(&big_orders, command).expect("a command");
+            assert_eq!(is_on(), on, "{command:?}");
+            let again = runner.command(&big_orders, command);
+            let is_there =
+                matches!(again, Err(RunnerError::SwitchIsThere { on: it, .. }) if it == on);
+            assert!(is_there, "{again:?}");
+        }
+        assert_eq!(graph.disk.writes(), writes);
+    }
 }
 
 #[tokio::test(start_paused = true)]

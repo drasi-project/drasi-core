@@ -50,7 +50,11 @@ impl Management {
             }
         };
         let (desired, desired_rx) = watch::channel(current.clone());
-        let inspector = graph.get().await?.control().inspector();
+        let control = graph.get().await?.control();
+        // The graph has no component yet, so the first plan of each one has its switch (A13).
+        let flow = &control.registry_snapshot().flow;
+        flow.begins_with(current.switched_off.clone());
+        let inspector = control.inspector();
         options.program.opened(crate::application::Instance {
             journal: crate::application::ConfigurationJournal {
                 store: Arc::downgrade(&(store.clone() as Arc<dyn ConfigurationSession>)),
@@ -585,6 +589,19 @@ impl Management {
                 directives,
             },
         )
+        .await
+    }
+    /// Keeps the switch of a component in the store, and then gives it to the graph.
+    pub(crate) async fn set_switch(
+        &self,
+        component: ComponentId,
+        command: drasi_graph_runner::Command,
+    ) -> Result<()> {
+        self.request(|reply| Command::SetSwitch {
+            component,
+            command,
+            reply,
+        })
         .await
     }
     pub(crate) async fn receipt(&self, id: String) -> Result<Option<AcceptanceReceipt>> {

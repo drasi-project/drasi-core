@@ -5,7 +5,7 @@
 
 //! External configuration-store ownership, acceptance and snapshot contracts.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,12 @@ pub struct CommittedConfiguration {
     /// boxed because it holds a second configuration and is rarely there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<Box<OpenChange>>,
+    /// The components whose switch the user has off ([`crate::DrasiLib::set_flow`]), by ID: every
+    /// other one is on. They are no part of the definition, so no revision, no snapshot and no
+    /// export has them ([`ConfigurationSession::set_switch`]). A component that was removed stays
+    /// here, and has its switch when it comes back under its ID.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub switched_off: BTreeSet<crate::graph::ComponentId>,
 }
 
 impl CommittedConfiguration {
@@ -391,12 +397,23 @@ pub trait ConfigurationSession: Send + Sync {
     /// [`ManagementError::ChangeNotOpen`] for any other revision.
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration>;
 
+    /// Durably keep the switch of a component ([`CommittedConfiguration::switched_off`]): the next
+    /// instance on this store begins with it. The revision, the journal and everything else stay.
+    /// The component does not have to be in the configuration. Repeating it is harmless, and of
+    /// two calls for one component the last one counts. It can come while another write goes on,
+    /// a commit for example. An error says that the switch is as it was.
+    async fn set_switch(
+        &self,
+        component: &crate::graph::ComponentId,
+        is_on: bool,
+    ) -> anyhow::Result<CommittedConfiguration>;
+
     /// Resolve a request without reapplying it; expired identities remain errors.
     async fn receipt(&self, request_id: &str) -> anyhow::Result<Option<AcceptanceReceipt>>;
 
     /// Store an immutable snapshot of the current committed revision atomically
     /// with reading it. Snapshots are privileged configuration, not data backups.
-    /// A snapshot has no open change, and no beginning of the data of a component
+    /// A snapshot has no open change, no switches, and no beginning of the data of a component
     /// ([`super::StoredConfiguration::snapshot`]).
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration>;
     /// Read a named configuration snapshot without changing live desired state.
