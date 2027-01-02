@@ -394,14 +394,16 @@ impl Basis {
         proposed: &DesiredInstance,
         control: &GraphControl,
     ) -> Vec<DefinitionIssue> {
-        let mut issues = self.other_kinds(proposed);
+        let mut issues = self.others_under_a_name(proposed);
         issues.extend(self.resources_built_again(proposed, control));
         issues
     }
 
-    /// The components of `proposed` of another kind than the one that the graph has under
-    /// their name: a change keeps the old one until its end, and a name has one component.
-    fn other_kinds(&self, proposed: &DesiredInstance) -> Vec<DefinitionIssue> {
+    /// The components of `proposed` of another kind, or with another ID, than the one that the
+    /// graph has under their name: a change keeps the old one until its end, and a name has one
+    /// component. Two components that both stay can have each other's name: the graph has both,
+    /// and gives the names in one step.
+    fn others_under_a_name(&self, proposed: &DesiredInstance) -> Vec<DefinitionIssue> {
         let kind = |component: &DesiredComponent| match &component.construction {
             ComponentConstruction::Factory(it) => Some(it.implementation.name.clone()),
             ComponentConstruction::External { .. } => None,
@@ -412,21 +414,38 @@ impl Basis {
             let Some(before) = before.find(|before| before.name == after.name) else {
                 continue;
             };
-            let (Some(old), Some(new)) = (kind(before), kind(after)) else {
-                continue;
+            let [old, new] = [before, after].map(|component| component.descriptor.id());
+            let both_stay = || {
+                proposed.topology.has_component(old)
+                    && self.current.desired.topology.has_component(new)
             };
-            if old == new {
+            if old != new && both_stay() {
                 continue;
             }
-            let place = component_location(proposed, after.descriptor.id()).unwrap_or_default();
             let name = &after.name;
+            let (key, what) = match (kind(before), kind(after)) {
+                (Some(old), Some(new)) if old != new => (
+                    "kind",
+                    format!(
+                        "component `{name}` is of kind `{old}`, and an all-or-nothing change \
+                         cannot put one of kind `{new}` under its name"
+                    ),
+                ),
+                _ if old != new => (
+                    "id",
+                    format!(
+                        "component `{name}` has the ID `{old}`, and an all-or-nothing change \
+                         cannot put another component under its name"
+                    ),
+                ),
+                _ => continue,
+            };
+            let place = component_location(proposed, after.descriptor.id()).unwrap_or_default();
             issues.push(DefinitionIssue::new(
-                format!("{place}.kind"),
+                format!("{place}.{key}"),
                 format!(
-                    "component `{name}` is of kind `{old}`, and an all-or-nothing change cannot \
-                     put one of kind `{new}` under its name: until the change is applied the \
-                     graph keeps the component that it has; give the new component another name, \
-                     or send a best-effort request"
+                    "{what}: until the change is applied the graph keeps the component that it \
+                     has; give the new component another name, or send a best-effort request"
                 ),
             ));
         }

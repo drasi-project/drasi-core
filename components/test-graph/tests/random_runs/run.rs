@@ -717,24 +717,57 @@ impl<'a> Run<'a> {
             cause.component == name
                 && matches!(problem, CleanUpFailed { .. } | UpdateNotBuilt { .. })
         });
-        let wants = self.to_run[component];
         Ok(match (request, info.state) {
             _ if has_other_problem => (request == "retry").then_some(false),
             ("start" | "stop", LifecycleState::CreationFailed) => Some(true),
-            ("start", LifecycleState::Running) => Some(true),
-            ("start", LifecycleState::Stopped) => Some(false),
-            // A start of a component that waits for its sender and is to run already changes
-            // nothing.
-            ("start", LifecycleState::Blocked) => (wants == Some(false)).then_some(false),
             ("start", LifecycleState::Failed) => self.has_every_sender(component).then_some(false),
-            ("stop", LifecycleState::Running | LifecycleState::Failed) => Some(false),
-            ("stop", LifecycleState::Stopped) => Some(true),
-            ("stop", LifecycleState::Blocked) => wants.map(|to_run| !to_run),
+            // A request for what is already so succeeds too.
+            (
+                "start",
+                LifecycleState::Running | LifecycleState::Stopped | LifecycleState::Blocked,
+            )
+            | (
+                "stop",
+                LifecycleState::Running
+                | LifecycleState::Failed
+                | LifecycleState::Stopped
+                | LifecycleState::Blocked,
+            ) => Some(false),
             ("retry", LifecycleState::CreationFailed) => Some(false),
             ("retry", LifecycleState::Failed) => self.has_every_sender(component).then_some(false),
             ("retry", _) => Some(true),
             _ => None,
         })
+    }
+
+    /// P9: whether what the request asks for is so already at this rest, and the calls so far.
+    fn is_already_so(&mut self, component: usize, request: &str) -> Option<usize> {
+        let is_so = match (request, self.state_before) {
+            ("start", Some(LifecycleState::Running)) => true,
+            ("stop", Some(LifecycleState::Stopped | LifecycleState::Blocked)) => {
+                self.to_run[component] == Some(false)
+            }
+            _ => false,
+        };
+        is_so.then(|| {
+            self.reached.saw("a request for what is already so");
+            self.scripts.mark()
+        })
+    }
+
+    /// Nobody had a call since the request for what was so already.
+    fn calls_nothing(&self, since: Option<usize>, what: &str) -> Checked {
+        let calls = since.map(|mark| self.scripts.calls_since(mark));
+        let calls: Vec<_> = { calls.iter().flatten() }
+            .map(ToString::to_string)
+            .collect();
+        if calls.is_empty() {
+            return Ok(());
+        }
+        finding(
+            "P9",
+            format!("{what} asks for what is so already: {calls:?}"),
+        )
     }
 
     pub fn has_every_sender(&self, component: usize) -> bool {
@@ -801,10 +834,12 @@ impl<'a> Run<'a> {
         let must_refuse = self.must_refuse(component, "start").await?;
         let waits = self.waits_for_its_name(component).await?;
         let owes = self.must_tell_its_error(component).await?;
+        let so = self.is_already_so(component, "start");
         let name = self.graph.name_of(component);
         let what = format!("the start of `{name}`");
         let start = self.test.core().start_component(name);
-        let answer = Self::at_once(&mut self.notes, "P12", what, start).await?;
+        let answer = Self::at_once(&mut self.notes, "P12", what.clone(), start).await?;
+        self.calls_nothing(so, &what)?;
         let error = answer.as_ref().err();
         if self
             .answered(component, "start", must_refuse, error)
@@ -834,10 +869,12 @@ impl<'a> Run<'a> {
     async fn stop(&mut self, component: usize) -> Checked {
         let must_refuse = self.must_refuse(component, "stop").await?;
         let waits = self.waits_for_its_name(component).await?;
+        let so = self.is_already_so(component, "stop");
         let name = self.graph.name_of(component);
         let what = format!("the stop of `{name}`");
         let stop = self.test.core().stop_component(name);
-        let answer = Self::at_once(&mut self.notes, "P12", what, stop).await?;
+        let answer = Self::at_once(&mut self.notes, "P12", what.clone(), stop).await?;
+        self.calls_nothing(so, &what)?;
         let error = answer.as_ref().err();
         if !self.answered(component, "stop", must_refuse, error).await? {
             self.asks(component);

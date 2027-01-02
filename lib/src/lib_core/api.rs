@@ -418,8 +418,8 @@ impl DrasiLib {
     ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no snapshot has the name; otherwise as
-    /// for [`Self::apply`].
+    /// [`DrasiError::NotFound`] when no snapshot has the name, and [`DrasiError::Store`] when
+    /// the store cannot read it; otherwise as for [`Self::apply`].
     pub fn apply_snapshot(&self, name: impl Into<String>) -> ChangeRequest<'_, ApplyOutcome> {
         self.apply(Request::snapshot(name))
     }
@@ -632,17 +632,22 @@ impl DrasiLib {
     /// instance does not run, or is stopped before the start has come to its
     /// end, it answers [`Started::InstanceNotRunning`].
     ///
+    /// A program need not read the state first. When the component runs already, the answer is
+    /// [`Started::Running`] and nothing is done. When it starts now, the answer is what that
+    /// start comes to.
+    ///
     /// A component that lost its place at an input while it was stopped was too slow: this
     /// start ends with that failure, and the component is Failed. The next start begins it
     /// again, from all its inputs.
     ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no component has the name;
-    /// [`DrasiError::RequestRefused`] when the component is already
-    /// started, after a failed creation, after its object refused an update
+    /// [`DrasiError::NotFound`] when no component has the name, also when the component
+    /// left the graph while the start waited;
+    /// [`DrasiError::RequestRefused`] after a failed creation, after its object refused an update
     /// ([`Problem::UpdateRefused`]: that object is not started again, and the fix is
-    /// [`Fix::ChangeDefinition`]), and while it stops or leaves the graph, with the fix;
+    /// [`Fix::ChangeDefinition`]), and while it stops, is paused for a change or is disposed, with
+    /// the fix;
     /// [`DrasiError::OperationFailed`] with the failure
     /// when the component has failed after it began, as one that lost its
     /// place does, and with the reason that a later request stopped the
@@ -658,7 +663,8 @@ impl DrasiLib {
                 fix: Fix::ChangeDefinition,
             });
         }
-        if state.is_active() {
+        // A change has paused it, and it goes on by itself.
+        if matches!(state, LifecycleState::Quiescing | LifecycleState::Quiesced) {
             return Err(DrasiError::RequestRefused {
                 component: name.to_owned(),
                 state,
@@ -730,14 +736,15 @@ impl DrasiLib {
         Ok(Started::Waiting(causes))
     }
 
-    /// Stops the component `name`, keeping its object.
+    /// Stops the component `name`, keeping its object. A component that is at rest, or that is
+    /// not built yet, is not to run after it. When it was not to run before, nothing is done.
     ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no component has the name;
-    /// [`DrasiError::RequestRefused`] when the component is stopped and is not to
-    /// run, and after a failed creation (the fix is a retry); the failure of the stop
-    /// otherwise.
+    /// [`DrasiError::NotFound`] when no component has the name, also when the component left the
+    /// graph while the stop waited;
+    /// [`DrasiError::RequestRefused`] after a failed creation (the fix is a retry), and while the
+    /// component is disposed; the failure of the stop otherwise.
     pub async fn stop_component(&self, name: &str) -> Result<()> {
         let (id, role, _) = self.component_state(name)?;
         self.graph_runtime
@@ -957,13 +964,14 @@ impl DrasiLib {
     ///
     /// # Errors
     ///
-    /// [`DrasiError::NotFound`] when no snapshot has the name.
+    /// [`DrasiError::NotFound`] when no snapshot has the name;
+    /// [`DrasiError::Store`] when the store fails.
     pub async fn snapshot(&self, name: &str) -> Result<CommittedConfiguration> {
         self.ready()?;
         self.management()?
             .load_snapshot(name.to_owned())
             .await
-            .map_err(|error| DrasiError::from(error).answer())?
+            .map_err(|error| of_the_store(error.into()))?
             .ok_or_else(|| DrasiError::NotFound {
                 name: name.to_owned(),
             })
@@ -1442,6 +1450,8 @@ impl DrasiLib {
                 fix: match state {
                     LifecycleState::CreationFailed => Fix::Retry,
                     _ if clean_up_failed => Fix::Retry,
+                    // It can be started when it has stopped.
+                    LifecycleState::Stopping => Fix::Start,
                     _ => Fix::NotNeeded,
                 },
             };
@@ -1670,9 +1680,7 @@ impl DrasiLib {
                 problem: None,
             }) if options.words.is_empty() && options.mode != Some(ApplyMode::Merge) => {
                 // The snapshot's configuration, restored as it was stored.
-                if self.snapshot(&name).await.is_err() {
-                    return Err(DrasiError::NotFound { name });
-                }
+                self.snapshot(&name).await?;
                 let expected = match options.expected_revision {
                     Some(revision) => revision,
                     None => self.configuration()?.revision,

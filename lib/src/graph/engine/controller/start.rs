@@ -41,6 +41,27 @@ impl Operations {
         }
     }
 
+    /// A start of a person for a component that starts now. It calls nothing, and ends with the
+    /// start that goes on (P9).
+    pub(super) fn joins_the_start(
+        &mut self,
+        graph: &Graph,
+        component: ComponentId,
+        reply: oneshot::Sender<GraphResult<StartReport>>,
+    ) {
+        let index = graph.ids.get(&component).copied();
+        self.starting.push(Starting {
+            revision: graph.snapshot.revision,
+            selected: index.into_iter().collect(),
+            pending: BTreeSet::new(),
+            outcomes: BTreeMap::from([(component, StartOutcome::Started)]),
+            reply: Some(reply),
+            by: StartedBy::Person,
+            asked: Some(Asked::Start),
+            cancellation: None,
+        });
+    }
+
     /// Starts those of `selected` that are to run.
     // INVARIANT: selected component
     #[allow(clippy::expect_used)]

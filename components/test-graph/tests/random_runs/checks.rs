@@ -25,11 +25,12 @@ use crate::{
 };
 
 /// What the scripts must have shown (task 9 of the step).
-pub const TO_REACH: [&str; 9] = [
+pub const TO_REACH: [&str; 10] = [
     "a reader that lost its place",
     "a reader that waits for a sender (S1)",
     "a refused push",
     "a refused request",
+    "a request for what is already so",
     "a refused change",
     "a new object that keeps its data",
     "a new object that begins again",

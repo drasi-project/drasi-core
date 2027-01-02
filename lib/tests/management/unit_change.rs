@@ -28,10 +28,11 @@ use drasi_scripted_components::{Hook, Scripts, With};
 use futures::{future::ready, poll, StreamExt};
 
 use crate::support::{
+    component_id,
     kept_store::KeptStore,
     scripted_instance::{
-        builder, called, disposed_with, entered, in_time, settle, started, starts_without, state,
-        yaml, ALL, DEFINITION as SHOP,
+        builder, called, disposed_with, entered, hooks, in_time, settle, started, starts_without,
+        state, yaml, ALL, DEFINITION as SHOP, STARTED,
     },
 };
 
@@ -264,6 +265,98 @@ async fn u5_a_preview_of_an_all_or_nothing_change_opens_nothing() -> anyhow::Res
     assert_eq!(kind, ["reactions.email.kind"]);
     let zero = same_refusal!(changed()?, all_or_nothing(Duration::ZERO));
     assert_eq!(zero, ["all_or_nothing"]);
+    shut_down(core).await
+}
+
+/// Rule 53: the definition gives `email` another ID. Until the end of an all-or-nothing change the
+/// graph keeps what it has, and a name has one component.
+#[tokio::test]
+async fn u5_another_id_under_a_name_is_refused() -> anyhow::Result<()> {
+    let text = format!("{SHOP}instance: {{ allowExternalComponentIds: true }}\n");
+    let with_id = "email: { id: 00000000-0000-4000-8000-000000000003, kind";
+    let other = text.replace("email: { kind", with_id);
+    assert_ne!(other, text);
+    let core = started(&Scripts::new(), &text).await?;
+    let refusal = places(core.preview(yaml(&other)?).all_or_nothing(HOUR).await);
+    assert_eq!(refusal.0, ["reactions.email.id"]);
+    let refused = places(core.apply(yaml(&other)?).all_or_nothing(HOUR).await);
+    assert_eq!(refused, refusal);
+    is_at(&core, 1).await?;
+    shut_down(core).await
+}
+
+/// The components of the definition stay, and only names go from one to another: two exchange
+/// their names, one gives its name away, and two of other kinds exchange theirs. The graph has
+/// every component of the change already, so each keeps its object.
+#[tokio::test]
+async fn u5_components_that_stay_exchange_their_names_in_a_whole_change() -> anyhow::Result<()> {
+    let shop = |[email, audit, model]: [&str; 3]| {
+        let of_kind = |id, role| {
+            let id = component_id(id);
+            format!("id: {id}, kind: test.{role}/scripted, bootstrap: none")
+        };
+        let [first, second] = [1, 2].map(|id| of_kind(id, "reaction"));
+        let third = of_kind(3, "continuous-model");
+        format!(
+            "
+version: 1
+instance: {{ allowExternalComponentIds: true }}
+sources:
+  orders: {{ kind: test.source/scripted }}
+continuousModels:
+  {model}: {{ {third}, inputs: [orders] }}
+reactions:
+  {email}: {{ {first}, inputs: [{model}] }}
+  {audit}: {{ {second}, inputs: [orders] }}
+"
+        )
+    };
+    let before = ["email", "audit", "big-orders"];
+    for after in [
+        ["audit", "email", "big-orders"],
+        ["first-email", "email", "big-orders"],
+        ["email", "big-orders", "audit"],
+    ] {
+        let scripts = Scripts::new();
+        let core = started(&scripts, &shop(before)).await?;
+        let change = core.apply(yaml(&shop(after))?).all_or_nothing(HOUR);
+        let change = in_time("the request", async { change.await }).await?;
+        let told = settled(&core, change.revision).await?;
+        assert_eq!(told.ended, ChangeEnd::Applied, "{after:?}");
+        for (name, id) in after.into_iter().zip(1..) {
+            let its = core.component(name).await?.id.to_string();
+            assert_eq!(its, component_id(id).to_string(), "{name}: {after:?}");
+        }
+        // An object found its script by the name that it was built with.
+        for name in before {
+            let hooks = hooks(&scripts.script(name));
+            assert_eq!(hooks, STARTED, "{name}: {after:?}");
+        }
+        shut_down(core).await?;
+    }
+    Ok(())
+}
+
+/// The same with a snapshot, in which `email` has the ID from before it was removed. A best-effort
+/// request brings that one back.
+#[tokio::test]
+async fn u5_a_snapshot_with_another_id_under_a_name_is_refused() -> anyhow::Result<()> {
+    let core = started(&Scripts::new(), SHOP).await?;
+    core.save_snapshot("before").await?;
+    let first = core.component("email").await?.id;
+    let removal = core.remove_component("email").await?.revision;
+    settled(&core, removal).await?;
+    let now = core.apply(yaml(SHOP)?).await?.revision;
+    settled(&core, now).await?;
+    assert_ne!(core.component("email").await?.id, first);
+
+    let refused = places(core.apply_snapshot("before").all_or_nothing(HOUR).await);
+    assert_eq!(refused.0, ["reactions.email.id"]);
+    is_at(&core, now).await?;
+
+    let back = core.apply_snapshot("before").await?.revision;
+    settled(&core, back).await?;
+    assert_eq!(core.component("email").await?.id, first);
     shut_down(core).await
 }
 

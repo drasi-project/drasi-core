@@ -9,6 +9,7 @@ mod support;
 mod a_query_in_a_whole_change;
 mod a_taken_name;
 mod active_and_staged;
+mod already_so;
 mod an_earlier_change;
 mod answers;
 mod apply_definition;

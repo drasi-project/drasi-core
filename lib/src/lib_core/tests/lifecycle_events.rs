@@ -221,34 +221,28 @@ async fn test_add_duplicate_reaction_fails() {
 }
 
 #[tokio::test]
-async fn test_start_already_running_source_fails() {
+async fn test_start_already_running_source_succeeds() {
     let core = create_test_core().await;
     let source = scripted::add_source(&core, "run-src", false).await.unwrap();
     core.start().await.unwrap();
     core.start_component("run-src").await.unwrap();
     source.wait_started().await.unwrap();
 
-    let result = core.start_component("run-src").await;
-    assert!(
-        result.is_err(),
-        "Starting an already-running source should fail"
-    );
+    let again = core.start_component("run-src").await.unwrap();
+    assert_eq!(again, crate::status::Started::Running);
     core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
-async fn test_stop_already_stopped_source_fails() {
+async fn test_stop_already_stopped_source_succeeds() {
     let core = create_test_core().await;
     scripted::add_source(&core, "stop-src", false)
         .await
         .unwrap();
 
-    // Source is in Stopped state; stopping again should fail
-    let result = core.stop_component("stop-src").await;
-    assert!(
-        result.is_err(),
-        "Stopping an already-stopped source should fail"
-    );
+    core.stop_component("stop-src").await.unwrap();
+    let source = core.component("stop-src").await.unwrap();
+    assert_eq!(source.state, Stopped);
 }
 
 #[tokio::test]

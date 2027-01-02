@@ -39,43 +39,6 @@ pub(crate) async fn build(
     Ok(core)
 }
 
-/// Whether a component may still hold resources or process data, so stopping
-/// the instance, or removing or replacing it, must stop it first.
-fn needs_stop(observed: &ObservedComponent) -> bool {
-    observed.build_queued()
-        || observed.realization == RealizationState::Creating
-        || observed.failure.is_some()
-        || observed.exhausted
-        || matches!(
-            observed.lifecycle,
-            ComponentLifecycle::Starting
-                | ComponentLifecycle::Running
-                | ComponentLifecycle::Stopping
-                | ComponentLifecycle::Quiescing
-                | ComponentLifecycle::Quiesced
-                | ComponentLifecycle::Failed
-        )
-}
-
-/// Rejects an explicit stop of a component that has nothing to stop.
-///
-/// A failed component is stoppable, so the stop can release what it retains
-/// and acknowledge the failure.
-fn ensure_stoppable(
-    kind: &str,
-    id: &ComponentId,
-    observed: &ObservedComponent,
-) -> anyhow::Result<()> {
-    let stoppable = needs_stop(observed) || !observed.waiting_for.is_empty() || observed.to_run;
-    match observed.lifecycle {
-        _ if stoppable => Ok(()),
-        ComponentLifecycle::Stopped => {
-            anyhow::bail!("Cannot stop {kind} '{id}': it is already stopped")
-        }
-        lifecycle => anyhow::bail!("Cannot stop {kind} '{id}' while it is {lifecycle:?}"),
-    }
-}
-
 fn public_kind(kind: &str) -> anyhow::Result<&'static str> {
     Ok(match kind {
         "source" => "source",
@@ -350,7 +313,27 @@ impl Runtime {
                 state,
             }
         );
-        self.start_again(id, kind, Asked::Start).await
+        let started = self.start_again(id, kind, Asked::Start).await;
+        started.map_err(|error| self.or_it_has_left(id, kind, error))
+    }
+
+    /// The component can leave the graph while a request for it waits.
+    fn or_it_has_left(
+        &self,
+        id: &ComponentId,
+        kind: &'static str,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        let came_too_late = matches!(
+            error.downcast_ref::<GraphError>(),
+            Some(GraphError::StaleGeneration | GraphError::Topology { .. })
+        );
+        let control = self.control();
+        let is_there = control.is_ok_and(|it| it.observed().components.contains_key(id));
+        match came_too_late && !is_there {
+            true => crate::error::ComponentNotFoundError::new(kind, id.clone()).into(),
+            false => error,
+        }
     }
 
     /// Carries out a retry request: a failed creation is built again, a failed component is
@@ -437,13 +420,16 @@ impl Runtime {
         let control = self.control()?;
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
+        // The graph answers a start of a component that starts or runs (P9).
         anyhow::ensure!(
-            !matches!(
-                observed.lifecycle,
-                ComponentLifecycle::Starting
-                    | ComponentLifecycle::Running
-                    | ComponentLifecycle::Stopping
-            ) || observed.failure.is_some()
+            asked == Asked::Start
+                || !matches!(
+                    observed.lifecycle,
+                    ComponentLifecycle::Starting
+                        | ComponentLifecycle::Running
+                        | ComponentLifecycle::Stopping
+                )
+                || observed.failure.is_some()
                 || observed.exhausted,
             "Component '{id}' cannot start while it is {:?}",
             observed.lifecycle
@@ -514,23 +500,19 @@ impl Runtime {
         let kind = public_kind(kind)?;
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
-        // The states in which a stop is not valid (`spec/component_state.qnt`). One that is
-        // to run is stoppable while it is Stopped, and is not started any more then.
+        // The states in which a stop is not valid (`spec/component_state.qnt`).
         let state = observed.state();
-        let rests = state == LifecycleState::Stopped && !needs_stop(observed) && !observed.to_run;
         anyhow::ensure!(
-            !rests
-                && !matches!(
-                    state,
-                    LifecycleState::CreationFailed | LifecycleState::Disposing
-                ),
+            !matches!(
+                state,
+                LifecycleState::CreationFailed | LifecycleState::Disposing
+            ),
             GraphError::RequestRefused {
                 component: id.clone(),
                 request: "stop",
                 state,
             }
         );
-        ensure_stoppable(kind, id, observed)?;
         let handle = control.component_handle_by_id(id)?;
         let damaged = observed.is_damaged();
         let is_built_by_the_graph = publication.desired.specifications.contains_key(id);
@@ -544,7 +526,7 @@ impl Runtime {
             // The program gave the object, so the failure stays until it gives another one.
             return Ok(());
         }
-        stopped?;
+        stopped.map_err(|error| self.or_it_has_left(id, kind, error.into()))?;
         if observed.clean_up_failed() {
             // A removal that waited for this `stop` goes on.
             let owner = self.configuration_owner()?;

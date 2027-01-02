@@ -294,8 +294,8 @@ impl<'a, T> ChangeRequest<'a, T> {
     ///
     /// The request is refused, and nothing is opened, when `limit` is zero or no clock can
     /// hold it, when the request has a [`Self::replace`] or a [`Self::begin_again`], when it
-    /// puts another kind under the name of a component, and when it changes a resource that a
-    /// built component uses.
+    /// puts another kind or another ID under the name of a component, and when it changes a
+    /// resource that a built component uses.
     pub fn all_or_nothing(mut self, limit: Duration) -> Self {
         self.options.change_mode = Some(ChangeMode::AllOrNothing);
         self.options.time_limit = Some(limit);

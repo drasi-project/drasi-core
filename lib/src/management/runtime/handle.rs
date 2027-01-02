@@ -618,7 +618,10 @@ impl Management {
         &self,
         name: String,
     ) -> Result<Option<CommittedConfiguration>> {
-        valid_name(&name)?;
+        // No snapshot can have such a name.
+        if valid_name(&name).is_err() {
+            return Ok(None);
+        }
         self.request(|reply| Command::LoadSnapshot(name, reply))
             .await
     }

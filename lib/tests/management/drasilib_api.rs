@@ -15,7 +15,7 @@
 use crate::support::query::Plugins;
 use crate::support::ExternalIds as _;
 use crate::support::HostAccess as _;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use drasi_lib::definition::{
@@ -34,7 +34,7 @@ use drasi_contracts::contract::{Error, Loss};
 use drasi_scripted_components::{Hook, Scripts};
 
 use super::new_data_path::builder;
-use crate::support::{query, MODEL, REACTION, SOURCE};
+use crate::support::{kept_store::KeptStore, query, MODEL, REACTION, SOURCE};
 
 const BIG_ORDERS: &str = "MATCH (o:Order) WHERE o.total > 1000 RETURN o.id AS id, o.total AS total";
 const BIGGER_ORDERS: &str =
@@ -461,10 +461,35 @@ async fn apply_snapshot_sends_the_snapshot_and_is_refused_for_an_unknown_name() 
 {
     let scripts = Scripts::new();
     let lib = scripted_running(&scripts).await?;
-    match lib.apply_snapshot("nothing").await {
-        Err(DrasiError::NotFound { name }) => assert_eq!(name, "nothing"),
-        other => anyhow::bail!("expected NotFound, got {other:?}"),
+    // No snapshot can have an empty name.
+    for unknown in ["nothing", ""] {
+        match lib.apply_snapshot(unknown).await {
+            Err(DrasiError::NotFound { name }) => assert_eq!(name, unknown),
+            other => anyhow::bail!("expected NotFound, got {other:?}"),
+        }
     }
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// The snapshot is there, so the answer is the error of the store.
+#[tokio::test]
+async fn apply_snapshot_says_that_the_store_cannot_read_it() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let store = KeptStore::default();
+    let lib = builder(&scripts, &scripted(true).to_yaml())
+        .with_configuration_store(Arc::new(store.clone()))
+        .build()
+        .await?;
+    lib.save_snapshot("before-sale").await?;
+    store.reads_no_snapshot();
+    let error = match lib.apply_snapshot("before-sale").await {
+        Err(error) => error,
+        Ok(outcome) => anyhow::bail!("the store cannot read it: {outcome:?}"),
+    };
+    assert!(matches!(error, DrasiError::Store(_)), "{error:?}");
+    let told = format!("{:#}", anyhow::Error::from(error));
+    assert!(told.contains("the disk cannot be read"), "{told}");
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -486,13 +511,11 @@ async fn start_and_stop_one_component_by_name() -> anyhow::Result<()> {
         lib.start_component("email").await?,
         drasi_lib::status::Started::Running
     );
-    match lib.start_component("email").await {
-        Err(DrasiError::RequestRefused { component, fix, .. }) => {
-            assert_eq!(component, "email");
-            assert_eq!(fix, Fix::NotNeeded);
-        }
-        other => anyhow::bail!("expected RequestRefused, got {other:?}"),
-    }
+    // It runs already.
+    assert_eq!(
+        lib.start_component("email").await?,
+        drasi_lib::status::Started::Running
+    );
     let email = lib.component("email").await?;
     assert_eq!(email.role, drasi_lib::ComponentRole::Reaction);
     assert_eq!(email.kind.as_deref(), Some(REACTION));

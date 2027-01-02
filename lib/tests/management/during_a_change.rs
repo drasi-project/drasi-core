@@ -424,7 +424,7 @@ async fn a_start_and_a_stop_of_a_component_during_a_change() -> anyhow::Result<(
             refused,
             Err(DrasiError::RequestRefused {
                 state: LifecycleState::Stopping,
-                fix: Fix::NotNeeded,
+                fix: Fix::Start,
                 ..
             })
         ),

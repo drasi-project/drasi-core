@@ -789,10 +789,10 @@ async fn p9_a_start_of_a_damaged_component_says_that_the_instance_does_not_run(
     Ok(())
 }
 
-/// `big-orders` is to run. Of two stops and a start that wait, the first stop has something to
-/// stop, and the second one has not, whatever comes after it.
+/// `big-orders` is to run. Of two stops and a start that wait, the second stop has nothing to
+/// stop, and the start that came after it counts.
 #[tokio::test(start_paused = true)]
-async fn p9_a_stop_that_waits_does_not_count_a_later_start() -> anyhow::Result<()> {
+async fn p9_a_second_stop_that_waits_succeeds_and_leaves_a_later_start() -> anyhow::Result<()> {
     let scripts = Scripts::new();
     let core = started(&scripts, DEFINITION).await?;
     let gate = scripts.script("orders").hold(Hook::Stop);
@@ -807,15 +807,7 @@ async fn p9_a_stop_that_waits_does_not_count_a_later_start() -> anyhow::Result<(
     a_moment().await;
     gate.release();
     in_time("the first stop", first).await??;
-    let second = in_time("the second stop", second).await?;
-    let refused = matches!(
-        &second,
-        Err(DrasiError::RequestRefused {
-            fix: Fix::NotNeeded,
-            ..
-        })
-    );
-    assert!(refused, "{second:?}");
+    in_time("the second stop", second).await??;
     let answer = in_time("the start", start).await??;
     assert!(says_that_it_waits(&answer), "{answer:?}");
     settle(&core).await?;

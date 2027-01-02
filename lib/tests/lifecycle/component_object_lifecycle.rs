@@ -71,11 +71,13 @@ fn initialized_once_across_restart_and_temporary_pause() {
     both_runtimes(|| async {
         let scripts = Scripts::new();
         let (core, orders) = with_orders(&scripts).await?;
-        core.start_component("orders").await?;
-        start_is_refused(&core, &orders).await?;
-        core.stop_component("orders").await?;
-        // It is Stopped already, and the request is refused there (P9).
-        assert!(core.stop_component("orders").await.is_err());
+        // The second request of each finds it so already, and calls nothing (P9).
+        for _ in 0..2 {
+            core.start_component("orders").await?;
+        }
+        for _ in 0..2 {
+            core.stop_component("orders").await?;
+        }
         core.start_component("orders").await?;
         let live = ONLY_ORDERS.replace(" }", ", config: { liveSetting: 2 } }");
         core.apply(yaml(&live)?).await?;
@@ -334,9 +336,9 @@ fn failed_stop_cannot_reactivate_or_release_its_owner_before_retry() {
     both_runtimes(|| failed_stop(true));
 }
 
-/// P9: a stop request for a component that is stopped is not valid.
+/// P9: what a stop of a component that is stopped asks for is so already.
 #[test]
-fn a_stop_of_a_stopped_component_is_refused() {
+fn a_stop_of_a_stopped_component_succeeds_and_calls_nothing() {
     both_runtimes(|| async {
         let scripts = Scripts::new();
         let (core, orders) = with_orders(&scripts).await?;
@@ -346,18 +348,7 @@ fn a_stop_of_a_stopped_component_is_refused() {
                 core.stop_component("orders").await?;
             }
             let before = events(&orders);
-            let answer = core.stop_component("orders").await;
-            assert!(
-                matches!(
-                    &answer,
-                    Err(DrasiError::RequestRefused {
-                        component,
-                        state: LifecycleState::Stopped,
-                        fix: Fix::NotNeeded,
-                    }) if component == "orders"
-                ),
-                "{answer:?}"
-            );
+            core.stop_component("orders").await?;
             assert_eq!(events(&orders), before);
         }
         core.shutdown().await.result?;
@@ -386,7 +377,7 @@ fn a_start_while_the_component_stops_is_refused() {
                     &answer,
                     Err(DrasiError::RequestRefused {
                         state: LifecycleState::Stopping,
-                        fix: Fix::NotNeeded,
+                        fix: Fix::Start,
                         ..
                     })
                 ),

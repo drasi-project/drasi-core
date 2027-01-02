@@ -15,6 +15,7 @@
 //! Start and stop requests from component handles, queued behind conflicting work.
 
 use super::*;
+use crate::graph::LifecycleState;
 
 /// What a person asks with a start of one component.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,18 @@ fn is_damaged(graph: &Graph, component: &ComponentId) -> bool {
     let observed = graph.observed();
     let node = observed.components.get(component);
     node.is_some_and(ObservedComponent::is_damaged)
+}
+
+/// What a request for one component asks for is so already (P9). No hook is called for it, and
+/// nothing that anybody reads changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AlreadySo {
+    /// The component runs.
+    Runs,
+    /// It starts now. The request comes to what that start comes to.
+    Starts,
+    /// It is at rest or not built yet, and it is not to run.
+    Rests,
 }
 
 /// Lifecycle requests waiting behind conflicting work. Each names its components, whatever
@@ -244,9 +257,75 @@ impl HandleRequest {
         true
     }
 
+    /// Whether what the request asks for is so already. A component that leaves will not run
+    /// again, and a stop or a pause that goes on comes before the start.
+    fn is_already_so(&self, graph: &Graph, operations: &Operations) -> Option<AlreadySo> {
+        let (component, is_start) = match self {
+            Self::Start {
+                component,
+                asked: Asked::Start,
+                ..
+            } => (component, true),
+            Self::Stop { component, .. } => (component, false),
+            _ => return None,
+        };
+        let index = *graph.ids.get(component)?;
+        let observed = graph.observed();
+        let node = observed.components.get(component)?;
+        let state = node.state();
+        if !is_start {
+            let rests = matches!(
+                state,
+                LifecycleState::Pending
+                    | LifecycleState::Creating
+                    | LifecycleState::Blocked
+                    | LifecycleState::Stopped
+            );
+            // A stop ends an error that is on record (P3).
+            let rests = rests && node.failure.is_none();
+            return (rests && !node.to_run).then_some(AlreadySo::Rests);
+        }
+        if !node.to_run
+            || operations.leaving.contains(component)
+            || operations.conflicts_with_groups(&BTreeSet::from([index]))
+        {
+            return None;
+        }
+        let active = operations.active.get(&index).map(|it| it.operation);
+        let goes_on = matches!(active, Some(Operation::Start | Operation::Process));
+        match state {
+            LifecycleState::Running if graph.data_flow.view().works(component) => {
+                Some(AlreadySo::Runs)
+            }
+            LifecycleState::Starting | LifecycleState::Running if goes_on => {
+                Some(AlreadySo::Starts)
+            }
+            _ => None,
+        }
+    }
+
+    /// Answers a request for what is already so, or lets it join the start that goes on.
+    fn answers_what_is_so(self, graph: &Graph, operations: &mut Operations, so: AlreadySo) {
+        match self {
+            Self::Start {
+                component, reply, ..
+            } if so == AlreadySo::Starts => operations.joins_the_start(graph, component, reply),
+            Self::Start {
+                component, reply, ..
+            } => {
+                let report = report_of(graph, component, StartOutcome::AlreadyRunning);
+                let _ = reply.send(Ok(report));
+            }
+            request => request.had_nothing_to_stop(graph),
+        }
+    }
+
     /// Member starts join actionable construction and binding before reserving
     /// activation. A stop may interrupt an in-flight start.
     pub(super) fn ready(&self, graph: &Graph, operations: &Operations) -> bool {
+        if self.is_already_so(graph, operations).is_some() {
+            return true;
+        }
         let components = self.components();
         let selected = components
             .iter()
@@ -302,13 +381,8 @@ impl HandleRequest {
         }
     }
 
-    /// The components of a request that is valid now. `waiting` are the requests from before it
-    /// that wait still.
-    pub(super) fn validate(
-        &self,
-        graph: &Graph,
-        waiting: &VecDeque<PendingHandleRequest>,
-    ) -> GraphResult<BTreeSet<usize>> {
+    /// The components of a request that is valid now.
+    pub(super) fn validate(&self, graph: &Graph) -> GraphResult<BTreeSet<usize>> {
         let selected = match self {
             Self::StartMembers { members, .. } => member_indices(graph, members)?,
             // One that has left the graph meanwhile has nothing to stop.
@@ -339,22 +413,9 @@ impl HandleRequest {
                 // `dispose` that failed, and nothing starts what is disposed.
                 let observed = &graph.observed().components[component];
                 let state = observed.state();
-                // A stop there only withdraws the start, so it is valid while the
-                // component is to run.
-                let stops_nothing = matches!(self, Self::Stop { .. })
-                    && matches!(
-                        state,
-                        crate::graph::LifecycleState::Pending
-                            | crate::graph::LifecycleState::Creating
-                            | crate::graph::LifecycleState::Blocked
-                    )
-                    && !is_to_run(graph, component)
-                    && !waiting.iter().any(|queued| queued.starts(component));
-                if state == crate::graph::LifecycleState::CreationFailed
-                    || stops_nothing
+                if state == LifecycleState::CreationFailed
                     || matches!(self, Self::Start { .. })
-                        && (state == crate::graph::LifecycleState::Disposing
-                            || observed.clean_up_failed())
+                        && (state == LifecycleState::Disposing || observed.clean_up_failed())
                 {
                     return Err(GraphError::RequestRefused {
                         component: component.clone(),
@@ -389,23 +450,29 @@ impl HandleRequest {
     /// The request is not valid any more. A stop has done what it asks for when the start that
     /// it took back was all that it had to stop.
     fn refuse(self, graph: &Graph, error: GraphError) {
-        match (self, error) {
+        match (&self, &error) {
             (
                 Self::Stop {
                     component,
                     took_back: true,
-                    reply,
                     ..
                 },
                 GraphError::RequestRefused { .. },
-            ) if !is_to_run(graph, &component) => {
-                let _ = reply.send(Ok(StopReport {
-                    revision: graph.snapshot.revision,
-                    summary: OperationSummary::Completed,
-                    components: BTreeMap::from([(component, StopOutcome::AlreadyStopped)]),
-                }));
-            }
-            (request, error) => request.reject(error),
+            ) if !is_to_run(graph, component) => self.had_nothing_to_stop(graph),
+            _ => self.reject(error),
+        }
+    }
+
+    fn had_nothing_to_stop(self, graph: &Graph) {
+        if let Self::Stop {
+            component, reply, ..
+        } = self
+        {
+            let _ = reply.send(Ok(StopReport {
+                revision: graph.snapshot.revision,
+                summary: OperationSummary::Completed,
+                components: BTreeMap::from([(component, StopOutcome::AlreadyStopped)]),
+            }));
         }
     }
 
@@ -432,14 +499,17 @@ impl HandleRequest {
         operations: &mut Operations,
         _cancel: &mut watch::Receiver<bool>,
     ) -> GraphResult<()> {
-        // Those that wait still came after it.
-        let selected = match self.validate(graph, &VecDeque::new()) {
+        let selected = match self.validate(graph) {
             Ok(selected) => selected,
             Err(error) => {
                 self.refuse(graph, error);
                 return Ok(());
             }
         };
+        if let Some(so) = self.is_already_so(graph, operations) {
+            self.answers_what_is_so(graph, operations, so);
+            return Ok(());
+        }
         if let Self::Start {
             component,
             another: Some(_),
@@ -602,7 +672,7 @@ pub(super) async fn submit_handle_request(
     {
         return Ok(());
     }
-    if let Err(error) = request.validate(graph, &operations.handle_requests) {
+    if let Err(error) = request.validate(graph) {
         request.reject(error);
         return Ok(());
     }

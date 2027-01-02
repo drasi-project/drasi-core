@@ -461,7 +461,7 @@ async fn p9_after_a_failed_creation_a_start_is_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A retry is for a failure, and a start is for a component that is not started.
+/// A retry is for a failure.
 #[tokio::test]
 async fn p9_a_request_that_is_not_listed_for_the_state_is_refused() -> anyhow::Result<()> {
     let scripts = Scripts::new();
@@ -477,10 +477,8 @@ async fn p9_a_request_that_is_not_listed_for_the_state_is_refused() -> anyhow::R
     ];
     for (name, state) in retries {
         let answer = at_once("the retry", core.retry_component(name)).await?;
-        refused(answer, name, state);
+        assert_eq!(refused(answer, name, state), Fix::NotNeeded);
     }
-    let answer = at_once("the start", core.start_component("orders")).await?;
-    refused(answer, "orders", LifecycleState::Running);
 
     settle(&core).await?;
     assert_eq!(states(&core).await?, before);
@@ -492,23 +490,23 @@ async fn p9_a_request_that_is_not_listed_for_the_state_is_refused() -> anyhow::R
 }
 
 #[tokio::test]
-async fn p9_a_stop_of_a_stopped_component_is_refused() -> anyhow::Result<()> {
+async fn p9_a_stop_of_a_stopped_component_succeeds() -> anyhow::Result<()> {
     let scripts = Scripts::new();
     let core = started(&scripts, SHOP).await?;
     in_time("the stop", core.stop_component("audit")).await?;
-    let answer = at_once("the stop", core.stop_component("audit")).await?;
-    refused(answer, "audit", LifecycleState::Stopped);
+    at_once("the stop", core.stop_component("audit")).await??;
+    assert_eq!(state(&core, "audit").await?, LifecycleState::Stopped);
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }
 
 #[tokio::test]
-async fn p9_a_second_stop_of_a_blocked_component_is_refused() -> anyhow::Result<()> {
+async fn p9_a_second_stop_of_a_blocked_component_succeeds() -> anyhow::Result<()> {
     let scripts = Scripts::new();
     let core = waits_for_returns(&scripts).await?;
     at_once("the stop", core.stop_component("rush-orders")).await??;
-    let answer = at_once("the stop", core.stop_component("rush-orders")).await?;
-    refused(answer, "rush-orders", LifecycleState::Blocked);
+    at_once("the stop", core.stop_component("rush-orders")).await??;
+    assert_eq!(state(&core, "rush-orders").await?, LifecycleState::Blocked);
     in_time("the shutdown", core.shutdown()).await.result?;
     Ok(())
 }

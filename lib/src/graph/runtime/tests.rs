@@ -1582,18 +1582,8 @@ async fn component_starts_queue_and_a_later_stop_supersedes_a_queued_start() {
         .unwrap()
         .unwrap();
 
-    // A stop of a component that rests in Stopped is refused.
-    let refused = core.stop_component("superseded").await;
-    assert!(
-        matches!(
-            refused,
-            Err(crate::DrasiError::RequestRefused {
-                state: crate::graph::LifecycleState::Stopped,
-                ..
-            })
-        ),
-        "{refused:?}"
-    );
+    // A component that rests in Stopped has nothing to stop.
+    core.stop_component("superseded").await.unwrap();
     handle(&core, "superseded").stop().await.unwrap();
     // A stop that reaches the controller supersedes the queued start without
     // waiting for the hung one.

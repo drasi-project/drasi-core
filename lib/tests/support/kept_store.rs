@@ -8,7 +8,7 @@ use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard,
     },
 };
@@ -25,6 +25,7 @@ pub struct KeptStore {
     receipts: Arc<RwLock<()>>,
     completions: Arc<RwLock<()>>,
     refused: Arc<AtomicUsize>,
+    reads_no_snapshot: Arc<AtomicBool>,
 }
 
 impl Default for KeptStore {
@@ -42,6 +43,7 @@ impl KeptStore {
             receipts: Arc::default(),
             completions: Arc::default(),
             refused: Arc::default(),
+            reads_no_snapshot: Arc::default(),
         }
     }
 
@@ -58,6 +60,11 @@ impl KeptStore {
     /// The store refuses the next `count` commits.
     pub fn refuse_commits(&self, count: usize) {
         self.refused.store(count, Ordering::SeqCst);
+    }
+
+    /// The store has its snapshots, and cannot read them.
+    pub fn reads_no_snapshot(&self) {
+        self.reads_no_snapshot.store(true, Ordering::SeqCst);
     }
 
     /// All that the store has: the configuration, the journal and the receipts.
@@ -133,6 +140,8 @@ impl ConfigurationSession for KeptStore {
         Ok(current)
     }
     async fn load_snapshot(&self, name: &str) -> anyhow::Result<Option<CommittedConfiguration>> {
+        let cannot_read = self.reads_no_snapshot.load(Ordering::SeqCst);
+        anyhow::ensure!(!cannot_read, "the disk cannot be read");
         let snapshots = self.snapshots.lock().expect("the snapshots");
         Ok(snapshots.get(name).cloned())
     }
