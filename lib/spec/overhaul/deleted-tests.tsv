@@ -1695,3 +1695,6 @@ management how_a_change_stops::p5_g5_a_sender_and_its_reader_leave_in_one_change
 # The forty-fifth group left when one answer of the store became one for several writes (step 10b of stage 7):
 #   more-are-out         several writes can be with the store at one time; the test in the reason has their order
 drasi-graph-flow::flow writes::l1_no_second_write_is_given_out_before_the_first_is_answered	../graph-flow/tests/flow/writes.rs	more-are-out	L1	`writes::l1_each_write_is_given_out_once_and_in_order`
+# The forty-sixth group has a new name (decision 111, in the replay of the unit model):
+management unit_replay::u1_a_shutdown_erases_nothing	tests/management/unit_replay.rs	changed-rule	U3	`u1_a_shutdown_erases_what_is_being_removed`
+management unit_replay::u4_a_removal_that_failed_ends_when_its_part_leaves	tests/management/unit_replay.rs	changed-rule	U13	`u4_a_removal_that_failed_stays_when_its_part_leaves`

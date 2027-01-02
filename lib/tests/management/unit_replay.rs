@@ -16,6 +16,10 @@
 //! has after it (`Between`). Nothing tells that DrasiLib has begun with a stop or a shutdown, so
 //! there the order is only that it was asked before the calls that are held went on.
 //!
+//! The model leaves out how a change stops components, because both ways lead to the same answers
+//! and to the same states at rest. So each run with a change is made twice: with changes that do
+//! not say it, and with changes that say `stop_at_once`.
+//!
 //! What no run can check here is in three tables. [`LEFT_OUT`] has each reason why a run is
 //! compared only up to a step. [`DIFFERS`] has each step that DrasiLib does not take as the
 //! model does: a run is compared up to it, and an ignored test shows the difference. [`ACTIONS`]
@@ -48,13 +52,20 @@ use std::{
 
 use anyhow::{ensure, Context as _};
 
+use drasi_lib::management::ChangeStop;
 use drasi_scripted_components::Hook;
 use driver::{within, Driver};
-use left_out::{is_request, By, Left, ACTIONS, DIFFERS, LEFT_OUT};
+use left_out::{
+    is_a_stop, is_request, part_leaves, put_back, puts_back, By, Left, ACTIONS, DIFFERS, LEFT_OUT,
+};
 use picture::{differences, of_the_model};
 use runs::{committed, file, folder, stretches, Given, Step, Stretch, NAMES};
 
-const INSTANCES: [&str; 4] = ["best_effort", "memory", "all_or_nothing", "wait"];
+const INSTANCES: [&str; 5] = ["best_effort", "requests", "memory", "all_or_nothing", "wait"];
+
+/// How a change stops components. The model says that both ways lead to the same answers and to
+/// the same states at rest.
+const BOTH_WAYS: [ChangeStop; 2] = [ChangeStop::DrainThenStop, ChangeStop::StopAtOnce];
 
 /// How a run was replayed.
 struct Replayed {
@@ -63,8 +74,14 @@ struct Replayed {
     left: Option<Left>,
 }
 
-/// Follows one run up to its end, or up to the step where it is left.
-async fn follow(given: &Given, run: &[Step], follows: Option<Left>) -> anyhow::Result<Replayed> {
+/// Follows one run up to its end, or up to the step where it is left. Each of its changes stops
+/// components in this way.
+async fn follow(
+    given: &Given,
+    run: &[Step],
+    follows: Option<Left>,
+    way: ChangeStop,
+) -> anyhow::Result<Replayed> {
     let (stretches, left) = stretches(run, follows)?;
     let mut driver = None;
     for stretch in &stretches {
@@ -83,7 +100,8 @@ async fn follow(given: &Given, run: &[Step], follows: Option<Left>) -> anyhow::R
         };
         let picture = match &mut driver {
             None => {
-                let built = Driver::build(given, stretch).await.with_context(place)?;
+                let built = Driver::build(given, way, stretch).await;
+                let built = built.with_context(place)?;
                 driver = Some(built.0);
                 built.1
             }
@@ -109,32 +127,35 @@ async fn follow(given: &Given, run: &[Step], follows: Option<Left>) -> anyhow::R
     })
 }
 
-/// Replays the file of an instance.
+/// Replays the file of an instance, all of it in each of these ways.
 // The counts are what the test reports.
 #[allow(clippy::print_stdout)]
-async fn replay(instance: &str) -> anyhow::Result<()> {
+async fn replay(instance: &str, ways: &[ChangeStop]) -> anyhow::Result<()> {
     let file = file(&folder(), instance)?;
-    let (mut stretches, mut steps, mut wrong) = (0, 0, Vec::new());
-    let mut left = BTreeMap::<_, usize>::new();
-    for (number, run) in file.runs.iter().enumerate() {
-        match follow(&file.given, run, None).await {
-            Ok(replayed) => {
-                stretches += replayed.stretches;
-                steps += replayed.steps;
-                *left.entry(replayed.left).or_default() += 1;
-            }
-            Err(error) => wrong.push(format!("run {number}, {error:#}")),
-        }
-    }
     let all: usize = file.runs.iter().map(Vec::len).sum();
-    println!(
-        "{instance}: {} runs, {steps} of {all} steps in {stretches} stretches; {} runs to their end",
-        file.runs.len(),
-        left.remove(&None).unwrap_or(0),
-    );
-    for (reason, _, waits_for) in LEFT_OUT.iter().chain(DIFFERS) {
-        if let Some(count) = left.get(&Some(*reason)) {
-            println!("  {count} runs up to {reason:?}, which waits for {waits_for}");
+    let mut wrong = Vec::new();
+    for way in ways {
+        let (mut stretches, mut steps) = (0, 0);
+        let mut left = BTreeMap::<_, usize>::new();
+        for (number, run) in file.runs.iter().enumerate() {
+            match follow(&file.given, run, None, *way).await {
+                Ok(replayed) => {
+                    stretches += replayed.stretches;
+                    steps += replayed.steps;
+                    *left.entry(replayed.left).or_default() += 1;
+                }
+                Err(error) => wrong.push(format!("run {number} with {way:?}, {error:#}")),
+            }
+        }
+        println!(
+            "{instance} with {way:?}: {} runs, {steps} of {all} steps in {stretches} stretches; {} runs to their end",
+            file.runs.len(),
+            left.remove(&None).unwrap_or(0),
+        );
+        for (reason, _, waits_for) in LEFT_OUT.iter().chain(DIFFERS) {
+            if let Some(count) = left.get(&Some(*reason)) {
+                println!("  {count} runs up to {reason:?}, which waits for {waits_for}");
+            }
         }
     }
     ensure!(
@@ -157,7 +178,8 @@ async fn differs(row: Left) -> anyhow::Result<()> {
                 continue;
             }
             met += 1;
-            if let Err(error) = follow(&file.given, run, Some(row)).await {
+            let way = ChangeStop::default();
+            if let Err(error) = follow(&file.given, run, Some(row), way).await {
                 let seed = &file.seed;
                 wrong.push(format!(
                     "{instance}.json, seed {seed}, run {number}, {error:#}"
@@ -182,7 +204,7 @@ async fn agrees(is_like: fn(&Stretch<'_>) -> bool) -> anyhow::Result<()> {
         for (number, run) in file.runs.iter().enumerate() {
             if stretches(run, None)?.0.iter().any(is_like) {
                 met += 1;
-                let followed = follow(&file.given, run, None).await;
+                let followed = follow(&file.given, run, None, ChangeStop::default()).await;
                 followed.with_context(|| format!("{instance}.json, run {number}"))?;
             }
         }
@@ -193,17 +215,27 @@ async fn agrees(is_like: fn(&Stretch<'_>) -> bool) -> anyhow::Result<()> {
 
 /// `stop` of the model leaves a Failed component as it is.
 #[tokio::test]
-#[ignore = "DrasiLib differs: a stop of the instance makes a Failed component Stopped, and its error is gone"]
 async fn u1_a_stop_of_the_instance_keeps_an_error() -> anyhow::Result<()> {
-    differs(Left::AStopOfTheInstanceWithAFailedComponent).await
+    agrees(|stretch| {
+        is_a_stop(stretch, |node| {
+            node.state == "Failed" && node.failure != "Update"
+        })
+    })
+    .await
 }
 
 /// `aStopKeepsTheObjects`.
 #[tokio::test]
-#[ignore = "DrasiLib differs: a stop of the instance builds the new object that could not be built, and disposes the old one"]
 async fn u1_a_stop_of_the_instance_keeps_the_object_of_a_component_with_old_settings(
 ) -> anyhow::Result<()> {
-    differs(Left::AStopOfTheInstanceWithAnUpdateNotBuilt).await
+    agrees(|stretch| {
+        // A start that the stop interrupts begins to run it.
+        let starts = stretch.first().action == "start";
+        is_a_stop(stretch, |node| {
+            node.stale && (node.state == "Running" || starts)
+        })
+    })
+    .await
 }
 
 /// `runsOnlyInARunningInstance`.
@@ -223,61 +255,127 @@ async fn u1_a_retry_starts_nothing_in_an_instance_that_does_not_run() -> anyhow:
     .await
 }
 
+/// `aStartAfterAFailedCreationIsRefused`: the way out is a retry.
+#[tokio::test]
+async fn u2_a_start_after_a_failed_creation_is_refused() -> anyhow::Result<()> {
+    agrees(|stretch| {
+        is_request(stretch, "requestStart", |node| {
+            node.state == "CreationFailed"
+        })
+    })
+    .await
+}
+
+/// `aRequestForWhatIsAlreadySoChangesNothing`: a start of a component that runs, and a stop of one
+/// that is stopped and is not to run.
+#[tokio::test]
+async fn u2_a_request_for_what_is_already_so_calls_nothing() -> anyhow::Result<()> {
+    agrees(|stretch| is_request(stretch, "requestStart", |node| node.state == "Running")).await?;
+    agrees(|stretch| {
+        is_request(stretch, "requestStop", |node| {
+            node.state == "Stopped" && !node.to_run
+        })
+    })
+    .await
+}
+
 /// `requestRetry` of the model: a failed update is terminal.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the answer is the failure of the update, or none when the instance does not run, and not `RequestRefused`"]
 async fn u4_a_retry_after_a_failed_update_is_refused() -> anyhow::Result<()> {
-    differs(Left::ARetryAfterAFailedUpdate).await
+    agrees(|stretch| is_request(stretch, "requestRetry", |node| node.failure == "Update")).await
 }
 
 /// `putBack` of the model.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the component stays Failed with its old object"]
 async fn u5_a_put_back_builds_a_component_anew_after_its_failed_update() -> anyhow::Result<()> {
-    differs(Left::APutBackAfterAFailedUpdate).await
+    agrees(|stretch| puts_back(stretch, |node| node.failure == "Update")).await
 }
 
-/// `putBack` of the model. `unit_change.qnt` says the other: its put-back leaves a failed creation
-/// as it is, so this one is a question about the two models first.
+/// `aPutBackBuildsAFailedCreationAgain`: DrasiLib had begun to apply the change.
 #[tokio::test]
-#[ignore = "DrasiLib differs from this model, and agrees with `unit_change.qnt`: the component stays CreationFailed"]
 async fn u5_a_put_back_builds_a_component_again_after_its_failed_creation() -> anyhow::Result<()> {
-    differs(Left::APutBackAfterAFailedCreation).await
+    agrees(|stretch| {
+        put_back(stretch).is_some_and(|(_, _, before)| !before.change.not_built.is_empty())
+    })
+    .await
+}
+
+/// `aPutBackBeforeTheApplyLeavesAFailedCreation`: nothing was done to the component.
+#[tokio::test]
+async fn u5_a_put_back_before_the_apply_leaves_a_failed_creation() -> anyhow::Result<()> {
+    agrees(|stretch| puts_back(stretch, |node| node.state == "CreationFailed")).await
 }
 
 /// `start` of the model.
 #[tokio::test]
-#[ignore = "DrasiLib differs: when the start of another component fails, the failed creation is not tried again"]
 async fn u1_a_start_tries_a_failed_creation_again_when_another_start_fails() -> anyhow::Result<()> {
-    differs(Left::AStartWithAFailedCreationWhereAnotherFails).await
+    agrees(|stretch| {
+        let nodes = &stretch.before.nodes;
+        let mut failures = stretch.failures().into_iter();
+        let mut has_failed = nodes
+            .iter()
+            .any(|node| ["Update", "Removal"].contains(&&node.failure[..]));
+        has_failed |=
+            failures.any(|(c, hook, _)| hook == Hook::Start && nodes[c].state != "CreationFailed");
+        stretch.first().action == "start"
+            && nodes.iter().any(|node| node.state == "CreationFailed")
+            && has_failed
+    })
+    .await
+}
+
+/// `start` of the model tries each failed creation again. `email` is built and then not started.
+#[tokio::test]
+#[ignore = "DrasiLib differs: a start of the instance leaves the failed creation of a component that is not to run"]
+async fn u1_a_start_tries_the_failed_creation_of_a_component_that_is_not_to_run(
+) -> anyhow::Result<()> {
+    differs(Left::AStartWithAFailedCreationThatIsNotToRun).await
+}
+
+/// `failedComponents` of the model: the error of a start names each component that is Failed.
+#[tokio::test]
+#[ignore = "DrasiLib differs: the start succeeds when only a component that is not to run is Failed"]
+async fn u1_a_start_names_a_failed_component_that_is_not_to_run() -> anyhow::Result<()> {
+    differs(Left::AStartThatOnlyLeavesFailedWhatIsNotToRun).await
 }
 
 /// `runsOnlyInARunningInstance`.
 #[tokio::test]
-#[ignore = "DrasiLib differs: a component that is added after the stop of an empty instance is started"]
 async fn u1_nothing_starts_after_the_stop_of_an_empty_instance() -> anyhow::Result<()> {
-    differs(Left::AnAdditionAfterTheStopOfAnEmptyInstance).await
+    agrees(|stretch| {
+        let first = stretch.first();
+        let adds = first.picks.target.iter().any(|settings| *settings != 0);
+        let mut steps = stretch.steps.iter();
+        let builds = steps.any(|step| step.action == "build" && step.picks.ok == Some(true));
+        stretch.stopped_empty && first.outcome == "Accepted" && adds && builds
+    })
+    .await
 }
 
 /// `accept` of the model: the object has the settings already, so it gets no update.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the Failed component gets a new object, which starts"]
+#[ignore = "DrasiLib differs: another object is built, and a Failed component starts with it"]
 async fn u4_a_change_back_leaves_a_failed_component_as_it_is() -> anyhow::Result<()> {
-    differs(Left::AChangeBackToTheSettingsOfAFailedObject).await
+    differs(Left::AChangeBackToTheSettingsOfAnObject).await
 }
 
 /// `requestStart` of the model: a failed update is terminal.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the answer is the failure of the update, or none when the instance does not run, and not `RequestRefused`"]
 async fn u4_a_start_after_a_failed_update_is_refused() -> anyhow::Result<()> {
-    differs(Left::AStartAfterAFailedUpdate).await
+    agrees(|stretch| is_request(stretch, "requestStart", |node| node.failure == "Update")).await
 }
 
-/// `shutdown` of the model leaves the data (`disk`) as it is.
+/// `shutdown` of the model: each component whose removal was accepted is told to erase, also one
+/// whose removal has failed.
 #[tokio::test]
-#[ignore = "DrasiLib differs: a component whose removal has not ended, or has failed, is told to erase at the shutdown"]
-async fn u1_a_shutdown_erases_nothing() -> anyhow::Result<()> {
-    differs(Left::AShutdownWithARemovalThatHasNotEnded).await
+async fn u1_a_shutdown_erases_what_is_being_removed() -> anyhow::Result<()> {
+    agrees(|stretch| {
+        stretch.steps_from().any(|(step, before)| {
+            let mut nodes = before.nodes.iter();
+            step.action == "shutdown" && nodes.any(|node| node.leaving && node.active != 0)
+        })
+    })
+    .await
 }
 
 /// `partLeaves` of the model changes only a component that has an object.
@@ -287,11 +385,10 @@ async fn u4_a_failed_creation_stays_when_its_part_leaves() -> anyhow::Result<()>
     differs(Left::APartThatLeavesAFailedCreation).await
 }
 
-/// `noObjectOfALostPartStays`.
+/// `partLeaves` of the model: only a retry ends a removal that failed.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the component whose removal failed keeps its object until a retry"]
-async fn u4_a_removal_that_failed_ends_when_its_part_leaves() -> anyhow::Result<()> {
-    differs(Left::APartThatLeavesAFailedRemoval).await
+async fn u4_a_removal_that_failed_stays_when_its_part_leaves() -> anyhow::Result<()> {
+    agrees(|stretch| part_leaves(stretch, |node| node.failure == "Removal")).await
 }
 
 /// Rules 33 and 59, `anOpenChangeWaitsOnlyForAPart`.
@@ -318,7 +415,7 @@ async fn u1_a_stop_during_a_start_leaves_no_error() -> anyhow::Result<()> {
 
 /// `stop` of the model is valid while a component leaves the graph.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the stop of the instance fails with an obsolete generation of the component that leaves"]
+#[ignore = "DrasiLib differs: the stop succeeds, and the change ends with an error of the configuration, that a stop has superseded it"]
 async fn u1_a_stop_of_the_instance_during_a_removal_succeeds() -> anyhow::Result<()> {
     differs(Left::AStopDuringARemoval).await
 }
@@ -328,33 +425,52 @@ async fn u1_a_stop_of_the_instance_during_a_removal_succeeds() -> anyhow::Result
 #[tokio::test]
 #[ignore = "DrasiLib differs: the change ends with an error of the configuration, that a stop has superseded it"]
 async fn u1_a_change_that_a_stop_of_the_instance_interrupts_is_applied() -> anyhow::Result<()> {
-    differs(Left::AStopDuringAnUpdateInPlace).await
+    differs(Left::AStopDuringAChange).await
 }
 
 /// `requestStop` of the model: the stop of a component with settings that could not be built builds
 /// them again, also when the component is Failed.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the new object is not built again, and the update stays not complete"]
 async fn u4_a_stop_of_a_failed_component_builds_its_settings_again() -> anyhow::Result<()> {
-    differs(Left::AStopRequestForAFailedComponentWithAnUpdateNotBuilt).await
+    agrees(|stretch| {
+        is_request(stretch, "requestStop", |node| {
+            node.state == "Failed" && node.failure != "Update" && node.stale
+        })
+    })
+    .await
+}
+
+/// `requestStart` of the model: a start of such a component tries its settings again too.
+#[tokio::test]
+#[ignore = "DrasiLib differs: the component starts with its old settings, and the update stays not complete"]
+async fn u4_a_start_of_a_failed_component_tries_its_settings_again() -> anyhow::Result<()> {
+    differs(Left::AStartRequestForAFailedComponentWithAnUpdateNotBuilt).await
 }
 
 /// Rules 11, 17 and 50: `onlyAChangeGetsARevision`, `refusalsAndOperationsStoreNothing`.
 #[tokio::test]
 async fn u1_u4_runs_of_best_effort() -> anyhow::Result<()> {
-    replay("best_effort").await
+    replay("best_effort", &BOTH_WAYS).await
+}
+
+/// Rule 6: `aStartAfterAFailedCreationIsRefused`, `aRetryIsTheWayOutOfAFailedCreation`,
+/// `aRequestForWhatIsAlreadySoChangesNothing`.
+#[tokio::test]
+async fn u1_u2_runs_of_requests() -> anyhow::Result<()> {
+    // No run has a change, so there is one way.
+    replay("requests", &BOTH_WAYS[..1]).await
 }
 
 /// `newInstanceStartsFromItsConfiguration`, `shutDownHasNoObject`.
 #[tokio::test]
 async fn u1_runs_of_memory() -> anyhow::Result<()> {
-    replay("memory").await
+    replay("memory", &BOTH_WAYS).await
 }
 
 /// Rules 20 to 22, 54 and 55: a change is applied whole or put back, `putBackErasesNoData`.
 #[tokio::test]
 async fn u5_u6_runs_of_all_or_nothing() -> anyhow::Result<()> {
-    replay("all_or_nothing").await
+    replay("all_or_nothing", &BOTH_WAYS).await
 }
 
 /// Rules 33, 34 and 52 to 58: a change that waits for a part stays open, and a withdrawal or its
@@ -364,7 +480,7 @@ async fn u5_u6_runs_of_all_or_nothing() -> anyhow::Result<()> {
 /// `nothingIsAppliedWhilePreparing`, `nothingIsBuiltWithoutItsPart`, `noObjectOfALostPartStays`.
 #[tokio::test]
 async fn u5_u6_runs_of_wait() -> anyhow::Result<()> {
-    replay("wait").await
+    replay("wait", &BOTH_WAYS).await
 }
 
 #[test]

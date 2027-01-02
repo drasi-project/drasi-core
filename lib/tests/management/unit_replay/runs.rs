@@ -107,6 +107,23 @@ impl State {
     pub(super) fn is_changing(&self, c: usize) -> bool {
         !self.change.phase.is_empty() && self.change.previous[c] != self.config[c]
     }
+
+    /// The open change has still to build an object of the component before its apply: the first
+    /// one of a component that it adds, or a new one beside the object that the component has.
+    pub(super) fn is_to_prepare(&self, c: usize) -> bool {
+        let node = &self.nodes[c];
+        let needs_another = node.update == "Recreate" || node.state == "Failed";
+        let needs_one = match node.active {
+            0 => self.is_changing(c) && self.change.previous[c] == 0,
+            _ => self.is_changing(c) && needs_another,
+        };
+        needs_one && self.config[c] != 0 && node.staged != self.config[c]
+    }
+
+    /// Its removal is accepted, and no open change holds it back.
+    pub(super) fn is_removed(&self, c: usize) -> bool {
+        self.nodes[c].leaving && !self.is_changing(c)
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -137,9 +154,12 @@ impl Node {
 }
 
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Change {
     pub(super) phase: String,
     pub(super) previous: Vec<u64>,
+    /// The components of the change that could not be built before its apply.
+    pub(super) not_built: Vec<usize>,
 }
 
 pub(super) fn committed() -> PathBuf {
@@ -157,8 +177,7 @@ pub(super) fn file(folder: &Path, instance: &str) -> anyhow::Result<File> {
     let file: File = serde_json::from_str(&text).with_context(|| path.display().to_string())?;
     // What the driver takes for granted about an instance.
     ensure!(file.instance == instance && file.given.n == NAMES.len());
-    ensure!(file.given.auto_start == [0, 1] && !file.given.persistent);
-    ensure!(file.given.uses.iter().all(|c| *c == 1));
+    ensure!(!file.given.persistent && file.given.uses.iter().all(|c| *c == 1));
     Ok(file)
 }
 
@@ -231,7 +250,7 @@ impl<'a> Stretch<'a> {
     }
 
     /// The graph makes a call before a point and one after it that it makes one after the other, in
-    /// an order of its own: the builds of first objects, and the updates on an object.
+    /// an order of its own: the builds of first objects, the updates on an object, the removals.
     pub(super) fn is_in_its_own_order(&self, at: usize, before: &State) -> bool {
         let mut earlier = self.steps[..at].iter();
         let mut held = self.held(at, before).into_iter();
@@ -240,7 +259,7 @@ impl<'a> Stretch<'a> {
                 let node = &before.nodes[c];
                 let builds =
                     hook == Hook::Initialize && node.state == "Pending" && node.active == 0;
-                builds || hook == Hook::SettingsChanged
+                builds || hook == Hook::SettingsChanged || before.is_removed(c)
             })
     }
 
@@ -264,8 +283,9 @@ impl<'a> Stretch<'a> {
         });
         // A script has one outcome for a call, so a call that is to fail cannot wait.
         let mut held: Vec<_> = next.filter(|call| !failures.contains(call)).collect();
-        let prepares =
-            |(c, hook, _): &(usize, Hook, u64)| before.is_changing(*c) && *hook == Hook::Initialize;
+        let prepares = |(c, hook, _): &(usize, Hook, u64)| {
+            before.is_to_prepare(*c) && *hook == Hook::Initialize
+        };
         if before.change.phase == "Preparing" && held.iter().any(prepares) {
             held.retain(|call| prepares(call) || !before.is_changing(call.0));
         }
@@ -317,16 +337,29 @@ impl<'a> Stretch<'a> {
         failed.map(|(c, hook, _)| (c, hook)).collect()
     }
 
-    /// The components that were told to leave the graph: those that had an active object, and
-    /// the others. An object that a change had only prepared can be told to erase too, and the
-    /// model does not say it.
+    /// The components that were told to leave the graph, also by a shutdown: those that had an
+    /// active object, and the others. An object that a change had only prepared can be told to
+    /// erase too, and the model does not say it.
     pub(super) fn removed(&self) -> [BTreeSet<&'static str>; 2] {
-        let removed = self
-            .steps_from()
-            .filter(|(step, _)| step.action == "remove")
-            .filter_map(|(step, before)| step.picks.c.map(|c| (NAMES[c], before.nodes[c].active)));
+        let removed = self.steps_from().flat_map(|(step, before)| {
+            let leaves = move |c: &usize| match step.action.as_str() {
+                "remove" => step.picks.c == Some(*c),
+                "shutdown" => before.is_removed(*c),
+                _ => false,
+            };
+            let leave = (0..NAMES.len()).filter(leaves);
+            leave.map(|c| (NAMES[c], before.nodes[c].active))
+        });
         let (built, others): (Vec<_>, Vec<_>) = removed.partition(|(_, active)| *active != 0);
         [built, others].map(|removed| removed.into_iter().map(|(name, _)| name).collect())
+    }
+
+    /// The stretch is a request for one component that changes nothing of the graph: it is
+    /// refused, or it asks for what is already so.
+    pub(super) fn asks_for_nothing(&self) -> bool {
+        let first = self.first();
+        let is_request = first.action.starts_with("request");
+        is_request && self.steps.len() == 1 && !first.set.contains_key("nodes")
     }
 }
 

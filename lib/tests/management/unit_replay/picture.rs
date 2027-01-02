@@ -33,6 +33,9 @@ pub(super) fn of_the_model(stretch: &Stretch<'_>) -> Picture {
     if first.action != "init" {
         picture.insert("the answer", json!(first.outcome));
     }
+    if stretch.asks_for_nothing() {
+        picture.insert("the calls of the request", json!([]));
+    }
     if first.action == "start" && !stretch.is_interrupted() {
         let meanwhile = stretch.failed_meanwhile();
         let failed = stretch.seen.failed.iter();
@@ -58,8 +61,10 @@ pub(super) fn of_the_model(stretch: &Stretch<'_>) -> Picture {
     let config = json!(by_name(config.filter(|(_, setting)| *setting != 0)));
     let in_graph = || named().filter(|(_, node)| node.state != "NotInGraph");
     let updates = state.nodes.iter().enumerate();
-    // An update of a change that is open is no update of its own yet.
+    // An update of a change that is open is no update of its own yet, and one of a component that
+    // leaves is none any more.
     let updates = updates.filter(|(c, node)| !node.update.is_empty() && !state.is_changing(*c));
+    let updates = updates.filter(|(_, node)| !node.leaving);
     let updates: Vec<_> = updates.map(|(c, _)| NAMES[c]).collect();
     let problems = stretch.seen.needs_fixing.iter();
     let problems = problems.map(|it| (NAMES[it.component].to_owned(), it.problem.clone()));

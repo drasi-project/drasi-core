@@ -5,6 +5,8 @@
 //! scripts. A gate holds a call until what comes before it in the run has come. It decides an
 //! order and no length of time.
 
+use std::collections::BTreeMap;
+
 use anyhow::{bail, Context as _};
 use drasi_scripted_components::{Call, Gate, Hook, Outcome, Script, Scripts};
 
@@ -21,6 +23,8 @@ struct Point {
     at: usize,
     /// The calls that come after it, each held at its gate.
     gates: Vec<Gate>,
+    /// The gates that open after it. The others hold their call for a later point too.
+    opens: Vec<Gate>,
     /// All that is left of the work is to start components.
     only_starts: bool,
     /// The call of the same component before the one that fails, held until the other components
@@ -48,16 +52,30 @@ impl Between {
         let scripts = NAMES.map(|name| driver.scripts.script(name));
         let failures = stretch.failures();
         let mut points = Vec::new();
+        // A call waits at one gate, also when it comes after more than one point.
+        let mut all_gates = BTreeMap::new();
+        let mut last_points = BTreeMap::new();
+        for (at, before) in stretch.points() {
+            for call in stretch.held(at, before) {
+                last_points.insert(call, at);
+            }
+        }
         for (at, before) in stretch.points() {
             let step = &stretch.steps[at];
             let calls = stretch.calls_before(at);
             let fails = (!step.is_from_outside()).then_some(step.picks.c).flatten();
             let held = stretch.held(at, before);
             let only_starts = held.iter().all(|(_, hook, _)| *hook == Hook::Start);
-            let gates = held
-                .into_iter()
-                .map(|(c, hook, number)| hold(&scripts[c], hook, number));
-            let gates = gates.collect();
+            let (mut gates, mut opens) = (Vec::new(), Vec::new());
+            for call in held {
+                let (c, hook, number) = call;
+                let gate = all_gates.entry(call);
+                let gate = gate.or_insert_with(|| hold(&scripts[c], hook, number));
+                gates.push(gate.clone());
+                if last_points[&call] == at {
+                    opens.push(gate.clone());
+                }
+            }
             let applied_from = stretch.steps[..at].iter();
             let applied_from = applied_from.collect::<Vec<_>>();
             let applied_from = applied_from
@@ -76,6 +94,7 @@ impl Between {
             points.push(Point {
                 at,
                 gates,
+                opens,
                 only_starts,
                 before,
             });
@@ -116,7 +135,7 @@ impl Between {
                     });
                     shows.await?;
                 }
-                point.gates.iter().for_each(Gate::release);
+                point.opens.iter().for_each(Gate::release);
                 anyhow::Ok(())
             };
             match step.action.as_str() {

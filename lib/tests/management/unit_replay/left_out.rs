@@ -13,6 +13,7 @@ pub(super) enum Left {
     AnEndOfAChangeThatNoGateHolds,
     AFailureThatNoGateHolds,
     APutBackBeforeTheSwitchOfAFailedComponent,
+    APutBackBeforeTheApplyOfAFailedCreation,
     ABuildBeforeAStartOfTheInstanceIsDone,
     AShutdownBeforeTheInstanceIsBuilt,
     AFailureOfACallThatAPutBackMeets,
@@ -20,28 +21,17 @@ pub(super) enum Left {
     AStepWhileAStopWaitsForARemoval,
     ANoToTheQuestion,
     ARemovalWithoutAnObjectThatFails,
-    AFailureOfAComponentWhoseRemovalFailed,
     AMoveOfThePartWhileAChangeIsOpen,
-    AStartAfterAFailedCreation,
-    ARequestThatIsAsItIsAlready,
-    AStopOfTheInstanceWithAFailedComponent,
-    AStopOfTheInstanceWithAnUpdateNotBuilt,
-    ARetryAfterAFailedUpdate,
-    APutBackAfterAFailedUpdate,
-    APutBackAfterAFailedCreation,
-    AStartWithAFailedCreationWhereAnotherFails,
-    AnAdditionAfterTheStopOfAnEmptyInstance,
-    AChangeBackToTheSettingsOfAFailedObject,
-    AStartAfterAFailedUpdate,
-    AShutdownWithARemovalThatHasNotEnded,
+    AStartWithAFailedCreationThatIsNotToRun,
+    AStartThatOnlyLeavesFailedWhatIsNotToRun,
+    AChangeBackToTheSettingsOfAnObject,
     APartThatLeavesAFailedCreation,
-    APartThatLeavesAFailedRemoval,
     AnApplyThatWaitsForAPart,
     AStartWhileAnOpenChangeRemoves,
+    AStartRequestForAFailedComponentWithAnUpdateNotBuilt,
     AStopDuringAStartWithAFailedCreation,
     AStopDuringARemoval,
-    AStopDuringAnUpdateInPlace,
-    AStopRequestForAFailedComponentWithAnUpdateNotBuilt,
+    AStopDuringAChange,
 }
 
 /// Each reason, how a stretch meets it, and the step that it waits for. The first one that is
@@ -77,20 +67,37 @@ pub(super) const LEFT_OUT: &[LeftOut] = &[
     (
         Left::APutBackBeforeTheSwitchOfAFailedComponent,
         |stretch| {
-            put_back(stretch).is_some_and(|(at, step, before)| {
-                let held = stretch.held(at, before);
-                let prepares = |hook| before.change.phase == "Preparing" && hook == Hook::Initialize;
+            put_back(stretch).is_some_and(|(_, step, before)| {
                 let mut others = before.nodes.iter().enumerate();
-                others.any(|(c, node)| {
+                let others = others.any(|(c, node)| {
                     node.state == "Failed"
                         && Some(c) != step.picks.c
                         && before.is_changing(c)
                         && before.config[c] != 0
-                }) && !held.iter().any(|(_, hook, _)| prepares(*hook))
-                    && (step.is_from_outside() || before.change.phase == "Applying")
+                });
+                let is_applied = before.change.phase == "Applying"
+                    || step.is_from_outside() && has_prepared_all(before);
+                others && is_applied
             })
         },
         "nothing: DrasiLib switches a component at rest with the begin of the apply and calls no hook, so nothing comes before it",
+    ),
+    (
+        Left::APutBackBeforeTheApplyOfAFailedCreation,
+        |stretch| {
+            put_back(stretch).is_some_and(|(_, step, before)| {
+                let mut nodes = before.nodes.iter().enumerate();
+                let could_not_be_built = nodes.any(|(c, node)| {
+                    let has_other_settings = before.is_changing(c) && before.config[c] != 0;
+                    node.state == "CreationFailed" && has_other_settings
+                });
+                could_not_be_built
+                    && step.is_from_outside()
+                    && before.change.phase == "Preparing"
+                    && has_prepared_all(before)
+            })
+        },
+        "nothing: DrasiLib begins the apply when nothing is left to prepare, and no call tells it, so the put-back comes after that",
     ),
     (
         Left::ABuildBeforeAStartOfTheInstanceIsDone,
@@ -135,7 +142,7 @@ pub(super) const LEFT_OUT: &[LeftOut] = &[
                 stretch.steps[at].is_from_outside() && stretch.is_in_its_own_order(at, before)
             })
         },
-        "nothing: DrasiLib builds first objects and gives settings one after the other in an order of its own, so the one that waits can hold the one that comes first in the run",
+        "nothing: DrasiLib removes, builds first objects and gives settings one after the other in an order of its own, so the one that waits can hold the one that comes first in the run",
     ),
     (
         Left::AStepWhileAStopWaitsForARemoval,
@@ -167,16 +174,6 @@ pub(super) const LEFT_OUT: &[LeftOut] = &[
         "nothing: the component has no object, so the graph calls no hook that could fail",
     ),
     (
-        Left::AFailureOfAComponentWhoseRemovalFailed,
-        |stretch| {
-            stretch.steps_from().any(|(step, before)| {
-                let node = step.picks.c.map(|c| &before.nodes[c]);
-                step.action == "fails" && node.is_some_and(|node| node.failure == "Removal")
-            })
-        },
-        "nothing: a removal is one step of the model, so its component still runs when the step failed, and DrasiLib has stopped it",
-    ),
-    (
         Left::AMoveOfThePartWhileAChangeIsOpen,
         |stretch| {
             let moves = ["partLeaves", "partArrives"].contains(&&stretch.first().action[..]);
@@ -184,123 +181,52 @@ pub(super) const LEFT_OUT: &[LeftOut] = &[
         },
         "the owner: only a definition moves a part, and while a change is open it is refused with `ChangeInProgress`",
     ),
-    (
-        Left::AStartAfterAFailedCreation,
-        |stretch| is_request(stretch, "requestStart", |node| node.state == "CreationFailed"),
-        "the owner: the unit model creates again, and rule P9 and `component_state.qnt` refuse it",
-    ),
-    (
-        Left::ARequestThatIsAsItIsAlready,
-        |stretch| {
-            is_request(stretch, "requestStart", |node| node.state == "Running")
-                || is_request(stretch, "requestStop", |node| node.state == "Stopped" && !node.to_run)
-        },
-        "the owner: Done in the unit model, and `RequestRefused` in the code",
-    ),
 ];
 
 /// The steps that DrasiLib does not take as the model does. Each has an ignored test, and goes with
 /// it when DrasiLib is repaired.
 pub(super) const DIFFERS: &[LeftOut] = &[
     (
-        Left::AStopOfTheInstanceWithAFailedComponent,
+        Left::AStartWithAFailedCreationThatIsNotToRun,
         |stretch| {
-            is_a_stop(stretch, |node| {
-                node.state == "Failed" && node.failure != "Update"
-            })
-        },
-        "a repair: a stop of the instance ends the error of a Failed component, which becomes Stopped",
-    ),
-    (
-        Left::AStopOfTheInstanceWithAnUpdateNotBuilt,
-        |stretch| {
-            // A start that the stop interrupts begins to run it.
-            let starts = stretch.first().action == "start";
-            is_a_stop(stretch, |node| node.stale && (node.state == "Running" || starts))
-        },
-        "a repair: a stop of the instance builds the new object again that could not be built, and disposes the old one",
-    ),
-    (
-        Left::ARetryAfterAFailedUpdate,
-        |stretch| is_request(stretch, "requestRetry", |node| node.failure == "Update"),
-        "a repair: the answer is the failure of the update and not `RequestRefused`",
-    ),
-    (
-        Left::APutBackAfterAFailedUpdate,
-        |stretch| puts_back(stretch, |node| node.failure == "Update"),
-        "a repair: a put-back does not build a component anew that had failed to take its update",
-    ),
-    (
-        Left::APutBackAfterAFailedCreation,
-        |stretch| puts_back(stretch, |node| node.state == "CreationFailed"),
-        "the owner: this model builds the component again, and `unit_change.qnt` and DrasiLib leave it as it is",
-    ),
-    (
-        Left::AStartWithAFailedCreationWhereAnotherFails,
-        |stretch| {
-            let nodes = &stretch.before.nodes;
-            let mut failures = stretch.failures().into_iter();
-            let has_failed = ["Update", "Removal"];
-            let mut names = nodes.iter().map(|node| &node.failure[..]);
+            let started = &stretch.states[0].nodes;
+            let mut nodes = stretch.before.nodes.iter().zip(started);
             stretch.first().action == "start"
-                && nodes.iter().any(|node| node.state == "CreationFailed")
-                && (names.any(|failure| has_failed.contains(&failure))
-                    || failures.any(|(c, hook, _)| {
-                        hook == Hook::Start && nodes[c].state != "CreationFailed"
-                    }))
+                && nodes.any(|(node, started)| node.state == "CreationFailed" && !started.to_run)
         },
-        "a repair: a start of the instance that names another failed component does not try the failed creation again",
+        "a repair: a start of the instance does not try the failed creation again of a component that is not to run",
     ),
     (
-        Left::AnAdditionAfterTheStopOfAnEmptyInstance,
+        Left::AStartThatOnlyLeavesFailedWhatIsNotToRun,
         |stretch| {
-            let first = stretch.first();
-            let adds = first.picks.target.iter().any(|settings| *settings != 0);
-            let mut steps = stretch.steps.iter();
-            let builds = steps.any(|step| step.action == "build" && step.picks.ok == Some(true));
-            stretch.stopped_empty && first.outcome == "Accepted" && adds && builds
+            let started = &stretch.states[0].nodes;
+            let failed = &stretch.seen.failed;
+            stretch.first().action == "start"
+                && !failed.is_empty()
+                && failed.iter().all(|c| !started[*c].to_run)
         },
-        "a repair: the graph is not told of a stop of an instance without components, so what a later change adds is started",
+        "a repair: a start of the instance names a Failed component that is not to run only beside one that is",
     ),
     (
-        Left::AChangeBackToTheSettingsOfAFailedObject,
+        Left::AChangeBackToTheSettingsOfAnObject,
         |stretch| {
             let first = stretch.first();
             let mut nodes = stretch.before.nodes.iter().enumerate();
+            // A component that works has the same settings when its new object is there.
+            let waits = !stretch.after().change.phase.is_empty();
             first.outcome == "Accepted"
                 && nodes.any(|(c, node)| {
-                    node.state == "Failed"
-                        && node.failure != "Update"
+                    (node.state == "Failed" && node.failure != "Update" || waits && node.stale)
                         && node.active == first.picks.target[c]
                         && node.active != stretch.before.config[c]
                 })
         },
-        "a repair: the component has the settings already, and DrasiLib gives it a new object that it starts",
-    ),
-    (
-        Left::AStartAfterAFailedUpdate,
-        |stretch| is_request(stretch, "requestStart", |node| node.failure == "Update"),
-        "a repair: the answer is the failure of the update, or none in an instance that does not run, and not `RequestRefused`",
-    ),
-    (
-        Left::AShutdownWithARemovalThatHasNotEnded,
-        |stretch| {
-            stretch.steps_from().any(|(step, before)| {
-                let mut nodes = before.nodes.iter();
-                step.action == "shutdown" && nodes.any(|node| node.leaving)
-            })
-        },
-        "the owner: a shutdown of this model erases nothing, and DrasiLib tells a component that is to leave to erase, also when its removal has failed",
+        "a repair: the object has the settings already, and DrasiLib builds another one, which starts for a Failed component and waits beside the old one in an open change",
     ),
     (
         Left::APartThatLeavesAFailedCreation,
         |stretch| part_leaves(stretch, |node| node.state == "CreationFailed"),
         "a repair: the component is Pending and waits for the part, and its failure is gone",
-    ),
-    (
-        Left::APartThatLeavesAFailedRemoval,
-        |stretch| part_leaves(stretch, |node| node.failure == "Removal"),
-        "the owner: this model disposes the object and ends the removal, and DrasiLib keeps it until a retry",
     ),
     (
         Left::AnApplyThatWaitsForAPart,
@@ -319,6 +245,15 @@ pub(super) const DIFFERS: &[LeftOut] = &[
         "a repair: a start of the instance starts a component that the open change removes",
     ),
     (
+        Left::AStartRequestForAFailedComponentWithAnUpdateNotBuilt,
+        |stretch| {
+            is_request(stretch, "requestStart", |node| {
+                node.state == "Failed" && node.failure != "Update" && node.stale
+            })
+        },
+        "a repair: the component starts with the settings that it has, and the new ones are not tried again",
+    ),
+    (
         Left::AStopDuringAStartWithAFailedCreation,
         |stretch| {
             let mut nodes = stretch.before.nodes.iter();
@@ -334,34 +269,35 @@ pub(super) const DIFFERS: &[LeftOut] = &[
         Left::AStopDuringARemoval,
         |stretch| {
             stretch.points().any(|(at, before)| {
-                let mut nodes = before.nodes.iter();
-                stretch.steps[at].action == "stop"
-                    && nodes.any(|node| node.leaving && node.state == "Running")
+                let mut held = stretch.held(at, before).into_iter();
+                stretch.steps[at].action == "stop" && held.any(|(c, ..)| before.is_removed(c))
             })
         },
-        "a repair: the stop of the instance fails with an obsolete generation of the component that leaves",
+        "a repair: a change whose removal the stop meets ends with an error, and the component leaves",
     ),
     (
-        Left::AStopDuringAnUpdateInPlace,
+        Left::AStopDuringAChange,
         |stretch| {
             stretch.points().any(|(at, before)| {
                 let mut held = stretch.held(at, before).into_iter();
+                let is_built_again = |c: usize| stretch.before.nodes[c].state == "CreationFailed";
                 stretch.steps[at].action == "stop"
-                    && held.any(|(_, hook, _)| hook == Hook::SettingsChanged)
+                    && stretch.first().action == "apply"
+                    && held.any(|(c, hook, _)| {
+                        hook == Hook::SettingsChanged
+                            || hook == Hook::Initialize && is_built_again(c)
+                    })
             })
         },
-        "a repair: the change that the stop interrupts ends with an error, and the settings are given",
-    ),
-    (
-        Left::AStopRequestForAFailedComponentWithAnUpdateNotBuilt,
-        |stretch| {
-            is_request(stretch, "requestStop", |node| {
-                node.state == "Failed" && node.failure != "Update" && node.stale
-            })
-        },
-        "a repair: the stop of the component does not build the new object again that could not be built",
+        "a repair: a change that gives an object other settings, or builds one again, ends with an error when the stop comes before that, and is carried out",
     ),
 ];
+
+/// Nothing keeps DrasiLib from the apply of the open change. It asks the objects before it accepts
+/// the change.
+fn has_prepared_all(state: &State) -> bool {
+    !(0..state.nodes.len()).any(|c| state.is_to_prepare(c))
+}
 
 /// The step of the stretch that puts the change back, and the state before it.
 pub(super) fn put_back<'a>(stretch: &'a Stretch<'_>) -> Option<(usize, &'a Step, &'a State)> {
@@ -382,7 +318,7 @@ pub(super) fn puts_back(stretch: &Stretch<'_>, with: impl Fn(&Node) -> bool) -> 
 }
 
 /// The part leaves, and the component that is built with it is like this.
-fn part_leaves(stretch: &Stretch<'_>, with: impl Fn(&Node) -> bool) -> bool {
+pub(super) fn part_leaves(stretch: &Stretch<'_>, with: impl Fn(&Node) -> bool) -> bool {
     // `email` is the one that is built with a part.
     stretch.first().action == "partLeaves" && with(&stretch.before.nodes[1])
 }

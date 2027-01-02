@@ -18,7 +18,7 @@ use drasi_contracts::{
 use drasi_lib::{
     definition::{ComponentEntry, ExportOptions, GraphDefinition, GraphDefinitionExt as _},
     graph::{FailurePhase, LifecycleState},
-    management::ApplyOutcome,
+    management::{ApplyOutcome, ChangeRequest, ChangeStop},
     status::{ChangeEnd, ChangeStatus, InstanceStatus, Persistence, Problem, PutBackReason},
     DrasiError, DrasiLib,
 };
@@ -48,13 +48,26 @@ type Vault = Option<bool>;
 
 /// The whole definition with these settings, 0 for a component that it does not have. The graph
 /// tries nothing again by itself, because the model does not.
-fn definition(settings: &[u64], has_fault: bool, vault: Vault) -> anyhow::Result<GraphDefinition> {
+fn definition(
+    given: &Given,
+    settings: &[u64],
+    has_fault: bool,
+    vault: Vault,
+) -> anyhow::Result<GraphDefinition> {
+    let starts = [0, 1].map(|c| match given.auto_start.contains(&c) {
+        true => "",
+        false => ", autoStart: false",
+    });
     let mut text = "version: 1\ninstance: { retryLimit: 0 }\n".to_owned();
     if vault == Some(true) {
         text += "secretStores: { vault: { kind: drasi.secret-store/application } }\n";
     }
-    let source = "sources:\n  orders: { kind: test.source/scripted";
+    let source = format!(
+        "sources:\n  orders: {{ kind: test.source/scripted{}",
+        starts[0]
+    );
     let reaction = "  email: { kind: test.reaction/scripted, bootstrap: none";
+    let reaction = format!("{reaction}{}", starts[1]);
     if settings[0] != 0 {
         text += &format!("{source}, config: {{ keptSetting: {} }} }}\n", settings[0]);
     }
@@ -106,6 +119,8 @@ pub(super) struct Sent {
 /// A real DrasiLib that follows a run.
 pub(super) struct Driver<'a> {
     pub(super) given: &'a Given,
+    /// How each change of the run stops components.
+    way: ChangeStop,
     pub(super) scripts: Scripts,
     pub(super) core: DrasiLib,
     /// By the number of the request in the model.
@@ -122,17 +137,19 @@ pub(super) struct Driver<'a> {
 impl<'a> Driver<'a> {
     pub(super) async fn build(
         given: &'a Given,
+        way: ChangeStop,
         first: &Stretch<'_>,
     ) -> anyhow::Result<(Self, Picture)> {
         let scripts = Scripts::new();
         let arms = arm(&scripts, first);
         let vault = (!given.uses.is_empty()).then_some(first.after().part);
-        let text = definition(&given.first, false, vault)?.to_yaml();
+        let text = definition(given, &given.first, false, vault)?.to_yaml();
         let secrets = host_resources().with_secret("vault", "key", "the key");
         let program = builder(&scripts, &text).with_plugins(&Plugins::new(Arc::new(secrets)));
         let core = within("the build", program.build()).await??;
         let driver = Self {
             given,
+            way,
             scripts,
             core,
             sent: BTreeMap::new(),
@@ -151,7 +168,7 @@ impl<'a> Driver<'a> {
         if first.action == "newInstance" {
             // The process ends: nothing is told to the old instance. The new one has scripts of
             // its own, so no call of the old one is taken for one of the new one.
-            let (new, mut picture) = Self::build(self.given, stretch).await?;
+            let (new, mut picture) = Self::build(self.given, self.way, stretch).await?;
             *self = new;
             picture.insert("the answer", json!("Done"));
             return Ok(picture);
@@ -179,6 +196,9 @@ impl<'a> Driver<'a> {
                 answer?
             }
         };
+        if ["partLeaves", "partArrives"].contains(&&first.action[..]) {
+            self.has_moved_the_part().await?;
+        }
         answers.insert("the answer", json!(answer));
         if let Some(end) = self.end_of_the_change(stretch).await? {
             answers.insert("the end of the change", end);
@@ -235,6 +255,14 @@ impl<'a> Driver<'a> {
         })
     }
 
+    /// The request says how it stops components, when that is not the default.
+    fn stops<'r, T>(&self, request: ChangeRequest<'r, T>) -> ChangeRequest<'r, T> {
+        match self.way {
+            ChangeStop::DrainThenStop => request,
+            ChangeStop::StopAtOnce => request.stop_at_once(),
+        }
+    }
+
     async fn apply(&mut self, stretch: &Stretch<'_>) -> anyhow::Result<String> {
         let picks = &stretch.first().picks;
         let number = picks.request.context("no request")?;
@@ -245,7 +273,7 @@ impl<'a> Driver<'a> {
             other => bail!("no such boundary: {other:?}"),
         };
         if let Some(earlier) = self.sent.get(&number) {
-            let request = self.core.apply(earlier.definition.clone());
+            let request = self.stops(self.core.apply(earlier.definition.clone()));
             let request = request.request_id(&earlier.id);
             let request = match earlier.is_whole {
                 true => request.all_or_nothing(earlier.limit),
@@ -266,8 +294,10 @@ impl<'a> Driver<'a> {
             HOUR
         };
         let id = format!("request-{number}-{}", self.used_up);
-        let definition = definition(&picks.target, picks.fault == Some(true), self.vault)?;
-        let request = self.core.apply(definition.clone()).request_id(&id);
+        let has_fault = picks.fault == Some(true);
+        let definition = definition(self.given, &picks.target, has_fault, self.vault)?;
+        let request = self.stops(self.core.apply(definition.clone()));
+        let request = request.request_id(&id);
         let request = match is_whole {
             true => request.all_or_nothing(limit),
             false => request.best_effort(),
@@ -336,13 +366,20 @@ impl<'a> Driver<'a> {
     /// The part comes or goes, by a definition that changes nothing else.
     async fn moves_the_part(&mut self, stretch: &Stretch<'_>) -> anyhow::Result<String> {
         self.vault = Some(stretch.after().part);
-        let definition = definition(&stretch.before.config, false, self.vault)?;
-        let moved = within("the part", async { self.core.apply(definition).await }).await??;
+        let definition = definition(self.given, &stretch.before.config, false, self.vault)?;
+        let request = self.stops(self.core.apply(definition));
+        let moved = within("the part", async { request.await }).await??;
         ensure!(!moved.unchanged(), "the definition moves no part");
         self.moves.push(moved.revision);
-        let ended = within("the move", self.core.settled(moved.revision)).await??;
-        ensure!(ended.ended == ChangeEnd::Applied, "it ended as {ended:?}");
         Ok("Done".to_owned())
+    }
+
+    /// The definition that moved the part is applied.
+    async fn has_moved_the_part(&self) -> anyhow::Result<()> {
+        let revision = *self.moves.last().context("the part has not moved")?;
+        let ended = within("the move", self.core.settled(revision)).await??;
+        ensure!(ended.ended == ChangeEnd::Applied, "it ended as {ended:?}");
+        Ok(())
     }
 
     /// An operation on one component. It answers with the failure of a call that it made, and
@@ -410,6 +447,11 @@ impl<'a> Driver<'a> {
         if !rest.is_empty() {
             picture.insert("instead of a state at rest", json!(rest));
         }
+        if stretch.asks_for_nothing() {
+            let calls = self.scripts.calls_since(mark).into_iter();
+            let calls = calls.map(|call| format!("{:?} of {}", call.hook, call.component));
+            picture.insert("the calls of the request", calls.collect());
+        }
         if is_shut_down {
             return Ok(picture);
         }
@@ -465,6 +507,13 @@ impl<'a> Driver<'a> {
             Some(name) => (*name).to_owned(),
             None => it.component_id.to_string(),
         });
+        // One from before an open change that names the component: the model does not keep it.
+        let after = stretch.after();
+        let is_changing = |name: &str| {
+            let c = NAMES.iter().position(|it| *it == name);
+            c.is_some_and(|c| after.is_changing(c))
+        };
+        let updates = updates.filter(|name| !is_changing(name));
         let problems = status.needs_fixing.iter();
         let problems = problems.map(|it| (it.component.clone(), problem(&it.problem)));
         picture.extend([

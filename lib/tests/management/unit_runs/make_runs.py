@@ -28,6 +28,11 @@ the model. So each run is a run of the model, and it comes to rest before the
 host asks for the next thing of another kind. DrasiLib takes its own steps by
 itself and in an order of its own, so a state at rest is what a test can compare.
 
+A request for a component whose update has failed is seldom in such a run. So
+`best_effort` has a second sample, a fifth as large, whose step is `stepToAnError`:
+at rest the host starts the instance and sends definitions until a component is in
+error, and then it makes requests only.
+
 At each state at rest the copy first looks: the variable `seen` gets what a host
 reads there (`needsFixing`, `graphStatus`, `failedComponents`). The look changes
 nothing of the model, and the script takes it out of the run. `given` has the
@@ -43,7 +48,8 @@ the keys 0 to N - 1, a set and a tuple are lists. A run ends at a state at rest.
 Which runs. Quint makes `--samples` random runs with the seed, and the script
 drops the ones that are there twice. Without `--all` it first keeps, for each
 situation that is seldom in a run and that a campaign showed to matter
-(`situations`), the run that comes to it first. Then it keeps, one after the
+(`situations`), the run that comes to it first, or all of them when they are at
+most `FEW`. Then it keeps, one after the
 other, the run that adds the most kinds of steps that no kept run has, until the
 kept runs have every kind of the sample. A kind is the action, `ok`, the outcome,
 and the state and the failure of the component before the step.
@@ -61,9 +67,12 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = HERE.parents[2] / "spec"
 MODEL = "drasilib_unit"
-INSTANCES = ("best_effort", "memory", "all_or_nothing", "wait")
+INSTANCES = ("best_effort", "requests", "memory", "all_or_nothing", "wait")
 # The seed of the committed runs of each: with it the sample has every situation.
-SEEDS = {"best_effort": "0x100", "memory": "0x10000", "all_or_nothing": "0x10000", "wait": "0x10000"}
+SEEDS = {"best_effort": "0x100", "requests": "0x100", "memory": "0x10000", "all_or_nothing": "0x10000", "wait": "0x10000"}
+
+# A situation that no more runs of a sample have keeps them all: a test can leave a run before it.
+FEW = 3
 
 # The steps that the graph takes by itself.
 OF_THE_GRAPH = ("build", "stage", "ask", "beginApply", "update", "switch", "startComponent", "discard", "remove", "endChange")
@@ -83,6 +92,12 @@ ADDED = """
     if (busy) all { any { @OFTEN@, any { @BETWEEN@ } }, looked' = false, seen' = seen }
     else if (not(looked)) look
     else all { step, looked' = false, seen' = seen } }
+  val inError: bool = COMPONENTS.exists(c => node(c).failure == Update or (node(c).state == Failed and node(c).stale))
+  action stepToAnError = all { given' = given,
+    if (busy) all { ofTheGraph, looked' = false, seen' = seen }
+    else if (not(looked)) look
+    else if (inError) all { any { requestStart, requestStop, requestRetry }, looked' = false, seen' = seen }
+    else all { any { start, apply }, looked' = false, seen' = seen } }
 """
 
 
@@ -179,12 +194,16 @@ def situations(run):
                 found.setdefault("a step after a stop, while a component leaves", at)
         elif at == begun:
             started = nodes
-        if step["do"] == "requestStop" and nodes[picks["c"]]["state"] == "Failed" and nodes[picks["c"]]["stale"]:
-            found.setdefault("a stop of a Failed component with settings that could not be built", at)
-        if step["do"] == "requestStart" and nodes[picks["c"]]["failure"] == "Update":
-            found.setdefault("a start after a failed update", at)
-        if step["do"] == "shutdown" and any(node["leaving"] for node in nodes):
-            found.setdefault("a shutdown while a component leaves", at)
+        if step["do"] in ("requestStart", "requestStop") and nodes[picks["c"]]["state"] == "Failed" and nodes[picks["c"]]["stale"]:
+            found.setdefault(f"`{step['do']}` of a Failed component with settings that could not be built", at)
+        if step["do"] in ("requestStart", "requestRetry") and nodes[picks["c"]]["state"] in ("Failed", "CreationFailed", "Running"):
+            found.setdefault(f"`{step['do']}` of a component: {nodes[picks['c']]['state']} {nodes[picks['c']]['failure']}", at)
+        if step["do"] == "requestStop" and nodes[picks["c"]]["state"] == "Stopped" and not nodes[picks["c"]]["toRun"]:
+            found.setdefault("a stop of a component that is stopped", at)
+        if step["do"] == "shutdown":
+            for node in nodes:
+                if node["leaving"] and node["active"]:
+                    found.setdefault(f"a shutdown while a component leaves, {node['failure']}", at)
         if step["do"] in ("partLeaves", "partArrives") and is_open:
             found.setdefault("the part moves while a change is open", at)
         elif step["do"] == "partLeaves":
@@ -193,8 +212,10 @@ def situations(run):
             found.setdefault("an apply waits for the part", at)
         if step["do"] == "start" and is_open and any(was != 0 == now for was, now in zip(state["change"]["previous"], state["config"])):
             found.setdefault("a start while the open change removes", at)
-        if step["outcome"] == "PutBack" and any(later.get("picks", {}).get("ok") is False for later in run[at + 1:rest + 1]):
-            found.setdefault("a failure after a put-back", at)
+        if step["outcome"] == "PutBack":
+            for later in run[at + 1:rest + 1]:
+                if later.get("picks", {}).get("ok") is False:
+                    found.setdefault(f"a `{later['do']}` that fails after a put-back, {state['change']['phase']}", at)
         if step["do"] == "start":
             others = {c for c, node in enumerate(nodes) if node["state"] != "CreationFailed"}
             if len(others) < len(nodes) and any(
@@ -217,16 +238,14 @@ def situations(run):
         if step["outcome"] == "PutBack":
             changed = [node for c, node in enumerate(nodes) if 0 != state["config"][c] != state["change"]["previous"][c] != 0 and c != picks.get("c")]
             if step["do"] != "ask" and any(node["state"] == "CreationFailed" for node in changed):
-                found.setdefault("a put-back of a change of a failed creation", at)
+                found.setdefault("a put-back before the apply of a change of a failed creation", at)
+            for c in state["change"]["notBuilt"]:
+                has = "with its new object" if nodes[c]["active"] else "without an object"
+                found.setdefault(f"a put-back builds a failed creation again, {has}", at)
             if state["change"]["phase"] == "Applying" and any(node["state"] == "Failed" for node in changed):
                 found.setdefault("a put-back while a Failed component is switched", at)
             if any(node["failure"] == "Update" for node in changed):
                 found.setdefault("a put-back of a change of a failed update", at)
-        if step["do"] == "stop" and any(node["state"] == "Failed" and node["failure"] != "Update" for node in nodes):
-            # The two differences that most runs meet: nothing after them is compared.
-            break
-        if step["do"] == "requestStart" and nodes[picks["c"]]["state"] == "CreationFailed":
-            break
         state.update(step["set"])
     return found
 
@@ -236,10 +255,11 @@ def chosen(runs):
     have, kept = set(), []
     seldom = [situations(run) for run in runs]
     for name in sorted({name for found in seldom for name in found}):
-        first = runs[min((found[name], at) for at, found in enumerate(seldom) if name in found)[1]]
-        if first not in kept:
-            kept.append(first)
-            have |= kinds(first)
+        having = sorted((found[name], at) for at, found in enumerate(seldom) if name in found)
+        for _, at in having if len(having) <= FEW else having[:1]:
+            if runs[at] not in kept:
+                kept.append(runs[at])
+                have |= kinds(runs[at])
     left = [(kinds(run), run) for run in runs if run not in kept]
     while left:
         best = max(range(len(left)), key=lambda at: len(left[at][0] - have))
@@ -254,23 +274,26 @@ def chosen(runs):
 def make(instance, copy, args, folder, made_in):
     """The file of one instance, in the folder `made_in`."""
     seed = args.seed or SEEDS[instance]
-    command = ["quint", "run", str(copy), "--main", f"{MODEL}_{instance}", "--init", "initToRest", "--step", "stepToRest", "--mbt",
-               "--n-traces", str(args.samples), "--max-samples", str(args.samples), "--max-steps", str(args.max_steps),
-               "--seed", seed, "--verbosity", "0", "--out-itf", str(folder / (instance + "_{seq}.itf.json"))]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    if done.returncode != 0:
-        sys.exit(f"{' '.join(command)}\n{done.stdout}{done.stderr}")
     runs, given, same = [], None, set()
-    paths = list(folder.glob(f"{instance}_*.itf.json"))
-    if len(paths) != args.samples:
-        sys.exit(f"{' '.join(command)}\nmade {len(paths)} runs, not {args.samples}")
-    for path in sorted(paths, key=lambda path: int(re.findall(r"\d+", path.name)[-1])):
-        run, given = small(json.loads(path.read_text(encoding="utf-8"))["states"])
-        path.unlink()
-        text = json.dumps(run, sort_keys=True)
-        if run and text not in same:
-            same.add(text)
-            runs.append(run)
+    for step, samples in (("stepToRest", args.samples), ("stepToAnError", args.samples // 5)):
+        if step == "stepToAnError" and instance != "best_effort":
+            continue
+        command = ["quint", "run", str(copy), "--main", f"{MODEL}_{instance}", "--init", "initToRest", "--step", step, "--mbt",
+                   "--n-traces", str(samples), "--max-samples", str(samples), "--max-steps", str(args.max_steps),
+                   "--seed", seed, "--verbosity", "0", "--out-itf", str(folder / (instance + "_{seq}.itf.json"))]
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            sys.exit(f"{' '.join(command)}\n{done.stdout}{done.stderr}")
+        paths = list(folder.glob(f"{instance}_*.itf.json"))
+        if len(paths) != samples:
+            sys.exit(f"{' '.join(command)}\nmade {len(paths)} runs, not {samples}")
+        for path in sorted(paths, key=lambda path: int(re.findall(r"\d+", path.name)[-1])):
+            run, given = small(json.loads(path.read_text(encoding="utf-8"))["states"])
+            path.unlink()
+            text = json.dumps(run, sort_keys=True)
+            if run and text not in same:
+                same.add(text)
+                runs.append(run)
     kept = runs if args.all else chosen(runs)
     lines = ",\n".join(json.dumps(run, separators=(",", ":"), sort_keys=True) for run in kept)
     head = json.dumps({"instance": instance, "seed": seed, "given": given}, separators=(",", ":"))
