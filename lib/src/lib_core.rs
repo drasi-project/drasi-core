@@ -351,7 +351,8 @@ impl DrasiLib {
     ///   component that failed earlier stays failed until
     ///   [`start_component`](Self::start_component) or
     ///   [`retry_component`](Self::retry_component). A failure that can pass is
-    ///   tried again first, within the retry limit.
+    ///   tried again first, within the retry limit, and a failed creation also
+    ///   when that limit is used up.
     ///   For managed components its cause is an
     ///   [`OperationFailures`](crate::error::OperationFailures) that keeps each
     ///   failed component's and resource's typed cause. Independent components

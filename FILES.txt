@@ -1,0 +1,7 @@
+base: files/stack-12
+lib/src/graph/engine/controller/reconcile.rs
+lib/src/graph/engine/controller/reconcile/kept.rs
+lib/src/graph/engine/controller/reconcile/realize.rs
+lib/src/graph/engine/controller/switch.rs
+lib/src/graph/engine/controller/tests/logged.rs
+lib/src/graph/engine/controller/tests/logged/another_sender.rs

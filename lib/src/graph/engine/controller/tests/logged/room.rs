@@ -8,7 +8,7 @@
 use drasi_graph_runner::Switch;
 
 use super::*;
-use crate::management::ApplyOutcome;
+use crate::{management::ApplyOutcome, status::Started};
 
 const AUDIT: &str = "version: 1
 reactions: { audit: { kind: test.reaction/scripted, inputs: [big-orders], bootstrap: none } }";
@@ -132,6 +132,50 @@ async fn lg1_p12_a_change_goes_on_when_the_store_does() {
         assert!(!is_changing(&core).await, "{adds}");
         shut_down(core).await;
     }
+}
+
+/// `email` was too slow, and `big-orders` was stopped and has lost its place since. So it has no
+/// state to give before its own next start, and `email` waits for that (B2). The start of `email` is
+/// two writes, and the store is behind at the first. It has an answer, and the graph is at rest.
+#[tokio::test(start_paused = true)]
+async fn p12_a_start_has_an_answer_while_a_sender_has_no_state() {
+    let mut shop = Shop::new(KIND);
+    shop.text = format!(
+        "version: 1
+sources: {{ orders: {{ kind: test.source/scripted, ports: {{ out: {{ buffer: 2 }} }} }} }}
+continuousModels: {{ big-orders: {{ {KIND}, inputs: [orders], ports: {{ out: {{ buffer: 1 }} }} }} }}
+reactions: {{ email: {{ kind: test.reaction/scripted, inputs: [big-orders] }} }}
+{DISK}{}",
+        logged(0)
+    );
+    let core = shop.starts().await;
+    all_are(&core, LifecycleState::Running).await;
+    let step = shop.scripts.script("email").hold_step();
+    for name in ["first", "second"] {
+        push(&shop.scripts, name).await;
+    }
+    wait_state(&core, "email", LifecycleState::Failed).await;
+    step.release();
+    in_time(core.stop_component("big-orders")).await.unwrap();
+    for name in ["third", "fourth", "fifth"] {
+        push(&shop.scripts, name).await;
+    }
+    in_time(core.idle()).await.unwrap();
+
+    let answer = shop.disk.hold_stored();
+    let start = core.start_component("email");
+    let store = async {
+        answer.entered().await.unwrap();
+        // The graph has looked at the start before the store goes on.
+        shop.has_no_room(&core).await;
+        answer.release();
+    };
+    let (started, ()) = in_time(async { tokio::join!(start, store) }).await;
+    assert!(matches!(started, Ok(Started::Running)), "{started:?}");
+    in_time(core.idle()).await.unwrap();
+    let email = core.component_metrics("email").await.unwrap();
+    assert_eq!(email.inputs[0].position, None);
+    shut_down(core).await;
 }
 
 /// `email` waits for `big-orders`, which comes now. It can get a new object with the same change.

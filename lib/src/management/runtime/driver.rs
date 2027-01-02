@@ -552,8 +552,7 @@ impl Driver {
             "instance is shut down"
         );
         self.settle_realization().await?;
-        let graph = self.basis.graph.clone();
-        let _lifecycle = graph.lifecycle.lock().await;
+        let _lifecycle = self.access_to_the_instance().await?;
         if !self.confirmed.load(Ordering::Acquire) {
             self.refresh_committed().await?;
         }
@@ -618,7 +617,7 @@ impl Driver {
                 })
             }
         };
-        let control = graph.get().await?.control();
+        let control = self.basis.graph.get().await?.control();
         check_instance_ownership(&control, &self.what_the_graph_can_have(), &desired)?;
         anyhow::ensure!(
             super::super::declarations::identities(&desired)
@@ -1208,8 +1207,7 @@ impl Driver {
             }
             self.refresh_committed().await?;
             self.match_with_plugins().await?;
-            let graph = self.basis.graph.clone();
-            let lifecycle = graph.lifecycle.clone().lock_owned().await;
+            let lifecycle = self.access_to_the_instance().await?;
             self.refresh_committed().await?;
             let comes = self.what_comes().await?;
             let desired = self.basis.current.for_the_graph().clone();
@@ -1409,6 +1407,7 @@ impl Driver {
         mode: RequestMode,
         reply: oneshot::Sender<Result<(AcceptanceReceipt, crate::management::Findings)>>,
     ) {
+        let previous = self.basis.current.revision;
         let expected = match self.revision_for(expected).await {
             Ok(expected) => expected,
             Err(error) => {
@@ -1416,7 +1415,6 @@ impl Driver {
                 return;
             }
         };
-        let previous = self.basis.current.revision;
         let was = self.basis.waits_of(&self.basis.current.desired);
         let snapshot = self.store.load_snapshot(&name).await;
         // A repeated request gets its receipt, whatever the graph has now.
@@ -1513,6 +1511,31 @@ impl Driver {
             object.release();
         }
         Ok(())
+    }
+
+    /// Waits until no start and no stop of the instance goes on. A start waits for each component
+    /// whose update the store has not as complete yet, so the driver records those meanwhile.
+    async fn access_to_the_instance(
+        &mut self,
+    ) -> Result<tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>> {
+        let graph = self.basis.graph.clone();
+        let mut publications = graph.get().await?.control().subscribe_registry();
+        publications.mark_changed();
+        let mut ends = std::pin::pin!(graph.lifecycle.clone().lock_owned());
+        loop {
+            tokio::select! {
+                biased;
+                lifecycle = &mut ends => return Ok(lifecycle),
+                Ok(()) = publications.changed(), if self.has_updates_to_complete() => {
+                    self.complete_updates().await;
+                }
+            }
+        }
+    }
+
+    fn has_updates_to_complete(&self) -> bool {
+        let pending = &self.basis.current.pending_updates;
+        !pending.is_empty() && !self.is_putting_back() && !self.is_between()
     }
 
     /// Records the updates that the graph has completed since the last turn.
@@ -1689,9 +1712,7 @@ impl Driver {
                             Some(observations) => observations.changed().await,
                             None => std::future::pending().await,
                         }
-                    }, if !driver.basis.current.pending_updates.is_empty()
-                        && !driver.is_putting_back()
-                        && !driver.is_between() => {
+                    }, if driver.has_updates_to_complete() => {
                         if changed.is_err() { observations = None; }
                         Turn::new(|mut driver| async move {
                             driver.complete_updates().await;

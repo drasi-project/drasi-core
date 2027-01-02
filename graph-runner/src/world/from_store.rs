@@ -186,8 +186,8 @@ impl World {
         let positions = positions.filter_map(|(port, up_to)| Some((input(self, port)?, *up_to)));
         let positions: Vec<_> = positions.collect();
         let lost = data.in_error.iter();
-        let lost: Vec<_> = lost.filter_map(|port| input(self, port)).collect();
-        let stored_error = lost.iter().map(|lost| self.in_port(*lost)).collect();
+        let lost = self.named_inputs(lost.filter_map(|port| input(self, port)).collect())?;
+        let stored_error = lost.iter().map(|lost| lost.port.as_str().into()).collect();
         let node = self.node_mut(at)?;
         let written = node.state.write(data.state);
         written.map_err(|error| RunnerError::State {
@@ -206,7 +206,7 @@ impl World {
     }
 
     /// The connection that ends at this IN port of the component, which is none for notices.
-    fn input_at(&self, at: Place, port: &str) -> Option<Connection> {
+    pub(super) fn input_at(&self, at: Place, port: &str) -> Option<Connection> {
         let mut inputs = self.in_ports.iter();
         let found = inputs.find(|(input, name)| {
             input.reader == at && ***name == *port && !self.is_for_notices(**input)

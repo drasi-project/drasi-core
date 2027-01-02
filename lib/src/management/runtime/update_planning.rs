@@ -407,7 +407,10 @@ impl Driver {
             }
             let mut components = self.basis.applied.components.iter();
             let is_applied = components.any(|node| node.descriptor.id() == id);
+            let desired = &self.basis.current.for_the_graph().topology;
             match (directive.action, is_applied) {
+                // It came back before its removal had taken it, or after that as a new one (P5).
+                (DirectiveAction::Erase, true) if desired.has_component(id) => {}
                 (DirectiveAction::Erase, _) if !is_erased(&control, id) => continue,
                 // A replacement has its plan in the change. Without one there was no object.
                 (

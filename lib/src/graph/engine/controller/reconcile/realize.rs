@@ -525,7 +525,7 @@ pub(super) async fn realize(
             // It is made after the exchange.
             || graph.data_flow.waits_for_the_switch_of(&edge.definition).is_some()
             // It is made after the `stop` (`connects_after_a_stop`).
-            || observed.components[to].clean_up_failed()
+            || is_stopping(graph, to)
         {
             continue;
         }

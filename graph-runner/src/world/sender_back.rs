@@ -23,7 +23,7 @@ use drasi_graph_flow::{
 };
 
 use super::{flow, flow::Flow, named, EndsAt, Rest, World};
-use crate::{Input, Observed, RunnerError, Start};
+use crate::{Input, LostInput, Observed, RunnerError, Start};
 
 /// A connection that moves to the sender that is there again.
 pub(super) struct Moved {
@@ -38,18 +38,15 @@ pub(super) struct Moved {
 pub(super) struct Again {
     object: Option<Object>,
     /// G9: the inputs that it was in error for, and whether the controller has heard it.
-    in_error: Vec<Connection>,
+    in_error: Vec<LostInput>,
     was_told: bool,
 }
 
 impl Again {
-    /// The same after a change of the connections. An error goes with its connection.
-    pub(super) fn with_inputs(self, now: impl Fn(Connection) -> Option<Connection>) -> Self {
-        let in_error = self.in_error.into_iter();
-        Self {
-            in_error: in_error.filter_map(now).collect(),
-            ..self
-        }
+    /// The same when an exchange took the senders of these IN ports away. An error goes with them.
+    pub(super) fn without(mut self, is_gone: impl Fn(&str) -> bool) -> Self {
+        self.in_error.retain(|lost| !is_gone(&lost.port));
+        self
     }
 }
 
@@ -71,8 +68,7 @@ impl World {
         }
         self.must_empty(at)?;
         // Nothing after this is refused: a copy of the flow has done it.
-        let again = self.gives_up(at)?;
-        let again = Some(again.with_inputs(|k| Some(if k == old { new } else { k })));
+        let again = Some(self.gives_up(at)?);
         self.follows(Rest::Moved(Moved {
             old,
             new,
@@ -83,8 +79,8 @@ impl World {
 
     /// A reader at rest, whose state is empty, holds nothing in the flow from now on.
     pub(super) fn gives_up(&mut self, at: Place) -> Result<Again, RunnerError> {
-        let mut in_error = self.flow.inputs_in_error(at)?;
-        in_error.extend(self.node(at)?.lost_at_the_load.iter());
+        let mut in_error = self.lost_inputs(at)?;
+        in_error.extend(self.node(at)?.lost_at_the_load.iter().cloned());
         let was_told = self.flow.joint(at)?.failed_for_its_error || !self.flow.is_in_error(at)?;
         let again = Again {
             object: self.node_mut(at)?.object.take(),
@@ -158,10 +154,6 @@ impl World {
         }
         let reader = self.node_mut(at)?;
         reader.has_up_to.remove(&old);
-        // G9: an error that it has is for this input, whoever sends on it.
-        for lost in reader.lost_at_the_load.iter_mut().filter(|k| **k == old) {
-            *lost = new;
-        }
         if let Some(again) = again {
             self.begins_again(at, again)?;
         }

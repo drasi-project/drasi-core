@@ -513,6 +513,8 @@ impl Runner {
     }
 
     /// Takes away a connection of a reader that holds nothing, as [`Self::connect`] makes one.
+    /// A reader that is in error for it stays so until a person starts it, whoever sends on that
+    /// IN port then (G9).
     ///
     /// # Errors
     ///
@@ -679,8 +681,8 @@ impl Runner {
     }
 
     /// The component would lose something if it began again: it has run, in this process or, in a
-    /// logged graph, in an earlier one. `false` for one that was built and never started, one
-    /// that has no object in a memory graph, and one that was erased.
+    /// logged graph, in an earlier one, or it is in error (G9). `false` for one that was built and
+    /// never started, one that has no object in a memory graph, and one that was erased.
     ///
     /// It never waits for the store. While the rest of another call does, the answer is the one
     /// after that call for a component that it erases.
@@ -713,6 +715,21 @@ impl Runner {
     /// Refuses a component that is not there.
     pub fn has_record(&self, id: &ComponentId, record: Arc<[u8]>) -> Result<(), RunnerError> {
         self.at(id, |world, at| world.has_record(at, Some(record)))
+    }
+
+    /// The same when the next process would not take the data with the record that the log has. The
+    /// component can write nothing for long, so the record gets a write of its own. This never
+    /// waits for the store either: the write goes onto the line in its turn.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn has_record_at_once(
+        &self,
+        id: &ComponentId,
+        record: Arc<[u8]>,
+    ) -> Result<(), RunnerError> {
+        self.at(id, |world, at| world.has_record_at_once(at, record))
     }
 
     /// G6, UF2: checks another plan and other inputs for a component that has an object, also

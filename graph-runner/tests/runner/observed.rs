@@ -325,6 +325,7 @@ where
         Observed::Leaves(component) => flow.leaves(component),
         Observed::Stays(component) => flow.stays(component),
         Observed::Command(component, command) => flow.command(component, command),
+        Observed::WritesNoChange(component) => flow.writes_no_change(component),
         Observed::Create {
             source,
             source_time,

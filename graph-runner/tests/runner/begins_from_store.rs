@@ -772,6 +772,45 @@ async fn lg2_a_new_record_goes_with_the_next_write_of_its_component() {
     }
 }
 
+/// The next process would not take the data with the record that the log has, and its component can
+/// be at rest until then. So the record has a write of its own, also when the line has no room.
+#[tokio::test(start_paused = true)]
+async fn lg3_a_record_that_is_needed_at_once_waits_for_no_other_write() {
+    let names = ["orders", "big-orders", "email"];
+    for steps_behind in [0, 1, 3] {
+        let mut graph = Logged::line(steps_behind).await;
+        graph.host.push("o1").await.expect("a push");
+        graph.host.stop("big-orders").await;
+        graph.is_stored().await;
+        let since = graph.last_write();
+        // The second time it is the same one, which the log has already.
+        for _ in 0..2 {
+            for name in names {
+                let runner = &graph.host.runner;
+                let has = runner.has_record_at_once(&id(name), (*b"new").into());
+                has.expect("a component");
+            }
+            graph.is_stored().await;
+        }
+        let writes = graph.since(since);
+        assert_eq!(writes.len(), names.len(), "{steps_behind}");
+        for (write, name) in writes.iter().zip(names) {
+            assert_eq!(record_in(write, name).as_deref(), Some("new"), "{name}");
+            assert!(graph.erased_with(since, name).is_empty(), "{name}");
+        }
+        assert!(replays(&mut graph.host, &names).contains("WritesNoChange"));
+        graph.crashes(steps_behind).await;
+        for name in names {
+            let record = graph.host.record_of(name);
+            assert_eq!(record.as_deref(), Some("new"), "{name}");
+        }
+        graph.all_go_on(&names).await;
+        graph.host.push("o2").await.expect("a push");
+        graph.is_stored().await;
+        assert_eq!(graph.host.received("email"), ["o1", "o2"]);
+    }
+}
+
 /// The sender of `big-orders` is there again, as another component, and the controller says so in the
 /// record. The write with which `big-orders` takes its place there has it. So what the log gets after
 /// that stays when the process ends before `big-orders` has done a step.

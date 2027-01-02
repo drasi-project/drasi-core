@@ -161,8 +161,9 @@ struct Node {
     failed: bool,
     /// S3, B4: the inputs that it lost its place at in a load: the present state was
     /// older than the oldest record that the sender still had. The flow knows nothing of
-    /// that, so the error is here until a person starts the component (G9).
-    lost_at_the_load: Vec<Connection>,
+    /// that, so the error is here until a person starts the component (G9). It is for the IN
+    /// port, whoever sends on it, so it stays when the connection goes.
+    lost_at_the_load: Vec<LostInput>,
     /// The graph has not failed it for that error yet, so its next start does (G9).
     owes_its_error: bool,
     /// S8: the sizes of its plan for buffers that the store of a logged graph had with another
@@ -737,6 +738,17 @@ impl World {
         lost.collect()
     }
 
+    /// The inputs of [`Node::lost_at_the_load`], each with the one that sends on it now.
+    fn lost_at_the_load(&self, at: Place) -> Result<Vec<LostInput>, FlowError> {
+        let mut lost = self.node(at)?.lost_at_the_load.clone();
+        for it in &mut lost {
+            if let Some(input) = self.input_at(at, &it.port) {
+                it.sender = self.node(input.from.component)?.name.to_string();
+            }
+        }
+        Ok(lost)
+    }
+
     fn in_port(&self, connection: Connection) -> Arc<str> {
         let port = self.in_ports.get(&connection);
         port.map_or_else(Arc::default, |port| port.name.clone())
@@ -1220,6 +1232,16 @@ impl World {
         Ok(())
     }
 
+    /// The same with a write of its own, which waits for its turn on the line.
+    pub(crate) fn has_record_at_once(
+        &mut self,
+        at: Place,
+        record: Arc<[u8]>,
+    ) -> Result<(), RunnerError> {
+        self.has_record(at, Some(record))?;
+        self.follows(Rest::Record(at))
+    }
+
     pub(crate) fn record_of(&self, at: Place) -> Result<Option<Arc<[u8]>>, RunnerError> {
         Ok(self.node(at)?.record.clone())
     }
@@ -1418,7 +1440,7 @@ impl World {
         if node.start == Start::FromMissingProvider {
             return Err(RunnerError::WaitsForProvider(name()));
         }
-        let mut lost = self.named_inputs(node.lost_at_the_load.clone())?;
+        let mut lost = self.lost_at_the_load(at)?;
         if was_told && self.flow.is_in_error(at)? {
             lost.extend(self.lost_inputs(at)?);
         }
@@ -2351,6 +2373,8 @@ impl World {
             switch: self.flow.switch(at)?,
             doing: match flow.doing(at)? {
                 Doing::Stopped if !node.lost_at_the_load.is_empty() => Doing::Failed,
+                // No event says later that the error has ended.
+                Doing::Failed if self.is_started_again(at)? => Doing::Starts,
                 doing => doing,
             },
             late: late.map_or(0, |state| state.lates),

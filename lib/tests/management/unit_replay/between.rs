@@ -10,8 +10,6 @@ use std::collections::BTreeMap;
 use anyhow::{bail, Context as _};
 use drasi_scripted_components::{Call, Gate, Hook, Outcome, Script, Scripts};
 
-use drasi_lib::status::InstanceStatus;
-
 use super::{
     driver::{within, Driver},
     runs::{calls_of, Stretch, NAMES},
@@ -25,8 +23,6 @@ struct Point {
     gates: Vec<Gate>,
     /// The gates that open after it. The others hold their call for a later point too.
     opens: Vec<Gate>,
-    /// All that is left of the work is to start components.
-    only_starts: bool,
     /// The call of the same component before the one that fails, held until the other components
     /// are as far as the run says.
     before: Option<Gate>,
@@ -65,7 +61,6 @@ impl Between {
             let calls = stretch.calls_before(at);
             let fails = (!step.is_from_outside()).then_some(step.picks.c).flatten();
             let held = stretch.held(at, before);
-            let only_starts = held.iter().all(|(_, hook, _)| *hook == Hook::Start);
             let (mut gates, mut opens) = (Vec::new(), Vec::new());
             for call in held {
                 let (c, hook, number) = call;
@@ -95,7 +90,6 @@ impl Between {
                 at,
                 gates,
                 opens,
-                only_starts,
                 before,
             });
         }
@@ -160,14 +154,6 @@ impl Between {
                 "stop" => {
                     // A start that it interrupts has begun.
                     driver.shows("the start", |status| status.running).await?;
-                    if point.only_starts && stretch.first().action == "apply" {
-                        // A stop that meets the pass of the change that waits for these starts
-                        // ends the change with an error, or not (`AStopDuringAnUpdateInPlace`).
-                        let is_applied = |status: &InstanceStatus| {
-                            status.applied_revision == Some(status.accepted_revision)
-                        };
-                        driver.shows("the pass", is_applied).await?;
-                    }
                     let (stopped, released) =
                         tokio::join!(within("the stop", driver.core.stop()), release);
                     released?;

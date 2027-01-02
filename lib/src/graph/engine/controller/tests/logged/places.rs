@@ -19,6 +19,7 @@ use drasi_scripted_components::ScriptedModel;
 const RETURNS_COMES: &str = "version: 1\nsources: { returns: { kind: test.source/scripted } }";
 const BIG_ORDERS: &str = "inputs: [orders]";
 const EMAIL: &str = "inputs: [big-orders]";
+const ORDERS: &str = "orders: { kind: test.source/scripted }";
 /// A reader of `orders`, for a change that takes it away.
 const AUDIT: &str =
     "reactions: { audit: { kind: test.reaction/scripted, inputs: [orders], bootstrap: none },";
@@ -477,6 +478,51 @@ async fn p5_a_sender_is_back_while_its_reader_has_no_object() {
         let [_, big_orders_now, email_now] = shop.objects();
         assert_eq!([big_orders_now, email_now], [big_orders + 1, email]);
         shut_down(core).await;
+    }
+}
+
+/// `big-orders` was too slow. `orders` leaves and comes back, twice, and `big-orders` begins again
+/// with the first of them. Its error stays until a person starts it, and that helps (G9, P13). With
+/// other inputs it gets another object, and that ends the error too (K2, UF5). All is as in a memory
+/// graph.
+#[tokio::test(start_paused = true)]
+async fn p13_g9_a_reader_in_error_starts_when_its_sender_came_back_twice() {
+    let orders = "orders: { kind: test.source/scripted, ports: { out: { buffer: 1 } } }";
+    let comes = format!("version: 1\nsources: {{ {orders} }}");
+    let reads_returns = beside_returns("").replacen(BIG_ORDERS, "inputs: [returns]", 1);
+    for graph in [logged(0), String::new()] {
+        for has_other_inputs in [false, true] {
+            let what = format!("{graph}{has_other_inputs}");
+            let mut shop = Shop::new(KIND);
+            shop.text = beside_returns("").replacen(ORDERS, orders, 1) + DISK + &graph;
+            let core = shop.starts().await;
+            all_are(&core, LifecycleState::Running).await;
+            let big_orders = shop.scripts.script("big-orders");
+            let step = big_orders.hold_step();
+            for name in ["first", "second", "third"] {
+                push(&shop.scripts, name).await;
+            }
+            wait_state(&core, "big-orders", LifecycleState::Failed).await;
+            step.release();
+            for _ in 0..2 {
+                let change = core.apply(without_orders()).await.unwrap();
+                in_time(core.settled(change.revision)).await.unwrap();
+                applied(&core, &comes).await;
+                in_time(core.idle()).await.unwrap();
+                assert_eq!(states(&core)[1], LifecycleState::Failed, "{what}");
+            }
+            assert_eq!(big_orders.objects().len(), 1, "{what}");
+            if has_other_inputs {
+                applied(&core, &reads_returns).await;
+            } else {
+                in_time(core.start_component("big-orders")).await.unwrap();
+            }
+            all_are(&core, LifecycleState::Running).await;
+            assert_eq!(core.needs_fixing().await.unwrap(), [], "{what}");
+            let objects = 1 + usize::from(has_other_inputs);
+            assert_eq!(big_orders.objects().len(), objects, "{what}");
+            shut_down(core).await;
+        }
     }
 }
 

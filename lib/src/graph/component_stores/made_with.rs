@@ -25,6 +25,8 @@
 //! it had left, and one that comes back to the graph with its ID. The configuration has the
 //! request with which the data of a component began
 //! ([`DesiredTopology::beginnings`](crate::graph::DesiredTopology)), and the record has it too.
+//! A component that comes back before its removal has taken its object stays with its data (P5).
+//! The record gets the new beginning then, without a start of the component.
 //!
 //! **The place of a record.** The records of an instance are together in one partition of the
 //! store, and each is a key of its own, so nobody reads and writes a list. With a partition
@@ -38,9 +40,9 @@
 //! runner keeps it. It is compared in the same way before the runner gets an object
 //! ([`Configured::of_the_log`]). The write that erases the data has no record, and the one with which
 //! the component begins again has the new one. New settings and a start change the record alone
-//! ([`Configured::goes_on_in_the_log`]), and it goes with the next write of the component. So no call
-//! waits for the log because of a record, and the log never has what an object made with new settings
-//! without them.
+//! ([`Configured::goes_on_in_the_log`]), and it goes with the next write of the component, or with one
+//! of its own when it has another beginning. So no call waits for the log because of a record, and the
+//! log never has what an object made with new settings without them.
 //!
 //! A call in a partition can be cut, and then nobody knows what it has done. So what a record
 //! says is remembered only after a call that has ended, and is read again otherwise. A start
@@ -227,14 +229,26 @@ impl Configured {
     }
 
     /// The record of data in the log that stays: the graph has decided that these settings keep it.
+    /// The second value says whether the log needs it at once, because the next process would not
+    /// take the data with the old one: the component has another beginning.
     ///
     /// # Errors
     ///
     /// Returns an error for a configuration that has no written form.
-    pub(crate) fn goes_on_in_the_log(&self, old: Option<&[u8]>) -> serde_json::Result<Arc<[u8]>> {
+    pub(crate) fn goes_on_in_the_log(
+        &self,
+        old: Option<&[u8]>,
+    ) -> serde_json::Result<(Arc<[u8]>, bool)> {
         let old = old.and_then(MadeWith::read);
+        let is_another_life = old.as_ref().is_some_and(|old| self.is_another_life(old));
         let record = old.map_or_else(|| self.record(), |old| self.record_after(&old));
-        Ok(serde_json::to_vec(&record)?.into())
+        Ok((serde_json::to_vec(&record)?.into(), is_another_life))
+    }
+
+    /// The component has another beginning than the data of `old`. A configuration in memory has
+    /// none at first, and then only the settings and the inputs say whose data it is.
+    fn is_another_life(&self, old: &MadeWith) -> bool {
+        self.beginning.is_some() && self.beginning != old.beginning
     }
 
     /// The record of data that `old` made and that stays. What this configuration does not
@@ -250,11 +264,8 @@ impl Configured {
 
     /// The record of data that `old` made and that stays, or None when it is lost.
     fn goes_on_from(&self, old: &MadeWith) -> Option<MadeWith> {
-        // A configuration in memory has no beginning at first, and then only the settings and
-        // the inputs say whose data it is.
-        let is_another_life = self.beginning.is_some() && self.beginning != old.beginning;
         let is_another_kind = self.entry.implementation.name != old.entry.implementation.name;
-        if old.version != VERSION || is_another_life || is_another_kind {
+        if old.version != VERSION || self.is_another_life(old) || is_another_kind {
             return None;
         }
         let inputs_changed = self.has_other_inputs(old);

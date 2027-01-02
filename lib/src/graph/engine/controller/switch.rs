@@ -866,6 +866,8 @@ impl Operations {
                         crate::test_support::reconciliation::Step::Bound(edge.definition.clone())
                     });
                 }
+                // It is made after the `stop` (`connects_after_a_stop`).
+                Err(_) if reconcile::is_stopping(graph, to) => {}
                 // A component that is not built says why itself.
                 Err(error) if graph.components[graph.ids[to]].is_constructed() => {
                     let failed = failure(error, FailurePhase::Binding);

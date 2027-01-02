@@ -551,6 +551,27 @@ async fn u2_p5_the_word_counts_when_the_answer_of_the_store_is_lost() {
     shop.shut_down().await;
 }
 
+/// The store has the change that removes `email`, its answer is lost, and the store cannot be read
+/// then. The next request is for a snapshot, names no revision and is refused. It has found the
+/// change, so the graph follows that (T1, P12).
+#[tokio::test(start_paused = true)]
+async fn p12_t1_a_refused_request_for_a_snapshot_has_found_a_change() {
+    let shop = Shop::started().await;
+    let (without, _) = SHOP.split_once("reactions:").unwrap();
+    shop.store.lose_an_answer(1);
+    let sent = shop.send(without, RequestMode::default()).await;
+    sent.unwrap_err();
+    let email = shop.script("email");
+    assert_eq!(stopped_with(&email), []);
+    let mode = all_or_nothing(HOUR);
+    let management = shop.management();
+    let restored = management.restore_snapshot("absent".into(), None, "s".into(), mode);
+    assert!(in_time("the restore", restored).await.is_err());
+    shop.settle().await;
+    assert_eq!(stopped_with(&email), [StopMode::Drain]);
+    shop.shut_down().await;
+}
+
 /// A pass takes `big-orders` out at once, and it fails when that and `email` have ended their
 /// work: it is to erase the data of `orders` too, which stays. Both work again, and a record
 /// whose step was cut comes again.

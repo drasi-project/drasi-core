@@ -79,6 +79,7 @@ of_the_flow! {
     mut fn leaves(at: Place) -> Result<(), FlowError>;
     mut fn stays(at: Place) -> Result<(), FlowError>;
     mut fn command(at: Place, command: Command) -> Result<(), FlowError>;
+    mut fn writes_no_change(at: Place) -> Result<(), FlowError>;
     mut fn create(at: Place, source_time: u64, outputs: Vec<Output<Stored>>) -> Result<(), FlowError>;
     mut fn take(connection: Connection) -> Result<Ticket, FlowError>;
     mut fn process(ticket: Ticket, outputs: Vec<Output<Stored>>) -> Result<(), FlowError>;

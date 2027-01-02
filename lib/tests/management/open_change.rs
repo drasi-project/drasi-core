@@ -7,7 +7,7 @@
 //!
 //! The change gives `big-orders` a setting that makes it begin again, adds `audit` and
 //! removes `email`. The program ended while the change was open, or after it was applied and
-//! before `email` was erased. The last test takes each write of the store as the end of the
+//! before `email` was erased. The last two tests take each write of the store as the end of the
 //! program, also for the same change in best effort.
 
 use std::{
@@ -24,7 +24,7 @@ use drasi_lib::{
     definition::{ExportOptions, GraphDefinitionExt as _},
     graph::LifecycleState,
     management::StoredConfiguration,
-    status::{ChangeEnd, ChangeStatus, ComponentFilter},
+    status::{Cause, ChangeEnd, ChangeStatus, ComponentFilter, Problem},
     DrasiLib,
 };
 use drasi_scripted_components::{Hook, Script, ScriptedStateStore, Scripts, With};
@@ -34,7 +34,8 @@ use super::unit_change::HOUR;
 use crate::support::{
     kept_store::KeptStore,
     scripted_instance::{
-        builder, disposed_with, in_time, settle, state, yaml, DEFINITION as BEFORE,
+        builder, disposed_with, entered, in_time, settle, starts_without, state, yaml,
+        DEFINITION as BEFORE,
     },
     wait_status,
 };
@@ -42,8 +43,13 @@ use crate::support::{
 const RUNNING: LifecycleState = LifecycleState::Running;
 
 fn after() -> String {
+    after_it_gets("setting")
+}
+
+/// The change gives `big-orders` this setting.
+fn after_it_gets(setting: &str) -> String {
     let inputs = "bootstrap: none, inputs: [orders]";
-    let changed = BEFORE.replace(inputs, &format!("{inputs}, config: {{ setting: 2 }}"));
+    let changed = BEFORE.replace(inputs, &format!("{inputs}, config: {{ {setting}: 2 }}"));
     let email = "email: { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders] }";
     let audit = "audit: { kind: test.reaction/scripted, bootstrap: none, inputs: [orders] }";
     changed.replace(email, audit)
@@ -87,7 +93,7 @@ async fn with_an_open_change() -> anyhow::Result<StoredConfiguration> {
 fn settings(script: &Script) -> Vec<Option<Json>> {
     let calls = script.calls().into_iter();
     let built = calls.filter_map(|call| match call.with {
-        With::Build { settings, .. } => Some(settings.setting),
+        With::Build { settings, .. } => Some(settings.setting.or(settings.live_setting)),
         _ => None,
     });
     built.collect()
@@ -200,9 +206,20 @@ enum Goes {
     BestEffort,
     /// In best effort. The new object of `big-orders` cannot be built.
     NotBuilt,
+    /// In best effort. `big-orders` takes the setting while it works.
+    InPlace,
     AllOrNothing,
     /// All-or-nothing. The `start` of `audit` fails.
     PutBack,
+}
+
+impl Goes {
+    fn setting(self) -> &'static str {
+        match self {
+            Self::InPlace => "liveSetting",
+            _ => "setting",
+        }
+    }
 }
 
 /// What the store had after a write, and how many calls there were before it.
@@ -213,6 +230,7 @@ struct Write {
 
 /// A program has ended after a write, and before the next one.
 struct End {
+    change: Goes,
     place: String,
     stored: StoredConfiguration,
     /// Who can have data: it has started by then, and the program did not tell it `Erase`
@@ -282,6 +300,7 @@ impl Program {
             let (place, stored) = (&self.began.place, write.stored.clone());
             let place = format!("{place}; write {}: {}", number + 1, words(&stored)?);
             ends.push(End {
+                change: self.began.change,
                 place,
                 stored,
                 has_data,
@@ -296,6 +315,44 @@ impl Program {
         let checked = self.is_right(&core).await;
         shut_down(core).await?;
         checked
+    }
+
+    /// As [`Self::goes_on`], and `orders` is built slowly.
+    async fn goes_on_slowly(&self) -> anyhow::Result<()> {
+        let is_built = self.scripts.script("orders").hold(Hook::Initialize);
+        let builds = async {
+            entered(&is_built).await?;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            is_built.release();
+            anyhow::Ok(())
+        };
+        let (went_on, built) = tokio::join!(in_time("the program", self.goes_on()), builds);
+        built?;
+        went_on
+    }
+
+    /// `big-orders` cannot be built, and that is all that needs fixing. A retry builds it.
+    async fn says_why(&self) -> anyhow::Result<()> {
+        let model = self.scripts.script("big-orders");
+        model.fail_next(Hook::Build, Error::permanent("no shop"));
+        let program = builder(&self.scripts, BEFORE);
+        let program = program.with_configuration_store(Arc::new(self.store.clone()));
+        let core = program.build().await?;
+        starts_without(&core, &["big-orders"]).await;
+        settle(&core).await?;
+        let causes = core.needs_fixing().await?;
+        let [Cause {
+            problem: Problem::CreationFailed { cause },
+            ..
+        }] = &causes[..]
+        else {
+            anyhow::bail!("{causes:?}");
+        };
+        anyhow::ensure!(cause.contains("no shop"), "{cause}");
+        in_time("the retry", core.retry_component("big-orders")).await?;
+        settle(&core).await?;
+        is("the state", state(&core, "big-orders").await?, RUNNING)?;
+        shut_down(core).await
     }
 
     async fn is_right(&self, core: &DrasiLib) -> anyhow::Result<()> {
@@ -319,7 +376,10 @@ impl Program {
         let is_back = journal.last().is_some_and(|last| last.reverses.is_some());
         let (text, names, setting) = match open.is_some() || is_back || was.revision == 1 {
             true => (BEFORE.to_owned(), ["big-orders", "email", "orders"], None),
-            false => (after(), ["audit", "big-orders", "orders"], Some(2.into())),
+            false => {
+                let after = after_it_gets(self.began.change.setting());
+                (after, ["audit", "big-orders", "orders"], Some(2.into()))
+            }
         };
         is("the export", export(core).await?, exported(&text).await?)?;
         let there = core.components(ComponentFilter::all()).await?;
@@ -329,7 +389,9 @@ impl Program {
         is("the components", there, run.to_vec())?;
         for name in names {
             let setting = setting.clone().filter(|_| name == "big-orders");
-            is(name, settings(&self.scripts.script(name)), vec![setting])?;
+            let script = self.scripts.script(name);
+            is(name, settings(&script), vec![setting])?;
+            is("given in place", script.count(Hook::SettingsChanged), 0)?;
         }
         let status = core.status().await?;
         is("the status", status.change, ChangeStatus::Settled)?;
@@ -372,15 +434,16 @@ async fn exported(definition: &str) -> anyhow::Result<String> {
 /// The first program, on a new store: it carries the change out.
 async fn carries_out(change: Goes) -> anyhow::Result<Program> {
     let program = Program::after(End {
+        change,
         place: format!("{change:?}"),
         stored: StoredConfiguration::new(None, true),
         has_data: BTreeSet::new(),
     });
     let core = started(&program.scripts, &program.store).await?;
     let [model, audit] = ["big-orders", "audit"].map(|name| program.scripts.script(name));
-    let request = core.apply(yaml(&after())?);
+    let request = core.apply(yaml(&after_it_gets(change.setting()))?);
     match change {
-        Goes::BestEffort => request.await?,
+        Goes::BestEffort | Goes::InPlace => request.await?,
         Goes::NotBuilt => {
             model.fail_next(Hook::Build, Error::permanent("no"));
             request.await?
@@ -402,7 +465,13 @@ async fn carries_out(change: Goes) -> anyhow::Result<Program> {
 #[tokio::test(start_paused = true)]
 async fn u1_u5_the_next_process_goes_on_from_any_write() -> anyhow::Result<()> {
     let mut red = Vec::new();
-    for change in [Goes::BestEffort, Goes::NotBuilt, Goes::AllOrNothing, Goes::PutBack] {
+    for change in [
+        Goes::BestEffort,
+        Goes::NotBuilt,
+        Goes::InPlace,
+        Goes::AllOrNothing,
+        Goes::PutBack,
+    ] {
         let mut ends = carries_out(change).await?.ends()?;
         for _ in 0..2 {
             let mut later = Vec::new();
@@ -414,6 +483,27 @@ async fn u1_u5_the_next_process_goes_on_from_any_write() -> anyhow::Result<()> {
                 later.extend(program.ends()?);
             }
             ends = later;
+        }
+    }
+    assert!(red.is_empty(), "{red:#?}");
+    Ok(())
+}
+
+/// `big-orders` has no object when the next program comes to the change: its build waits for the one
+/// of `orders`, or has failed.
+#[tokio::test(start_paused = true)]
+async fn u6_the_next_process_gives_no_setting_to_what_is_not_built() -> anyhow::Result<()> {
+    let mut red = Vec::new();
+    for is_slow in [true, false] {
+        for end in carries_out(Goes::InPlace).await?.ends()? {
+            let program = Program::after(end);
+            let went_on = match is_slow {
+                true => program.goes_on_slowly().await,
+                false => program.says_why().await,
+            };
+            if let Err(error) = went_on {
+                red.push(format!("{is_slow}, {}: {error:#}", program.began.place));
+            }
         }
     }
     assert!(red.is_empty(), "{red:#?}");

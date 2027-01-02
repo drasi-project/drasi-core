@@ -5,7 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use drasi_lib::status::Flow;
+use drasi_lib::{
+    definition::{GraphDefinition, GraphDefinitionExt as _},
+    management::Request,
+    status::{Flow, Problem},
+};
 use drasi_test_graph::{prelude::*, With, WAIT};
 use tokio::{
     time::{sleep, timeout},
@@ -264,6 +268,110 @@ reactions:
   email:
     { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders], config: { keptSetting: 1 } }
 ";
+
+/// The process ends within a change that removes `audit` and gives `email` another live setting. The
+/// store has the change, and not its end.
+async fn ends_while_email_gets_a_setting(graph: &TestGraph) -> Result<()> {
+    merges(graph, AUDIT).await?;
+    graph.settled().await?;
+    let gets_it = graph.script("email").hold(Hook::SettingsChanged);
+    let change = EMAIL.replace("keptSetting", "liveSetting");
+    let change = Request::merge(GraphDefinition::from_yaml(&change)?);
+    graph.core().apply(change.remove("audit")).await?;
+    gets_it.entered().await?;
+    graph.script("disk").crash_at_write(1);
+    assert!(graph.send("orders", order("lost")).await.is_err());
+    gets_it.release();
+    Ok(())
+}
+
+/// `email` runs, and was built with the setting of the change. Only the first process gave it to an
+/// object.
+async fn email_has_its_setting(graph: &TestGraph) -> Result<()> {
+    timeout(WAIT, graph.settled()).await??;
+    assert_eq!(state(graph, "email").await?, LifecycleState::Running);
+    let email = graph.script("email");
+    let built = email
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call.with {
+            With::Build { settings, .. } => Some(settings.live_setting),
+            _ => None,
+        });
+    assert_eq!(built.last().flatten(), Some(json!(1)));
+    assert_eq!(email.count(Hook::SettingsChanged), 1);
+    sends(graph, "1").await?;
+    assert_eq!(counts(graph, "email"), [1]);
+    Ok(())
+}
+
+/// What needs fixing is why `email` could not be built.
+#[tokio::test]
+async fn p13_a_build_that_fails_after_a_crash_says_why() -> Result<()> {
+    for hook in [Hook::Build, Hook::Initialize] {
+        let graph = started(0).await?;
+        ends_while_email_gets_a_setting(&graph).await?;
+        let email = graph.script("email");
+        email.fail_next(hook, Error::permanent("no mail server"));
+        let began = timeout(WAIT, graph.restart()).await?;
+        let error = began.expect_err("`email` is not built").to_string();
+        assert!(error.contains("no mail server"), "{error}");
+        let causes = graph.core().needs_fixing().await?;
+        let of_email: Vec<_> = causes
+            .iter()
+            .map(|it| (&it.component[..], &it.problem))
+            .collect();
+        let [("email", Problem::CreationFailed { cause })] = &of_email[..] else {
+            panic!("{causes:?}");
+        };
+        assert!(cause.contains("no mail server"), "{cause}");
+
+        graph.core().retry_component("email").await?;
+        email_has_its_setting(&graph).await?;
+    }
+    Ok(())
+}
+
+/// The data of `audit` is still to be erased when the next process starts, and that comes before the
+/// store has `email` as changed.
+#[tokio::test]
+async fn p12_a_start_after_a_crash_has_an_end_while_data_is_erased() -> Result<()> {
+    let graph = started(0).await?;
+    ends_while_email_gets_a_setting(&graph).await?;
+    let [audit, email] = ["audit", "email"].map(|name| graph.script(name).hold(Hook::Initialize));
+    let builds = async {
+        for is_built in [&audit, &email] {
+            is_built.entered().await?;
+            a_moment().await;
+            is_built.release();
+            a_moment().await;
+        }
+        Ok(())
+    };
+    let begins = async { timeout(WAIT, graph.restart()).await? };
+    try_join!(begins, builds)?;
+    email_has_its_setting(&graph).await
+}
+
+/// The next process comes to the change while `email` is built, or waits for the build of a sender.
+#[tokio::test]
+async fn p12_a_slow_build_after_a_crash_has_an_end() -> Result<()> {
+    for slow in ["email", "big-orders", "orders"] {
+        let graph = started(0).await?;
+        ends_while_email_gets_a_setting(&graph).await?;
+        let is_built = graph.script(slow).hold(Hook::Initialize);
+        let builds = async {
+            is_built.entered().await?;
+            a_moment().await;
+            is_built.release();
+            Ok(())
+        };
+        let begins = async { timeout(WAIT, graph.restart()).await? };
+        try_join!(begins, builds)?;
+        email_has_its_setting(&graph).await?;
+    }
+    Ok(())
+}
 
 /// `email` is in error for a place that it has lost. Only a start by a person and a removal end
 /// that.

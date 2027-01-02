@@ -452,36 +452,44 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 || node.streams != old.streams);
         let definition_changed = structural || own_change && node.construction != old.construction;
         let expected_update = updates.get(id).map(|update| update.operation_id.clone());
-        let (live_update, reconstruct_failed_initialization, applied_update) = match graph
+        // A build that is to come, runs or has failed is with the newest settings, so nothing is
+        // left to give. The next process meets it after a change that was cut.
+        let (live_update, has_no_object, applied_update, comes_with_its_build) = match graph
             .ids
             .get(id)
             .map(|index| graph.components[*index].take())
         {
-            Some(Ok(instance)) => (
-                instance.component.is_constructed() && !instance.disposed,
-                instance.disposed && !instance.initialized,
-                expected_update.is_some()
-                    && instance.applied_update == expected_update
-                    && instance.initialized
-                    && !instance.disposal_started,
-            ),
-            Some(Err(GraphError::OperationInProgress)) => (true, false, false),
+            Some(Ok(instance)) => {
+                let waits = instance.pending_update.as_ref().map(|it| &it.operation_id);
+                (
+                    instance.component.is_constructed() && !instance.disposed,
+                    !instance.initialized,
+                    expected_update.is_some()
+                        && instance.applied_update == expected_update
+                        && instance.initialized
+                        && !instance.disposal_started,
+                    !instance.initialized && waits == expected_update.as_ref(),
+                )
+            }
+            Some(Err(GraphError::OperationInProgress)) => {
+                let now = graph.observed().components[id].realization;
+                (true, false, false, now == RealizationState::Creating)
+            }
             Some(Err(error)) => return Err(error),
-            None => (false, false, false),
+            None => (false, false, false, false),
         };
         let slot = graph.ids.get(id).map(|index| &graph.components[*index]);
         // The new object is under way, is there, or could not be built.
         let has_begun = expected_update.as_ref().is_some_and(|update| {
             slot.is_some_and(|slot| slot.is_switching_to(update) || slot.has_taken(update))
         });
+        let stays_as_it_is = !definition_changed && !forced.contains(id) && !retries.contains(id);
         // The object refused it, and that was its end (U4). The store may not have the mark yet.
-        let was_refused = !definition_changed
-            && !forced.contains(id)
-            && !retries.contains(id)
+        let was_refused = stays_as_it_is
             && expected_update
                 .as_ref()
                 .is_some_and(|update| slot.is_some_and(|slot| slot.has_refused(update)));
-        if applied_update || has_begun || was_refused {
+        if applied_update || has_begun || was_refused || stays_as_it_is && comes_with_its_build {
             if let Some(update) = updates.remove(id).filter(|_| has_begun) {
                 under_way.insert(id.clone(), update);
             }
@@ -567,7 +575,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             let has_failed =
                 graph.observed().components[id].lifecycle == ComponentLifecycle::Failed;
             if update.plan.loses < Loss::Object
-                && !reconstruct_failed_initialization
+                && !has_no_object
                 && !has_other_settings
                 && !has_failed
             {

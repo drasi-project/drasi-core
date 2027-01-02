@@ -80,6 +80,8 @@ pub enum Observed {
     Stays(ComponentId),
     /// `command`.
     Command(ComponentId, Command),
+    /// `writes_no_change`: the write has only what the runner keeps beside the flow.
+    WritesNoChange(ComponentId),
     /// `create`: a push of a source.
     Create {
         /// The source.

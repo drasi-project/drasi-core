@@ -623,6 +623,72 @@ async fn lg3_an_id_that_comes_back_begins_again() {
     }
 }
 
+/// `big-orders` is removed, and a snapshot brings it back while its `stop` or its `dispose` is still to
+/// be tried again. Before its `dispose` it stays with its data (P5), also when the user has stopped it
+/// and nothing starts it again. After that it leaves first, and a new one counts from 1. The next
+/// process finds the data of the one that is there.
+#[tokio::test(start_paused = true)]
+async fn lg3_what_comes_back_in_its_removal_keeps_its_data() {
+    let (stop, dispose) = (Hook::Stop, Hook::Dispose);
+    for (hook, is_to_rest, is_whole, counts, crashes) in [
+        (stop, false, false, false, false),
+        (stop, false, false, true, true),
+        (stop, false, true, false, true),
+        (stop, false, true, true, false),
+        (stop, true, false, false, false),
+        (stop, true, true, false, true),
+        (dispose, false, false, true, false),
+        (dispose, false, true, true, true),
+    ] {
+        let what = format!("{hook:?} {is_to_rest} {is_whole} {counts} {crashes}");
+        let shop = Shop::that_counts();
+        let core = shop.has_counted_two().await;
+        core.save_snapshot("before").await.unwrap();
+        let big_orders = shop.scripts.script("big-orders");
+        big_orders.fail_next(hook, Error::retryable("not yet"));
+        if is_to_rest {
+            big_orders.fail_next(hook, Error::retryable("not yet"));
+            in_time(core.stop_component("big-orders"))
+                .await
+                .unwrap_err();
+        }
+        core.apply(Request::removal("big-orders")).await.unwrap();
+        let tries = if is_to_rest { 2 } else { 1 };
+        big_orders.wait_count(hook, tries).await.unwrap();
+        let back = core.apply_snapshot("before");
+        let back = match is_whole {
+            true => back.all_or_nothing(Duration::from_secs(3600)).await,
+            false => back.await,
+        };
+        in_time(core.settled(back.unwrap().revision)).await.unwrap();
+        let state = match is_to_rest {
+            true => LifecycleState::Stopped,
+            false => LifecycleState::Running,
+        };
+        wait_state(&core, "big-orders", state).await;
+        let stays = hook == Hook::Stop;
+        let objects = big_orders.objects().len();
+        assert_eq!(objects, if stays { 1 } else { 2 }, "{what}");
+        let mut count = if stays { 2 } else { 0 };
+        if counts {
+            count += 1;
+            assert_eq!(shop.counts_another("third").await, count, "{what}");
+        }
+        in_time(core.idle()).await.unwrap();
+        match crashes {
+            true => shop.crashes(core).await,
+            false => shut_down(core).await,
+        }
+
+        let core = shop.starts().await;
+        in_time(core.start_component("big-orders")).await.unwrap();
+        all_are(&core, LifecycleState::Running).await;
+        in_time(core.idle()).await.unwrap();
+        assert_eq!(shop.counts_another("next").await, count + 1, "{what}");
+        shut_down(core).await;
+    }
+}
+
 /// `big-orders` has no object, because `vault` is away. Nothing crashes, but the log does not know of
 /// the removal yet when `big-orders` is back.
 #[tokio::test(start_paused = true)]

@@ -399,9 +399,9 @@ impl World {
         if part.log_end.is_some_and(|end| end > position) {
             self.tells_lost(part.connection);
             // In one moment with the look at the load, so that it is told.
-            let lost = vec![part.connection];
+            let lost = self.named_inputs(vec![part.connection]).map_err(runner)?;
             self.node_mut(at).map_err(runner)?.lost_at_the_load = lost.clone();
-            let lost = Failure::LostItsPlace(self.named_inputs(lost).map_err(runner)?);
+            let lost = Failure::LostItsPlace(lost);
             self.fails(at, lost.clone()).map_err(Failure::Runner)?;
             return Err(lost);
         }

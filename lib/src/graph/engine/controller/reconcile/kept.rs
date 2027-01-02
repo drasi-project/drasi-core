@@ -32,8 +32,16 @@ pub(in crate::graph::engine::controller) fn is_stalled(graph: &Graph, id: &Compo
         && !graph.retry_requests.lock_recover().contains(id)
 }
 
-/// Makes the connections of each reader that got another sender while its `stop` had failed.
-/// It had its place at the earlier sender until that `stop` returned (G5).
+/// Whether the `stop` of the component has not returned: it runs, or it has failed. A reader has
+/// its place at the earlier sender until then (G5), so a connection to another one is not refused:
+/// it comes after that ([`connects_after_a_stop`]).
+pub(in crate::graph::engine::controller) fn is_stopping(graph: &Graph, id: &ComponentId) -> bool {
+    let observed = graph.observed();
+    let node = observed.components.get(id);
+    node.is_some_and(|node| node.state() == crate::graph::LifecycleState::Stopping)
+}
+
+/// Makes the connections of each reader that got another sender while its `stop` had not returned.
 pub(in crate::graph::engine::controller) fn connects_after_a_stop(graph: &mut Graph) {
     let observed = graph.observed();
     let late: Vec<_> = graph
@@ -42,11 +50,11 @@ pub(in crate::graph::engine::controller) fn connects_after_a_stop(graph: &mut Gr
         .iter()
         .filter(|edge| {
             let made = observed.relationships.get(&edge.definition);
-            let reader = observed.components.get(&edge.definition.to.component);
+            let to = &edge.definition.to.component;
+            let reader = observed.components.get(to);
             made.is_some_and(|it| it.binding == BindingState::Declared)
-                && reader.is_some_and(|it| {
-                    it.realization == RealizationState::Created && !it.clean_up_failed()
-                })
+                && reader.is_some_and(|it| it.realization == RealizationState::Created)
+                && !is_stopping(graph, to)
                 && !is_of_the_new_object(graph, &edge.definition)
         })
         .cloned()

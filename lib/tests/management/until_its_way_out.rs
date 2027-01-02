@@ -5,7 +5,7 @@
 //!
 //! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
 
-use std::{future::IntoFuture as _, pin::pin, time::Duration};
+use std::{future::IntoFuture as _, pin::pin, sync::Arc, time::Duration};
 
 use drasi_contracts::contract::prelude::{Data, Error};
 use drasi_lib::{
@@ -15,7 +15,7 @@ use drasi_lib::{
     status::{Cause, ChangeEnd, ChangeStatus, Problem, PutBackReason, Settled, Started},
     Bootstrap, DrasiLib, Entry,
 };
-use drasi_scripted_components::{Hook, Outcome, Script, Scripts, With};
+use drasi_scripted_components::{Hook, Outcome, Script, ScriptedStateStore, Scripts, With};
 use futures::poll;
 
 use super::{
@@ -24,6 +24,7 @@ use super::{
     removal_that_waits::{built_with, HOUR},
 };
 use crate::support::{
+    kept_store::KeptStore,
     scripted_instance::{called, entered},
     wait_status,
 };
@@ -858,6 +859,70 @@ async fn t3_a_component_that_is_back_before_it_left_has_the_accepted_settings() 
             _ => assert_eq!(has, Some((&None, &given))),
         }
         ends(&core).await?;
+    }
+    Ok(())
+}
+
+const LOGGED: &str = "stateStores: { disk: { kind: drasi.state-store/application } }
+graph: { kind: logged, stateStore: disk }
+";
+
+/// The `stop` of `big-orders` fails for good while it is removed, or panics, and a snapshot brings
+/// it back with other settings. So it gets another object beside the one that it has, in a logged
+/// graph too, and doing what the graph names is the way out (P13).
+#[tokio::test(start_paused = true)]
+async fn p13_a_component_that_is_back_with_other_settings_gets_its_object() -> anyhow::Result<()> {
+    let ways = ["setting", "keptSetting"].map(|it| [(it, false), (it, true)]);
+    for graph in ["", LOGGED] {
+        for (setting, panics) in ways.into_iter().flatten() {
+            let what = format!("{graph}{setting}, {panics}");
+            let scripts = Scripts::new();
+            let disk = Scripts::new().script("disk");
+            let core = builder(&scripts, &format!("{DEFINITION}{graph}"))
+                .with_state_store("disk", Arc::new(ScriptedStateStore::new(&disk)))
+                .with_configuration_store(Arc::new(KeptStore::default()))
+                .build()
+                .await?;
+            in_time("the start", core.start()).await?;
+            settle(&core).await?;
+            core.save_snapshot("before-sale").await?;
+            let change = core.update_component("big-orders", move |it| it.setting(setting, 1));
+            in_time("the change", change.into_future()).await?;
+            settle(&core).await?;
+            let script = scripts.script("big-orders");
+            match panics {
+                true => script.nth(Hook::Stop, 1, Outcome::Panic),
+                false => script.fail_next(Hook::Stop, Error::permanent("stuck")),
+            }
+            let causes = changes(&core, merge("")?.remove("big-orders")).await?;
+            let causes = causes.needs_fixing;
+            let waits = causes.iter().any(|it| is_clean_up(it, "big-orders"));
+            assert!(waits, "{what}: {causes:?}");
+
+            let back = core.apply_snapshot("before-sale").into_future();
+            in_time("the snapshot", back).await?;
+            settle(&core).await?;
+            // A damaged object is stopped with the first retry, and another one is built with the next.
+            for _ in 0..2 {
+                if !core.needs_fixing().await?.is_empty() {
+                    in_time("the retry", core.retry_component("big-orders")).await?;
+                    settle(&core).await?;
+                }
+            }
+            assert_eq!(core.needs_fixing().await?, [], "{what}");
+            is_in(&core, "big-orders", LifecycleState::Running).await?;
+            push(&scripts.script("orders"), 1).await?;
+            in_time("the data", core.idle()).await?;
+            assert_eq!(scripts.script("email").received().len(), 1, "{what}");
+            let last = script.objects().last().copied();
+            let started = script
+                .hooks()
+                .into_iter()
+                .rfind(|(it, _)| *it == Hook::Start);
+            assert_eq!(started.map(|(_, object)| object), last, "{what}");
+            assert_eq!(built_with(&script).last(), Some(&None), "{what}");
+            ends(&core).await?;
+        }
     }
     Ok(())
 }

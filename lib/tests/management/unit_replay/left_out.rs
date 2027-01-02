@@ -27,9 +27,7 @@ pub(super) enum Left {
     AnApplyThatWaitsForAPart,
     AStartWhileAnOpenChangeRemoves,
     AStartRequestForAFailedComponentWithAnUpdateNotBuilt,
-    AStopDuringAStartWithAFailedCreation,
-    AStopDuringARemoval,
-    AStopDuringAChange,
+    AStopWhileAStartWaitsForAnotherComponent,
 }
 
 /// Each reason, how a stretch meets it, and the step that it waits for. The first one that is
@@ -231,42 +229,18 @@ pub(super) const DIFFERS: &[LeftOut] = &[
         "a repair: the component starts with the settings that it has, and the new ones are not tried again",
     ),
     (
-        Left::AStopDuringAStartWithAFailedCreation,
+        Left::AStopWhileAStartWaitsForAnotherComponent,
         |stretch| {
-            let mut nodes = stretch.before.nodes.iter();
-            let mut later = stretch.steps.iter();
-            // A retry of the one component is interrupted in the same way.
-            ["start", "requestRetry"].contains(&&stretch.first().action[..])
-                && later.any(|step| step.action == "stop")
-                && nodes.any(|node| node.state == "CreationFailed")
+            let nodes = &stretch.before.nodes;
+            let starts = |c: usize, hook| hook == Hook::Start && nodes[c].active != 0;
+            let creates = |c: usize, hook| {
+                hook == Hook::Initialize && nodes[c].state == "CreationFailed"
+            };
+            stretch.first().action == "start"
+                && stops_before(stretch, |_, c, hook| starts(c, hook))
+                && stops_before(stretch, |_, c, hook| creates(c, hook))
         },
-        "a repair: the interrupted start or retry stays the error of the configuration, and a failed creation is not tried again",
-    ),
-    (
-        Left::AStopDuringARemoval,
-        |stretch| {
-            stretch.points().any(|(at, before)| {
-                let mut held = stretch.held(at, before).into_iter();
-                stretch.steps[at].action == "stop" && held.any(|(c, ..)| before.is_removed(c))
-            })
-        },
-        "a repair: a change whose removal the stop meets ends with an error, and the component leaves",
-    ),
-    (
-        Left::AStopDuringAChange,
-        |stretch| {
-            stretch.points().any(|(at, before)| {
-                let mut held = stretch.held(at, before).into_iter();
-                let is_built_again = |c: usize| stretch.before.nodes[c].state == "CreationFailed";
-                stretch.steps[at].action == "stop"
-                    && stretch.first().action == "apply"
-                    && held.any(|(c, hook, _)| {
-                        hook == Hook::SettingsChanged
-                            || hook == Hook::Initialize && is_built_again(c)
-                    })
-            })
-        },
-        "a repair: a change that gives an object other settings, or builds one again, ends with an error when the stop comes before that, and is carried out",
+        "a repair: a start of the instance starts the other components before a failed creation is tried again, and one that is stopped before that leaves it to the next start",
     ),
 ];
 
@@ -305,6 +279,17 @@ pub(super) fn is_a_stop(stretch: &Stretch<'_>, with: impl Fn(&Node) -> bool) -> 
         .steps_from()
         .filter(|(step, _)| step.action == "stop");
     stops.any(|(_, before)| before.nodes.iter().any(&with))
+}
+
+/// The instance stops before a call like this.
+pub(super) fn stops_before(
+    stretch: &Stretch<'_>,
+    call: impl Fn(&State, usize, Hook) -> bool,
+) -> bool {
+    stretch.points().any(|(at, before)| {
+        let mut held = stretch.held(at, before).into_iter();
+        stretch.steps[at].action == "stop" && held.any(|(c, hook, _)| call(before, c, hook))
+    })
 }
 
 pub(super) fn fails(stretch: &Stretch<'_>, action: &str) -> bool {

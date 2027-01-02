@@ -124,7 +124,9 @@
 //! take the next one before it has answered, so one sync of a disk can be for
 //! several. The caller adds a part of its own to a write with
 //! [`Flow::with_part`], and finds it there and in [`Stored::parts`]: the flow
-//! never looks into it.
+//! never looks into it. What it has to store when no action comes gets a write
+//! with [`GraphFlow::writes_no_change`]. No model has that write, because the
+//! state that is stored is the same after it.
 //!
 //! When the store may be no step behind ([`Logging::ahead`] is zero), the model
 //! stores a step in the action itself (`logged` of `lcg.qnt`). Here that one

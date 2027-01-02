@@ -715,6 +715,24 @@ async fn b6_a14_a_complete_restart_goes_through_the_line() {
     }
 }
 
+/// G9, S7: the start of a component in error is more than one write, and the last ends the error.
+/// Who was told that the component runs does not read that error meanwhile, because no event says
+/// when it has ended.
+#[tokio::test(start_paused = true)]
+async fn g9_s7_a_component_that_was_started_again_is_failed_no_more() {
+    for steps_behind in [0, 1] {
+        let mut graph = lost(steps_behind).await;
+        assert_eq!(graph.doing("big-orders"), Doing::Failed);
+        let held = graph.disk.hold_write();
+        graph.host.start_now("big-orders").await;
+        held.entered().await.expect("the first write");
+        assert_eq!(graph.doing("big-orders"), Doing::Starts);
+        held.release();
+        graph.is_stored().await;
+        assert_eq!(graph.doing("big-orders"), Doing::Processes);
+    }
+}
+
 /// B7, L4: the process ends at each write of the two restarts. Each component has what it had
 /// before, or nothing, or its new load.
 #[tokio::test(start_paused = true)]
@@ -896,6 +914,52 @@ async fn g9_a_reader_in_error_stays_in_error_when_its_sender_is_added_again() {
         assert!(ends.is_some() && ends < began, "{ends:?} {began:?}");
         assert_eq!(graph.doing("big-orders"), Doing::Processes);
         assert_eq!(graph.host.times_ready("big-orders").await, 2);
+        graph.host.no_event().await;
+    }
+}
+
+/// G9, LG6: the next sender leaves too, before the reader has begun. It holds nothing but its error,
+/// so its connection is taken away, and another sender comes at its IN port. The store has the error
+/// until the start of a person.
+#[tokio::test(start_paused = true)]
+async fn g9_lg6_the_error_of_a_reader_outlives_its_connection() {
+    for steps_behind in [0, 1, 3] {
+        let mut graph = sender_is_replaced(steps_behind, true).await;
+        let (gone, back) = swap(&graph.host);
+        let done = graph.host.runner.sender_is_back(&gone, &back);
+        done.expect("it is back");
+        graph.is_stored().await;
+        let has = graph.host.runner.has_something_of(&back.reader);
+        assert!(has.expect("a component"), "{steps_behind}: its error");
+        graph.host.stop("new orders").await;
+        graph.is_stored().await;
+        graph.host.leaves("new orders").await;
+        graph.is_stored().await;
+        let done = graph.host.runner.disconnect(&back);
+        done.expect("it holds nothing but its error");
+        graph.is_stored().await;
+        graph.host.runner.remove(&back.sender).expect("it is free");
+        graph.is_stored().await;
+        graph.source("last orders", 1).await;
+        graph.host.connect("big-orders", "last orders");
+        graph.is_stored().await;
+        let log = graph.written.log.clone();
+        assert!(has_error(&*log, "big-orders").await, "{steps_behind}");
+
+        graph.host.start("big-orders").await;
+        match graph.host.failure("big-orders").await {
+            Failure::LostItsPlace(inputs) => assert_eq!(inputs[0].sender, "last orders"),
+            other => panic!("another failure: {other}"),
+        }
+        graph.host.fail("big-orders").await;
+        graph.is_stored().await;
+        let refused = graph.host.try_start("big-orders", StartedBy::Graph).await;
+        assert!(matches!(refused, Err(RunnerError::InError { .. })));
+        assert!(has_error(&*log, "big-orders").await, "{steps_behind}");
+        graph.host.start("big-orders").await;
+        graph.is_stored().await;
+        assert!(!has_error(&*log, "big-orders").await, "{steps_behind}");
+        assert_eq!(graph.doing("big-orders"), Doing::Processes);
         graph.host.no_event().await;
     }
 }

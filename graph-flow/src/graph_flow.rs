@@ -924,6 +924,17 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         }
     }
 
+    /// The store gets a write of this component in which nothing of the flow has changed, because
+    /// the caller has something of its own for it. It waits for the store as any other write does.
+    ///
+    /// # Errors
+    ///
+    /// Refuses it while the store is as far behind as it may be.
+    pub fn writes_no_change(&mut self, component: ComponentId) -> Result<(), FlowError> {
+        self.joint(component)?;
+        self.flow.follow(component, None, None)
+    }
+
     /// G3, F2: the user sets the switch of a component that is in the graph,
     /// in any state. It has its effect now only when the component is Running.
     /// A stop is accepted in a drain too, although the switch of the user is off then: it

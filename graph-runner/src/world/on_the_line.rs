@@ -77,6 +77,8 @@ pub(super) enum Rest {
     BeginsWith(Box<BeginsWith>),
     /// LG3: a place holder that the graph keeps nothing of is forgotten.
     Removes(Place),
+    /// The record of the data of a component gets a write of its own.
+    Record(Place),
     /// Each component that can begin does so.
     Settle,
 }
@@ -322,13 +324,17 @@ impl World {
     }
 
     /// The component would lose something if it were erased: its object has been started, or it has
-    /// run in an earlier process. An erase that waits for the store has happened.
+    /// run in an earlier process, or it is in error, which is a part of its data (LG6). An erase that
+    /// waits for the store has happened.
     pub(crate) fn has_something_of(&self, at: Place) -> bool {
         let is_erased = |rest: &Rest| match rest {
             Rest::Report(it, report) => *it == at && report.lifecycle == Lifecycle::NotInGraph,
             _ => false,
         };
-        let has = self.flow.has_run(at) || !self.flow.holds_nothing(at);
+        let is_in_error = self
+            .node(at)
+            .is_ok_and(|node| !node.lost_at_the_load.is_empty());
+        let has = is_in_error || self.flow.has_run(at) || !self.flow.holds_nothing(at);
         has && !self.rest.iter().any(is_erased)
     }
 
@@ -336,6 +342,16 @@ impl World {
     pub(super) fn is_on_its_way_out(&self, at: Place) -> bool {
         let mut rest = self.rest.iter();
         rest.any(|rest| matches!(rest, Rest::Removes(it) if *it == at))
+    }
+
+    /// G9: a person has started the component again, which ends its error. That call was taken, and
+    /// what is left of it waits for the store.
+    pub(super) fn is_started_again(&self, at: Place) -> Result<bool, FlowError> {
+        let starts = |rest: &Rest| match rest {
+            Rest::Report(it, report) => *it == at && report.lifecycle == Lifecycle::Running,
+            _ => false,
+        };
+        Ok(self.flow.joint(at)?.failed_for_its_error && self.rest.iter().any(starts))
     }
 
     fn does(&mut self, what: Rest) -> Result<(), RunnerError> {
@@ -350,6 +366,7 @@ impl World {
             Rest::Exchange(exchange) => self.takes_its_place_in_the_graph(exchange),
             Rest::BeginsWith(begins) => self.begins_with_its_plan(begins),
             Rest::Removes(at) => self.removes_what_is_erased(at),
+            Rest::Record(at) => self.writes_its_record(at),
             Rest::Settle => self.settles(),
         }
     }
@@ -621,6 +638,28 @@ impl World {
         Ok(())
     }
 
+    /// The record of the data of this component is on the line, when no write has taken it yet.
+    /// Nothing else changes.
+    fn writes_its_record(&mut self, at: Place) -> Result<(), RunnerError> {
+        // It can have left since this was asked.
+        let node = self.node(at).ok().filter(|node| node.record_is_new);
+        let Some(with) = node.map(|node| With::of(node.id.clone())) else {
+            return Ok(());
+        };
+        let before = self.on_the_line();
+        match self.flow.writes_no_change(at) {
+            Err(error) if super::flow::waits(&error) => {
+                self.leaves_for_later(Rest::Record(at));
+                Ok(())
+            }
+            written => {
+                written?;
+                self.observe(|| Observed::WritesNoChange(at));
+                Ok(self.goes_with(at, before, with)?)
+            }
+        }
+    }
+
     /// LG3, A14: the component begins again, or leaves, with the action that has just happened.
     /// The write of that action takes away its state, its indexes, its notices and what it said
     /// of its log, so nothing of an earlier epoch comes back as valid.
@@ -644,7 +683,7 @@ impl World {
         with.data.is_erased = true;
         with.data.record = node.record.clone().filter(|_| stays);
         let lost = node.lost_at_the_load.iter().filter(|_| stays);
-        let lost: Vec<_> = lost.map(|input| self.in_port(*input)).collect();
+        let lost: Vec<Arc<str>> = lost.map(|input| input.port.as_str().into()).collect();
         with.data.in_error = lost.iter().map(|port| (port.clone(), true)).collect();
         let node = self.node_mut(at)?;
         node.stored_error = lost;
@@ -722,7 +761,8 @@ impl World {
             | Rest::Replan(_)
             | Rest::Exchange(_)
             | Rest::BeginsWith(_)
-            | Rest::Removes(_) => false,
+            | Rest::Removes(_)
+            | Rest::Record(_) => false,
         })
     }
 

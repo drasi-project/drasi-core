@@ -421,6 +421,7 @@ pub(super) async fn execute_reserved(
     // `spec/unit_change.qnt`).
     let updated = indices(graph, plan.update.iter());
     let settled = settle_members(graph, operations, cancel, commands, &updated).await;
+    let beginnings = graph.snapshot.beginnings.clone();
     let committed = match settled {
         Err(GraphError::Cancelled) => return Err(GraphError::Cancelled),
         settled => settled.and_then(|()| commit_desired(graph, operations, &plan, &mut prepared)),
@@ -457,6 +458,7 @@ pub(super) async fn execute_reserved(
         .as_mut()
         .expect("reserved reconciliation")
         .committed = true;
+    stays_with_its_data(graph, operations, cancel, commands, &plan, &beginnings).await?;
     let mut retirement_failed = !retirement_failures.is_empty();
     report.failures.extend(retirement_failures);
     report.removed = plan.remove.clone();
@@ -594,6 +596,58 @@ pub(super) async fn execute_reserved(
         report.summary = OperationSummary::CompletedWithFailures;
     }
     Ok(report)
+}
+
+/// A component that a change was to remove is in the configuration again, with another beginning
+/// than it had `before`, and its object and its data have stayed (P5). Its store hears of that
+/// now: the component can be at rest until the process ends, and the next one compares the two
+/// (P10, LG3).
+async fn stays_with_its_data(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+    plan: &ReconciliationPreview,
+    before: &BTreeMap<ComponentId, crate::graph::made_with::Beginning>,
+) -> GraphResult<()> {
+    let observed = graph.observed();
+    let has_object = |id: &ComponentId| {
+        let node = observed.components.get(id);
+        node.is_some_and(|node| node.realization == RealizationState::Created)
+    };
+    let now = graph.snapshot.beginnings.iter();
+    let stayed = now
+        .filter(|(id, now)| {
+            before.get(*id) != Some(*now) && has_object(id) && !loses_data(plan, id)
+        })
+        .filter_map(|(id, _)| {
+            let index = *graph.ids.get(id)?;
+            let stays = !operations.loses_data_at_switch(index);
+            let link = graph.data_flow.link(id).filter(|_| stays)?;
+            Some((link, super::super::build::configured(graph, index)?))
+        });
+    for (link, configured) in stayed.collect::<Vec<_>>() {
+        let limit = graph.cleanup_timeout;
+        let hears = async {
+            link.goes_on_with(&configured)?;
+            if let Some(store) = link.store() {
+                let told = crate::graph::component_type::tell_store(&store, &configured, true);
+                told.await
+                    .map_err(|error| GraphError::internal_cause("keep the data", error.source))?;
+            }
+            Ok(())
+        };
+        match drive_reconciliation(graph, operations, cancel, commands, limit, hears).await {
+            Err(GraphError::Cancelled) => return Err(GraphError::Cancelled),
+            // It hears of it again when the component starts.
+            Err(error) => log::warn!(
+                "The store of `{}` does not know yet that the component has stayed: {error}",
+                configured.name
+            ),
+            Ok(()) => {}
+        }
+    }
+    Ok(())
 }
 
 /// What a Failed component waits for changes with the graph, as it does for one at rest. It

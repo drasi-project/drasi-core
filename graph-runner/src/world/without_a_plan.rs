@@ -381,17 +381,11 @@ impl World {
         if has_begun {
             self.tells_began_again(self.place(&id)?);
         }
-        let mut now = Vec::new();
-        for (old, input) in &inputs {
+        for (_, input) in &inputs {
             self.connects(input)?;
-            now.push((*old, self.connection(input)?));
         }
         for (reader, again) in readers {
-            let of_now = |k: Connection| {
-                let moved = now.iter().find(|(old, _)| *old == k);
-                Some(moved.map_or(k, |(_, new)| *new))
-            };
-            self.begins_again(reader, again.with_inputs(of_now))?;
+            self.begins_again(reader, again)?;
         }
         self.settle()
     }

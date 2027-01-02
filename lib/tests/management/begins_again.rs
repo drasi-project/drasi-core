@@ -49,7 +49,7 @@ use crate::support::{
     kept_store::KeptStore,
     marked_store::{Fault, MarkedStore},
     query::Plugins,
-    scripted_instance::{disposed_with, entered},
+    scripted_instance::{called, disposed_with, entered},
     wait_status,
 };
 
@@ -585,6 +585,58 @@ async fn p10_a_snapshot_does_not_bring_a_beginning_back() -> anyhow::Result<()> 
         .await?;
     assert!(!export.to_yaml().contains("beginning"));
     program.ends().await
+}
+
+/// `big-orders` is removed, and comes back while its `stop` is still to be tried again. So it stays with
+/// its data (P5), also when the user has stopped it and nothing starts it again. The next program finds
+/// the data.
+#[tokio::test(start_paused = true)]
+async fn p10_a_component_that_comes_back_in_its_removal_keeps_its_data() -> anyhow::Result<()> {
+    for (is_to_rest, is_whole, by_its_id) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let what = format!("{is_to_rest} {is_whole} {by_its_id}");
+        let machine = Machine::new()?;
+        let text = with_ids(&shop("setting: 1"));
+        let program = machine.begins(&text).await?;
+        let id = program.id("big-orders").await?;
+        program.core.save_snapshot("all").await?;
+        program.disk.marks(&id, "of this life").await?;
+        let big_orders = machine.scripts.script("big-orders");
+        big_orders.fail_next(Hook::Stop, Error::retryable("not yet"));
+        if is_to_rest {
+            big_orders.fail_next(Hook::Stop, Error::retryable("not yet"));
+            assert!(program.core.stop_component("big-orders").await.is_err());
+        }
+        program.core.apply(Request::removal("big-orders")).await?;
+        let tries = if is_to_rest { 2 } else { 1 };
+        called(&big_orders, Hook::Stop, tries).await?;
+        let back = match by_its_id {
+            true => program.core.apply(merges(&text)?),
+            false => program.core.apply_snapshot("all"),
+        };
+        match is_whole {
+            true => back.all_or_nothing(HOUR).await?,
+            false => back.await?,
+        };
+        settle(&program.core).await?;
+        let now = if is_to_rest { Stopped } else { Running };
+        program.is_in("big-orders", now).await?;
+        assert_eq!(big_orders.objects().len(), 1, "{what}");
+        // Nothing of the removal is left to do.
+        let open = machine.store.stored().load()?.pending_directives;
+        assert!(open.is_empty(), "{what}: {open:?}");
+        program.ends().await?;
+
+        let program = machine.opens().await?;
+        let found = program.disk.found(&id);
+        assert_eq!(found, [mark("of this life")], "{what}");
+        program.ends().await?;
+    }
+    Ok(())
 }
 
 /// A program with its configuration in memory finds the data of the program before it, when its

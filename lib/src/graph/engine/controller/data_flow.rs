@@ -1080,7 +1080,7 @@ impl DataFlow {
         });
         let waiting = waits.map(|(id, _)| id.clone()).collect();
         let before = places.without_room.clone();
-        places.follow(&running, desired, &without, &waiting);
+        places.follow(&running, desired, &without, (&waiting, with_objects));
         if places.without_room != before {
             self.changes.notify();
         }
@@ -1109,9 +1109,9 @@ impl DataFlow {
 }
 
 impl Places {
-    /// `waiting` are the components that switch: each keeps the place that it has. `without`
-    /// says of the components without a plan why they have none. It is looked at for the place
-    /// holders only.
+    /// `waiting` are the components that switch: each keeps the place that it has. They are among
+    /// those `with_objects`. `without` says of the components without a plan why they have none. It
+    /// is looked at for the place holders only.
     ///
     /// In a memory graph a component without an object has no data, so one that gets another place
     /// leaves the flow and comes back. In a logged graph it has its data still, and so have its
@@ -1125,7 +1125,7 @@ impl Places {
         running: &Running,
         desired: DesiredFlow,
         without: &BTreeMap<ComponentId, String>,
-        waiting: &BTreeSet<ComponentId>,
+        (waiting, with_objects): (&BTreeSet<ComponentId>, &BTreeMap<ComponentId, bool>),
     ) {
         let runner = &running.runner;
         self.without_room = WithoutRoom::default();
@@ -1186,7 +1186,7 @@ impl Places {
             .collect();
         let changes = |input: &Input| goes.contains(&input.reader) || goes.contains(&input.sender);
         let mut returns = self.returns(runner, &inputs, &goes, (&wanted, waiting));
-        let in_one_call = self.in_one_call(runner, &wanted, (waiting, &renamed));
+        let in_one_call = self.in_one_call(runner, &wanted, (with_objects, &renamed));
         // The runner would take the input away from a reader that holds no place there: one that
         // has not begun to read since its sender was away before.
         let waits = self
@@ -1601,19 +1601,21 @@ impl Places {
 
     /// The components of a logged graph whose place changes only in one call
     /// ([`Self::gets_its_place`]): those with other ports or another flow, and all that would lose
-    /// something with other inputs (K2). One that has an object is in `waiting` then, and its next
-    /// object brings the place.
+    /// something with other inputs (K2). One that has an object is not among them: its next object
+    /// brings the place. While its removal waits for a clean-up it has no connection in the desired
+    /// graph, and it keeps its place, because it can still come back (P13).
     fn in_one_call(
         &self,
         runner: &Runner,
         wanted: &[Wanted],
-        (waiting, renamed): (&BTreeSet<ComponentId>, &BTreeSet<ComponentId>),
+        (with_objects, renamed): (&BTreeMap<ComponentId, bool>, &BTreeSet<ComponentId>),
     ) -> BTreeSet<ComponentId> {
         if !self.is_logged {
             return BTreeSet::new();
         }
         let gets_one = |(id, _, _, ports, flow): &&Wanted| {
-            let member = self.members.get(id).filter(|_| !waiting.contains(id));
+            let member = self.members.get(id);
+            let member = member.filter(|_| !with_objects.contains_key(id));
             let member = member.filter(|member| member.is_taken && !member.has_left);
             member.is_some_and(|member| {
                 ports.as_ref() != Ok(&member.ports)
@@ -2616,6 +2618,10 @@ impl Link {
     /// one now, the runner has erased the data by itself (LG3). In a memory graph this does
     /// nothing, and the store of the component has a record of its own.
     ///
+    /// A component that stayed although a change was to remove it has another beginning in the
+    /// configuration. The log gets that record with a write of its own: the component can be at
+    /// rest until the process ends, and the next one would find the data of another life.
+    ///
     /// # Errors
     ///
     /// Returns the refusal of the runner.
@@ -2628,8 +2634,11 @@ impl Link {
         let old = runner.record_of(&self.id);
         let old = old.map_err(|error| self.error(operation, error))?;
         let record = configured.goes_on_in_the_log(old.as_deref());
-        let record = record.map_err(|error| self.error(operation, error))?;
-        let has = runner.has_record(&self.id, record);
+        let (record, at_once) = record.map_err(|error| self.error(operation, error))?;
+        let has = match at_once {
+            true => runner.has_record_at_once(&self.id, record),
+            false => runner.has_record(&self.id, record),
+        };
         has.map_err(|error| self.error(operation, error))
     }
 

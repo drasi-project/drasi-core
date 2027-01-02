@@ -626,7 +626,8 @@ impl DataFlow {
     pub(super) fn tries(&self, desired: &DesiredFlow) -> anyhow::Result<Trial> {
         let tried = Running::new(self.changes.clone(), self.clock.clone(), None)?;
         let mut places = Places::default();
-        places.follow(&tried, desired.clone(), &BTreeMap::new(), &BTreeSet::new());
+        let nobody = (&BTreeSet::new(), &BTreeMap::new());
+        places.follow(&tried, desired.clone(), &BTreeMap::new(), nobody);
         let mailboxes = tried.mailboxes.clone();
         let without = without_a_plan(desired, &places);
         Ok(Trial {

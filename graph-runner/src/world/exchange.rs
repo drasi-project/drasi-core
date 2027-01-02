@@ -463,14 +463,24 @@ impl World {
             inputs,
             releases,
         } = allowed;
+        // P7: a reader of an OUT port that goes gives up what it held there, and its error with it.
+        let goes =
+            |k: &Connection| k.reader != at && stays(*k, at, &change.ports_that_stay).is_none();
+        let gone = self.in_ports.iter().filter(|(k, _)| goes(k));
+        let gone: Vec<_> = gone
+            .map(|(k, port)| (k.reader, port.name.clone()))
+            .collect();
+        for (reader, port) in &gone {
+            let lost = &mut self.node_mut(*reader)?.lost_at_the_load;
+            lost.retain(|lost| *lost.port != **port);
+        }
         let mut readers = Vec::new();
         for reader in releases {
             // A store that cannot be emptied leaves it torn. That is a matter of the reader, and
             // not of this component.
             let _ = self.empties(reader)?;
-            let again = self.gives_up(reader)?;
-            let again = again.with_inputs(|k| stays(k, at, &change.ports_that_stay));
-            readers.push((reader, again));
+            let is_gone = |port: &str| gone.iter().any(|(it, its)| *it == reader && **its == *port);
+            readers.push((reader, self.gives_up(reader)?.without(is_gone)));
         }
         // The write of the new beginning has it, and no erase does.
         self.has_record(at, record)?;
@@ -655,9 +665,6 @@ impl World {
             // B4, S7: they were of records that no reader gets any more.
             node.has_up_to.retain(|k, _| k.from.component != at);
             node.slow_for.retain(|k| k.from.component != at);
-            // G9: the error stays until a person starts the reader.
-            let lost = std::mem::take(&mut node.lost_at_the_load).into_iter();
-            node.lost_at_the_load = lost.filter_map(|k| stays(k, at, ports)).collect();
         }
         let connections: Vec<Connection> = self.in_ports.keys().copied().collect();
         let its = connections.iter().filter(|k| k.from.component == at);

@@ -1053,6 +1053,8 @@ enum Until {
     ARetry(Hook),
     /// The `stop` of the removal can pass, so the graph calls it again by itself.
     ItsNextTry,
+    /// A retry here too, and the new component cannot be built.
+    ARetryForNothing,
     ItsTimeIsOver,
     AWithdrawal,
 }
@@ -1067,6 +1069,7 @@ async fn u33_t3_a_whole_change_waits_for_a_name() -> anyhow::Result<()> {
         Until::ARetry(Hook::Stop),
         Until::ARetry(Hook::Dispose),
         Until::ItsNextTry,
+        Until::ARetryForNothing,
         Until::ItsTimeIsOver,
         Until::AWithdrawal,
     ];
@@ -1132,10 +1135,21 @@ async fn u33_t3_a_whole_change_waits_for_a_name() -> anyhow::Result<()> {
             a_moment().await;
             assert!(is_waiting(), "{what}: {:?}", core.settled(revision).await?);
         }
+        if until == Until::ARetryForNothing {
+            let no = Error::permanent("no");
+            scripts.script(name).fail_next(Hook::Initialize, no);
+        }
         if until != Until::ItsNextTry {
             in_time("the retry", core.retry_component(name)).await?;
         }
         let ended = in_time("its end", core.settled(revision)).await?.ended;
+        if until == Until::ARetryForNothing {
+            assert!(is_put_back_for(&ended, name), "{what}: {ended:?}");
+            assert_eq!(works.count(Hook::Start), 1, "{what}");
+            assert!(core.component(name).await.is_err(), "{what}");
+            ends(&core).await?;
+            continue;
+        }
         assert_eq!(ended, ChangeEnd::Applied, "{what}");
         all_run(&core, &SHOP, &what).await?;
         assert_ne!(core.component(name).await?.id, first, "{what}");

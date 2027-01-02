@@ -53,6 +53,7 @@ use crate::{
     DrasiLib, DrasiLibBuilder,
 };
 
+mod another_sender;
 mod fails;
 mod losses;
 mod places;

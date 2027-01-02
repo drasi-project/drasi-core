@@ -202,6 +202,55 @@ async fn g9_p5_the_error_of_a_reader_is_for_its_input_whoever_sends_on_it() {
     host.no_event().await;
 }
 
+/// G9: the reader in error holds no place when its connection is taken away. The error is for the IN
+/// port, whoever sends there then. So the graph cannot start the reader, and a person can.
+#[tokio::test(start_paused = true)]
+async fn g9_the_error_of_a_reader_outlives_its_connection() {
+    let mut host = Host::new();
+    host.source("orders", 1).await;
+    host.model("big-orders", "orders", 1).await;
+    let step = host.script("big-orders").hold_step();
+    for order in ["1", "2", "3"] {
+        host.push(order).await.expect("a push");
+        quiet().await;
+    }
+    step.release();
+    host.failure("big-orders").await;
+    host.fail("big-orders").await;
+    host.stop("orders").await;
+    host.leaves("orders").await;
+    host.source("new orders", 1).await;
+    let (gone, back) = swap(&host);
+    let is_back = host.runner.sender_is_back(&gone, &back);
+    is_back.expect("it is back");
+
+    host.stop("new orders").await;
+    host.leaves("new orders").await;
+    host.runner.disconnect(&back).expect("it holds no place");
+    host.runner.remove(&back.sender).expect("nothing reads it");
+    // Without a sender it says which one the reader was too slow for.
+    for (sender, comes) in [("orders", false), ("last orders", true)] {
+        if comes {
+            host.source(sender, 1).await;
+            host.connect("big-orders", sender);
+        }
+        assert_eq!(host.flow_of("big-orders").doing, Doing::Failed);
+        let refused = host.try_start("big-orders", StartedBy::Graph).await;
+        let Err(RunnerError::InError { inputs, .. }) = &refused else {
+            panic!("{refused:?}");
+        };
+        let its = inputs
+            .iter()
+            .map(|it| (it.port.as_str(), it.sender.as_str()));
+        assert_eq!(its.collect::<Vec<_>>(), [("in", sender)]);
+    }
+    host.start("big-orders").await;
+    host.push_at("last orders", "4", 4).await;
+    quiet().await;
+    assert_eq!(host.received("big-orders"), ["4"]);
+    host.no_event().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn p5_a_change_of_the_sender_that_is_refused_changes_nothing() {
     let mut host = line().await;

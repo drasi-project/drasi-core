@@ -56,7 +56,8 @@ use drasi_lib::management::ChangeStop;
 use drasi_scripted_components::Hook;
 use driver::{within, Driver};
 use left_out::{
-    is_a_stop, is_request, part_leaves, put_back, puts_back, By, Left, ACTIONS, DIFFERS, LEFT_OUT,
+    is_a_stop, is_request, part_leaves, put_back, puts_back, stops_before, By, Left, ACTIONS,
+    DIFFERS, LEFT_OUT,
 };
 use picture::{differences, of_the_model};
 use runs::{committed, file, folder, stretches, Given, Step, Stretch, NAMES};
@@ -419,24 +420,43 @@ async fn u5_a_start_leaves_what_the_open_change_removes() -> anyhow::Result<()> 
 /// `start` and `stop` of the model: the start has taken the failed creation back, so the graph
 /// builds the component, also in an instance that does not run any more.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the interrupted start or retry stays the error of the configuration, and `settled` gives it"]
 async fn u1_a_stop_during_a_start_leaves_no_error() -> anyhow::Result<()> {
-    differs(Left::AStopDuringAStartWithAFailedCreation).await
+    agrees(|stretch| {
+        // A retry of the one component is interrupted in the same way.
+        let mut nodes = stretch.before.nodes.iter();
+        ["start", "requestRetry"].contains(&&stretch.first().action[..])
+            && is_a_stop(stretch, |_| true)
+            && nodes.any(|node| node.state == "CreationFailed")
+    })
+    .await
+}
+
+/// The same when the start has still to start another component.
+#[tokio::test]
+#[ignore = "DrasiLib differs: the failed creation is asked for, and tried again only by the next start"]
+async fn u1_a_stop_during_a_start_leaves_no_failed_creation() -> anyhow::Result<()> {
+    differs(Left::AStopWhileAStartWaitsForAnotherComponent).await
 }
 
 /// `stop` of the model is valid while a component leaves the graph.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the stop succeeds, and the change ends with an error of the configuration, that a stop has superseded it"]
 async fn u1_a_stop_of_the_instance_during_a_removal_succeeds() -> anyhow::Result<()> {
-    differs(Left::AStopDuringARemoval).await
+    agrees(|stretch| stops_before(stretch, |before, c, _| before.is_removed(c))).await
 }
 
 /// `stop` of the model: the graph gives the settings of an accepted change to a stopped component
-/// too, so the change ends as applied.
+/// too, and builds one again that could not be built, so the change ends as applied.
 #[tokio::test]
-#[ignore = "DrasiLib differs: the change ends with an error of the configuration, that a stop has superseded it"]
 async fn u1_a_change_that_a_stop_of_the_instance_interrupts_is_applied() -> anyhow::Result<()> {
-    differs(Left::AStopDuringAChange).await
+    agrees(|stretch| {
+        let is_built_again = |c: usize| stretch.before.nodes[c].state == "CreationFailed";
+        let is_first = stretch.first().action == "apply";
+        is_first
+            && stops_before(stretch, |_, c, hook| {
+                hook == Hook::SettingsChanged || hook == Hook::Initialize && is_built_again(c)
+            })
+    })
+    .await
 }
 
 /// `requestStop` of the model: the stop of a component with settings that could not be built builds
