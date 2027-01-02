@@ -134,7 +134,10 @@ async fn p5_k2_g5_the_flow_has_nothing_of_a_sender_that_nobody_waits_for() {
                 shop.rests_after(without).await;
             } else {
                 shop.gets(&big_orders("returns")).await;
-                assert_eq!(shop.builds(), 2, "{what}");
+                // A logged graph has erased its data when `orders` came back, and it has not run
+                // since. So it has nothing to lose, and keeps its object (K2).
+                let builds = if is_logged { 1 } else { 2 };
+                assert_eq!(shop.builds(), builds, "{what}");
             }
             assert!(!shop.is_in_the_flow(&id), "{what}");
             shop.shuts_down().await;

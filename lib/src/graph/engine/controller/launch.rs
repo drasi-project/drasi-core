@@ -111,7 +111,7 @@ async fn take_place(
     }
     if let Some(mut wired) = wired(Some(link), &mut lease.component)? {
         match &settings.place {
-            Some(place) => wired.built_with(place)?,
+            Some(new) => wired.built_with(new, &place.configured).await?,
             None => wired.built(keeps_data, Some(&place.configured)).await?,
         }
     }

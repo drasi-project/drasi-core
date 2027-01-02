@@ -572,8 +572,9 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         Ok(())
     }
 
-    /// The component has an object, and that one holds something already.
-    fn has_run(&self, component: ComponentId) -> bool {
+    /// The component has an object, and that one has been started. So it takes no other
+    /// connection, also when it holds nothing yet, as a reader that waits for its sender (G10).
+    pub fn has_run(&self, component: ComponentId) -> bool {
         self.joints.get(component.0).is_some_and(|joint| {
             // `fresh` ends at the first start, and a switch that is off holds nothing back here.
             let holds_nothing = joint.fresh && joint.lifecycle == Lifecycle::AtRest;

@@ -442,8 +442,11 @@ fn answer(reply: Option<Reply>, id: &ComponentId, result: GraphResult<()>) {
 fn refuse(slot: &InstanceSlot, next: Next, cause: &Arc<GraphError>) {
     let reply = match next {
         Next::Build(to_stage, reply) => {
-            let update = to_stage.update.operation_id;
-            slot.staged.fails(update, cause.clone());
+            // One that only has to wait is no build that failed.
+            if !matches!(cause.underlying(), GraphError::OperationInProgress) {
+                let update = to_stage.update.operation_id;
+                slot.staged.fails(update, cause.clone());
+            }
             reply
         }
         Next::Discard(_, reply) => reply,

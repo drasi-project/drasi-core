@@ -46,9 +46,10 @@ use drasi_contracts::{
     FlowSettings, Role, StartsFrom,
 };
 use drasi_graph_runner::{
-    Command, ComponentFlow, ComponentPorts, Doing, EndedBy, Event, Failure, GraphClock, IndexStore,
-    Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared, PutOffCall, Returned, Runner,
-    RunnerError, SettingsAnswer, StartedBy, Switch, TaskScope, Watcher,
+    Command, ComponentFlow, ComponentPlan, ComponentPorts, Doing, EndedBy, Event, Failure,
+    GraphClock, IndexStore, Input, LaterIndex, LostInput, ObjectNumber, Options, Prepared,
+    PutOffCall, Returned, Runner, RunnerError, SettingsAnswer, StartedBy, Switch, TaskScope,
+    Watcher,
 };
 use im::ordmap::DiffItem;
 use serde_json::Value;
@@ -160,7 +161,8 @@ struct Mailbox {
     arrived: Notify,
     /// The runner was told that the component is Running, and its work has not ended.
     works: AtomicBool,
-    /// The component has run with the data that it has, so its connections cannot change (K2).
+    /// The component has run with the data that it has, so its connections cannot change (K2). In a
+    /// logged graph the runner says it ([`Places::has_run`]).
     has_run: AtomicBool,
     /// The next object begins again: a change has lost the data (G6). Only in a memory graph. In a
     /// logged one the record of the data says it ([`Wired::built`]), also after the end of the
@@ -660,11 +662,6 @@ impl Member {
         self.place_holder.is_some() && !self.has_left
     }
 
-    /// It has run with the data that it has.
-    fn has_run(&self) -> bool {
-        self.mailbox.has_run.load(Ordering::Acquire)
-    }
-
     fn only_renames_provider(&self, flow: &FlowSettings) -> bool {
         let of_a_provider =
             |flow: &FlowSettings| matches!(flow.starts_from, StartsFrom::Provider(_));
@@ -746,17 +743,18 @@ struct WithoutRoom(BTreeSet<ComponentId>);
 impl WithoutRoom {
     /// Makes this call of the runner for `these`. One that finds no room is made by the next follow
     /// ([`next_of_the_log`]), and so is every later call for one of them.
-    fn calls<const N: usize>(
+    fn calls<'a, T>(
         &mut self,
-        these: [&ComponentId; N],
-        call: impl FnOnce() -> Result<(), RunnerError>,
-    ) -> Result<(), RunnerError> {
+        these: impl IntoIterator<Item = &'a ComponentId>,
+        call: impl FnOnce() -> Result<T, RunnerError>,
+    ) -> Result<T, RunnerError> {
+        let these: Vec<_> = these.into_iter().collect();
         let done = match these.iter().any(|id| self.0.contains(*id)) {
             true => Err(RunnerError::WaitsForTheStore),
             false => call(),
         };
         if matches!(done, Err(RunnerError::WaitsForTheStore)) {
-            self.0.extend(these.map(Clone::clone));
+            self.0.extend(these.into_iter().cloned());
         }
         done
     }
@@ -809,7 +807,9 @@ pub(in crate::graph::engine) struct DataFlow {
 /// does not take is kept: a component without its ports is not built
 /// ([`Link::graph_side`]), and a connection that is not there blocks its reader
 /// ([`DataFlow::connected`]). A component that switches keeps the place that it has, and
-/// follows with its new object. One that waits for its change is not in it yet (UF3).
+/// follows with its new object. One that waits for its change is not in it yet (UF3). One without
+/// an object gets another place here: it leaves a memory graph and comes back, and in a logged
+/// graph it stays ([`Places::gets_its_place`]).
 ///
 /// The runner of a logged graph is not made here ([`log_goes_on`]). What it keeps of a component
 /// without a plan stays for as long as the graph has the component. A component without a plan of
@@ -982,6 +982,14 @@ pub(super) fn has_out_port(ports: &Ports, name: &str) -> bool {
     ports.out_ports().iter().any(|port| port.name() == name)
 }
 
+fn has_no_place(id: &ComponentId, why: anyhow::Error) -> GraphError {
+    GraphError::Component {
+        component: id.clone(),
+        operation: "prepare its place in the data flow",
+        source: LifecycleError::terminal(why).into(),
+    }
+}
+
 type Wanted = (
     ComponentId,
     String,
@@ -1075,6 +1083,11 @@ impl Places {
     /// says of the components without a plan why they have none. It is looked at for the place
     /// holders only.
     ///
+    /// In a memory graph a component without an object has no data, so one that gets another place
+    /// leaves the flow and comes back. In a logged graph it has its data still, and so have its
+    /// readers. There it stays, and gets the other place in one call when everything else is there,
+    /// which erases its data (LG3, [`Self::gets_its_place`]).
+    ///
     /// The store of a logged graph can have no room for a call of the runner. So each call that
     /// can wait goes through [`WithoutRoom::calls`], and this is called again for what is left.
     fn follow(
@@ -1103,10 +1116,10 @@ impl Places {
         let renamed = self.unnames_providers(runner, &wanted, &held, waiting);
         self.has_again(&wanted);
 
-        // What has left the graph or gets other ports, another way to start or other
-        // sizes goes, and comes again when the graph wants it. Its readers go on with
-        // what it had sent until they have no object (G5): the plan of the change
-        // disposes the object of a reader that has run and gets other connections (K2).
+        // What has left the graph goes, and so does what the runner did not take. In a memory graph
+        // what gets other ports, another way to start or other sizes goes too, and comes again. Its
+        // readers go on with what it had sent until they have no object (G5): the plan of the
+        // change disposes the object of a reader that has run and gets other connections (K2).
         let ports: BTreeMap<_, _> = wanted
             .iter()
             .map(|(id, _, _, ports, flow)| (id, (ports, flow)))
@@ -1124,12 +1137,14 @@ impl Places {
                 }
             }
         }
+        let is_logged = self.is_logged;
         let stays = |id: &ComponentId, member: &Member| {
+            let has_its_place = || matches!(ports.get(id), Some((Ok(ports), flow)) if *ports == member.ports && **flow == member.flow);
             renamed.contains(id)
                 || waiting.contains(id)
                 || held.contains_key(id)
                 || !member.has_left
-                    && matches!(ports.get(id), Some((Ok(ports), flow)) if *ports == member.ports && **flow == member.flow)
+                    && (is_logged && member.is_taken && ports.contains_key(id) || has_its_place())
         };
         let goes: BTreeSet<_> = self
             .members
@@ -1138,7 +1153,8 @@ impl Places {
             .map(|(id, _)| id.clone())
             .collect();
         let changes = |input: &Input| goes.contains(&input.reader) || goes.contains(&input.sender);
-        let returns = self.returns(&inputs, &goes, (&wanted, waiting));
+        let mut returns = self.returns(runner, &inputs, &goes, (&wanted, waiting));
+        let in_one_call = self.in_one_call(runner, &wanted, (waiting, &renamed));
         // The runner would take the input away from a reader that holds no place there: one that
         // has not begun to read since its sender was away before.
         let waits = self
@@ -1153,6 +1169,7 @@ impl Places {
             if goes_on && !changes(input)
                 || returns.iter().any(|(old, _)| old == input)
                 || waits.contains(input)
+                || in_one_call.contains(&input.reader)
             {
                 return true;
             }
@@ -1187,6 +1204,7 @@ impl Places {
         }
 
         let mut names_a_provider = Vec::new();
+        let mut places = Vec::new();
         for (id, name, role, ports, flow) in wanted {
             if let Some(member) = self.members.get_mut(&id) {
                 if member.is_taken {
@@ -1201,10 +1219,13 @@ impl Places {
                         },
                     });
                     if renamed.contains(&id) {
-                        names_a_provider.push((id, flow));
+                        names_a_provider.push((id.clone(), flow.clone()));
+                    }
+                    if in_one_call.contains(&id) {
+                        places.push((id, role, ports, flow));
                         continue;
                     }
-                    if waiting.contains(&id) {
+                    if waiting.contains(&id) || renamed.contains(&id) {
                         continue;
                     }
                     let is_whole = member.place_holder.is_none();
@@ -1281,7 +1302,36 @@ impl Places {
             }
         }
 
-        // So are the senders that came back.
+        // Each comes after its senders, so the old inputs of one are not in the way of another (K6).
+        let mut keep_theirs = BTreeSet::new();
+        for (id, role, ports, flow) in places {
+            let flow = match (renamed.contains(&id), self.members.get(&id)) {
+                // It has a provider of that name, or says why not.
+                (true, Some(member)) => member.flow.clone(),
+                _ => flow,
+            };
+            let gets = ports.and_then(|ports| {
+                let place = (role, ports, flow);
+                self.gets_its_place(running, &id, place, (&inputs, &mut returns))
+            });
+            let Some(member) = self.members.get_mut(&id) else {
+                continue;
+            };
+            match gets {
+                // The name of its provider can have been refused.
+                Ok(()) if renamed.contains(&id) => {}
+                Ok(()) => member.problem = None,
+                Err(why) => {
+                    member.problem = Some(why);
+                    keep_theirs.insert(id);
+                }
+            }
+        }
+        if is_logged {
+            self.forgets_who_has_no_reader(running);
+        }
+
+        // The senders that came back are there too.
         for (old, new) in returns {
             if self.is_of_a_new_port(&new) {
                 // The runner would refuse it. It is made when the sender has the port
@@ -1304,8 +1354,12 @@ impl Places {
         self.decided.clear();
         for input in inputs {
             let is_made = self.inputs.contains(&input) && !goes_later.contains(&input);
-            // The reader gets it when it has its plan.
-            if is_made || held.contains_key(&input.reader) {
+            // The reader gets it when it has its plan, or its other place.
+            if is_made || held.contains_key(&input.reader) || keep_theirs.contains(&input.reader) {
+                continue;
+            }
+            // The sender says itself why it has no such port, and that fails nobody else (P4).
+            if keep_theirs.contains(&input.sender) && !self.can_be_made(&input) {
                 continue;
             }
             if waiting.contains(&input.reader) {
@@ -1428,42 +1482,37 @@ impl Places {
         })
     }
 
+    /// The runner looks at another place for the component. While the rest of another call of it
+    /// waits for the store it cannot say anything, and that is no refusal (L2).
+    fn prepares(
+        &mut self,
+        running: &Running,
+        plan: ComponentPlan,
+        inputs: Vec<Input>,
+    ) -> GraphResult<Prepared> {
+        let id = plan.id.clone();
+        let prepares = || running.runner.prepares(plan, inputs);
+        let prepared = self.without_room.calls([&id], prepares);
+        prepared.map_err(|error| match error {
+            RunnerError::WaitsForTheStore => GraphError::OperationInProgress,
+            error => has_no_place(&id, error.into()),
+        })
+    }
+
     /// The runner has the component with the place of its new object. The readers of an OUT
     /// port that went have lost that connection there (P7), and the connections that waited
     /// for this can be made.
     fn moves(&mut self, running: &Running, moved: Moved) {
         let Moved { id, place, had } = moved;
-        let ports = &place.prepared.plan().ports;
-        let lost = |input: &Input| input.sender == id && !has_out_port(ports, &input.out_port);
-        for input in self.inputs.iter().filter(|input| lost(input)) {
-            if let Some(reader) = self.members.get(&input.reader) {
-                // It gave up what it held, so it can get other connections.
-                reader.mailbox.has_run.store(false, Ordering::Release);
-            }
-        }
-        self.inputs
-            .retain(|input| input.reader != id && !lost(input));
-        self.inputs.extend(place.prepared.inputs().iter().cloned());
+        self.has_its_place(&id, &place.prepared, &place.flow);
         if let Some(member) = self.members.get_mut(&id) {
-            member.ports.clone_from(ports);
-            member.flow = place.flow.clone();
             member.store.clone_from(&place.store);
-            member.problem = None;
             member.had = Some(had);
             // A definition that came meanwhile waits for the next object.
             let is_its = |desired: &mut Desired| place.is_the_one_of(desired);
             member.desired.take_if(is_its);
         }
-        let left = self.members.iter().filter(|(left, member)| {
-            member.has_left && !self.inputs.iter().any(|input| input.sender == **left)
-        });
-        for left in left.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
-            // Another reader can have it still.
-            let gone = self.without_room.calls([&left], || running.forgets(&left));
-            if gone.is_ok() {
-                self.members.remove(&left);
-            }
-        }
+        self.forgets_who_has_no_reader(running);
         let is_over = |it: &mut Unconnected| it.comes_after() == Some(&id);
         let waited: Vec<_> = self.unconnected.extract_if(.., is_over).collect();
         for Unconnected { input, .. } in waited {
@@ -1482,6 +1531,137 @@ impl Places {
             }
             self.decided.push(input);
         }
+    }
+
+    /// The runner has the component with this plan and these inputs. The readers of an OUT port
+    /// that went have lost that connection there (P7).
+    fn has_its_place(&mut self, id: &ComponentId, prepared: &Prepared, flow: &FlowSettings) {
+        let ports = &prepared.plan().ports;
+        let lost = |input: &Input| input.sender == *id && !has_out_port(ports, &input.out_port);
+        for input in self.inputs.iter().filter(|input| lost(input)) {
+            if let Some(reader) = self.members.get(&input.reader) {
+                // It gave up what it held, so it can get other connections.
+                reader.mailbox.has_run.store(false, Ordering::Release);
+            }
+        }
+        self.inputs
+            .retain(|input| input.reader != *id && !lost(input));
+        self.inputs.extend(prepared.inputs().iter().cloned());
+        if let Some(member) = self.members.get_mut(id) {
+            member.ports.clone_from(ports);
+            member.flow = flow.clone();
+            member.problem = None;
+        }
+    }
+
+    /// Another reader can still have what a component had sent that has left (G5).
+    fn forgets_who_has_no_reader(&mut self, running: &Running) {
+        let left = self.members.iter().filter(|(left, member)| {
+            member.has_left && !self.inputs.iter().any(|input| input.sender == **left)
+        });
+        for left in left.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            let gone = self.without_room.calls([&left], || running.forgets(&left));
+            if gone.is_ok() {
+                self.members.remove(&left);
+            }
+        }
+    }
+
+    /// The components of a logged graph whose place changes only in one call
+    /// ([`Self::gets_its_place`]): those with other ports or another flow, and all that would lose
+    /// something with other inputs (K2). One that has an object is in `waiting` then, and its next
+    /// object brings the place.
+    fn in_one_call(
+        &self,
+        runner: &Runner,
+        wanted: &[Wanted],
+        (waiting, renamed): (&BTreeSet<ComponentId>, &BTreeSet<ComponentId>),
+    ) -> BTreeSet<ComponentId> {
+        if !self.is_logged {
+            return BTreeSet::new();
+        }
+        let gets_one = |(id, _, _, ports, flow): &&Wanted| {
+            let member = self.members.get(id).filter(|_| !waiting.contains(id));
+            let member = member.filter(|member| member.is_taken && !member.has_left);
+            member.is_some_and(|member| {
+                ports.as_ref() != Ok(&member.ports)
+                    || *flow != member.flow && !renamed.contains(id)
+                    || self.has_run(runner, id)
+            })
+        };
+        let gets = wanted.iter().filter(gets_one);
+        gets.map(|(id, ..)| id.clone()).collect()
+    }
+
+    /// The component has no object, and gets the place that it has in the desired graph, when that
+    /// is another one than it has. Its data is erased with the change of the place, as in a memory
+    /// graph, and its next object begins. `returns` are the inputs whose sender is only back
+    /// ([`Self::returns`]): a component that gets another place has them with that.
+    ///
+    /// An input that cannot be made with it ([`Self::can_be_made`]) comes after it or later, as every
+    /// connection does.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner: the component keeps the place that it has.
+    fn gets_its_place(
+        &mut self,
+        running: &Running,
+        id: &ComponentId,
+        (role, ports, flow): (Role, Ports, FlowSettings),
+        (inputs, returns): (&[Input], &mut Vec<(Input, Input)>),
+    ) -> Result<(), String> {
+        let Some(member) = self.members.get(id) else {
+            return Ok(());
+        };
+        let wanted = inputs.iter().filter(|input| input.reader == *id);
+        let now = |had: &Input| {
+            let back = returns.iter().find(|(old, _)| old == had);
+            back.map_or_else(|| had.clone(), |(_, new)| new.clone())
+        };
+        let had = self.inputs.iter().filter(|input| input.reader == *id);
+        let had = had.filter(|input| !self.waits_for_its_sender(input));
+        let had: Vec<_> = had.map(now).collect();
+        let is_new = |input: &Input| !had.contains(input) && self.can_be_made(input);
+        let has_other_inputs =
+            had.iter().any(|input| !inputs.contains(input)) || wanted.clone().any(is_new);
+        if ports == member.ports && flow == member.flow && !has_other_inputs {
+            return Ok(());
+        }
+        let its = wanted.filter(|input| self.can_be_made(input));
+        let its: Vec<_> = its.cloned().collect();
+        returns.retain(|(old, _)| old.reader != *id);
+        let name = member.name.clone();
+        let (plan, _) = component_stores::plan(id.clone(), name, role, ports, &flow, true);
+        // A sender that is new can wait for room itself.
+        let ends: Vec<_> = its.iter().map(|input| input.sender.clone()).collect();
+        let place = self.without_room.calls(ends.iter().chain([id]), || {
+            let prepared = running.runner.prepares(plan, its)?;
+            running.runner.gets_its_place(&prepared)?;
+            Ok(prepared)
+        });
+        match place {
+            Ok(prepared) => self.has_its_place(id, &prepared, &flow),
+            Err(RunnerError::WaitsForTheStore) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        Ok(())
+    }
+
+    /// Whether the runner can have this input in one call with the rest of a place, now or as soon as
+    /// the store has room. It cannot while the sender gets the port only with its own new object, or
+    /// while an old input of another component makes a cycle with it (K6). One whose sender has no
+    /// plan is asked for by itself: the runner can refuse it, and that fails nobody (P4).
+    fn can_be_made(&self, input: &Input) -> bool {
+        let sender = self.members.get(&input.sender);
+        let has_the_port = sender.is_some_and(|sender| {
+            sender.is_taken
+                && !sender.has_left
+                && sender.place_holder.is_none()
+                && has_out_port(&sender.ports, &input.out_port)
+        });
+        self.without_room.0.contains(&input.sender)
+            || has_the_port && !self.makes_a_cycle(&input.reader, std::slice::from_ref(input))
     }
 
     /// The sender of the input `old` has left, and that of `new` came in its place: the reader has
@@ -1527,6 +1707,19 @@ impl Places {
         })
     }
 
+    /// Whether the component has run with the data that it has, and loses that with other inputs
+    /// (K2). In a logged graph it can have run in an earlier process, so the runner says it there.
+    /// A place holder gets other inputs with its plan.
+    fn has_run(&self, runner: &Runner, id: &ComponentId) -> bool {
+        let member = self.members.get(id);
+        member.is_some_and(|member| match self.is_logged {
+            true => {
+                member.place_holder.is_none() && runner.has_something_of(id).unwrap_or_default()
+            }
+            false => member.mailbox.has_run.load(Ordering::Acquire),
+        })
+    }
+
     /// What the new object of the component needs of the flow. None when it takes the place
     /// of the one that works as that is. It has the inputs of a producer that is absent and
     /// still named, and is at rest until that is back (P5, K2).
@@ -1542,18 +1735,17 @@ impl Places {
     }
 
     /// The inputs whose sender is in the graph again as another component, each with the one
-    /// that it becomes (P5). The plan of the change has disposed the object of every reader
-    /// that gets other inputs of its own (K2), so what differs for one that has run is this.
+    /// that it becomes (P5). In a memory graph the plan of the change has disposed the object of
+    /// every reader that gets other inputs of its own (K2), so what differs for one that has run is
+    /// this. In a logged graph one without an object has run too.
     fn returns(
         &self,
+        runner: &Runner,
         inputs: &[Input],
         goes: &BTreeSet<ComponentId>,
         (wanted, waiting): (&[Wanted], &BTreeSet<ComponentId>),
     ) -> Vec<(Input, Input)> {
-        let has_run = |id: &ComponentId| {
-            let member = self.members.get(id);
-            !goes.contains(id) && member.is_some_and(Member::has_run)
-        };
+        let has_run = |id: &ComponentId| !goes.contains(id) && self.has_run(runner, id);
         let olds = self.inputs.iter();
         let olds = olds.filter(|old| {
             goes.contains(&old.sender) && !inputs.contains(old) && has_run(&old.reader)
@@ -1574,7 +1766,8 @@ impl Places {
                             && ports.as_ref() == Ok(&sender.ports)
                     })
             };
-            (!waiting.contains(&old.reader) || is_the_same()).then(|| (old.clone(), new.clone()))
+            let gets_no_others = !self.is_logged && !waiting.contains(&old.reader);
+            (gets_no_others || is_the_same()).then(|| (old.clone(), new.clone()))
         };
         olds.filter_map(becomes).collect()
     }
@@ -1635,7 +1828,7 @@ impl Places {
         renamed
     }
 
-    /// Whether the component stays in the runner as it is.
+    /// Whether the component stays in the runner.
     fn stays(
         &self,
         id: &ComponentId,
@@ -1644,13 +1837,13 @@ impl Places {
     ) -> bool {
         let mut wanted = wanted.iter();
         let wanted = wanted.find(|(wanted, ..)| wanted == id);
-        let is_the_same =
-            wanted
-                .zip(self.members.get(id))
-                .is_some_and(|((.., ports, flow), member)| {
-                    !member.has_left && ports.as_ref() == Ok(&member.ports) && *flow == member.flow
-                });
-        is_the_same || held.contains_key(id)
+        let stays = wanted
+            .zip(self.members.get(id))
+            .is_some_and(|((.., ports, flow), member)| {
+                let has_its_place = ports.as_ref() == Ok(&member.ports) && *flow == member.flow;
+                !member.has_left && (self.is_logged && member.is_taken || has_its_place)
+            });
+        stays || held.contains_key(id)
     }
 
     /// The same for the place holders: none of them names a provider that goes or that the
@@ -1701,34 +1894,31 @@ impl DataFlow {
     ///
     /// # Errors
     ///
-    /// Returns why the component cannot have that place. Nothing changes then.
+    /// Returns why the component cannot have that place, and [`GraphError::OperationInProgress`]
+    /// while nobody knows that yet: it is asked again when the store has gone on. Nothing changes.
     pub(super) fn new_place(
         &self,
         id: &ComponentId,
         had: Option<OldPlace>,
     ) -> GraphResult<Option<Arc<NewPlace>>> {
-        let places = self.places();
+        let mut places = self.places();
         let asks = places.asks_for(id);
         let Some(((member, desired), running)) = asks.zip(self.running.as_ref()) else {
             return Ok(None);
         };
-        let refused = |source: anyhow::Error| GraphError::Component {
-            component: id.clone(),
-            operation: "prepare its place in the data flow",
-            source: LifecycleError::terminal(source).into(),
-        };
         let ports = desired.ports.clone();
-        let ports = ports.map_err(|error| refused(anyhow::anyhow!(error)))?;
+        let ports = ports.map_err(|error| has_no_place(id, anyhow::anyhow!(error)))?;
         let (name, flow) = (member.name.clone(), desired.flow.clone());
+        let (role, inputs) = (desired.role, desired.inputs.clone());
         let is_logged = places.is_logged;
         let (mut plan, mut store) =
-            component_stores::plan(id.clone(), name, desired.role, ports, &flow, is_logged);
+            component_stores::plan(id.clone(), name, role, ports, &flow, is_logged);
         if let Some(had) = had {
             (plan.index, store) = (had.index, had.store);
         }
-        let prepared = running.runner.prepares(plan, desired.inputs.clone());
+        let prepared = places.prepares(running, plan, inputs)?;
         Ok(Some(Arc::new(NewPlace {
-            prepared: prepared.map_err(|error| refused(error.into()))?,
+            prepared,
             flow,
             store,
         })))
@@ -1740,14 +1930,14 @@ impl DataFlow {
     ///
     /// # Errors
     ///
-    /// Returns the refusal.
+    /// As [`Self::new_place`].
     pub(super) fn checks_place(
         &self,
         id: &ComponentId,
         (role, ports, flow): (Role, Ports, &FlowSettings),
         edges: &[DesiredRelationship],
     ) -> GraphResult<()> {
-        let places = self.places();
+        let mut places = self.places();
         let (Some(member), Some(running)) = (places.members.get(id), &self.running) else {
             return Ok(());
         };
@@ -1772,12 +1962,7 @@ impl DataFlow {
         let name = member.name.clone();
         let is_logged = places.is_logged;
         let (plan, _) = component_stores::plan(id.clone(), name, role, ports, flow, is_logged);
-        let prepared = running.runner.prepares(plan, inputs);
-        prepared.map(drop).map_err(|error| GraphError::Component {
-            component: id.clone(),
-            operation: "prepare its place in the data flow",
-            source: LifecycleError::terminal(anyhow::Error::from(error)).into(),
-        })
+        places.prepares(running, plan, inputs).map(drop)
     }
 
     /// The graph's side for an object that gets its place later, when its component has these
@@ -1932,9 +2117,10 @@ impl DataFlow {
     /// bootstrap provider it names, before it has run with the data that it has. Its readers do
     /// not see that.
     pub(super) fn only_renames_provider(&self, id: &ComponentId, flow: &FlowSettings) -> bool {
+        let has_run = self.has_run(id);
         let places = self.places();
         let member = places.members.get(id);
-        member.is_some_and(|member| !member.has_run() && member.only_renames_provider(flow))
+        member.is_some_and(|member| !has_run && member.only_renames_provider(flow))
     }
 
     /// The component has another name, and nothing changes in the flow.
@@ -1987,6 +2173,12 @@ impl DataFlow {
         }
     }
 
+    /// Whether a component without an object stays in the flow when it gets another place
+    /// ([`Places::follow`]), so that its readers keep their connections to it.
+    pub(super) fn keeps_who_gets_another_place(&self) -> bool {
+        self.places().is_logged
+    }
+
     /// Whether the component has a place in the data flow.
     pub(super) fn has(&self, id: &ComponentId) -> bool {
         self.places().members.contains_key(id)
@@ -2001,8 +2193,8 @@ impl DataFlow {
     /// Whether other connections of the component need a new object: it has run with the data
     /// that it has (K2, choice 27).
     pub(super) fn has_run(&self, id: &ComponentId) -> bool {
-        let places = self.places();
-        places.members.get(id).is_some_and(Member::has_run)
+        let running = self.running.as_ref();
+        running.is_some_and(|running| self.places().has_run(&running.runner, id))
     }
 
     /// The components that are published as Running and that the runner was not told of
@@ -2214,17 +2406,16 @@ impl FlowView {
     }
 
     /// Whether the component has data to lose: it has run since it last began with none. In a
-    /// logged graph that can have been in another process, so there each component counts as one
-    /// that has.
+    /// logged graph that can have been in an earlier process, and the runner says it.
     pub(crate) fn has_data(&self, id: &ComponentId) -> bool {
         let Some(running) = self.running.upgrade() else {
             return false;
         };
+        if running.runner.line().is_ok_and(|line| line.is_some()) {
+            return running.runner.has_something_of(id).unwrap_or_default();
+        }
         let mailbox = running.mailboxes.lock_recover().get(id).cloned();
-        mailbox.is_some_and(|mailbox| {
-            let is_logged = || running.runner.line().is_ok_and(|line| line.is_some());
-            mailbox.has_run.load(Ordering::Acquire) || is_logged()
-        })
+        mailbox.is_some_and(|mailbox| mailbox.has_run.load(Ordering::Acquire))
     }
 
     /// S7: what the component does; None for one that is not in the flow.
@@ -2663,38 +2854,53 @@ impl Wired<'_> {
     ///
     /// Returns the refusal of the runner. The slot keeps the object, and the call can be made
     /// again.
-    pub(super) fn built_with(&mut self, place: &Arc<NewPlace>) -> GraphResult<()> {
-        let (object, index) = match self.held.take() {
-            HeldObject::New(object, index) => (object, index),
-            other => {
-                *self.held = other;
-                return Ok(());
-            }
-        };
+    pub(super) async fn built_with(
+        &mut self,
+        place: &Arc<NewPlace>,
+        configured: &Configured,
+    ) -> GraphResult<()> {
         let running = &self.link.running;
-        match running.runner.built_with(&place.prepared, object, None) {
-            Ok(exchanged) => {
-                let mailbox = &self.link.mailbox;
-                mailbox.has_run.store(false, Ordering::Release);
-                mailbox.begins_again.store(false, Ordering::Release);
-                *mailbox.of_the_next.lock_recover() = None;
-                *self.held = HeldObject::Back {
-                    object: Returned::Whole(exchanged.object),
-                    ended_by: None,
-                };
-                running.exchanged.lock_recover().push(Moved {
-                    id: self.link.id.clone(),
-                    place: place.clone(),
-                    had: OldPlace {
-                        index: exchanged.old_plan.index,
-                        store: self.link.store(),
-                    },
-                });
-                self.gets_its_index(index)
-            }
-            Err(refused) => {
-                *self.held = HeldObject::New(refused.object, index);
-                Err(self.link.error("exchange the objects", refused.error))
+        let record = match self.link.is_logged {
+            true => self.link.has_its_data(Some(configured))?.1,
+            false => None,
+        };
+        loop {
+            let (object, index) = match self.held.take() {
+                HeldObject::New(object, index) => (object, index),
+                other => {
+                    *self.held = other;
+                    return Ok(());
+                }
+            };
+            let exchanged = running
+                .runner
+                .built_with(&place.prepared, object, record.clone());
+            let refused = match exchanged {
+                Ok(exchanged) => {
+                    let mailbox = &self.link.mailbox;
+                    mailbox.has_run.store(false, Ordering::Release);
+                    mailbox.begins_again.store(false, Ordering::Release);
+                    *mailbox.of_the_next.lock_recover() = None;
+                    *self.held = HeldObject::Back {
+                        object: Returned::Whole(exchanged.object),
+                        ended_by: None,
+                    };
+                    running.exchanged.lock_recover().push(Moved {
+                        id: self.link.id.clone(),
+                        place: place.clone(),
+                        had: OldPlace {
+                            index: exchanged.old_plan.index,
+                            store: self.link.store(),
+                        },
+                    });
+                    return self.gets_its_index(index);
+                }
+                Err(refused) => refused,
+            };
+            *self.held = HeldObject::New(refused.object, index);
+            match refused.error {
+                RunnerError::WaitsForTheStore => running.has_room().await,
+                error => return Err(self.link.error("exchange the objects", error)),
             }
         }
     }

@@ -27,6 +27,10 @@
 //! flow is prepared before the build ([`data_flow::NewPlace`]), and the component has it from
 //! the exchange on. Then the connections are made that waited for that
 //! ([`Operations::follows_the_exchange`]).
+//!
+//! In a logged graph all this is the same. The exchange can wait there for the store (L2), and while
+//! a part of it waits, the runner cannot say whether it has the place of another object. So that
+//! build stays due ([`Build::Due`]), and the controller asks again when the store has gone on.
 
 use super::*;
 use crate::graph::{engine::ComponentUpdateExecution, DependencyWait, DisposeReason, ResourceId};
@@ -63,17 +67,23 @@ pub(super) enum Build {
     GivenUp,
 }
 
+/// A build has ended with this error, or could not begin.
+fn ended(error: GraphError) -> Build {
+    match error.underlying() {
+        // What cut it has gone, or what it waits for comes, and the object is still wanted.
+        GraphError::Cancelled | GraphError::OperationInProgress => Build::Due,
+        _ => Build::Failed(failure(error, FailurePhase::Creation)),
+    }
+}
+
 /// Looks at the build that goes on.
 pub(super) fn poll_build(build: &mut Build) {
     if let Build::GoesOn(answer) = build {
         *build = match answer.try_recv() {
             Err(oneshot::error::TryRecvError::Empty) => return,
             Ok(Ok(())) => Build::Ready,
-            Ok(Err(error)) if !matches!(error.underlying(), GraphError::Cancelled) => {
-                Build::Failed(failure(error, FailurePhase::Creation))
-            }
-            // What cut it has gone, and the object is still wanted.
-            Ok(Err(_)) | Err(oneshot::error::TryRecvError::Closed) => Build::Due,
+            Ok(Err(error)) => ended(error),
+            Err(oneshot::error::TryRecvError::Closed) => Build::Due,
         };
     }
 }
@@ -657,7 +667,7 @@ impl Operations {
         if slot.is_prepared_for(&switch.update.operation_id) {
             switch.build = match gives_place(graph, index, &switch.update) {
                 Ok(()) => Build::Ready,
-                Err(error) => Build::Failed(failure(error, FailurePhase::Creation)),
+                Err(error) => ended(error),
             };
             if let Build::Failed(failure) = &switch.build {
                 component_log::not_built(graph, &slot.id, &failure.cause);
@@ -677,14 +687,10 @@ impl Operations {
         }
         switch.build = match self.stage(graph, index, switch.update.clone().into()) {
             Ok(answer) => Build::GoesOn(answer),
-            Err(error) => Build::Failed(failure(error, FailurePhase::Creation)),
+            Err(error) => ended(error),
         };
         // One that could not begin is answered already.
-        if let Build::GoesOn(answer) = &mut switch.build {
-            if let Ok(Err(error)) = answer.try_recv() {
-                switch.build = Build::Failed(failure(error, FailurePhase::Creation));
-            }
-        }
+        poll_build(&mut switch.build);
         if let Build::Failed(failure) = &switch.build {
             component_log::not_built(graph, &slot.id, &failure.cause);
         }

@@ -292,14 +292,15 @@ impl World {
         })
     }
 
-    /// The component would lose something if it were erased: it has run, in this process or in an
-    /// earlier one. An erase that waits for the store has happened.
+    /// The component would lose something if it were erased: its object has been started, or it has
+    /// run in an earlier process. An erase that waits for the store has happened.
     pub(crate) fn has_something_of(&self, at: Place) -> bool {
         let is_erased = |rest: &Rest| match rest {
             Rest::Report(it, report) => *it == at && report.lifecycle == Lifecycle::NotInGraph,
             _ => false,
         };
-        !self.flow.holds_nothing(at) && !self.rest.iter().any(is_erased)
+        let has = self.flow.has_run(at) || !self.flow.holds_nothing(at);
+        has && !self.rest.iter().any(is_erased)
     }
 
     /// The removal of the component was taken, and waits for the store.

@@ -54,6 +54,7 @@ use crate::{
 };
 
 mod losses;
+mod places;
 mod room;
 
 const LIMIT: Duration = Duration::from_secs(20);

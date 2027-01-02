@@ -95,6 +95,7 @@ of_the_flow! {
     fn drains(at: Place) -> Result<bool, FlowError>;
     fn is_in_error(at: Place) -> Result<bool, FlowError>;
     fn holds_nothing(at: Place) -> bool;
+    fn has_run(at: Place) -> bool;
     fn senders_without_an_object(at: Place) -> Result<BTreeSet<Place>, FlowError>;
     fn window_left(at: Place) -> Result<Option<u64>, FlowError>;
 }

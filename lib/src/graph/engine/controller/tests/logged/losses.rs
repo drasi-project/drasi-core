@@ -12,15 +12,16 @@ use std::future::IntoFuture;
 use super::{room::RETURNS, *};
 use crate::management::ApplyOutcome;
 
-const VAULT: &str = "secretStores: { vault: { kind: drasi.secret-store/application } }\n";
+pub(super) const VAULT: &str =
+    "secretStores: { vault: { kind: drasi.secret-store/application } }\n";
 /// The row of a component with its record.
 const MADE_WITH: u8 = 5;
 /// The rows of a component with its state.
-const STATE: u8 = 0;
+pub(super) const STATE: u8 = 0;
 
 /// The end of a process, by the writes that come from now on.
 #[derive(Clone, Copy, Debug)]
-enum Crash {
+pub(super) enum Crash {
     /// The store does not have this one.
     At(u64),
     /// The store has it, and nobody heard so.
@@ -29,19 +30,19 @@ enum Crash {
 
 /// How many steps the store may be behind, and where a process ends. What the store has after a
 /// write it has at the next one too, so one end for each number is enough.
-const ENDS: [(usize, fn(u64) -> Crash); 2] = [(0, Crash::At), (2, Crash::After)];
+pub(super) const ENDS: [(usize, fn(u64) -> Crash); 2] = [(0, Crash::At), (2, Crash::After)];
 
 fn counting(config: &str) -> String {
     components(&format!("{KIND}, config: {{ {config} }}"))
 }
 
-async fn has_an_open_change(core: &DrasiLib) -> bool {
+pub(super) async fn has_an_open_change(core: &DrasiLib) -> bool {
     let status = core.management().unwrap().status().await.unwrap();
     status.open_change.is_some()
 }
 
 /// The rows of this kind that the log has of the component.
-async fn rows_of(log: &dyn GraphLog, kind: u8, id: &ComponentId) -> Rows {
+pub(super) async fn rows_of(log: &dyn GraphLog, kind: u8, id: &ComponentId) -> Rows {
     let part = LogPart::Component(id.clone());
     log.scan(&part, &[kind], None, 100).await.unwrap()
 }
@@ -55,7 +56,7 @@ impl Shop {
     }
 
     /// `orders` sends an order, and this is the count that `email` gets.
-    async fn counts_another(&self, name: &str) -> i64 {
+    pub(super) async fn counts_another(&self, name: &str) -> i64 {
         let email = self.scripts.script("email");
         let records = email.records().len() + 1;
         push(&self.scripts, name).await;
@@ -65,7 +66,7 @@ impl Shop {
     }
 
     /// A process that counts two orders.
-    async fn has_counted_two(&self) -> DrasiLib {
+    pub(super) async fn has_counted_two(&self) -> DrasiLib {
         let core = self.starts().await;
         all_are(&core, LifecycleState::Running).await;
         assert_eq!(self.counts_another("first").await, 1);
@@ -76,7 +77,7 @@ impl Shop {
 
     /// Makes this change, and waits until it is done or the process has ended at `crash`. Returns
     /// whether it has.
-    async fn ends_in(
+    pub(super) async fn ends_in(
         &self,
         core: &DrasiLib,
         change: impl IntoFuture<Output = crate::Result<ApplyOutcome>>,
@@ -118,7 +119,7 @@ impl Shop {
     }
 
     /// The next process.
-    async fn starts_again(&self) -> DrasiLib {
+    pub(super) async fn starts_again(&self) -> DrasiLib {
         let core = self.starts().await;
         all_are(&core, LifecycleState::Running).await;
         in_time(core.idle()).await.unwrap();

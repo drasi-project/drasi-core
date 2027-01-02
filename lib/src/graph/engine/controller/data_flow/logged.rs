@@ -27,7 +27,14 @@
 //! later. So data that a change has lost does not come back, wherever the process ended (G6, LG3):
 //! the log has the erase by then, or a record that does not fit.
 //!
-//! Until then each component waits ([`waits_for_the_log`]), and none has failed (T2,
+//! The data of a component stays when it has no object. So with another place in the flow, such as
+//! other ports or other inputs, it loses something without an object too, and also when it ran last in
+//! an earlier process: the runner says who has something to lose ([`super::Places::has_run`]). One
+//! that has an object gets the other place with the next one, as in a memory graph, and one without
+//! an object at once ([`super::Places::gets_its_place`]). Both stay in the flow, so their readers keep
+//! their objects.
+//!
+//! Until the log is open each component waits ([`waits_for_the_log`]), and none has failed (T2,
 //! D2). A log that does not open is tried again after a time, because nobody says when its
 //! other owner has gone.
 //!

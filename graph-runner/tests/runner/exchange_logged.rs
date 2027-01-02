@@ -689,3 +689,38 @@ async fn lg2_who_has_something_to_lose() {
         );
     }
 }
+
+/// A reader takes its place when its sender has an object (G10). It has been started before that, so
+/// the runner takes no other connection of it, and says so here.
+#[tokio::test(start_paused = true)]
+async fn lg2_a_reader_that_waits_for_its_sender_has_something_to_lose() {
+    for steps_behind in [None, Some(0), Some(3)] {
+        let (mut host, _graph) = match steps_behind {
+            None => (Host::line().await, None),
+            Some(steps_behind) => {
+                let graph = Logged::line(steps_behind).await;
+                (graph.host, Some((graph.disk, graph.written)))
+            }
+        };
+        let has = |host: &Host| {
+            let has = host.runner.has_something_of(&id("audit"));
+            has.expect("a component")
+        };
+        host.stop("big-orders").await;
+        host.object_gone("big-orders").expect("it is gone");
+        host.add::<ScriptedReaction>("audit", 100);
+        quiet().await;
+        host.connect("audit", "big-orders");
+        host.build("audit", false);
+        quiet().await;
+        assert!(!has(&host), "it was never started");
+        host.start("audit").await;
+        quiet().await;
+        assert!(has(&host), "{steps_behind:?}");
+        host.stop("audit").await;
+        quiet().await;
+        assert!(has(&host), "{steps_behind:?}");
+        host.leaves("audit").await;
+        assert!(!has(&host), "{steps_behind:?}");
+    }
+}

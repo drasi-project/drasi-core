@@ -859,8 +859,9 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         }
     };
     // An object with other ports takes the place of the old one in one step, so the readers
-    // keep theirs (P4, B7). Without an old object the component leaves the flow and comes back,
-    // and a reader that has run gets another object for the connection to it.
+    // keep theirs (P4, B7). Without an old object the component leaves the flow of a memory graph
+    // and comes back, and a reader that has run gets another object for the connection to it. In a
+    // logged graph it stays there (LG3).
     let can_be_beside = |id: &ComponentId| {
         let node = new_nodes.get(id);
         !loses_a_resource(id)
@@ -872,7 +873,8 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         edges.filter(|edge| graph.data_flow.has_run(&edge.to.component))
     };
     let mut comes_back: BTreeSet<ComponentId> = other_ports.clone();
-    comes_back.retain(|id| !can_be_beside(id));
+    let all_stay = graph.data_flow.keeps_who_gets_another_place();
+    comes_back.retain(|id| !all_stay && !can_be_beside(id));
     let mut follows: BTreeSet<ComponentId> = BTreeSet::new();
     loop {
         let readers = edges().filter(|edge| comes_back.contains(&edge.from.component));

@@ -17,13 +17,13 @@ reactions: { audit: { kind: test.reaction/scripted, inputs: [big-orders], bootst
 pub(super) const RETURNS: &str = "sources: { returns: { kind: test.source/scripted },";
 
 /// Every failure of a component that the graph publishes, as (component, failure).
-struct Failures {
+pub(super) struct Failures {
     seen: Arc<Mutex<Vec<String>>>,
     looks: tokio::task::JoinHandle<()>,
 }
 
 impl Failures {
-    fn of(core: &DrasiLib) -> Self {
+    pub(super) fn of(core: &DrasiLib) -> Self {
         let seen = Arc::<Mutex<Vec<String>>>::default();
         let mut publications = core.graph_control().unwrap().subscribe_registry();
         let notes = seen.clone();
@@ -43,7 +43,7 @@ impl Failures {
         Self { seen, looks }
     }
 
-    fn are_none(&self) {
+    pub(super) fn are_none(&self) {
         let seen = self.seen.lock_recover();
         assert!(seen.is_empty(), "{seen:?}");
     }
@@ -98,7 +98,7 @@ fn is_in_the_flow(core: &DrasiLib, id: &ComponentId) -> bool {
     graph.registry_snapshot().flow.flow_of(id).is_some()
 }
 
-async fn is_changing(core: &DrasiLib) -> bool {
+pub(super) async fn is_changing(core: &DrasiLib) -> bool {
     core.status().await.unwrap().change == ChangeStatus::Changing
 }
 
