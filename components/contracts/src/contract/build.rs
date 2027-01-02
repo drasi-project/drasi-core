@@ -48,7 +48,8 @@ pub struct Build {
     pub component_id: ComponentId,
     /// The id of the instance.
     pub instance_id: InstanceId,
-    /// The name of the component in the definition.
+    /// The name of the component in the definition. An object that is built only to erase what
+    /// an earlier one has left has the ID of the component at the end of it.
     pub name: String,
     /// The identity provider, for a component that declared it (Rule K4).
     pub identity: Option<Identity>,

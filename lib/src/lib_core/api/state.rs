@@ -98,6 +98,11 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
         .collect();
     let state_of = |id: &ComponentId| observed.components.get(id).map(ObservedComponent::state);
     let active = |id: &ComponentId| state_of(id).is_some_and(LifecycleState::is_active);
+    // One that is accepted and not in the graph yet waits for a removal, and so does what reads
+    // it (T3, P5).
+    let held_back = &publication.held_back;
+    let to_come = held_back.iter().filter(|(id, _)| !names.contains_key(id));
+    let to_come: BTreeMap<&str, _> = to_come.map(|(_, it)| (it.name.as_str(), &it.by)).collect();
 
     // The data flow follows the states in a step of the graph's own (G1).
     let flow_follows = !publication.flow_behind.is_empty();
@@ -111,11 +116,8 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
     // data path, where the graph publishes that the component waits for it.
     let mut waits: BTreeMap<ComponentId, BTreeSet<Part>> = BTreeMap::new();
     for id in names.keys() {
-        if active(id) {
-            continue;
-        }
         let mut producers: BTreeSet<Part> = BTreeSet::new();
-        if let Some(component) = observed.components.get(id) {
+        if let Some(component) = observed.components.get(id).filter(|_| !active(id)) {
             for wait in &component.waiting_for {
                 match wait {
                     DependencyWait::ComponentName { name } => match by_name.get(name.as_str()) {
@@ -123,9 +125,12 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
                             producers.insert(Part::Component((*producer).clone()));
                         }
                         Some(_) => {}
-                        None => {
-                            producers.insert(Part::Missing(name.to_string()));
-                        }
+                        None => match to_come.get(name.as_str()) {
+                            Some(by) => producers.extend(by.iter().cloned().map(Part::Component)),
+                            None => {
+                                producers.insert(Part::Missing(name.to_string()));
+                            }
+                        },
                     },
                     DependencyWait::Component { id: producer }
                         if names.contains_key(producer) && !active(producer) =>
@@ -136,6 +141,8 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
                 }
             }
         }
+        let held = held_back.get(id).into_iter().flat_map(|it| &it.by);
+        producers.extend(held.cloned().map(Part::Component));
         waits.insert(id.clone(), producers);
     }
 
@@ -156,10 +163,16 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
         seen
     };
 
-    // `needsFixing` and `heldBack`.
+    // `needsFixing` and `heldBack`. One that works on waits for nothing.
+    let of_the_graph = names.iter().map(|(id, name)| match active(id) {
+        true => (BTreeSet::from([Part::Component(id.clone())]), name),
+        false => (roots(id), name),
+    });
+    let others = held_back.iter().filter(|(id, _)| !names.contains_key(id));
+    let others = others.map(|(_, it)| (it.by.iter().flat_map(roots).collect(), &it.name));
     let mut causes: BTreeMap<(Part, String), (Problem, BTreeSet<String>)> = BTreeMap::new();
-    for (id, name) in &names {
-        for root in roots(id) {
+    for (roots, name) in of_the_graph.chain(others) {
+        for root in roots {
             for problem in problems_at(&root, desired, observed) {
                 let key = (root.clone(), problem.to_string());
                 causes
@@ -226,7 +239,7 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
 
 /// Whether the component is stalled: its `stop` or `dispose` failed and
 /// the graph does not call it again by itself.
-fn stalled(observed: &ObservedGraph, component: &ObservedComponent) -> bool {
+pub(crate) fn stalled(observed: &ObservedGraph, component: &ObservedComponent) -> bool {
     component.clean_up_failed() && !observed.own_retry_due(component)
 }
 

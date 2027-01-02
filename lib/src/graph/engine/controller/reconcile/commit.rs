@@ -168,6 +168,9 @@ pub(super) fn commit_desired(
         #[allow(clippy::expect_used)]
         let lease = leases.get_mut(&index).expect("prepared removal lease");
         if let Some(instance) = lease.value.take() {
+            if lease.slot.leaves_data(&instance) {
+                graph.left_data.lock_recover().insert(id.clone());
+            }
             retired_instances.push((
                 lease.slot.clone(),
                 graph.observed().components[id].operation,
@@ -181,6 +184,9 @@ pub(super) fn commit_desired(
         let id = node.descriptor.id().clone();
         if let Some((slot, new)) = additions.remove(&id) {
             drop(new);
+            if graph.left_data.lock_recover().remove(&id) {
+                slot.has_data_from_before();
+            }
             let index = graph.components.len();
             graph.ids.insert(id.clone(), index);
             graph.components.push(slot);

@@ -15,6 +15,9 @@ pub enum Data {
     Keep,
     /// The component leaves the graph, so its data outside the graph goes too. It is the same
     /// for one that stays in the definition and whose data is erased, so that it begins again.
+    ///
+    /// The data can be that of an earlier object, also of an earlier process, and this object
+    /// may never have started.
     Erase,
 }
 
@@ -103,7 +106,8 @@ pub trait Component: Sized + Send + Sync + 'static {
         async { Ok(()) }
     }
 
-    /// Called once, at the end (Rule P2).
+    /// Called once, at the end (Rule P2), also on an object that has never started. Open here
+    /// what [`Data::Erase`] needs and `start` has not opened.
     fn dispose(&mut self, _data: Data) -> impl Future<Output = Result<()>> + Send {
         async { Ok(()) }
     }

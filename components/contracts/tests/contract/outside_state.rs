@@ -49,7 +49,7 @@ impl Source for OrderTable {
     }
 
     async fn start(&mut self) -> Result<()> {
-        let db = OrderDb::open(&self.settings.url, self.settings.password.reveal()).await?;
+        let db = self.open().await?;
         // Before any reader can ask for the table: from here on the database keeps its log.
         db.keep_log_for(&self.place).await?;
         self.end = db.end_of_log().await?;
@@ -83,14 +83,23 @@ impl Source for OrderTable {
     }
 
     async fn dispose(&mut self, data: Data) -> Result<()> {
-        match (&self.db, data) {
-            (Some(db), Data::Erase) => db.keep_no_log_for(&self.place).await, // it leaves the graph
-            _ => Ok(()),
+        if data == Data::Keep {
+            return Ok(());
         }
+        // It leaves the graph. An object that has never started has no database yet.
+        let db = match self.db.take() {
+            Some(db) => db,
+            None => self.open().await?,
+        };
+        db.keep_no_log_for(&self.place).await
     }
 }
 
 impl OrderTable {
+    async fn open(&self) -> Result<OrderDb> {
+        OrderDb::open(&self.settings.url, self.settings.password.reveal()).await
+    }
+
     fn db(&self) -> Result<&OrderDb> {
         self.db
             .as_ref()
@@ -232,6 +241,18 @@ async fn b4_the_table_and_each_push_say_where_they_stand_in_the_log() -> Result<
     assert_eq!(db.log(|log| log.readers.values().copied().next()), Some(30));
     graph.dispose(Data::Erase).await?;
     assert!(db.log(|log| log.readers.is_empty()));
+    Ok(())
+}
+
+/// The program in which it ran has ended, and it is removed before the next one has started it.
+#[tokio::test]
+async fn p10_an_object_that_never_started_erases_what_is_outside() -> Result<()> {
+    let (db, mut graph) = table("p10")?;
+    graph.start().await?;
+    graph.rebuild(settings("p10"))?;
+    assert_eq!(db.log(|log| log.readers.len()), 1);
+    graph.dispose(Data::Erase).await?;
+    assert_eq!(db.log(|log| log.readers.len()), 0);
     Ok(())
 }
 

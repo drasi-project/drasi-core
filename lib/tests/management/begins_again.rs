@@ -17,7 +17,10 @@ use std::{
 };
 
 use async_trait::async_trait;
-use drasi_contracts::{contract::prelude::*, resources::ProviderReference};
+use drasi_contracts::{
+    contract::{prelude::*, Data},
+    resources::ProviderReference,
+};
 use drasi_core::graph::StateStore;
 use drasi_lib::{
     definition::{
@@ -46,7 +49,7 @@ use crate::support::{
     kept_store::KeptStore,
     marked_store::{Fault, MarkedStore},
     query::Plugins,
-    scripted_instance::entered,
+    scripted_instance::{disposed_with, entered},
     wait_status,
 };
 
@@ -1067,6 +1070,36 @@ async fn p10_a_removal_ends_when_the_store_takes_it() -> anyhow::Result<()> {
     in_time("the retry", program.core.retry_component("big-orders")).await?;
     settle(&program.core).await?;
     assert_eq!(program.core.needs_fixing().await?, []);
+    assert_eq!(program.disk.partitions(&big_orders).await?, []);
+    program.ends().await
+}
+
+/// A program without the plugin of `big-orders` has accepted its removal, so nobody was told. In
+/// the next one its object is there only to erase. It reads nothing, and finds the data that its
+/// inputs of then have made.
+#[tokio::test(start_paused = true)]
+async fn p10_an_object_that_is_there_only_to_erase_finds_its_data() -> anyhow::Result<()> {
+    let machine = Machine::new()?;
+    let program = machine.begins(&shop("setting: 1")).await?;
+    let big_orders = program.id("big-orders").await?;
+    let text = "of the first program";
+    program.disk.marks(&big_orders, text).await?;
+    program.ends().await?;
+
+    let disk = machine.disk()?;
+    let program = machine.without_models(&disk);
+    let program = program.with_configuration_store(Arc::new(machine.store.clone()));
+    let core = program.build().await?;
+    // It can say that `big-orders` is not there.
+    drop(in_time("the start", core.start()).await);
+    let program = Program { core, disk };
+    program.applies(Request::removal("big-orders")).await?;
+    program.ends().await?;
+
+    let program = machine.opens().await?;
+    assert_eq!(program.last_found(&big_orders), mark(text));
+    let model = machine.scripts.script("big-orders");
+    assert_eq!(disposed_with(&model), [Data::Keep, Data::Erase]);
     assert_eq!(program.disk.partitions(&big_orders).await?, []);
     program.ends().await
 }

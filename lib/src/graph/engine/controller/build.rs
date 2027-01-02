@@ -95,7 +95,8 @@ pub(super) fn configured(graph: &Graph, index: usize) -> Option<Configured> {
         beginning: beginning.id,
         inputs: inputs.cloned().collect(),
         provider: provider.map(|node| node.name.clone()),
-        waits: snapshot.awaiting.contains_key(id)
+        waits: beginning.has_left
+            || snapshot.awaiting.contains_key(id)
             || unbound.any(|edge| edge.definition.to.component == *id),
     })
 }

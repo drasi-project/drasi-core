@@ -188,7 +188,9 @@ async fn u5_a_put_back_loses_no_data() {
         next.settle().await;
         let stored = next.store.stored().load().unwrap();
         assert_eq!((stored.revision, stored.pending_updates), (3, vec![]));
-        assert_eq!(stored.pending_directives, []);
+        // After the cut nobody knows whether an object of `audit` was there, and none can be
+        // built that is told: a part of it is absent.
+        assert_eq!(stored.pending_directives.len(), usize::from(is_cut));
         assert_eq!(next.names(), ["big-orders", "email", "orders"]);
         assert_eq!(settings(&next.script("big-orders")), [1]);
         assert!(next.script("audit").calls().is_empty());

@@ -128,6 +128,7 @@ async fn p10_a_request_gives_a_new_beginning_to_the_components_whose_data_goes()
         let expected = Beginning {
             group: Some("edge".into()),
             id: id.map(Into::into),
+            has_left: false,
         };
         assert_eq!(of(&share).get(&big_orders), Some(&expected));
     }

@@ -246,17 +246,21 @@ async fn c1_u5_an_earlier_connection_stays_when_the_open_change_ends() -> anyhow
     Ok(())
 }
 
-const CORP_KIND: &str = "test.identity-provider/corp";
+pub(super) const CORP_KIND: &str = "test.identity-provider/corp";
+
+/// A host that makes each identity provider with `corp`.
+pub(super) fn corp_of(corp: &Arc<Corp>) -> anyhow::Result<Plugins> {
+    let kinds = stores::provider_kind(ResourceRole::IdentityProvider, CORP_KIND)?;
+    Ok(Plugins::new(Arc::new(Host(corp.clone()))).providers(kinds))
+}
 
 /// An instance whose identity provider `corp` counts how often it is made and closed.
 pub(super) async fn with_corp(
     scripts: &Scripts,
     definition: &str,
 ) -> anyhow::Result<(DrasiLib, Arc<Corp>)> {
-    let kinds = stores::provider_kind(ResourceRole::IdentityProvider, CORP_KIND)?;
     let corp = Arc::new(Corp::default());
-    let host = Plugins::new(Arc::new(Host(corp.clone()))).providers(kinds);
-    let core = builder(scripts, definition).with_plugins(&host);
+    let core = builder(scripts, definition).with_plugins(&corp_of(&corp)?);
     let core = core.build().await?;
     core.start().await?;
     settle(&core).await?;

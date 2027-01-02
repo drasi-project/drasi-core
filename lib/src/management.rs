@@ -595,6 +595,9 @@ pub struct ManagementStatus {
     /// graph has the rest.
     #[serde(skip)]
     pub(crate) waiting: BTreeSet<ComponentId>,
+    /// The removed components that the graph has, or gets, only to erase what they have left.
+    #[serde(skip)]
+    pub(crate) erasing: BTreeSet<ComponentId>,
     /// The observed graph matches the applied topology: every desired
     /// component and resource is realized in its desired state and no
     /// component update is pending. It does not consider `reconciling`,

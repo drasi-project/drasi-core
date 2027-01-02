@@ -39,6 +39,9 @@ pub(in crate::graph::engine) struct InstanceSlot {
     pub(super) metadata_changes: super::super::registry::MetadataChanges,
     /// Whether the captured configuration is of an object that is built.
     built: std::sync::atomic::AtomicBool,
+    /// Whether the component can have data outside the graph: a creation of it has succeeded
+    /// (`saved` in `spec/component_state.qnt`), or an earlier program can have built it.
+    can_have_data: std::sync::atomic::AtomicBool,
     pub(super) damaged: Mutex<Option<Arc<GraphError>>>,
     /// The next hook `stop` is told `Abort`: the start, the work or an update has failed
     /// (`stopMode` in `spec/component_state.qnt`).
@@ -381,6 +384,7 @@ impl InstanceSlot {
             exchanged: Mutex::new(None),
             metadata_changes,
             built: std::sync::atomic::AtomicBool::new(false),
+            can_have_data: std::sync::atomic::AtomicBool::new(false),
             damaged: Mutex::new(None),
             stop_aborts: std::sync::atomic::AtomicBool::new(false),
             refused_update: Mutex::new(None),
@@ -394,6 +398,23 @@ impl InstanceSlot {
             lease.publish_built();
         }
         slot
+    }
+
+    pub(super) fn has_data_from_before(&self) {
+        use std::sync::atomic::Ordering::Release;
+        self.can_have_data.store(true, Release);
+    }
+
+    /// Whether data of the component can be left when it goes with `last`, its last object or
+    /// what is there without one.
+    pub(super) fn leaves_data(&self, last: &Instance) -> bool {
+        use crate::graph::StateIntent::Erase;
+        let told = last.retirement.filter(|it| it.intent == Erase);
+        let is_erased = last.disposed && told.is_some();
+        !is_erased
+            && self
+                .can_have_data
+                .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether the component has an object.
@@ -465,10 +486,12 @@ impl Drop for MetadataChange<'_> {
 impl InstanceLease {
     pub(super) fn publish_built(&self) {
         let _changed = MetadataChange(&self.slot);
-        self.slot.built.store(
-            self.component.is_constructed(),
-            std::sync::atomic::Ordering::Release,
-        );
+        let is_built = self.component.is_constructed();
+        if is_built && self.initialized {
+            self.slot.has_data_from_before();
+        }
+        let order = std::sync::atomic::Ordering::Release;
+        self.slot.built.store(is_built, order);
     }
 }
 

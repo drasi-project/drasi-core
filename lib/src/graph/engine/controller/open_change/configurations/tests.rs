@@ -482,6 +482,7 @@ fn beginning(setting: u32) -> Beginning {
     Beginning {
         group: None,
         id: Some(setting.to_string().into()),
+        has_left: false,
     }
 }
 
@@ -749,7 +750,27 @@ impl<'a> Graph<'a> {
 }
 
 #[test]
-fn u5_two_changes_end_as_they_say() {
+fn u5_two_changes_end_as_they_say_first_quarter() {
+    two_changes_end_as_they_say(0);
+}
+
+#[test]
+fn u5_two_changes_end_as_they_say_second_quarter() {
+    two_changes_end_as_they_say(1);
+}
+
+#[test]
+fn u5_two_changes_end_as_they_say_third_quarter() {
+    two_changes_end_as_they_say(2);
+}
+
+#[test]
+fn u5_two_changes_end_as_they_say_fourth_quarter() {
+    two_changes_end_as_they_say(3);
+}
+
+/// One quarter of the pairs of changes, so that four tests go side by side.
+fn two_changes_end_as_they_say(quarter: usize) {
     // All of them take half a minute, so this draws one of sixteen, and always the same ones.
     // With this start, and with each first change that gives `corp` another setting, they see
     // every part of the code that they are about.
@@ -758,6 +779,7 @@ fn u5_two_changes_end_as_they_say() {
         number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         number >> 28 == 0
     };
+    let mut drawn = 0;
     let kit = Kit::new();
     let runs = what_runs();
     let removals = runs.iter();
@@ -769,6 +791,10 @@ fn u5_two_changes_end_as_they_say() {
                 let changes_corp =
                     runs.corp.is_some() && first.corp.is_some() && first.corp != runs.corp;
                 if !is_drawn() && !changes_corp {
+                    continue;
+                }
+                drawn += 1;
+                if drawn % 4 != quarter {
                     continue;
                 }
                 let changes = Changes {
@@ -824,7 +850,7 @@ fn p6_only_what_a_kept_removal_uses_is_waited_for() {
     let mut target = kit.topology(&audit);
     target.keeps(&current, &kept);
     let waiting = target.waits_for_what_is_kept(&kit.topology(&other), &current, &kept);
-    assert_eq!(waiting, BTreeSet::new());
+    assert_eq!(waiting, BTreeMap::new());
 }
 
 /// The removal of `email` is kept. `big-orders` is to have its name, and keeps the one that it
@@ -851,6 +877,7 @@ fn t3_a_component_that_waits_for_a_name_keeps_its_own() {
     let mut target = desired.clone();
     target.keeps(&current, &kept);
     let waiting = target.waits_for_what_is_kept(&desired, &current, &kept);
+    let waiting: BTreeSet<_> = waiting.into_keys().collect();
     assert_eq!(waiting, [id("big-orders"), id("rush-orders")].into());
     let mut names: Vec<_> = target
         .components
@@ -864,30 +891,6 @@ fn t3_a_component_that_waits_for_a_name_keeps_its_own() {
     let lives = [("big-orders", 1), ("email", 1), ("orders", 2)];
     let lives = lives.map(|(of, life)| (id(of), beginning(life)));
     assert_eq!(target.beginnings, lives.into());
-}
-
-/// `email` comes only to be erased, with `corp`, which reads the old `vault`. `audit` uses another
-/// `vault`, so it waits. The graph has nothing yet.
-#[test]
-fn p6_t3_what_the_provider_of_an_erased_component_reads_is_waited_for() {
-    let kit = Kit::new();
-    let email = Entry {
-        uses_corp: true,
-        ..Entry::default()
-    };
-    let parts = kit.topology(&Definition::default().with("email", email));
-    let mut whole = kit.empty.clone();
-    let audit = kit.node("audit", 0, Some(resource("vault")));
-    whole.components.push(audit);
-    let another = (ResourcePurpose::SecretStore, "another vault".to_owned());
-    adds(&mut whole, "vault", another);
-    let ids = [id("email")].into();
-    let mut target = whole.clone();
-    target.keeps(&parts, &ids);
-    let has = kit.empty.beside(&parts, &ids);
-    let waiting = target.waits_for_what_is_kept(&whole, &has, &ids);
-    assert_eq!(waiting, [id("audit")].into());
-    assert!(!target.has_component(&id("audit")));
 }
 
 /// The removal of `email` is kept. `audit` is to have its name and another `corp`, so it keeps the
@@ -915,7 +918,8 @@ fn p6_t3_a_component_that_waits_for_a_name_holds_its_resources() {
     let mut target = desired.clone();
     target.keeps(&current, &kept);
     let waiting = target.waits_for_what_is_kept(&desired, &current, &kept);
-    assert_eq!(waiting, [id("audit"), id("returns")].into());
+    let waiting: Vec<_> = waiting.into_keys().collect();
+    assert_eq!(waiting, [id("audit"), id("returns")]);
     assert!(target.has_as(&current, &resource("corp")));
     assert!(!target.has_component(&id("returns")));
 }

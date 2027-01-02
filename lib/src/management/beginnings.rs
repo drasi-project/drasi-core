@@ -47,6 +47,7 @@ pub(crate) fn of(configuration: &DesiredInstance) -> BTreeMap<ComponentId, Begin
         Beginning {
             group: group.map(Arc::from),
             id: id.map(Arc::from),
+            has_left: false,
         }
     };
     let records = configuration.configuration.components.iter();

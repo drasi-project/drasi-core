@@ -24,6 +24,7 @@ mod drasilib_api;
 mod drasilib_unit;
 mod during_a_change;
 mod each_time_it_comes_back;
+mod erasures;
 mod every_way_it_comes_back;
 mod every_way_its_inputs_change;
 mod failures_and_ends;

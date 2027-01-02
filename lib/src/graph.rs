@@ -225,8 +225,8 @@ pub use engine::{
 };
 pub(crate) use engine::{
     follows_its_provider, lost_inputs, plan_by_loss, refused_at_placeholder, same_inputs,
-    ComesLater, ComponentUpdateExecution, GraphOfChange, GraphRegistrySnapshot, LogOfGraph,
-    OpenChangePhase, ResourceRequirement,
+    ComponentUpdateExecution, GraphOfChange, GraphRegistrySnapshot, LogOfGraph, OpenChangePhase,
+    ResourceRequirement,
 };
 pub use inspection::entities::{
     ComponentEntity, ComponentEntityConstruction, GraphEntity, GraphEntityId, GraphEntityKind,

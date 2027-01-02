@@ -130,10 +130,10 @@ async fn p10_l4_an_open_erase_takes_nothing_else_from_the_log() {
 }
 
 /// The first program has erased an earlier component and built another one of that name, and ends
-/// before the journal has the erase as done. So the next one has the earlier one again, and the
-/// later one waits for its name. The log keeps the data and the places of that one.
+/// before the journal has the erase as done. So the next one erases the earlier one again. The
+/// later one does not wait for that, and goes on with its data and its places in the log.
 #[tokio::test]
-async fn p10_lg2_a_component_that_waits_for_its_name_keeps_what_the_log_has() {
+async fn p10_lg2_another_component_of_that_name_goes_on_with_what_the_log_has() {
     for name in ["email", "big-orders"] {
         let programs = Programs::new();
         let store = Kept::new();
@@ -162,75 +162,105 @@ async fn p10_lg2_a_component_that_waits_for_its_name_keeps_what_the_log_has() {
         let gone = programs.disposed_with(name).split_off(before);
         assert_eq!(gone, [Data::Erase], "{name}");
         assert_eq!(open_erases(&store), 0, "{name}");
-        // A component whose plan was not there at the start goes on with the next program.
         programs.sends(&core, "second").await;
-        assert_eq!(programs.counts(), [1], "{name}");
-        let store = left(&store);
-        let _ = in_time("the shutdown", core.shutdown()).await;
-
-        let core = programs.starts(&store).await;
-        in_time("the graph", core.idle()).await.unwrap();
         assert_eq!(programs.counts(), [1, 2], "{name}");
+        programs.sends(&core, "third").await;
+        assert_eq!(programs.counts(), [1, 2, 3], "{name}");
         let ended = in_time("the shutdown", core.shutdown()).await;
         ended.result.unwrap();
     }
 }
 
-/// The first program has an `audit` whose erase fails, and another one that waits for the name. The
-/// next one has both again, and the erase fails again. Then a change takes the second `audit` out
-/// and gives its name to `name`, which runs.
-async fn gives_the_name_of_audit(programs: &Programs, name: &str) -> (Kept, DrasiLib) {
+/// The removal of `audit` waits for a retry, and `email`, which runs, is to have that name. It
+/// works on until then, and the log keeps its place, also for the next program. That one erases
+/// what the first `audit` has left, and `email` has its new name at once.
+#[tokio::test]
+async fn p10_lg2_a_component_that_waits_for_a_new_name_keeps_its_place_in_the_log() {
+    let programs = Programs::new();
     let store = Kept::new();
     let core = programs.starts(&store).await;
     programs.sends(&core, "first").await;
     let audit = programs.scripts.script("audit");
-    let fails = || audit.fail_next(Hook::Dispose, Error::permanent("no"));
-    fails();
+    audit.fail_next(Hook::Dispose, Error::permanent("no"));
     core.remove_component("audit").await.unwrap();
     rests(&core).await;
-    let again = GraphDefinition::from_yaml(LOGGED).unwrap();
-    let again = crate::management::Request::merge(again);
-    core.apply(again).await.unwrap();
-    rests(&core).await;
-    let store = left(&store);
-    let _ = in_time("the shutdown", core.shutdown()).await;
-
-    fails();
-    let core = programs.starts(&store).await;
     let exact = crate::definition::ExportOptions::exact();
     let mut next = core.export_definition(exact).await.unwrap();
-    let entry = next.reactions.remove(name).unwrap();
+    let entry = next.reactions.remove("email").unwrap();
     next.reactions.insert("audit".to_owned(), entry);
     core.apply(next).await.unwrap();
     rests(&core).await;
-    (store, core)
-}
-
-/// `email` runs and waits for that name. It works on, and the log keeps its place.
-#[tokio::test]
-async fn p10_lg2_a_component_that_waits_for_a_new_name_keeps_its_place_in_the_log() {
-    let programs = Programs::new();
-    let (store, core) = gives_the_name_of_audit(&programs, "email").await;
     programs.sends(&core, "second").await;
     assert_eq!(programs.counts(), [1, 2]);
-    assert_eq!(programs.disposed_with("email"), [Data::Keep]);
+    assert_eq!(programs.disposed_with("email"), []);
     let store = left(&store);
+    assert_eq!(open_erases(&store), 1);
     let _ = in_time("the shutdown", core.shutdown()).await;
 
-    // Both erases end here, so its plan was not there at the start, and it goes on with the
-    // program after this one. There the script has its new name.
+    let told = programs.disposed_with("audit").len();
     let core = programs.starts(&store).await;
+    assert_eq!(programs.disposed_with("audit")[told..], [Data::Erase]);
     assert_eq!(open_erases(&store), 0);
     programs.sends(&core, "third").await;
-    let store = left(&store);
-    let _ = in_time("the shutdown", core.shutdown()).await;
-    let core = programs.starts(&store).await;
-    in_time("the graph", core.idle()).await.unwrap();
-    let changes = programs.scripts.script("audit").received().into_iter();
+    // The script has the new name too.
+    let changes = audit.received().into_iter();
     let counts: Vec<_> = changes.flat_map(|it| it.whole_number("count")).collect();
     assert_eq!(counts, [3]);
     let ended = in_time("the shutdown", core.shutdown()).await;
     ended.result.unwrap();
+}
+
+/// The second program cannot build `big-orders`. A change gives it a setting with which it begins
+/// again, and the program ends. So it does in the next one (G6), also when it has waited for the
+/// name of `audit`, whose removal waits for a retry, and waits for nobody then.
+#[tokio::test]
+#[ignore = "8.2-erase, left: an update that loses the data and is open at a start keeps the rows"]
+async fn g6_u7_what_loses_its_data_begins_again_in_the_next_program() {
+    for waits in [false, true] {
+        let programs = Programs::new();
+        let store = Kept::new();
+        let core = programs.starts(&store).await;
+        programs.sends(&core, "first").await;
+        assert_eq!(programs.counts(), [1], "{waits}");
+        let store = left(&store);
+        let _ = in_time("the shutdown", core.shutdown()).await;
+
+        let [model, audit] = ["big-orders", "audit"].map(|name| programs.scripts.script(name));
+        model.fail_next(Hook::Initialize, Error::permanent("no"));
+        let core = programs.opens(&store).await;
+        assert!(in_time("the start", core.start()).await.is_err());
+        let mut next = LOGGED.replacen("big-orders: {", "big-orders: { config: { setting: 1 },", 1);
+        if waits {
+            let id = core.component("big-orders").await.unwrap().id;
+            audit.fail_next(Hook::Dispose, Error::permanent("no"));
+            core.remove_component("audit").await.unwrap();
+            rests(&core).await;
+            next = next.replacen("big-orders: {", &format!("audit: {{ id: {id},"), 1);
+            next = next.replacen("inputs: [big-orders]", "inputs: [audit]", 1);
+        } else {
+            // It fails again, so the update is open at the end of the program.
+            model.fail_next(Hook::Initialize, Error::permanent("no"));
+        }
+        let mut next = GraphDefinition::from_yaml(&next).unwrap();
+        if waits {
+            next.reactions.remove("audit").unwrap();
+        }
+        core.apply(next).await.unwrap();
+        rests(&core).await;
+        let store = left(&store);
+        let _ = in_time("the shutdown", core.shutdown()).await;
+
+        // The script has the new name too.
+        let its = if waits { &audit } else { &model };
+        its.keep(Keep::Count);
+        let core = programs.starts(&store).await;
+        assert_eq!(open_erases(&store), 0, "{waits}");
+        programs.sends(&core, "second").await;
+        programs.sends(&core, "third").await;
+        assert_eq!(programs.counts(), [1, 1, 2], "{waits}");
+        let ended = in_time("the shutdown", core.shutdown()).await;
+        ended.result.unwrap();
+    }
 }
 
 /// `big-orders` has counted one order, and the next program cannot build it. A change gives it a

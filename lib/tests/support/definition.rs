@@ -24,6 +24,7 @@ use drasi_lib::graph::{
 };
 use drasi_lib::management::{ManagementResourceResolver, UnsupportedResourceEntry};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
+use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
 
 /// A host's resolver of the resources a definition declares: volatile
 /// stores, and the secret stores the test gives it by name. A test gives a
@@ -33,6 +34,9 @@ use drasi_lib::{DrasiLib, DrasiLibBuilder};
 pub struct HostResources {
     secrets: BTreeMap<String, Arc<Secrets>>,
     secret_reads: Arc<AtomicUsize>,
+    /// How many secrets are asked for now, and the most that were asked for at one time.
+    at_once: Arc<[AtomicUsize; 2]>,
+    answers: Arc<RwLock<()>>,
 }
 
 /// The host's resolver, with no secret.
@@ -46,6 +50,16 @@ impl HostResources {
         self.secret_reads.load(Ordering::SeqCst)
     }
 
+    /// The most secrets that were asked for at one time.
+    pub fn most_at_once(&self) -> usize {
+        self.at_once[1].load(Ordering::SeqCst)
+    }
+
+    /// No secret store answers until the answer is dropped.
+    pub async fn hold_secrets(&self) -> OwnedRwLockWriteGuard<()> {
+        self.answers.clone().write_owned().await
+    }
+
     /// The object of the secret store `name`, declared
     /// `drasi.secret-store/application`, which holds `secret` with `value`.
     pub fn with_secret(mut self, name: &str, secret: &str, value: &str) -> Self {
@@ -54,6 +68,8 @@ impl HostResources {
             Arc::new(Secrets {
                 values: BTreeMap::from([(secret.to_owned(), value.to_owned())]),
                 reads: self.secret_reads.clone(),
+                at_once: self.at_once.clone(),
+                answers: self.answers.clone(),
             }),
         );
         self
@@ -64,6 +80,17 @@ impl HostResources {
 struct Secrets {
     values: BTreeMap<String, String>,
     reads: Arc<AtomicUsize>,
+    at_once: Arc<[AtomicUsize; 2]>,
+    answers: Arc<RwLock<()>>,
+}
+
+/// A secret that is asked for, until it is there or nobody waits for it any more.
+struct Asked<'a>(&'a AtomicUsize);
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[async_trait]
@@ -74,6 +101,10 @@ impl ConfigurationResolver for Secrets {
     }
     async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let [now, most] = &*self.at_once;
+        most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let _asked = Asked(now);
+        let _given = self.answers.read().await;
         key.strip_prefix("secret:")
             .and_then(|name| self.values.get(name))
             .map(|value| value.as_str().into())

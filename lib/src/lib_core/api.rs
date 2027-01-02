@@ -45,7 +45,7 @@ use crate::status::{
 };
 use crate::ComponentRole;
 
-pub(crate) use state::{graph_state, is_changing};
+pub(crate) use state::{graph_state, is_changing, stalled};
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
@@ -474,7 +474,7 @@ impl DrasiLib {
                 let publication = publications.borrow_and_update().clone();
                 let graph = graph_state(&publication);
                 let completing =
-                    completes_an_update(&publication, &status, &committed.borrow_and_update());
+                    is_completing(&publication, &status, &committed.borrow_and_update());
                 // A change that waits for a request, because a clean-up failed for good, is
                 // not applied, and the graph has no step left for it (P12).
                 if graph.change == ChangeStatus::Settled && !completing {
@@ -602,7 +602,7 @@ impl DrasiLib {
             let goes_on = {
                 let status = updates.borrow_and_update();
                 status.open_change.is_some()
-                    || completes_an_update(&publication, &status, &committed.borrow_and_update())
+                    || is_completing(&publication, &status, &committed.borrow_and_update())
             };
             if is_newest
                 && !goes_on
@@ -1988,9 +1988,10 @@ pub(crate) fn goes_on_with(
         })
 }
 
-/// Whether the graph completes an accepted update by itself. It completes none of what waits
-/// for a clean-up, which is the whole change or some components of it.
-fn completes_an_update(
+/// Whether the graph completes an accepted update by itself, or erases what a removed component
+/// has left. It completes no update of what waits for a clean-up, which is the whole change or
+/// some components of it.
+fn is_completing(
     publication: &GraphRegistrySnapshot,
     status: &ManagementStatus,
     committed: &CommittedConfiguration,
@@ -1999,7 +2000,13 @@ fn completes_an_update(
     let pending = committed.pending_updates.iter();
     let mut pending = pending.filter(|it| !waiting.contains(&it.component_id));
     let waits = status.waits_for_a_clean_up && waiting.is_empty();
-    !waits && pending.any(|it| goes_on_with(publication, it))
+    let observed = &publication.observed;
+    let waits_for_a_person = |id: &ComponentId| {
+        let node = observed.components.get(id);
+        node.is_some_and(|node| stalled(observed, node))
+    };
+    let is_erasing = status.erasing.iter().any(|id| !waits_for_a_person(id));
+    is_erasing || !waits && pending.any(|it| goes_on_with(publication, it))
 }
 
 /// The answer to a request that only the store can fail.
@@ -2028,7 +2035,7 @@ async fn status_of(
     // has no step of its own then (P12).
     let waits = status.waits_for_a_clean_up && !status.reconciling && status.open_change.is_none();
     let committed = management.committed_updates();
-    let completing = completes_an_update(&publication, &status, &committed.borrow());
+    let completing = is_completing(&publication, &status, &committed.borrow());
     Ok(InstanceStatus {
         running,
         accepted_revision: status.revision,

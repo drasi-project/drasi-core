@@ -100,8 +100,8 @@ impl GraphControl {
         .await
     }
 
-    /// [`Self::reconcile_in_part`] with a whole configuration.
-    #[cfg(test)]
+    /// Gives the graph `desired`. What leaves it and is in `delete_owned_resources` is told to
+    /// erase its data.
     pub(crate) async fn reconcile_components(
         &self,
         previous: super::super::DesiredTopology,
@@ -111,29 +111,6 @@ impl GraphControl {
         delete_owned_resources: BTreeSet<ComponentId>,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
     ) -> GraphResult<reconcile::ReconciliationReport> {
-        let all = (desired, super::super::ComesLater::default());
-        self.reconcile_in_part(
-            previous,
-            all,
-            bindings,
-            activation,
-            (delete_owned_resources, updates),
-        )
-        .await
-    }
-
-    /// Gives the graph `desired`. `comes_later` is what the accepted configuration has beside it.
-    pub(crate) async fn reconcile_in_part(
-        &self,
-        previous: super::super::DesiredTopology,
-        (desired, comes_later): (super::super::DesiredTopology, super::super::ComesLater),
-        bindings: super::super::TopologyBindings,
-        activation: Option<crate::graph::instance::StartupCancellation>,
-        (delete_owned_resources, updates): (
-            BTreeSet<ComponentId>,
-            BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
-        ),
-    ) -> GraphResult<reconcile::ReconciliationReport> {
         self.passes(|reply| Command::ReconcileComponents {
             previous,
             desired,
@@ -141,7 +118,6 @@ impl GraphControl {
             activation,
             delete_owned_resources,
             updates,
-            comes_later,
             is_between: false,
             reply,
         })
@@ -163,7 +139,6 @@ impl GraphControl {
             activation,
             delete_owned_resources: BTreeSet::new(),
             updates: BTreeMap::new(),
-            comes_later: super::super::ComesLater::default(),
             is_between: true,
             reply,
         })

@@ -35,6 +35,15 @@ impl MetadataChanges {
     }
 }
 
+/// A component that is not in the graph, or not as it is accepted: others have its name, or
+/// another form of a resource that it uses, and cannot leave.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HeldBack {
+    /// Its name in the accepted configuration.
+    pub(crate) name: String,
+    pub(crate) by: BTreeSet<ComponentId>,
+}
+
 /// A coherent current publication for in-process hosts. Weak bindings avoid a
 /// cycle through components that themselves hold their graph's control handle.
 /// Public inspection/history continues to contain no runtime handles.
@@ -57,6 +66,8 @@ pub(crate) struct GraphRegistrySnapshot {
     pub(crate) to_answer: im::OrdMap<ComponentId, Arc<str>>,
     /// The all-or-nothing change that is open in the graph (rules 53 to 58).
     pub(crate) open_change: Option<Arc<controller::OpenChangeStatus>>,
+    /// The components of the accepted configuration that wait for a removal which cannot end.
+    pub(crate) held_back: Arc<BTreeMap<ComponentId, HeldBack>>,
     resources: im::OrdMap<ResourceId, specification::WeakResourceHandle>,
     /// The components that have an object.
     constructed: im::OrdSet<ComponentId>,
@@ -79,6 +90,7 @@ impl GraphRegistrySnapshot {
             new_objects: im::OrdMap::new(),
             to_answer: im::OrdMap::new(),
             open_change: None,
+            held_back: Arc::default(),
             constructed: im::OrdSet::new(),
             component_types: component_types
                 .iter()
@@ -116,6 +128,22 @@ impl GraphRegistrySnapshot {
     pub(crate) fn is_constructed(&self, id: &ComponentId) -> bool {
         self.constructed.contains(id)
     }
+}
+
+/// What the registry says of those that wait, each with the ones that it waits for.
+pub(super) fn held_back(
+    waiting: &BTreeMap<ComponentId, BTreeSet<ComponentId>>,
+    accepted: &DesiredTopology,
+) -> BTreeMap<ComponentId, HeldBack> {
+    let nodes = accepted.components.iter().filter_map(|node| {
+        let id = node.descriptor.id();
+        let held = HeldBack {
+            name: node.name.to_string(),
+            by: waiting.get(id)?.clone(),
+        };
+        Some((id.clone(), held))
+    });
+    nodes.collect()
 }
 
 /// The components whose failure has a stop to come: the graph calls the hook `stop`, and
@@ -192,6 +220,7 @@ pub(super) fn publish(graph: &Graph) {
     next.new_objects = graph.new_objects.clone();
     next.to_answer = graph.to_answer.clone();
     next.open_change = graph.open_change.clone();
+    next.held_back = graph.held_back.clone();
     graph.registry.send_replace(Arc::new(next));
 }
 

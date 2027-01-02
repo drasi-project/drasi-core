@@ -462,7 +462,7 @@ impl Source for OrderTable {
     }
 
     async fn start(&mut self) -> Result<()> {
-        let db = OrderDb::open(&self.settings.url, self.settings.password.reveal()).await?;
+        let db = self.open().await?;
         // Before any reader can ask for the table: from here on the database keeps its log.
         db.keep_log_for(&self.place).await?;
         self.end = db.end_of_log().await?;
@@ -496,14 +496,23 @@ impl Source for OrderTable {
     }
 
     async fn dispose(&mut self, data: Data) -> Result<()> {
-        match (&self.db, data) {
-            (Some(db), Data::Erase) => db.keep_no_log_for(&self.place).await, // it leaves the graph
-            _ => Ok(()),
+        if data == Data::Keep {
+            return Ok(());
         }
+        // It leaves the graph. An object that has never started has no database yet.
+        let db = match self.db.take() {
+            Some(db) => db,
+            None => self.open().await?,
+        };
+        db.keep_no_log_for(&self.place).await
     }
 }
 
 impl OrderTable {
+    async fn open(&self) -> Result<OrderDb> {
+        OrderDb::open(&self.settings.url, self.settings.password.reveal()).await
+    }
+
     fn db(&self) -> Result<&OrderDb> {
         self.db
             .as_ref()
@@ -518,7 +527,7 @@ The source says one number: where its data stands in the log of the database. It
 - The number never goes down. The same number again is allowed, for one commit in several pushes. Any other push is refused with `PushError::WrongPosition`, which names the port and both numbers.
 - `start` asks the database to keep its log and takes the end of it, before `run` and before a reader can ask for the table. Without it, `run` could begin after a change that the table does not have.
 - `run` goes on from the place that the graph keeps. A source that is new, or that begins again, has none, and begins at the end that `start` took. Its readers get the table as it is now. A reader with `bootstrap: none` gets only what comes from now on.
-- After a push is accepted, the source tells the database how far it has read (`has_read`), so that the log does not grow for ever. `Data::Erase` tells it to keep nothing more.
+- After a push is accepted, the source tells the database how far it has read (`has_read`), so that the log does not grow for ever. `Data::Erase` tells it to keep nothing more. It can come to an object that has never started: the switch of `orders` is off, or the process that started it has ended. So `dispose` opens the database by itself then.
 - The database can lose the log all the same, for example when it was told to keep one day and `orders` was stopped for a week. `run` then ends with an error that the graph does not retry. The changes in between are lost, so the way out is for a person: `core.update_component("orders", |entry| entry).begin_again("orders").await?`. The source begins at the present end, and its readers load the table again.
 
 The graph does the rest. When `big-orders` starts:

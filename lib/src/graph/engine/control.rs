@@ -30,6 +30,7 @@ pub struct GraphControl {
     pub(super) inspector: super::super::GraphInspector,
     pub(super) registry: watch::Receiver<Arc<GraphRegistrySnapshot>>,
     pub(super) retry_requests: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
+    pub(super) left_data: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
     pub(super) management_protected: Arc<std::sync::atomic::AtomicBool>,
     pub(super) management_access: bool,
     pub(super) allow_external_component_ids: bool,
@@ -90,6 +91,16 @@ impl GraphControl {
     /// starts their count again (`spec/component_state.qnt`: a request).
     pub(crate) fn request_retry(&self, component: &ComponentId) {
         self.retry_requests.lock_recover().insert(component.clone());
+    }
+
+    /// An earlier program can have built these, so their data can be there.
+    pub(crate) fn were_built_before(&self, ids: impl IntoIterator<Item = ComponentId>) {
+        self.left_data.lock_recover().extend(ids);
+    }
+
+    /// Whether the graph does not have the component and its data can be there all the same.
+    pub(crate) fn has_left_data(&self, id: &ComponentId) -> bool {
+        self.left_data.lock_recover().contains(id)
     }
 
     pub(crate) fn protect_configuration(&self) {

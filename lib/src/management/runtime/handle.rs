@@ -75,19 +75,24 @@ impl Management {
             applied: false,
             waits_for_a_clean_up: false,
             waiting: BTreeSet::new(),
+            erasing: BTreeSet::new(),
             topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
         let confirmed = Arc::new(AtomicBool::new(true));
-        let reopened: BTreeSet<ComponentId> = current
-            .pending_directives
-            .iter()
-            .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
-            .map(|directive| directive.component_id.clone())
-            .collect();
-        let nodes = current.for_the_graph().topology.components.iter();
-        let built_before = nodes.map(|node| node.descriptor.id());
-        let built_before = built_before.chain(&reopened).cloned().collect();
+        // An earlier program can have built what it has, and what is still to be erased. There was
+        // none when this one has stored the first configuration.
+        if !matches!(
+            options.outcome,
+            crate::management::SeedOutcome::Seeded { .. }
+        ) {
+            let nodes = current.for_the_graph().topology.components.iter();
+            let had = nodes.map(|node| node.descriptor.id());
+            let erased = current.pending_directives.iter();
+            let had = had.chain(erased.map(|directive| &directive.component_id));
+            let control = graph.get().await?.control();
+            control.were_built_before(had.cloned());
+        }
         let pruning_resolver = options.resources.clone();
         let pruning_stores = options.application_stores.clone();
         let basis = Basis {
@@ -131,11 +136,8 @@ impl Management {
             shutdown,
             store,
             pending_realization: None,
-            pending_deprovision: reopened,
-            erased: BTreeSet::new(),
-            built_before,
+            erasures: Erasures::default(),
             waiting: BTreeSet::new(),
-            pending_cleanup_target: None,
             pending_activation_guard: None,
             desired,
             status,

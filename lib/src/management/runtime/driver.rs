@@ -5,7 +5,7 @@
 
 use futures::{stream::FuturesUnordered, StreamExt as _};
 
-use super::{update_planning::ToErase, *};
+use super::*;
 
 /// Ceilings of the retry delay while a dropped instance's cleanup keeps failing.
 const CLEANUP_RETRY_INITIAL: std::time::Duration = std::time::Duration::from_secs(1);
@@ -76,17 +76,11 @@ pub(super) struct Driver {
     /// reader of the configuration has this one.
     pub(super) store: Arc<KeepingSession>,
     pub(super) pending_realization: Option<PendingRealization>,
-    pub(super) pending_deprovision: BTreeSet<ComponentId>,
-    /// Deleted components a committed reconciliation of this process erased,
-    /// whose erasure the store has not yet recorded complete.
-    pub(super) erased: BTreeSet<ComponentId>,
-    /// The components that the graph does not have, and that can have data: an earlier process
-    /// can have built them, or they left the graph with their data at a put-back.
-    pub(super) built_before: BTreeSet<ComponentId>,
+    /// The components that the graph gets only to erase what they have left.
+    pub(super) erasures: Erasures,
     /// The components that wait for a removal whose clean-up failed for good, as the last pass
     /// of the graph said ([`ManagementStatus::waiting`]).
     pub(super) waiting: BTreeSet<ComponentId>,
-    pub(super) pending_cleanup_target: Option<DesiredInstance>,
     pub(super) pending_activation_guard: Option<crate::graph::instance::StartupCancellation>,
     pub(super) desired: watch::Sender<CommittedConfiguration>,
     pub(super) status: watch::Sender<ManagementStatus>,
@@ -133,10 +127,6 @@ pub(super) struct Proposal {
 
 pub(super) struct PendingRealization {
     pub(super) desired: DesiredTopology,
-    /// Removed components whose state this reconciliation erases. The erase
-    /// intent stays pending until the reconciliation commits, so a retry
-    /// after a failed attempt still erases.
-    pub(super) deprovision: BTreeSet<ComponentId>,
     pub(super) request: BoxFuture<'static, GraphResult<ReconciliationReport>>,
 }
 
@@ -306,20 +296,6 @@ impl Driver {
             self.opened(&committed);
         }
         self.basis.stored = Arc::new(committed);
-        // An accepted erasure is executed by the reconciliation that removes
-        // its component, also after a restart; one this process executed
-        // waits only for its completion to be recorded.
-        let pending: BTreeSet<ComponentId> = self
-            .basis
-            .current
-            .pending_directives
-            .iter()
-            .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
-            .map(|directive| directive.component_id.clone())
-            .collect();
-        self.erased.retain(|id| pending.contains(id));
-        self.pending_deprovision
-            .extend(pending.into_iter().filter(|id| !self.erased.contains(id)));
         self.publish();
         self.desired
             .send_replace(self.basis.current.as_ref().clone());
@@ -470,11 +446,6 @@ impl Driver {
                 .confirm_updates(completed)
                 .await?;
         }
-        if let Some(target) = self.pending_cleanup_target.take() {
-            if target != committed.desired {
-                self.pending_deprovision.clear();
-            }
-        }
         self.adopt_committed(committed)?;
         if is_putting_back && self.open.is_none() {
             // The graph goes on with the configuration that is accepted again.
@@ -502,6 +473,7 @@ impl Driver {
             applied: false,
             waits_for_a_clean_up: false,
             waiting: BTreeSet::new(),
+            erasing: BTreeSet::new(),
             topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
@@ -707,12 +679,6 @@ impl Driver {
             let applied = what_is_ours(has, ours);
             self.basis.applied = Arc::new(applied);
             self.publish();
-            let removed = pending.deprovision.difference(&report.kept);
-            let removed: BTreeSet<_> = removed.cloned().collect();
-            self.pending_deprovision.retain(|id| !removed.contains(id));
-            self.erased.extend(removed);
-            let applied = &self.basis.applied;
-            self.built_before.retain(|id| !applied.has_component(id));
         }
         result.map(Some).map_err(Into::into)
     }
@@ -825,13 +791,13 @@ impl Driver {
         }
     }
 
-    /// Gives the graph the configuration, and beside it `to_erase`. What wants the name of one of
-    /// these comes later, or stays until then as the graph has it. The second value says that the
-    /// next pass goes on at once, without removals that failed for good.
+    /// Gives the graph the configuration, and beside it what it gets only to erase, with those
+    /// that `comes` names. The second value says that the next pass goes on at once: without
+    /// removals that failed for good, or with a component that the configuration has again.
     pub(super) async fn realize(
         &mut self,
         configuration: &DesiredInstance,
-        to_erase: Option<&ToErase>,
+        comes: &BTreeSet<ComponentId>,
         lifecycle: tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>,
     ) -> (ManagementStatus, bool) {
         // This is the look that was to come later. One that comes too early again says so.
@@ -845,10 +811,12 @@ impl Driver {
             applied: false,
             waits_for_a_clean_up: false,
             waiting: BTreeSet::new(),
+            erasing: BTreeSet::new(),
             topology_converged: false,
             error: None,
             resource_errors: BTreeMap::new(),
         };
+        let was = self.status.borrow().clone();
         let full = configuration;
         let result: Result<()> = async {
             // The graph runs the instance's own share; each isolation group
@@ -879,55 +847,32 @@ impl Driver {
             let old = actual.select(GraphSelection::All)?;
             let observed = control.observed();
             let component_types = self.effective_types().await?;
-            let (mut topology, mut bindings) = compiled(configuration, component_types);
-            let (mut waiting, mut comes_later) = (BTreeSet::new(), ComesLater::default());
-            if let Some(ToErase { configuration, ids }) = to_erase {
-                let (parts, _) = compiled(configuration, ComponentTypeRegistry::default());
-                let whole = topology.clone();
-                topology.keeps(&parts, ids);
-                // A component that the graph has already waits as it is there.
-                let has = old.beside(&parts, ids);
-                waiting = topology.waits_for_what_is_kept(&whole, &has, ids);
-                comes_later = whole.comes_later(&waiting);
-            }
-            let desired = &topology;
-            let mut updates = self.update_bindings(desired).await?;
-            updates.retain(|id, _| !waiting.contains(id));
-            self.bind_resources(desired, &old, &observed, &mut bindings);
+            let (desired, mut bindings) = compiled(configuration, component_types);
+            let desired = &desired;
+            let next = self.with_erasures(desired, comes)?;
+            // The graph erases what it has. An open erase of another one has a step of its own.
+            let mut leaves = self.to_erase();
+            leaves.retain(|id| old.has_component(id) && !next.has_component(id));
+            let updates = self.update_bindings(desired).await?;
+            self.bind_resources(&next, &old, &observed, &mut bindings);
             let request_control = control.clone();
             let current_bindings = control.registry_snapshot();
             let previous = self.basis.applied.as_ref().clone();
-            let next = desired.clone();
             let activation = self
                 .pending_activation_guard
                 .take()
                 .unwrap_or_else(|| self.basis.graph.startup_cancellation());
-            // A component configured again is no longer being removed.
-            let configured = |id: &ComponentId| configuration.topology.has_component(id);
-            self.pending_deprovision.retain(|id| !configured(id));
-            self.erased.retain(|id| !configured(id));
-            // The graph erases the data of what it has. What no process has built has none.
-            let deprovision = self.pending_deprovision.iter();
-            let deprovision = deprovision
-                .filter(|id| old.has_component(id) || !self.built_before.contains(*id))
-                .cloned();
-            let deprovision: BTreeSet<_> = deprovision.collect();
-            let delete_owned_resources = deprovision.iter();
-            let delete_owned_resources = delete_owned_resources
-                .filter(|id| old.has_component(id))
-                .cloned()
-                .collect();
             self.pending_realization = Some(PendingRealization {
                 desired: next.clone(),
-                deprovision,
                 request: Box::pin(async move {
                     request_control
-                        .reconcile_in_part(
+                        .reconcile_components(
                             previous,
-                            (next, comes_later),
+                            next,
                             bindings,
                             Some(activation),
-                            (delete_owned_resources, updates),
+                            leaves,
+                            updates,
                         )
                         .await
                 }),
@@ -942,11 +887,12 @@ impl Driver {
             status.resource_errors = resource_errors(&control.observed(), desired);
             let in_time = all_in_time(&report);
             if report.committed {
-                // What is there only to be erased is no part of the configuration.
-                waiting.extend(report.waiting);
-                waiting.retain(configured);
-                self.waiting.clone_from(&waiting);
-                status.waiting = waiting;
+                status.waiting = report.waiting;
+                // What the graph gets only to erase is no part of the configuration.
+                status.waiting.retain(|id| desired.has_component(id));
+                self.waiting.clone_from(&status.waiting);
+                goes_on = !self.what_is_back(desired).is_empty();
+                self.has_made_the_pass(comes, &control);
                 status.applied = status.waiting.is_empty();
                 status.waits_for_a_clean_up = !status.applied;
                 self.basis
@@ -957,6 +903,8 @@ impl Driver {
                 // The failure is at its component, and the graph says what comes next.
                 log::debug!("The change waits for a clean-up: {:?}", report.failures);
                 goes_on = report.goes_on_without_them;
+                // What was carried out before still is, when only an erase has failed.
+                status.applied = was.applied && was.revision == status.revision;
                 status.waits_for_a_clean_up = true;
                 return Ok(());
             } else {
@@ -984,6 +932,7 @@ impl Driver {
             Ok(())
         }
         .await;
+        status.erasing = self.erasing();
         match result {
             // The change is accepted, so the graph looks at it again (P12). That has an end: each
             // time something was under way, and a hook has its limit.
@@ -1149,7 +1098,6 @@ impl Driver {
     }
 
     pub(super) async fn reconcile_active(&mut self) -> Result<ManagementStatus> {
-        let mut erases = true;
         loop {
             anyhow::ensure!(
                 !self.shutdown.load(Ordering::Acquire),
@@ -1173,28 +1121,15 @@ impl Driver {
             let graph = self.basis.graph.clone();
             let lifecycle = graph.lifecycle.clone().lock_owned().await;
             self.refresh_committed().await?;
-            let to_erase = match erases {
-                true => self.unbuilt_erasures().await?,
-                false => None,
-            };
-            if to_erase.is_some() {
-                // The graph can rest between the two passes that this takes.
-                self.status.send_modify(|status| status.reconciling = true);
-            }
+            let comes = self.what_comes().await?;
             let desired = self.basis.current.for_the_graph().clone();
-            let (status, goes_on) = self.realize(&desired, to_erase.as_ref(), lifecycle).await;
+            let (status, goes_on) = self.realize(&desired, &comes, lifecycle).await;
             self.release_objects();
-            if let Some(ToErase { ids, .. }) = to_erase {
-                if ids.iter().any(|id| self.basis.applied.has_component(id)) {
-                    // The next pass removes them.
-                    continue;
-                }
-                if let Some(error) = &status.error {
-                    // Their data stays for a later pass, and the rest is carried out.
-                    log::error!("The graph cannot erase what was left in the stores: {error}");
-                    erases = false;
-                    continue;
-                }
+            if let Some(error) = status.error.as_ref().filter(|_| !comes.is_empty()) {
+                // The configuration does not wait for what the graph cannot take.
+                log::error!("The graph cannot erase what was left outside: {error}");
+                self.erasures.tried.extend(comes);
+                continue;
             }
             if goes_on {
                 continue;
@@ -1532,6 +1467,13 @@ impl Driver {
                 turn
             } else if !is_open {
                 break;
+            } else if driver.an_erase_is_due() {
+                Turn::new(|mut driver| async move {
+                    if let Err(error) = driver.reconcile().await {
+                        driver.not_followed(&error);
+                    }
+                    Some(driver)
+                })
             } else {
                 tokio::select! {
                     command = receive.recv() => match command {
@@ -1568,7 +1510,7 @@ impl Driver {
                             Some(publications) => publications.changed().await,
                             None => std::future::pending().await,
                         }
-                    }, if driver.follows_the_graph() => {
+                    }, if driver.follows_the_graph() || driver.waits_for_an_erase() => {
                         if changed.is_err() { publications = None; }
                         continue;
                     }

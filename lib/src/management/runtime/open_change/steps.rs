@@ -250,6 +250,12 @@ impl Driver {
     /// the bindings and the resources are those of the configuration of the change.
     async fn gives_the_change(&mut self) -> Result<()> {
         self.settle_realization().await?;
+        // The change can change a resource of one that the graph has only to erase.
+        if !self.erasing().is_empty() {
+            if let Err(error) = self.reconcile().await {
+                self.not_followed(&error);
+            }
+        }
         let current = self.basis.current.clone();
         let Some(open) = current.open_change() else {
             return Ok(());
@@ -450,17 +456,15 @@ impl Driver {
         Ok(())
     }
 
-    /// The graph has gone back, so what the put-back asked of it is done. An erase that failed
-    /// for good is not: the component is in the graph still, and the next reconcile removes it.
+    /// The graph has gone back, so what the put-back asked of it is done. An erase is open still
+    /// when the component has not left, or when no object of it was told.
     async fn is_back(&mut self) -> Result<()> {
         if !self.confirmed.load(Ordering::Acquire) {
             self.refresh_committed().await?;
         }
         let control = self.basis.graph.get().await?.control().management_control();
-        let graph = control.desired_snapshot();
-        let is_there = |id: &ComponentId| graph.component_by_id(id).is_some();
         let directives = self.basis.stored.pending_directives.iter();
-        let open = directives.filter(|it| is_there(&it.component_id));
+        let open = directives.filter(|it| !is_erased(&control, &it.component_id));
         let open: BTreeSet<_> = open.map(|it| it.operation_id.clone()).collect();
         self.owed.retain(|operation| !open.contains(operation));
         let done = self.owed_in_the_store();
@@ -475,11 +479,6 @@ impl Driver {
         }
         self.owed.clear();
         if let Some(given) = &self.in_the_graph {
-            // What an earlier change has too left the graph with its data.
-            let nodes = given.topology.components.iter();
-            let ids = nodes.map(|node| node.descriptor.id());
-            self.built_before
-                .extend(ids.filter(|id| !is_there(id)).cloned());
             let applied = self.what_the_graph_has(&control, &given.topology)?;
             self.basis.applied = Arc::new(applied);
         }

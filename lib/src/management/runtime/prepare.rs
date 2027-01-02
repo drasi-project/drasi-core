@@ -306,55 +306,20 @@ impl Driver {
             allocations: ids.finish()?,
             request_digest,
         };
-        let proposed = desired.clone();
-        // Deleting a component erases everything it holds; a child
-        // instance erases the isolated components it ran.
-        let deleted: BTreeSet<ComponentId> = self
-            .basis
-            .current
-            .desired
-            .topology
-            .components
-            .iter()
-            .map(|node| node.descriptor.id())
-            .filter(|id| {
-                crate::management::isolation::group_of(&self.basis.current.desired, id).is_none()
-                    && !proposed
-                        .topology
-                        .components
-                        .iter()
-                        .any(|node| node.descriptor.id() == *id)
-            })
-            .cloned()
-            .collect();
-        let result = self
-            .commit_prepared(
-                expected,
-                request,
-                Proposal {
-                    desired,
-                    creation: Some(creation),
-                    directives,
-                    owner,
-                    mode,
-                    stores_values: false,
-                    ends_the_keeping,
-                },
-            )
-            .await;
-        // What an all-or-nothing change deletes is erased after it is applied.
-        if mode.all_or_nothing.is_none()
-            && (result.is_ok()
-                || !self.confirmed.load(Ordering::Acquire)
-                || self.basis.current.desired == proposed)
-        {
-            self.erased.retain(|id| !deleted.contains(id));
-            self.pending_deprovision.extend(deleted);
-            if !self.confirmed.load(Ordering::Acquire) {
-                self.pending_cleanup_target = Some(proposed.clone());
-            }
-        }
-        result
+        self.commit_prepared(
+            expected,
+            request,
+            Proposal {
+                desired,
+                creation: Some(creation),
+                directives,
+                owner,
+                mode,
+                stores_values: false,
+                ends_the_keeping,
+            },
+        )
+        .await
     }
 }
 

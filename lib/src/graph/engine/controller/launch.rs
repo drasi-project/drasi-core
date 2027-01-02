@@ -732,7 +732,11 @@ impl Operations {
                                 })
                             });
                             let begun = lease.retirement.get_or_insert(requested);
-                            if begun.intent != requested.intent {
+                            // The clean-up of a failed build goes on as it began, also when the
+                            // component leaves (`cleansUpCreation`).
+                            let is_of_a_build =
+                                begun.reason == crate::graph::DisposeReason::InitializationFailure;
+                            if begun.intent != requested.intent && !is_of_a_build {
                                 return Err(topology("dispose retry changed its state intent"));
                             }
                             begun.loses_data |= requested.loses_data;

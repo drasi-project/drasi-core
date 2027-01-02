@@ -313,6 +313,8 @@ async fn a_component_that_panicked_is_removed() -> anyhow::Result<()> {
         ),
         "a panic must not keep the component in the graph"
     );
+    // No program has ever built it, so there is nothing to erase that another object is built for.
+    assert_eq!(scripts.script("bad").objects().len(), 1);
     assert_eq!(state(&core, "healthy").await?, LifecycleState::Running);
     core.shutdown().await.result?;
     Ok(())

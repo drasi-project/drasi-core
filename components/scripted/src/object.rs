@@ -122,6 +122,13 @@ impl Drop for Running<'_> {
     }
 }
 
+/// The name of the component in the definition, also of an object that is built only to erase
+/// what an earlier one has left.
+fn name_of(build: &Build) -> &str {
+    let its_id = format!("-{}", build.component_id);
+    build.name.trim_end_matches(its_id.as_str())
+}
+
 impl Object {
     /// Makes the object, unless the script says that the build fails.
     pub fn build(settings: ScriptedSettings, build: &Build) -> Result<Self> {
@@ -131,7 +138,7 @@ impl Object {
             world.objects
         });
         let object = Self {
-            script: scripts.script(&build.name),
+            script: scripts.script(name_of(build)),
             number,
             handles: Arc::default(),
         };

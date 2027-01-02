@@ -23,7 +23,7 @@ use drasi_lib::{
 use drasi_scripted_components::{Hook, ScriptedBootstrapProvider, Scripts};
 
 use super::{
-    an_earlier_change::{uses_corp, with_corp},
+    an_earlier_change::{corp_of, uses_corp, with_corp, CORP_KIND},
     answers::{a_moment, ends, is_a_clean_up_of, OneOrder},
     removal_that_waits::{built_with, comes_to_its_end, with_email, with_model, AUDIT, HOUR},
 };
@@ -685,10 +685,14 @@ async fn p6_another_user_of_a_resource_waits_for_the_removal_that_has_it() -> an
             };
             let revision = changes(&core, next, &what).await?;
             in_time("the end of the change", core.settled(revision)).await?;
-            assert!(
-                is_a_clean_up_of("email", &waits(&core, &what).await?),
-                "{what}"
-            );
+            let causes = waits(&core, &what).await?;
+            assert!(is_a_clean_up_of("email", &causes), "{what}: {causes:?}");
+            let held: &[&str] = if is_new {
+                &["audit", "email"]
+            } else {
+                &["email"]
+            };
+            assert_eq!(causes[0].holds_back, held, "{what}");
             assert_eq!(built_with(&model), [None, Some(2)], "{what}");
             assert_eq!(count(), [1, 0], "{what}");
             assert_eq!(audit.objects().len(), usize::from(!is_new), "{what}");
@@ -708,6 +712,47 @@ async fn p6_another_user_of_a_resource_waits_for_the_removal_that_has_it() -> an
         }
     }
     Ok(())
+}
+
+/// The removal of `email` has `corp`, so the source `returns` and the bootstrap provider `history`
+/// wait for another `corp`. What reads the one, or starts from the other, waits for the same
+/// clean-up: both are accepted already, so there is nothing to add.
+#[tokio::test(start_paused = true)]
+async fn p13_what_reads_a_component_that_waits_has_the_same_cause() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let first = uses_corp(DEFINITION, "email");
+    let core = builder(&scripts, &first).with_component::<ScriptedBootstrapProvider>();
+    let core = core
+        .with_plugins(&corp_of(&Arc::default())?)
+        .build()
+        .await?;
+    core.start().await?;
+    settle(&core).await?;
+    is_kept(&core, &scripts, "email").await?;
+    let corp = "identity: corp, config: { needs: [identity] }";
+    let next = format!(
+        "sources:
+  returns: {{ kind: test.source/scripted, {corp} }}
+bootstrapProviders:
+  history: {{ kind: test.bootstrap-provider/scripted, {corp} }}
+reactions:
+  audit: {{ kind: test.reaction/scripted, bootstrap: none, inputs: [returns] }}
+  letters: {{ kind: test.reaction/scripted, bootstrap: {{ provider: history }}, inputs: [big-orders] }}
+identityProviders: {{ corp: {{ kind: {CORP_KIND}, config: {{ realm: shop }} }} }}\n"
+    );
+    changes(&core, merge(&next)?, "another corp").await?;
+    let causes = waits(&core, "another corp").await?;
+    assert!(is_a_clean_up_of("email", &causes), "{causes:?}");
+    let held = ["audit", "email", "history", "letters", "returns"];
+    assert_eq!(causes[0].holds_back, held);
+    for name in ["audit", "letters"] {
+        let now = state(&core, name).await?;
+        assert_eq!(now, LifecycleState::Blocked, "{name}");
+    }
+    retries(&core, "email").await?;
+    let names = ["orders", "big-orders", "returns", "audit", "letters"];
+    all_run(&core, &names, "the end").await?;
+    ends(&core).await
 }
 
 /// Another bootstrap provider `history` waits for its name. `big-orders` names it, and waits for
@@ -942,7 +987,10 @@ async fn p6_t3_a_component_that_waits_for_a_name_holds_its_provider() -> anyhow:
     let next = uses_corp(&next.replacen("sources:\n", returns, 1), "returns");
     let next = next.replacen("/corp }", "/corp, config: { realm: shop } }", 1);
     changes(&core, yaml(&next)?, "another corp").await?;
-    waits(&core, "another corp").await?;
+    // `returns` waits for `audit`, and that one works on, so the cause is what it waits for.
+    let causes = waits(&core, "another corp").await?;
+    assert!(is_a_clean_up_of("email", &causes), "{causes:?}");
+    assert_eq!(causes[0].holds_back, ["email", "returns"]);
     assert_eq!(state(&core, "audit").await?, LifecycleState::Running);
     assert!(core.component("returns").await.is_err());
     assert_eq!(count(), [1, 0]);

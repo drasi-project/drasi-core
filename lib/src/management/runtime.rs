@@ -27,6 +27,7 @@ mod update_planning;
 
 mod definitions;
 mod driver;
+mod erasures;
 mod handle;
 mod hosted;
 mod isolated;
@@ -40,6 +41,7 @@ use definitions::*;
 pub(crate) use definitions::{compose_definition, equivalent};
 pub(super) use definitions::{normalize, normalize_for_store};
 use driver::*;
+use erasures::{is_erased, Erasures};
 use open_change::OpenState;
 pub(crate) use open_change::{put_back_of, put_back_what_is_open};
 use serve::*;

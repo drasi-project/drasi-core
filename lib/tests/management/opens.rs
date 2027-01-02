@@ -574,10 +574,10 @@ async fn p10_u1_the_next_program_erases_what_the_last_one_has_left() -> anyhow::
 }
 
 /// The last program has left `orders` to be erased, and another `orders` that it can have built.
-/// In the next one the removal of the first one waits for a retry, so the other one waits for the
-/// name, and a person removes that one too. It comes once more, and its data is erased.
+/// In the next one the erase of the first one waits for a retry. The other one runs, and a person
+/// removes it: it is erased, and waits for nobody.
 #[tokio::test(start_paused = true)]
-async fn p10_u1_what_waits_for_its_name_is_erased_when_it_is_removed() -> anyhow::Result<()> {
+async fn p10_u1_another_component_of_that_name_is_removed_by_itself() -> anyhow::Result<()> {
     let program = |scripts: &Scripts, store: &KeptStore| {
         let program = DrasiLib::builder().with_id(scripts.instance().as_str());
         let program = program
@@ -590,6 +590,7 @@ async fn p10_u1_what_waits_for_its_name_is_erased_when_it_is_removed() -> anyhow
     let core = started(program(&scripts, &store)).await?;
     applied(&core, Request::replace(yaml(DEFINITION)?)).await?;
     settle(&core).await?;
+    let first = core.component("orders").await?.id;
     let no = || Error::permanent("no");
     scripts.script("orders").fail_next(Hook::Dispose, no());
     for change in [Request::removal("orders"), Request::replace(yaml(DEFINITION)?)] {
@@ -604,16 +605,19 @@ async fn p10_u1_what_waits_for_its_name_is_erased_when_it_is_removed() -> anyhow
     orders.fail_next(Hook::Dispose, no());
     let core = started(program(&scripts, &store)).await?;
     settle(&core).await?;
+    assert_eq!(disposed_with(&orders), [Data::Erase]);
+    assert_eq!(orders.count(Hook::Start), 1);
     applied(&core, Request::removal("orders")).await?;
     settle(&core).await?;
-    assert_eq!(orders.objects().len(), 1);
+    assert_eq!(disposed_with(&orders), [Data::Erase; 2]);
     let status = core.status().await?;
     assert_eq!(status.applied_revision, Some(status.accepted_revision));
-    in_time("the retry", core.retry_component("orders")).await?;
+    assert_eq!(store.stored().load()?.pending_directives.len(), 1);
+    let first = format!("orders-{first}");
+    in_time("the retry", core.retry_component(&first)).await?;
     settle(&core).await?;
-    assert_eq!(orders.objects().len(), 2);
     assert_eq!(disposed_with(&orders), [Data::Erase; 3]);
-    assert_eq!(orders.count(Hook::Start), 0);
+    assert_eq!(orders.objects().len(), 2);
     assert_eq!(store.stored().load()?.pending_directives, []);
     close(core).await
 }

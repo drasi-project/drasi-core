@@ -53,7 +53,7 @@ pub use specification::{
     ImplementationIdentity, PluginIdentity, ResourceCleanup, ResourceConstructor, ResourceHandle,
     ResourceOwnership, ResourcePurpose, ResourceSpecification,
 };
-pub(crate) use topology::{Awaited, ComesLater, LogOfGraph};
+pub(crate) use topology::{Awaited, LogOfGraph};
 pub use topology::{
     AwaitedPart, BindingToken, ComponentConstruction, ComponentTypeRegistry, DesiredComponent,
     DesiredRelationship, DesiredTopology, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
@@ -163,8 +163,11 @@ pub struct Graph {
     to_answer: im::OrdMap<ComponentId, Arc<str>>,
     /// What the driver of the instance reads of the all-or-nothing change that is open.
     open_change: Option<Arc<controller::OpenChangeStatus>>,
-    /// The components of the accepted configuration that wait for the name of one that leaves.
-    comes_later: ComesLater,
+    /// The components that the graph does not have and whose data can be there: an earlier
+    /// program can have built each, or its object left the graph and was not told `Erase`.
+    left_data: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
+    /// What the registry has of the components that wait for a removal which cannot end.
+    held_back: Arc<BTreeMap<ComponentId, registry::HeldBack>>,
     metadata_changes: registry::MetadataChanges,
     management_protected: Arc<std::sync::atomic::AtomicBool>,
     allow_external_component_ids: bool,
@@ -338,6 +341,7 @@ impl Graph {
             inspector: self.inspector.clone(),
             registry: self.registry.subscribe(),
             retry_requests: self.retry_requests.clone(),
+            left_data: self.left_data.clone(),
             management_protected: self.management_protected.clone(),
             management_access: false,
             allow_external_component_ids: self.allow_external_component_ids,

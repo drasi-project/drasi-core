@@ -137,6 +137,9 @@ pub(crate) struct Beginning {
     /// None when the configuration is in memory and the component is the first one with its ID
     /// in this process.
     pub(crate) id: Option<Arc<str>>,
+    /// The component has left the configuration, and its object is there only to erase. Its
+    /// inputs are not known any more.
+    pub(crate) has_left: bool,
 }
 
 /// What a record says of the data of a component.
