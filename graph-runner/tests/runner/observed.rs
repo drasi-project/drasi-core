@@ -70,7 +70,7 @@ impl Epochs {
             Observed::Added { component, .. } => {
                 self.after.insert(*component, self.given);
             }
-            Observed::Removed(component) => {
+            Observed::Removed(component) | Observed::ChangedInPlace { component, .. } => {
                 let count = self.after[component] + world.components[component.0].epoch;
                 self.given = self.given.max(count);
             }
@@ -245,12 +245,31 @@ impl Replay {
                 removed.expect("disconnected");
                 Ok(())
             }
-            Observed::ChangedInPlace { component, change } => {
-                let changed = match &mut self.flow {
-                    Either::Memory(flow) => flow.change_component(component, change),
-                    // LG2: a logged graph refuses it.
-                    Either::Logged(_) => panic!("{shown}"),
-                };
+            Observed::ChangedInPlace {
+                component,
+                out_ports,
+                in_ports,
+                change,
+            } => {
+                let place = self.places.get_mut(&component);
+                place.expect("a component").out_ports = out_ports;
+                // The store can have a connection of before, so its name stays.
+                let of_readers = self.in_ports.iter();
+                let moved = of_readers.filter_map(|(k, name)| {
+                    let mut k = *k;
+                    (k.from.component == component).then_some(())?;
+                    k.from.port = *change.ports_that_stay.get(&k.from.port)?;
+                    Some((k, name.clone()))
+                });
+                let moved: Vec<_> = moved.collect();
+                let inputs = change.inputs.iter().map(|from| Connection {
+                    from: *from,
+                    reader: component,
+                });
+                self.in_ports
+                    .extend(moved.into_iter().chain(inputs.zip(in_ports)));
+                let changed =
+                    either!(&mut self.flow, flow => flow.change_component(component, change));
                 changed.expect("changed");
                 Ok(())
             }

@@ -147,7 +147,6 @@ impl Host {
         &mut self,
         options: Options,
         log: LogOptions,
-        open_erases: Vec<ComponentId>,
     ) -> Result<(), RunnerError> {
         let options = observed_by(&self.observer, options);
         let plans = self.plans.iter();
@@ -165,7 +164,6 @@ impl Host {
             components: with.into_iter().cloned().collect(),
             without_a_plan: without.collect(),
             inputs: self.inputs.clone(),
-            open_erases,
         };
         let (runner, events) = Runner::logged(Handle::current(), options, log, graph).await?;
         (self.runner, self.events) = (Arc::new(runner), events);
@@ -432,7 +430,8 @@ impl Host {
         prepared: &Prepared,
         object: ComponentObject,
     ) -> Result<Before, RunnerError> {
-        let exchanged = self.runner.built_with(prepared, object);
+        let record = self.records.get(name).map(|it| it.as_bytes().into());
+        let exchanged = self.runner.built_with(prepared, object, record);
         let exchanged = exchanged.map_err(|refused| refused.error)?;
         let old = self.take_object(name);
         assert_eq!(old.number(), exchanged.old_object);

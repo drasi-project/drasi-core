@@ -87,8 +87,7 @@ impl World {
 
     /// LG3: there can be something to erase of the component, or of the sender of its notices
     /// alone. So it is in a new process when the last one ended between the two, and also after a
-    /// whole erase: the log does not show it of a source. No host knows of that sender, so none can
-    /// name it in [`WholeGraph::open_erases`](crate::WholeGraph::open_erases).
+    /// whole erase: the log does not show it of a source.
     pub(super) fn log_has_something_of(&self, at: Place) -> bool {
         let sender = self.node(at).ok().and_then(|node| node.notice_sender);
         let logged = self.flow.as_logged();

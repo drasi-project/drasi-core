@@ -17,6 +17,18 @@
 //! it gives up what it holds as when its sender comes back as another one
 //! ([`sender_back`](super::sender_back)), loses the connection, and keeps its object. A
 //! reader that is not at rest cannot do that, so the controller stops it first.
+//!
+//! # In a logged graph
+//!
+//! The data does not go with the object (LG2), and no model says what of it would be right for
+//! another plan. So the component leaves the graph first, by a write that erases it (LG3), and
+//! so does each reader that loses a connection. The exchange itself is the [`Rest`] of the call:
+//! nothing else happens between the two. The write with which the new object begins takes away
+//! what the component was before. A crash between them leaves components that have nothing, and
+//! begin.
+//!
+//! A component that has no object gets its other plan by the same two halves, and no object
+//! ([`World::gets_its_place`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -37,13 +49,17 @@ use drasi_graph_flow::{
     Change, ComponentId as Place, Connection, FlowError, GraphError, Lifecycle, Object, Report,
 };
 
-use super::{commit, load, named, Asked, EndsAt, Owner, World};
+use super::{
+    commit, load, named, names_of,
+    sender_back::{releases, Again},
+    Asked, EndsAt, Owner, Rest, World,
+};
 use crate::{
     index::Indexes,
     state::Store,
     transforms::Form,
     watch::{Hears, PortNames},
-    ComponentPlan, IndexStore, Input, ObjectNumber, Observed, RunnerError, Start,
+    ComponentPlan, IndexStore, Input, LaterIndex, ObjectNumber, Observed, RunnerError, Start,
 };
 
 /// A plan and inputs that were checked for a component, which has others until the exchange.
@@ -55,6 +71,9 @@ pub(crate) struct Staged {
     plan: ComponentPlan,
     inputs: Vec<Input>,
     index: Option<commit::Index>,
+    /// UF3: the index of a logged graph is one and the same for all objects of the component. So
+    /// the new object has each call of it refused until the exchange.
+    later: Option<LaterIndex>,
     /// It was the plan of the component at least once, so its side is one of the component.
     was_taken: AtomicBool,
 }
@@ -75,6 +94,9 @@ impl Staged {
 
     /// The index for an object of this plan.
     pub(crate) fn index(&self) -> Answer<IndexHandle> {
+        if let Some(later) = &self.later {
+            return later.handle();
+        }
         let handle = self.index.as_ref().map(commit::Index::handle);
         commit::handle_of(handle, &self.plan.ports)
     }
@@ -92,8 +114,24 @@ struct Allowed {
     form: Form,
     change: Change,
     inputs: Vec<(Connection, Arc<str>)>,
-    /// The readers with an object that has run which lose a connection.
+    /// The readers that have run and lose a connection.
     releases: BTreeSet<Place>,
+}
+
+/// What is left of an exchange when the readers that lose a connection hold nothing any more and,
+/// in a logged graph, the component neither.
+pub(super) struct Exchange {
+    pub(super) at: Place,
+    pub(super) plan: ComponentPlan,
+    /// How many names the component had got when the plan was prepared.
+    renames: u64,
+    pub(super) form: Arc<Form>,
+    change: Change,
+    inputs: Vec<(Connection, Arc<str>)>,
+    state: Store,
+    hears: Option<Arc<Hears>>,
+    /// The readers that lost a connection and begin again.
+    readers: Vec<(Place, Again)>,
 }
 
 const WITHOUT_AN_OBJECT: Report = Report {
@@ -113,8 +151,8 @@ fn stays(k: Connection, at: Place, ports: &BTreeMap<usize, usize>) -> Option<Con
 impl World {
     // ---- Prepare
 
-    /// Checks another plan and other inputs for a component that has an object and may work.
-    /// The graph is the same after it.
+    /// Checks another plan and other inputs for a component that may work. The graph is the same
+    /// after it.
     pub(crate) fn prepares(
         &mut self,
         plan: ComponentPlan,
@@ -123,12 +161,14 @@ impl World {
         match self.may_prepare(&plan, &inputs) {
             Ok((at, number)) => {
                 let index = self.index_of_a_plan(at, &plan.ports, plan.index.clone())?;
+                let later = self.is_logged().then(|| LaterIndex::new(&plan.ports, true));
                 let staged = Staged {
                     number,
                     renames: self.node(at)?.renames,
                     plan,
                     inputs,
                     index,
+                    later,
                     was_taken: AtomicBool::new(false),
                 };
                 Ok((at, Owner::Component(number), staged))
@@ -146,7 +186,7 @@ impl World {
         plan: &ComponentPlan,
         inputs: &[Input],
     ) -> Result<(Place, u64), RunnerError> {
-        self.takes_a_call()?;
+        self.takes_a_call_without_a_write()?;
         let at = self.place(&plan.id)?;
         // A reader that has to rest first can still do so.
         self.allows(at, plan, inputs, false)?;
@@ -155,7 +195,8 @@ impl World {
 
     /// C6, C7: a change of an index that fails is noted where the session of its component
     /// ends. So one store has one [`Indexes`], as long as an object or a plan has it: an object
-    /// that is put back writes where its sessions look.
+    /// that is put back writes where its sessions look. A logged graph has one store for each
+    /// component.
     fn index_of_a_plan(
         &mut self,
         at: Place,
@@ -164,15 +205,21 @@ impl World {
     ) -> Result<Option<commit::Index>, FlowError> {
         let has_archive = commit::asks_for(ports, Need::Archive);
         let asks = has_archive || commit::asks_for(ports, Need::IndexStore);
-        let Some(store) = store.filter(|_| asks) else {
+        if !asks || (store.is_none() && self.line.is_none()) {
             return Ok(None);
-        };
-        let node = self.node_mut(at)?;
+        }
+        let node = self.node(at)?;
         let its = node.index.iter().map(|index| index.indexes().clone());
-        let known = node.indexes.iter().filter_map(Weak::upgrade);
-        let same = its.chain(known).find(|known| known.are_all_of(&store));
-        let indexes = same.unwrap_or_else(|| Indexes::of_the_host(store));
-        node.knows(&indexes);
+        let mut known = its.chain(node.indexes.iter().filter_map(Weak::upgrade));
+        let indexes = match (store, &self.line) {
+            (Some(store), _) => {
+                let same = known.find(|known| known.are_all_of(&store));
+                same.unwrap_or_else(|| Indexes::of_the_host(store))
+            }
+            (None, Some(line)) => known.next().unwrap_or_else(|| line.indexes(&node.id)),
+            (None, None) => return Ok(None),
+        };
+        self.node_mut(at)?.knows(&indexes);
         Ok(Some(commit::Index::new(indexes, has_archive)))
     }
 
@@ -187,11 +234,9 @@ impl World {
     ) -> Result<Allowed, RunnerError> {
         self.require_a_plan(at)?;
         let node = self.node(at)?;
-        if self.is_logged() {
-            return Err(RunnerError::NotInALoggedGraph(node.name.to_string()));
-        }
-        // An object that is gone is none to exchange, also when its data waits for the next one.
-        if node.object.is_none() || node.data_waits {
+        // An object that is gone is none to exchange, also when its data waits for the next one. In
+        // a logged graph the component can get its place without one.
+        if !self.is_logged() && (node.object.is_none() || node.data_waits) {
             return Err(RunnerError::NotBuilt(node.name.to_string()));
         }
         self.require_role(at, plan.role)?;
@@ -277,8 +322,12 @@ impl World {
         now: bool,
     ) -> Result<BTreeSet<Place>, RunnerError> {
         let mut flow = self.flow.clone();
-        let mut releases = BTreeSet::new();
-        let _ = flow.changed(at, WITHOUT_AN_OBJECT)?;
+        let mut lose = BTreeSet::new();
+        let holds_nothing = Report {
+            lifecycle: self.holds_nothing_as(),
+            object: None,
+        };
+        releases(&mut flow, at, holds_nothing)?;
         // Each input comes alone, so that a refusal can name it.
         let alone = Change {
             inputs: Vec::new(),
@@ -286,12 +335,12 @@ impl World {
         };
         loop {
             match flow.change_component(at, alone.clone()) {
-                Err(GraphError::ReaderHasAnObject(k)) => {
+                Err(GraphError::ReaderHasAnObject(k) | GraphError::ReaderKeepsItsData(k)) => {
                     let can = !now || self.rests_with_its_object(k.reader)?;
-                    if !can || !releases.insert(k.reader) {
+                    if !can || !lose.insert(k.reader) {
                         return Err(RunnerError::ReaderHasRun(self.input(k)?));
                     }
-                    let _ = flow.changed(k.reader, WITHOUT_AN_OBJECT)?;
+                    releases(&mut flow, k.reader, holds_nothing)?;
                 }
                 done => {
                     done?;
@@ -303,7 +352,7 @@ impl World {
             let added = flow.add_connection(*connection);
             added.map_err(|error| named(error, input))?;
         }
-        Ok(releases)
+        Ok(lose)
     }
 
     /// Nothing works for the component, and no `stop` of it is out.
@@ -331,20 +380,67 @@ impl World {
         &mut self,
         staged: &Staged,
         role: Role,
+        record: Option<Arc<[u8]>>,
         hears: Option<Arc<Hears>>,
     ) -> Result<(ObjectNumber, Before), RunnerError> {
-        self.takes_a_call()?;
-        let plan = &staged.plan;
-        let at = self.place(&plan.id)?;
-        let name = self.name(at)?;
-        if self.node(at)?.number != staged.number {
-            return Err(RunnerError::PreparedForAnother(name));
-        }
-        self.require_no_work(at)?;
-        let allowed = self.allows(at, plan, &staged.inputs, true)?;
+        let (at, allowed) = self.may_take(staged)?;
         self.require_role(at, role)?;
         let before = self.before_an_exchange(at)?;
-        let state = Store::new(plan.state.clone());
+        let number = self.number();
+        let object = Object {
+            number,
+            keeps_data: false,
+        };
+        self.takes_the_plan(at, (staged, hears), allowed, (Some(object), record))?;
+        if let (Some(later), Some(index)) = (&staged.later, &self.node(at)?.index) {
+            later.is_of(index.indexes());
+        }
+        staged.was_taken.store(true, SeqCst);
+        Ok((ObjectNumber(number), before))
+    }
+
+    /// A component of a logged graph that has no object gets this plan and these inputs. It holds
+    /// nothing after it.
+    pub(crate) fn gets_its_place(
+        &mut self,
+        staged: &Staged,
+        hears: Option<Arc<Hears>>,
+    ) -> Result<(), RunnerError> {
+        let at = self.place(&staged.plan.id)?;
+        if !self.is_logged() {
+            return Err(RunnerError::InAMemoryGraph(self.name(at)?));
+        }
+        if self.node(at)?.object.is_some() {
+            return Err(RunnerError::HasAnObject(self.name(at)?));
+        }
+        let (at, allowed) = self.may_take(staged)?;
+        self.takes_the_plan(at, (staged, hears), allowed, (None, None))
+    }
+
+    /// Everything of the two calls that can be refused, but for a store that cannot be emptied.
+    fn may_take(&mut self, staged: &Staged) -> Result<(Place, Allowed), RunnerError> {
+        self.takes_a_call()?;
+        let at = self.place(&staged.plan.id)?;
+        if self.node(at)?.number != staged.number {
+            return Err(RunnerError::PreparedForAnother(self.name(at)?));
+        }
+        self.require_no_work(at)?;
+        let allowed = self.allows(at, &staged.plan, &staged.inputs, true)?;
+        Ok((at, allowed))
+    }
+
+    /// The component gives up what it holds, and the rest of the call gives it the plan.
+    fn takes_the_plan(
+        &mut self,
+        at: Place,
+        (staged, hears): (&Staged, Option<Arc<Hears>>),
+        allowed: Allowed,
+        (object, record): (Option<Object>, Option<Arc<[u8]>>),
+    ) -> Result<(), RunnerError> {
+        let state = match self.is_logged() {
+            true => self.node(at)?.state.clone(),
+            false => Store::new(staged.plan.state.clone()),
+        };
         if self.node(at)?.state.is(&state) {
             self.must_empty(at)?;
         } else {
@@ -352,27 +448,57 @@ impl World {
             self.thrown_away.push(Box::new(old));
             if let Err(error) = emptied {
                 self.thrown_away.push(Box::new(state));
-                let component = name;
+                let component = self.name(at)?;
                 return Err(RunnerError::State { component, error });
             }
         }
         // Nothing after this is refused: a copy of the flow has done it.
-        let ports = &allowed.change.ports_that_stay;
-        let mut again = Vec::new();
-        for reader in &allowed.releases {
+        if self.is_logged() {
+            self.node_mut(at)?.object = None;
+            self.moves(at, Lifecycle::NotInGraph, false)?;
+        }
+        let Allowed {
+            form,
+            change,
+            inputs,
+            releases,
+        } = allowed;
+        let mut readers = Vec::new();
+        for reader in releases {
             // A store that cannot be emptied leaves it torn. That is a matter of the reader, and
             // not of this component.
-            let _ = self.empties(*reader)?;
-            let gives_up = self.gives_up(*reader)?;
-            again.push((*reader, gives_up.with_inputs(|k| stays(k, at, ports))));
+            let _ = self.empties(reader)?;
+            let again = self.gives_up(reader)?;
+            let again = again.with_inputs(|k| stays(k, at, &change.ports_that_stay));
+            readers.push((reader, again));
         }
-        let number = self.takes_its_place_in_the_graph(at, (staged, hears), allowed, state)?;
-        staged.was_taken.store(true, SeqCst);
-        for (reader, again) in again {
-            self.begins_again(reader, again)?;
+        // The write of the new beginning has it, and no erase does.
+        self.has_record(at, record)?;
+        // From now on the index answers for the new object, also while the rest waits.
+        let index = staged.index.as_ref().map(commit::Index::another);
+        let node = self.node_mut(at)?;
+        if let Some(index) = &index {
+            node.knows(index.indexes());
         }
-        self.settle()?;
-        Ok((number, before))
+        if let Some(old) = &node.index {
+            // The controller has the object that writes there, and can put it back.
+            let old = old.indexes().clone();
+            node.knows(&old);
+        }
+        (node.object, node.torn) = (object, false);
+        let old = std::mem::replace(&mut node.index, index);
+        self.thrown_away.push(Box::new(old));
+        self.follows(Rest::Exchange(Box::new(Exchange {
+            at,
+            plan: staged.plan.clone(),
+            renames: staged.renames,
+            form: Arc::new(form),
+            change,
+            inputs,
+            state,
+            hears,
+            readers,
+        })))
     }
 
     /// The plan and the inputs that the component has now, with its name, its provider and its
@@ -398,29 +524,50 @@ impl World {
     }
 
     /// The exchange itself. No component is looked at before the new object is there.
-    fn takes_its_place_in_the_graph(
+    pub(super) fn takes_its_place_in_the_graph(
         &mut self,
-        at: Place,
-        (staged, hears): (&Staged, Option<Arc<Hears>>),
-        allowed: Allowed,
-        state: Store,
-    ) -> Result<ObjectNumber, RunnerError> {
-        let Allowed {
+        exchange: Box<Exchange>,
+    ) -> Result<(), RunnerError> {
+        if !self.is_free() {
+            self.leaves_for_later(Rest::Exchange(exchange));
+            return Ok(());
+        }
+        let Exchange {
+            at,
+            plan,
+            renames,
             form,
             change,
             inputs,
-            ..
-        } = allowed;
+            state,
+            hears,
+            readers,
+        } = *exchange;
+        // The answer is code of the host. When one of these fails, the last of it still goes after
+        // the lock is open.
+        self.thrown_away.push(Box::new(hears.clone()));
         let ports = change.ports_that_stay.clone();
-        self.follows_at_once(at, WITHOUT_AN_OBJECT)?;
+        // In a logged graph the two have left already.
+        let goes = (!self.is_logged()).then_some(WITHOUT_AN_OBJECT);
+        if let Some(goes) = goes {
+            self.follows_at_once(at, goes)?;
+        }
+        self.definition_changes();
+        let epoch = self.epoch(at);
         self.flow.change_component(at, change.clone())?;
+        self.epochs.left(epoch);
+        self.counts_its_pushes_anew(at);
         self.observe(|| Observed::ChangedInPlace {
             component: at,
+            out_ports: names_of(form.out_ports()),
+            in_ports: inputs.iter().map(|(_, name)| name.to_string()).collect(),
             change,
         });
         // C10: the sender of its notices goes with the ports that it was made for.
         if let Some(sender) = self.node_mut(at)?.notice_sender.take() {
-            self.follows_at_once(sender, WITHOUT_AN_OBJECT)?;
+            if let Some(goes) = goes {
+                self.follows_at_once(sender, goes)?;
+            }
             let epoch = self.epoch(sender);
             self.flow.remove_component(sender)?;
             self.epochs.left(epoch);
@@ -430,30 +577,14 @@ impl World {
         }
         self.moves_the_connections(at, &ports, inputs)?;
 
-        let number = self.number();
-        let object = Some(Object {
-            number,
-            keeps_data: false,
-        });
         let node = self.node_mut(at)?;
-        let index = staged.index.as_ref().map(commit::Index::another);
-        if let Some(index) = &index {
-            node.knows(index.indexes());
-        }
-        if let Some(old) = &node.index {
-            // The controller has the object that writes there, and can put it back.
-            let old = old.indexes().clone();
-            node.knows(&old);
-        }
-        let plan = &staged.plan;
-        if node.renames == staged.renames {
+        if node.renames == renames {
             node.name = plan.name.as_str().into();
         }
         node.start = plan.start.clone();
         node.logs = vec![load::PortLog::default(); form.out_ports().len()];
-        node.ports = Arc::new(form);
-        node.object = object;
-        node.torn = false;
+        node.ports = form;
+        node.sizes.clear();
         node.inputs.clear();
         node.has_up_to.clear();
         // The readers that asked for the present state of the old object have given up their
@@ -464,36 +595,45 @@ impl World {
         node.asks = asks;
         let old = (
             old_asks,
-            node.plan.replace(Box::new(plan.clone())),
+            node.plan.replace(Box::new(plan)),
             std::mem::replace(&mut node.state, state),
-            std::mem::replace(&mut node.index, index),
             node.loading.take(),
         );
+        let object = node.object;
         self.thrown_away.push(Box::new(old));
         self.is_heard_by(at, hears);
         self.begins_with_nothing(at)?;
         self.place_buffers();
         self.numbers_anew(at)?;
-        let lifecycle = Lifecycle::AtRest;
-        self.follows_at_once(at, Report { lifecycle, object })?;
-
-        self.add_sender_of_notices(at, self.flow.joint(at)?.on)?;
-        if let Some(sender) = self.node(at)?.notice_sender {
-            self.node_mut(sender)?.object = object;
-            self.report(sender, lifecycle)?;
+        let (lifecycle, is_logged) = (Lifecycle::AtRest, self.is_logged());
+        let begins = Report { lifecycle, object };
+        if !is_logged {
+            self.follows_at_once(at, begins)?;
         }
-        Ok(ObjectNumber(number))
+        if let Some(sender) = self.adds_the_sender_of_notices(at, self.flow.joint(at)?.on)? {
+            self.node_mut(sender)?.object = object;
+            self.follows_at_once(sender, begins)?;
+        }
+        if is_logged {
+            // After the last change of the definition, because its write can be the middle of an
+            // action. And after the sender of its notices, as everything that begins ([`Self::moves`]).
+            self.follows_at_once(at, begins)?;
+        }
+        for (reader, again) in readers {
+            self.begins_again(reader, again)?;
+        }
+        self.settle()
     }
 
     /// The flow follows a component, and nobody looks at the others yet.
-    fn follows_at_once(&mut self, at: Place, report: Report) -> Result<(), FlowError> {
-        let due = self.flow.changed(at, report)?;
-        self.observe(|| Observed::Changed {
-            component: at,
-            report,
-            due: Some(due),
-        });
-        Ok(())
+    fn follows_at_once(&mut self, at: Place, report: Report) -> Result<(), RunnerError> {
+        match self.rest.is_empty() {
+            true => self.hears(at, report).map(|_| ()),
+            false => {
+                self.leaves_for_later(Rest::Report(at, report));
+                Ok(())
+            }
+        }
     }
 
     /// What the runner knows of connections, after the change of the flow.

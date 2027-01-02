@@ -439,7 +439,7 @@ impl<P, L: Log<P>> Flow<P, L> {
         self.graph = graph;
     }
 
-    /// The same for a component that changes in place, in a memory graph.
+    /// The same for a component that changes in place.
     pub(crate) fn change_in_place(
         &mut self,
         component: ComponentId,
@@ -447,7 +447,9 @@ impl<P, L: Log<P>> Flow<P, L> {
         stay: &BTreeMap<usize, usize>,
     ) {
         self.world
-            .changed_in_place(&self.graph, &graph, component, stay);
+            .changed_in_place((&self.graph, &graph), component, stay, L::LOGGED);
+        self.log
+            .changed_in_place(&self.graph, &graph, &self.world, component);
         self.graph = graph;
     }
 

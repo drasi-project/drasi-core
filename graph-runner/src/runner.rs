@@ -268,7 +268,6 @@ impl Runner {
     /// - A component whose inputs or whose OUT ports are not those that the log has of it begins
     ///   again, and so do its readers (G6). It has no data then.
     /// - What the log has and `graph` lacks is erased, with its indexes (LG3).
-    /// - Each of [`WholeGraph::open_erases`] is erased, whatever the log has of it.
     /// - A component that the log lacks begins, with the switch of its plan.
     /// - A buffer gets the size of the plan, when its component goes on (S8).
     ///
@@ -296,11 +295,11 @@ impl Runner {
     ) -> Result<(Self, UnboundedReceiver<Event>), RunnerError> {
         let (sender, events) = unbounded_channel();
         let found = beginning::read(&*log.log, graph.ids()).await?;
-        let (mut world, open_erases) = World::planned(sender, &log, graph, &found.graph)?;
+        let mut world = World::planned(sender, &log, graph, &found.graph)?;
         let (reached, writes) = (found.graph.graph_time(), found.writes);
         let clock = Clock::new(options.graph_time, options.clock, reached);
         let (behind, now, observer) = (log.steps_behind, clock.now(), options.observer);
-        let form = world.begins_from(found, open_erases, behind, now, observer)?;
+        let form = world.begins_from(found, behind, now, observer)?;
         let shared = Shared::new(world, clock, options.task_scope, options.watcher);
         let runner = Self::over(runtime, shared);
         let line = line(runner.shared.clone(), log.log, writes, form);
@@ -558,8 +557,7 @@ impl Runner {
     /// reader as said above; another role; other ports; and what [`Self::add`] refuses in a plan.
     /// In a logged graph a component that goes on from the log in a new process counts as one that
     /// has run. So does a source, or a reader that never had its starting data, whose erase was open
-    /// when the last process ended: the log does not show that, and only
-    /// [`WholeGraph::open_erases`] can say it.
+    /// when the last process ended: the log does not show that. [`Self::gets_its_place`] is for both.
     pub fn replan(&self, plan: ComponentPlan) -> Result<(), RunnerError> {
         self.with_its_watcher(plan, World::ports_to_replan, World::replan)
     }
@@ -587,8 +585,7 @@ impl Runner {
     ///
     /// Refuses a component that has an object or a reader and, in a logged graph, one that has a
     /// plan and its data. That is also a source, or a reader that never had its starting data,
-    /// whose erase was open when the last process ended and which [`WholeGraph::open_erases`] does
-    /// not name.
+    /// whose erase was open when the last process ended: the log does not show that.
     pub fn remove(&self, id: &ComponentId) -> Result<(), RunnerError> {
         self.at(id, |world, at| world.remove(at))?;
         self.tasks.lock_recover().remove(id);
@@ -650,6 +647,20 @@ impl Runner {
         }
     }
 
+    /// The component would lose something if it began again: it has run, in this process or, in a
+    /// logged graph, in an earlier one. `false` for one that was built and never started, one
+    /// that has no object in a memory graph, and one that was erased.
+    ///
+    /// It never waits for the store. While the rest of another call does, the answer is the one
+    /// after that call for a component that it erases.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn has_something_of(&self, id: &ComponentId) -> Result<bool, RunnerError> {
+        self.at(id, |world, at| Ok(world.has_something_of(at)))
+    }
+
     /// The record of the data that the component has: the one that the log had, or that the
     /// controller gave last. None for a component without data, and for one that has left the graph.
     /// After a crash between the erase of a component and its new beginning there is none either.
@@ -678,6 +689,10 @@ impl Runner {
     /// [`Prepared::graph_side`], and [`Self::built_with`] exchanges the two. Nothing changes
     /// in the graph here, and nothing is reserved: `built_with` checks everything again.
     ///
+    /// In a logged graph this is for a component without an object too:
+    /// [`Self::gets_its_place`] gives it the plan. The check puts nothing on the line of writes, so
+    /// it waits for the store only while the rest of another call does.
+    ///
     /// `inputs` are all inputs that the component has from the exchange on.
     /// [`ComponentPlan::switched_on`] says nothing: the switch is the user's (G3). A name that
     /// [`Self::renamed`] gives after this call is later than the one of the plan, and stays.
@@ -687,16 +702,16 @@ impl Runner {
     /// let build = graph_side::build(id, instance, name, identity, prepared.graph_side());
     /// let object = kind.build(&settings, &build)?;
     /// // The old object works until here. It pauses or stops, and then:
-    /// let exchanged = runner.built_with(&prepared, object)?;
+    /// let exchanged = runner.built_with(&prepared, object, None)?;
     /// ```
     ///
     /// P7: a reader of an OUT port that the new plan does not have does not refuse this.
     ///
     /// # Errors
     ///
-    /// Refuses a component without an object; another role; what [`Self::add`] refuses in a
-    /// plan; what [`Self::connect`] refuses for an input; an input of another component;
-    /// inputs that the ports do not allow; and a logged graph.
+    /// Refuses a component without an object in a memory graph, and one without a plan; another
+    /// role; what [`Self::add`] refuses in a plan; what [`Self::connect`] refuses for an input;
+    /// an input of another component; and inputs that the ports do not allow.
     pub fn prepares(
         &self,
         plan: ComponentPlan,
@@ -723,10 +738,16 @@ impl Runner {
     /// After a refusal nothing has changed, and `prepared` can be used again with the same
     /// object.
     ///
+    /// LG3: a logged graph erases what it has of the component and of each reader that loses a
+    /// connection, and then they begin. A crash between the two leaves them without data. The
+    /// indexes of the component are empty for the new object, and each call of an index that
+    /// [`Prepared::graph_side`] gave is refused until this call has returned. `record` is the one
+    /// of the new data, as in [`Self::built`].
+    ///
     /// # Errors
     ///
-    /// Gives the object back for what [`Self::prepares`] refuses, for a component whose work
-    /// has not ended, for an object of another role, for a component that was removed and
+    /// Gives the object back for what [`Self::prepares`] refuses, for a component without an
+    /// object, for a component whose work has not ended, for an object of another role, for a component that was removed and
     /// added again since, for a state store that cannot be emptied, and for a reader of
     /// a port that goes that has run and is not at rest ([`RunnerError::ReaderHasRun`]).
     // The object is what the controller must not lose.
@@ -735,13 +756,14 @@ impl Runner {
         &self,
         prepared: &Prepared,
         object: ComponentObject,
+        record: Option<Arc<[u8]>>,
     ) -> Result<Exchanged, NotBuilt> {
         let component = prepared.plan().id.clone();
         let exchanged = match Arc::ptr_eq(&self.shared, &prepared.shared) {
             true => self.with_its_watcher(
                 &*prepared.staged,
                 |world, staged| world.ports_to_exchange(staged),
-                |world, staged, hears| world.exchanges(staged, object.role(), hears),
+                |world, staged, hears| world.exchanges(staged, object.role(), record, hears),
             ),
             false => Err(RunnerError::UnknownComponent(component.clone())),
         };
@@ -758,6 +780,29 @@ impl Runner {
             }),
             Err(error) => Err(NotBuilt { error, object }),
         }
+    }
+
+    /// LG3: a component of a logged graph that has no object gets the plan and the inputs of
+    /// `prepared`, in one step. What the graph has of it is erased, and it is as one that was
+    /// added now. Its next object is built with [`Self::graph_side`], and [`Self::built`] takes
+    /// it. Its readers are as in [`Self::built_with`].
+    ///
+    /// After a refusal nothing has changed, and `prepared` can be used again.
+    ///
+    /// # Errors
+    ///
+    /// Refuses what [`Self::prepares`] refuses, a component with an object, one that was removed
+    /// and added again since, and a reader of a port that goes that has run and is not at
+    /// rest ([`RunnerError::ReaderHasRun`]); and any component of a memory graph.
+    pub fn gets_its_place(&self, prepared: &Prepared) -> Result<(), RunnerError> {
+        if !Arc::ptr_eq(&self.shared, &prepared.shared) {
+            return Err(RunnerError::UnknownComponent(prepared.plan().id.clone()));
+        }
+        self.with_its_watcher(
+            &*prepared.staged,
+            |world, staged| world.ports_to_exchange(staged),
+            |world, staged, hears| world.gets_its_place(staged, hears),
+        )
     }
 
     /// UF3: the object that was built with `later` is the one of the component: [`Self::built`]

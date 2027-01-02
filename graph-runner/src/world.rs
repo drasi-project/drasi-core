@@ -630,6 +630,15 @@ impl World {
     }
 
     fn reports(&mut self, at: Place, report: Report) -> Result<(), RunnerError> {
+        match self.hears(at, report)? {
+            true => self.settle(),
+            false => Ok(()),
+        }
+    }
+
+    /// The same without a look at the other components. Returns false when a part of it waits for
+    /// the store.
+    fn hears(&mut self, at: Place, report: Report) -> Result<bool, RunnerError> {
         let (before, epoch) = (self.on_the_line(), self.epoch_of_the_flow(at));
         let followed = self.flow.changed(at, report);
         // The flow can have followed the object before it waits for the store.
@@ -650,7 +659,7 @@ impl World {
                     due: None,
                 });
                 self.leaves_for_later(Rest::Report(at, report));
-                return Ok(());
+                return Ok(false);
             }
             due => due?,
         };
@@ -663,7 +672,7 @@ impl World {
             let inputs = self.lost_inputs(at)?;
             self.stops_for(at, Failure::LostItsPlace(inputs))?;
         }
-        self.settle()
+        Ok(true)
     }
 
     /// S5: a failure stops the component in the flow in the moment in which it
@@ -2140,7 +2149,8 @@ impl World {
     }
 
     pub(crate) fn ports(&self, at: Place) -> Option<Arc<Form>> {
-        Some(self.node(at).ok()?.ports.clone())
+        let ports = self.ports_that_wait(at);
+        Some(ports.unwrap_or(&self.node(at).ok()?.ports).clone())
     }
 
     /// The name of an OUT port.

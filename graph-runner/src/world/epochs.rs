@@ -64,7 +64,8 @@ impl Epochs {
         }
     }
 
-    /// A component has left, and this was the count of its epochs.
+    /// A component has left or was exchanged, and this was the count of its epochs. After an
+    /// exchange the log has only this count of it, which a process without the component never reads.
     pub(crate) fn left(&mut self, count: u64) {
         self.given = self.given.max(count);
     }

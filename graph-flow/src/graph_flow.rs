@@ -310,7 +310,7 @@ impl<P: Clone, T> GraphFlow<P, Logged<P, T>> {
     /// - its inputs or its OUT ports are others now: it has begun again already, in the first
     ///   write, and its object goes on from that beginning.
     ///
-    /// # The caller repeats each erase that was open
+    /// # An erase that was open
     ///
     /// An erase is a report that a component is not in the graph (LG3). It is open
     /// until the store has what follows it: the first write after
@@ -318,12 +318,11 @@ impl<P: Clone, T> GraphFlow<P, Logged<P, T>> {
     /// component that was added again under its old id. Before that a component
     /// can look in `stored` as if it had stayed: always when the store has not
     /// the erase, and also when it has, for a source and for a reader that
-    /// never had its starting data. So the caller, which keeps the definition,
-    /// keeps the open erases too (LG5). In a new process it reports each such
-    /// component as [`Lifecycle::NotInGraph`] ([`changed`](Self::changed))
-    /// before it reports anything else of it. The component then begins again.
-    /// That holds too for a source that only the caller knows, such as the one that
-    /// sends a component its notices: nobody else can name it.
+    /// never had its starting data. So the caller stores beside the data whose
+    /// data it is, in the write with which a component begins. In a new process it
+    /// reports a component whose data is of another definition, or has no such
+    /// mark, as [`Lifecycle::NotInGraph`] ([`changed`](Self::changed))
+    /// before it gives it an object. The component then begins again.
     pub fn logged(
         graph: Graph,
         logging: Logging,
@@ -598,8 +597,9 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         born != 0 && state.is_ok_and(|state| state.epoch >= born)
     }
 
-    /// The component is as one that has never run: what its next object goes on with is nothing.
-    fn holds_nothing(&self, component: ComponentId) -> bool {
+    /// The component is as one that has never run: what its next object goes on with is nothing. A
+    /// component of a logged graph that was erased is so too (LG3).
+    pub fn holds_nothing(&self, component: ComponentId) -> bool {
         let (graph, world) = (self.flow.graph(), self.flow.world());
         self.is_off(component)
             && !world.holds_a_place(graph, component.0)

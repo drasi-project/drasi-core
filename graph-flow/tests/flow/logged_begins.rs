@@ -28,8 +28,9 @@
 //!    there is no such store for it (`lg3_lg5_…` and `c9_…` are the tests of that).
 //! 7. A component whose beginning the store has not, and that leaves before it
 //!    begins again. The crashed flow knows that it began once: it releases it by
-//!    a write in which nothing is new, and refuses to remove it before that. A
-//!    new process knows nothing of it, so there is nothing to release.
+//!    a write in which nothing is new, and refuses to remove it, or to change it
+//!    in place, before that. A new process knows nothing of it, so there is
+//!    nothing to release.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1069,8 +1070,10 @@ impl Host {
             let step = crashed.any_step(random);
             let other = new.any_step(&mut twice);
             // Number 7: it left before it began again.
-            let has_left =
-                |c: &ComponentId| crashed.flow.born(*c) == Ok(0) || !new.places().contains(c);
+            let has_left = |c: &ComponentId| {
+                let is_another = new.lives[c.0].0 != crashed.lives[c.0].0;
+                crashed.flow.born(*c) == Ok(0) || !new.places().contains(c) || is_another
+            };
             if not_begun.iter().any(has_left) {
                 *counts.entry("one that had not begun left").or_default() += 1;
                 return;

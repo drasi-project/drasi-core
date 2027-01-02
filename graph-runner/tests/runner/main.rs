@@ -14,6 +14,7 @@ mod data_stays;
 mod edges;
 mod end;
 mod exchange;
+mod exchange_logged;
 mod failure;
 mod fit;
 mod host;

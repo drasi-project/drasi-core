@@ -942,18 +942,8 @@ impl<P> World<P> {
     /// OUT ports begin again, and each of its readers has lost its place.
     pub(crate) fn restarted(&mut self, graph: &Graph, r: usize) {
         self.unplaced(graph, r);
+        self.readers_lose_their_places(graph, r);
         for p in graph.outputs(r) {
-            for k in graph.readers(*p) {
-                let Some(reading) = self.readings.get_mut(*k) else {
-                    continue;
-                };
-                if reading.place == Place::Placed {
-                    reading.place = Place::Lost;
-                    if let Some(link) = graph.link(*k) {
-                        self.given_back(graph, link.reader);
-                    }
-                }
-            }
             if let Some(buffer) = self.buffers.get_mut(*p) {
                 buffer.records.clear();
                 buffer.base = 0;
@@ -967,6 +957,19 @@ impl<P> World<P> {
             state.steps = 0;
             state.passed = 0;
             state.held = false;
+        }
+    }
+
+    /// B7: what the component sent is not for its readers any more. Each gives back what it had read.
+    pub(crate) fn readers_lose_their_places(&mut self, graph: &Graph, c: usize) {
+        for k in graph.outputs(c).iter().flat_map(|p| graph.readers(*p)) {
+            let reading = self.readings.get_mut(*k);
+            if let Some(reading) = reading.filter(|reading| reading.place == Place::Placed) {
+                reading.place = Place::Lost;
+                if let Some(link) = graph.link(*k) {
+                    self.given_back(graph, link.reader);
+                }
+            }
         }
     }
 

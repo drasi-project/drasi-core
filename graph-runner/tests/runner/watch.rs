@@ -454,7 +454,7 @@ async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
         let mut graph = Logged::line(1).await;
         with_outputs(&mut graph, &["out", "more"]);
         graph.ends().await;
-        let begun = graph.tries_next(1, begin(), &[]).await;
+        let begun = graph.tries_next(1, begin()).await;
         begun.expect("the graph begins");
         graph.all_go_on(&names).await;
         graph.host.stop("email").await;
@@ -467,7 +467,7 @@ async fn a_component_that_had_no_plan_is_asked_about_when_it_has_one() {
             watcher: Some(seen.clone()),
             ..begin()
         };
-        let begun = graph.tries_next(1, options, &[]).await;
+        let begun = graph.tries_next(1, options).await;
         begun.expect("the graph begins");
         graph.host.without_a_plan.clear();
         // It is asked about each component of the whole graph.
@@ -506,6 +506,9 @@ async fn a_component_with_another_plan_is_asked_about_in_the_order_of_its_ports(
         ([100, 7], "[in] [out, more] []"),
     ] {
         let mut graph = with_two_outputs(1, [100, 100]).await;
+        for name in ["email", "big-orders"] {
+            graph.leaves_the_graph(name).await;
+        }
         graph.ends().await;
         graph.host.without_a_plan.insert(id("big-orders"));
         let seen = Arc::<Seen>::default();
@@ -514,7 +517,7 @@ async fn a_component_with_another_plan_is_asked_about_in_the_order_of_its_ports(
             watcher: Some(seen.clone()),
             ..Options::default()
         };
-        let begun = graph.tries_next(1, options, &["big-orders", "email"]).await;
+        let begun = graph.tries_next(1, options).await;
         begun.expect("the graph begins");
         graph.host.without_a_plan.clear();
         graph.plan_comes("big-orders").await.expect("its plan");
@@ -1114,7 +1117,7 @@ async fn lg4_an_object_that_gives_up_the_data_of_the_log_is_told() {
         watcher: Some(seen.clone()),
         ..Options::default()
     };
-    let begun = graph.tries_next(1, options, &[]).await;
+    let begun = graph.tries_next(1, options).await;
     begun.expect("the graph begins");
     graph.all_go_on(&["orders"]).await;
     graph.host.build("big-orders", false);
@@ -1162,7 +1165,7 @@ async fn l4_a_record_from_the_log_has_no_time() {
         watcher: Some(seen.clone()),
         ..Options::default()
     };
-    let begun = graph.tries_next(1, options, &[]).await;
+    let begun = graph.tries_next(1, options).await;
     begun.expect("the graph begins");
     graph.all_go_on(&["orders", "big-orders", "email"]).await;
     graph.host.push("o2").await.expect("a push");
@@ -1202,7 +1205,7 @@ async fn lg3_a_component_with_other_ports_in_a_new_process_is_told() {
             watcher: Some(seen.clone()),
             ..Options::default()
         };
-        let begun = graph.tries_next(1, options, &[]).await;
+        let begun = graph.tries_next(1, options).await;
         begun.expect("the graph begins");
         graph.is_stored().await;
         // It has begun with nothing, so this object of it gives up nothing more.

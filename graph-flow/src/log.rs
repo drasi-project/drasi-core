@@ -13,7 +13,7 @@ use crate::graph::{ComponentId, Connection, Graph, PortId};
 use crate::stored::{
     BufferWrite, Part, Stored, StoredComponent, StoredInputs, StoredReading, Write,
 };
-use crate::world::{stands_for, Buffer, Switch, World};
+use crate::world::{stands_for, Buffer, Reading, Switch, World};
 
 /// Which of the two graphs a [`Flow`](crate::Flow) is: [`Memory`] or
 /// [`Logged`]. It is not for others to implement.
@@ -39,6 +39,17 @@ pub trait Log<P> {
 
     /// The definition has changed. LG5: that is no step on the line of writes.
     fn moved(&mut self, _old: &Graph, _new: &Graph, _world: &World<P>) {}
+
+    /// The same when a component that holds nothing has another definition in its place. LG3: of
+    /// what the store has of the component before, nothing is for this one.
+    fn changed_in_place(
+        &mut self,
+        _old: &Graph,
+        _new: &Graph,
+        _world: &World<P>,
+        _component: ComponentId,
+    ) {
+    }
 
     /// L3: the component is given only what the store has.
     fn is_reaction(&self, _component: usize) -> bool {
@@ -256,6 +267,26 @@ impl Marks {
             .collect();
     }
 
+    /// The same for a component that has another definition in its place: also of its row, its
+    /// buffers and its connections the store has nothing. So the next write says that a reader of
+    /// it has lost its place.
+    fn changed_in_place<P>(&mut self, old: &Graph, new: &Graph, world: &World<P>, c: usize) {
+        self.moved(old, new, world);
+        if let (Some(row), Some(state)) = (self.components.get_mut(c), world.components.get(c)) {
+            *row = StoredComponent::of(state);
+        }
+        for p in new.outputs(c) {
+            if let (Some(mark), Some(buffer)) = (self.buffers.get_mut(*p), world.buffers.get(*p)) {
+                *mark = BufferMark::of(buffer);
+            }
+        }
+        for (connection, row) in new.connections().zip(&mut self.readings) {
+            if connection.is_of(ComponentId(c)) {
+                *row = StoredReading::of(&Reading::FIRST);
+            }
+        }
+    }
+
     /// Goes on by one write. What it has of a component that left its place since is not looked at.
     fn apply<P, T>(
         &mut self,
@@ -424,6 +455,10 @@ impl<P: Clone, T> Logged<P, T> {
                 former.epoch = world.components.get(c.0).map_or(0, |state| state.epoch);
             }
         }
+        for c in self.left.components.keys() {
+            // Another component has its place now, and can still have a reader of it.
+            world.readers_lose_their_places(graph, c.0);
+        }
         for (c, epoch) in with_other_ports(graph, stored, &self.former) {
             world.released(graph, c.0);
             world.begun_again(graph, c.0);
@@ -527,6 +562,15 @@ impl<P, T> Logged<P, T> {
         Ok(())
     }
 
+    /// LG3, C9: what the store has of the component, up to this epoch, is of one that has the place
+    /// no more. L3: the next one is told of its own changes only.
+    fn has_left(&mut self, component: ComponentId, epoch: u64) {
+        self.left.components.insert(component, epoch);
+        let write = self.number;
+        self.former.insert(component, Former { epoch, write });
+        put(&mut self.accepted, component.0, 0);
+    }
+
     /// L3: the component that was added now is a reaction.
     pub(crate) fn add_reaction(&mut self, component: ComponentId) {
         self.logging.reactions.insert(component);
@@ -611,14 +655,8 @@ impl<P: Clone, T> Log<P> for Logged<P, T> {
             let c = ComponentId(at);
             match (old.definition(at), new.definition(at)) {
                 (Some(_), None) => {
-                    self.left.components.insert(c, state.epoch);
-                    let former = Former {
-                        epoch: state.epoch,
-                        write: self.number,
-                    };
-                    self.former.insert(c, former);
+                    self.has_left(c, state.epoch);
                     self.logging.reactions.remove(&c);
-                    put(&mut self.accepted, at, 0);
                 }
                 (None, _) if at >= self.accepted.len() => self.accepted.push(0),
                 _ => {}
@@ -628,6 +666,22 @@ impl<P: Clone, T> Log<P> for Logged<P, T> {
         self.left.readings.extend(gone);
         self.last.moved(old, new, world);
         self.disk.moved(old, new, world);
+    }
+
+    fn changed_in_place(
+        &mut self,
+        old: &Graph,
+        new: &Graph,
+        world: &World<P>,
+        component: ComponentId,
+    ) {
+        let c = component.0;
+        let epoch = world.components.get(c).map_or(0, |state| state.epoch);
+        self.has_left(component, epoch);
+        let of_it = old.connections().filter(|k| k.is_of(component));
+        self.left.readings.extend(of_it);
+        self.last.changed_in_place(old, new, world, c);
+        self.disk.changed_in_place(old, new, world, c);
     }
 
     fn is_reaction(&self, component: usize) -> bool {

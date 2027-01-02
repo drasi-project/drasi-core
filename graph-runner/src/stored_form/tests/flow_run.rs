@@ -11,8 +11,8 @@ use drasi_contracts::contract::{graph_side, Node, RecordId, Row, SourceTime};
 use drasi_core::in_memory_index::in_memory_graph_log::InMemoryGraphLogStore;
 use drasi_core_types::interface::{GraphLog, GraphLogStore};
 use drasi_graph_flow::{
-    ComponentDefinition, Doing, FlowError, Graph, GraphFlow, Lifecycle, Logged, Logging, Object,
-    Output, Phase, Report, Start,
+    Change as Redefined, ComponentDefinition, Doing, FlowError, Graph, GraphFlow, Lifecycle,
+    Logged, Logging, Object, Output, Phase, Report, Start,
 };
 use futures_util::FutureExt;
 
@@ -68,11 +68,24 @@ struct Host {
 struct Seen {
     a_component_left: bool,
     its_place_was_given_away: bool,
+    its_definition_changed: bool,
     an_input_left: bool,
     a_buffer_began_again: bool,
     a_base_moved: bool,
     a_stored_record_was_deleted: bool,
     a_part: bool,
+}
+
+fn definition(ports: usize) -> ComponentDefinition {
+    let size = NonZeroUsize::new(3).expect("a size");
+    ComponentDefinition {
+        start: Start::Empty,
+        switched_on: true,
+        grows_before_push: false,
+        window: 0,
+        read_ahead: NonZeroUsize::MIN,
+        ports: vec![size; ports],
+    }
 }
 
 impl Host {
@@ -127,16 +140,8 @@ impl Host {
     // ---- The definition
 
     fn adds(&mut self, member: Member, ports: &[&str], place: Place) {
-        let size = NonZeroUsize::new(3).expect("a size");
-        let definition = ComponentDefinition {
-            start: Start::Empty,
-            switched_on: true,
-            grows_before_push: false,
-            window: 0,
-            read_ahead: NonZeroUsize::MIN,
-            ports: vec![size; ports.len()],
-        };
         let is_reaction = ports.is_empty();
+        let definition = definition(ports.len());
         let added = self.changes(|flow| flow.add_component(definition.clone(), is_reaction));
         assert_eq!(added, place);
         let ports = ports.iter().map(|port| (*port).to_owned()).collect();
@@ -179,6 +184,44 @@ impl Host {
             self.connects(*input, in_port);
         }
         self.begins(at);
+    }
+
+    /// The component is erased and gets these OUT ports and its inputs in their place. Each
+    /// reader stays at the port with the name of its own.
+    fn gets_other_ports(&mut self, at: Place, ports: &[&str]) {
+        self.reports(at, Lifecycle::NotInGraph, false);
+        let (member, before) = self.names.components[&at].clone();
+        let of_now = |name: &String| ports.iter().position(|port| port == name);
+        let stay = before.iter().enumerate();
+        let stay: BTreeMap<_, _> = stay
+            .filter_map(|(was, it)| Some((was, of_now(it)?)))
+            .collect();
+        let inputs = self.names.inputs.keys().filter(|k| k.reader == at);
+        let change = Redefined {
+            definition: definition(ports.len()),
+            ports_that_stay: stay.clone(),
+            inputs: inputs.map(|k| k.from).collect(),
+        };
+        self.changes(|flow| flow.change_component(at, change.clone()));
+        let names = Arc::make_mut(&mut self.names);
+        let ports = ports.iter().map(|port| (*port).to_owned()).collect();
+        names.name_component(at, member, ports);
+        let inputs = std::mem::take(&mut names.inputs).into_iter();
+        names.inputs = inputs
+            .map(|(mut k, name)| {
+                if k.from.component == at {
+                    k.from.port = stay[&k.from.port];
+                }
+                (k, name)
+            })
+            .collect();
+        self.looks();
+        // Sometimes the next write is of another component, and sometimes its own beginning.
+        if self.random.below(2) == 0 {
+            self.pushes(ORDERS);
+        }
+        self.begins(at);
+        self.follows_errors();
     }
 
     // ---- The states
@@ -450,11 +493,18 @@ impl Host {
         for connection in &write.removed_readings {
             self.in_store.inputs.remove(connection);
         }
+        for (at, _) in &write.removed_components {
+            let before = self.in_store.components.get_mut(at).expect("it was there");
+            if let Some(now) = names.components.get(at).filter(|now| now.0 == before.0) {
+                self.seen.its_definition_changed |= now.1 != before.1;
+                before.1.clone_from(&now.1);
+            }
+        }
         for (at, _) in &write.components {
             let now = names.components[at].clone();
             self.gone.remove(&now.0);
             if let Some(before) = self.in_store.components.insert(*at, now.clone()) {
-                if before != now {
+                if before.0 != now.0 {
                     let epochs = self.expected.epochs.get(at).copied();
                     let left = write.removed_components.iter().find(|(gone, _)| gone == at);
                     let epoch = left.map(|(_, epoch)| *epoch).or(epochs);
@@ -612,8 +662,14 @@ fn l1_l4_the_rows_of_the_store_are_the_graph_after_every_write() {
                 if turn == 30 {
                     host.gives_the_place_away(EMAIL, member("sms"), "in");
                 }
+                if turn == 45 {
+                    host.gets_other_ports(BIG_ORDERS, &["out1", "late", "out"]);
+                }
                 if turn == 60 {
                     host.gives_the_place_away(AUDIT, member("archive"), "in1");
+                }
+                if turn == 70 {
+                    host.gets_other_ports(BIG_ORDERS, &["out", "out1"]);
                 }
                 if turn == 75 {
                     host.gives_the_place_away(EMAIL, member("email"), "in");
@@ -629,6 +685,8 @@ fn l1_l4_the_rows_of_the_store_are_the_graph_after_every_write() {
                 a_component_left: seen.a_component_left | host.seen.a_component_left,
                 its_place_was_given_away: seen.its_place_was_given_away
                     | host.seen.its_place_was_given_away,
+                its_definition_changed: seen.its_definition_changed
+                    | host.seen.its_definition_changed,
                 an_input_left: seen.an_input_left | host.seen.an_input_left,
                 a_buffer_began_again: seen.a_buffer_began_again | host.seen.a_buffer_began_again,
                 a_base_moved: seen.a_base_moved | host.seen.a_base_moved,
@@ -640,6 +698,7 @@ fn l1_l4_the_rows_of_the_store_are_the_graph_after_every_write() {
         let all = Seen {
             a_component_left: true,
             its_place_was_given_away: true,
+            its_definition_changed: true,
             an_input_left: true,
             a_buffer_began_again: true,
             a_base_moved: true,

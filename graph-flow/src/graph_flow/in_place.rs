@@ -4,8 +4,12 @@
 //! A component that gets another definition in its place. It is a change of the
 //! graph, as [`GraphFlow::add_component`] is, and no step of the data: no model has
 //! it. What it does is what the graph can do today for a component whose
-//! readers have no object: remove it, add it with the other definition, and
+//! readers hold nothing: remove it, add it with the other definition, and
 //! connect everything again.
+//!
+//! In a logged graph the data of a component outlives its object, and no model says what of
+//! it would be right for another definition (LG2). So the component is erased first (LG3).
+//! For the store it is then another one in the same place (`Logged::changed_in_place`).
 
 use std::collections::BTreeMap;
 
@@ -35,29 +39,36 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
     /// so do the objects of its readers.
     ///
     /// It is then as one that was added now: it has no place at any sender, and
-    /// its buffers are empty and have their first size. Its epoch is higher
-    /// than before (C9). B7: a reader of a port that stays has lost its place,
+    /// its buffers are empty and have their first size. Its next object begins with a
+    /// higher epoch (C9). B7: a reader of a port that stays has lost its place,
     /// so it restarts completely.
     ///
     /// A reader of a port that goes loses that connection, as when its sender leaves
     /// the graph: by the rule of [`remove_connection`](Self::remove_connection). So
-    /// the change is refused while that reader has an object that has run.
+    /// the change is refused while that reader has an object that has run or, in a logged
+    /// graph, its data.
+    ///
+    /// LG5: a logged graph puts nothing on the line of writes for it. The next write says
+    /// that what the component and its ports had is gone.
     ///
     /// # Errors
     ///
     /// Nothing changes when the change is refused:
     ///
     /// - [`GraphError::UnknownComponent`]: the graph has no such component;
-    /// - [`GraphError::ChangesInALoggedGraph`]: the graph logs its data;
     /// - [`GraphError::HasAnObject`]: report first that its object is gone;
+    /// - [`GraphError::IsNotErased`]: a logged graph keeps something for the component. Report
+    ///   it as [`Lifecycle::NotInGraph`](crate::Lifecycle::NotInGraph) first (LG3);
     /// - [`GraphError::PortCannotStay`]: a port that stays is not one port before
     ///   and after the change;
     /// - [`GraphError::ReaderHasAnObject`]: a reader of a port that goes has an
     ///   object that has run;
+    /// - [`GraphError::ReaderKeepsItsData`]: in a logged graph it has no object, and its data;
     /// - what [`add_component`](GraphFlow::add_component) and
     ///   [`add_connection`](Self::add_connection) refuse:
     ///   [`GraphError::GrowsBeforePush`], [`GraphError::UnknownPort`],
-    ///   [`GraphError::Repeated`] and [`GraphError::Cycle`].
+    ///   [`GraphError::Repeated`], [`GraphError::Cycle`] and, in the middle of an action of a
+    ///   logged graph, [`GraphError::WaitsForTheStore`].
     pub fn change_component(
         &mut self,
         component: ComponentId,
@@ -72,11 +83,11 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         let Some(before) = old.definition(component.0) else {
             return Err(GraphError::UnknownComponent(component));
         };
-        if L::LOGGED {
-            return Err(GraphError::ChangesInALoggedGraph(component));
-        }
         if self.has_object(component) {
             return Err(GraphError::HasAnObject(component));
+        }
+        if self.is_kept(component) || !self.is_off(component) {
+            return Err(GraphError::IsNotErased(component));
         }
         let mut taken = vec![false; definition.ports.len()];
         for (was, is) in &stay {
@@ -95,8 +106,13 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
         if let Some(read) = old.connections().filter(stops_it).last() {
             return Err(GraphError::ReaderHasAnObject(read));
         }
+        let keeps_it = |k: &Connection| goes(k) && L::LOGGED && !self.holds_nothing(k.reader);
+        if let Some(read) = old.connections().filter(keeps_it).last() {
+            return Err(GraphError::ReaderKeepsItsData(read));
+        }
         keeps_its_buffers(component, &definition)?;
         let graph = old.with_change(component, definition, &stay, &inputs)?;
+        self.flow.may_move()?;
         self.flow.change_in_place(component, graph, &stay);
         let joint = self.joint(component).copied();
         if let Ok(Joint { lifecycle, on, .. }) = joint {
@@ -108,15 +124,17 @@ impl<P, L: Log<P>> GraphFlow<P, L> {
 }
 
 impl<P> World<P> {
-    /// The graph has changed, and `component` is another one in the same place.
+    /// The graph has changed, and `component` is another one in the same place. LG5: in a logged
+    /// graph that is no step, so its epoch stays the one that the store has.
     pub(crate) fn changed_in_place(
         &mut self,
-        old: &Graph,
-        new: &Graph,
+        (old, new): (&Graph, &Graph),
         component: ComponentId,
         stay: &BTreeMap<usize, usize>,
+        is_logged: bool,
     ) {
         let (c, before) = (component.0, self.now);
+        let epoch = self.components.get(c).map_or(0, |state| state.epoch);
         // C2: no sender keeps a record for it. B7: its readers have lost their places.
         self.released(old, c);
         self.begun_again(old, c);
@@ -150,7 +168,7 @@ impl<P> World<P> {
         }
         if let Some(state) = self.components.get_mut(c) {
             *state = ComponentState {
-                epoch: state.epoch,
+                epoch: if is_logged { epoch } else { state.epoch },
                 since: state.since,
                 ..ComponentState::first(new.is_source(c), false)
             };

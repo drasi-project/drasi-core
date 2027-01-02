@@ -32,6 +32,11 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// The component sends or reads here.
+    pub(crate) fn is_of(&self, component: ComponentId) -> bool {
+        self.from.component == component || self.reader == component
+    }
+
     /// The connection after a change in place of `changed`. None: its port goes.
     pub(crate) fn after_change(
         mut self,
@@ -120,9 +125,6 @@ pub enum GraphError {
     /// component has not such a port before and after the change, or another
     /// one gets its place.
     PortCannotStay(PortId),
-    /// LG2: a logged graph keeps the data of a component. No model says what a
-    /// component that changes in place keeps of it.
-    ChangesInALoggedGraph(ComponentId),
 }
 
 impl fmt::Display for GraphError {
@@ -158,10 +160,6 @@ impl fmt::Display for GraphError {
             Self::PortCannotStay(at) => write!(
                 f,
                 "{at:?} is not one port before and after the change of its component"
-            ),
-            Self::ChangesInALoggedGraph(at) => write!(
-                f,
-                "{at:?} cannot change in place: the graph logs its data"
             ),
         }
     }

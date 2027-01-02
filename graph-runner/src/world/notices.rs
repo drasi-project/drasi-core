@@ -52,10 +52,23 @@ impl World {
         at: Place,
         switched_on: bool,
     ) -> Result<(), RunnerError> {
+        match self.adds_the_sender_of_notices(at, switched_on)? {
+            Some(sender) => self.report(sender, Lifecycle::AtRest),
+            None => Ok(()),
+        }
+    }
+
+    /// The same, before the flow hears that the sender is there. None: the component has no ports
+    /// for notices.
+    pub(super) fn adds_the_sender_of_notices(
+        &mut self,
+        at: Place,
+        switched_on: bool,
+    ) -> Result<Option<Place>, RunnerError> {
         let node = self.node(at)?;
         let names = node.ports.notice_ports().to_vec();
         if names.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut ports = Ports::default();
         for name in &names {
@@ -89,7 +102,7 @@ impl World {
             self.in_ports.insert(connection, EndsAt { name, number });
         }
         self.node_mut(at)?.notice_sender = Some(sender);
-        self.report(sender, Lifecycle::AtRest)
+        Ok(Some(sender))
     }
 
     /// The connection is one of the runner's own, for notices.

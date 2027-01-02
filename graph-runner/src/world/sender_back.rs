@@ -113,7 +113,7 @@ impl World {
 
     /// The report with which a component gives up all that the flow keeps for it. In a memory
     /// graph that goes with its object, and in a logged graph only with a removal (LG3).
-    fn holds_nothing_as(&self) -> Lifecycle {
+    pub(super) fn holds_nothing_as(&self) -> Lifecycle {
         match self.is_logged() {
             true => Lifecycle::NotInGraph,
             false => Lifecycle::AtRest,
@@ -244,9 +244,9 @@ impl World {
 }
 
 /// The flow of a trial follows this report to its end: its writes go nowhere.
-fn releases(flow: &mut Flow, reader: Place, report: Report) -> Result<(), FlowError> {
+pub(super) fn releases(flow: &mut Flow, at: Place, report: Report) -> Result<(), FlowError> {
     loop {
-        let waits = match flow.changed(reader, report) {
+        let waits = match flow.changed(at, report) {
             Err(error) if flow::waits(&error) => Some(error),
             Err(error) => return Err(error),
             Ok(_) => None,

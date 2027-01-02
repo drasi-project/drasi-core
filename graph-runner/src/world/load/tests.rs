@@ -112,8 +112,8 @@ async fn b4_l2_a_reader_that_starts_gets_the_state_of_the_moment_of_its_place() 
     let (events, _controller) = unbounded_channel();
     let found = read(&*options.log, []).await.expect("an empty log");
     let planned = World::planned(events, &options, WholeGraph::default(), &found.graph);
-    let (mut world, none) = planned.expect("an empty graph");
-    let begun = world.begins_from(found, none, 100, GraphTime::default(), None);
+    let mut world = planned.expect("an empty graph");
+    let begun = world.begins_from(found, 100, GraphTime::default(), None);
     begun.expect("a logged world");
     all_is_stored(&mut world);
     let mut ports = Ports::default();

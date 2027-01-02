@@ -113,10 +113,10 @@ pub enum RunnerError {
     /// with its side are for another one.
     #[error("the plan was prepared for another component than the `{0}` of now")]
     PreparedForAnother(String),
-    /// [`Runner::prepares`](crate::Runner::prepares) and
-    /// [`Runner::built_with`](crate::Runner::built_with) are for a memory graph.
-    #[error("`{0}` is in a logged graph, and gets no other plan with an object there")]
-    NotInALoggedGraph(String),
+    /// [`Runner::gets_its_place`](crate::Runner::gets_its_place) is for a logged graph. In a memory
+    /// graph a component without an object is removed and added again.
+    #[error("`{0}` is in a memory graph, where it gets another plan with an object")]
+    InAMemoryGraph(String),
     /// The component starts from its inputs or empty, so it names no bootstrap provider.
     #[error("`{0}` starts without a bootstrap provider")]
     StartsWithoutProvider(String),

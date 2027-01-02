@@ -95,7 +95,7 @@
 //! In a logged graph the data outlives the object (LG2), so there the data has to be gone too.
 //! [`GraphFlow::change_component`] gives a component other ports, settings and inputs between two
 //! of its objects, and its readers can run: it is what those four do together for readers without
-//! an object. Only a memory graph has it.
+//! an object. In a logged graph the component is erased first, as for a removal (LG3).
 //! [`GraphFlow::resize`] is `resize` of `mcg.qnt` for a component that data
 //! flows through (S8). No model joins it with the states. What else no model
 //! joins with them is not here: a push that makes its buffer larger by itself
@@ -183,7 +183,7 @@
 //! ([`ReportFault::ExchangedInALoggedGraph`]), and other inputs for a component
 //! that has run ([`GraphError::ReaderKeepsItsData`]).
 //!
-//! The definition is not on the line of writes (LG5). So the four changes of
+//! The definition is not on the line of writes (LG5). So the changes of
 //! the graph are no step on it, and they wait only for the end of an action. In
 //! the models every component has its place from the beginning. Here the store
 //! has nothing of a component before its first stored step, which means the

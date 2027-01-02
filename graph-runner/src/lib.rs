@@ -79,8 +79,8 @@
 //! back (UF3) keep the old one: it is one more [`Runner::built`], with the same answer.
 //! When the same object goes on, there is no `built`: `resume` and [`Runner::runs`].
 //!
-//! **Another object with another plan or other inputs**, in a memory graph (G6, UF2): the new
-//! object is built while the old one works, and it begins again.
+//! **Another object with another plan or other inputs** (G6, UF2): the new object is built while
+//! the old one works, and it begins again.
 //!
 //! 1. [`Runner::prepares`] with the new [`ComponentPlan`] and all inputs that the component
 //!    has from then on.
@@ -94,6 +94,12 @@
 //!
 //! To go back, `prepares` with [`Exchanged::old_plan`] and [`Exchanged::old_inputs`], and
 //! `built_with` with the old object. It begins again too.
+//!
+//! In a logged graph the exchange erases what the log has of the component, and of each reader
+//! that loses its connection (LG3): the data would outlive the object there (LG2). A component
+//! without an object gets its plan with [`Runner::prepares`] and [`Runner::gets_its_place`], and
+//! then its object as a component that was added now. [`Runner::has_something_of`] says whether
+//! there is anything to lose.
 //!
 //! **An object that is built before the runner can have its plan** (UF3): its component is not
 //! added yet, or the plan names what is not there. The controller gives its `Build` a side of its
@@ -127,7 +133,8 @@
 //! stay after all: [`Runner::stays`]. [`Runner::remove`] forgets it when
 //! nothing reads it. Until then the way back is a new object: [`Runner::built`] with
 //! `false`, and start it. It has the plan that `add` or `replan` gave it, and the switch as the user left
-//! it. For another plan the readers are disconnected first, then `remove` and `add`.
+//! it. For another plan: [`Runner::gets_its_place`] in a logged graph. In a memory graph the readers
+//! are disconnected first, then `remove` and `add`.
 //!
 //! [`Event::WorkEnded`] comes once for each `runs` that was not refused, and says what
 //! ended the work ([`EndedBy`]), so the controller need not remember what it asked for.
@@ -157,13 +164,13 @@
 //! | other `live` settings (UF4) | [`Runner::settings_changed`] |
 //! | another way to start, other sizes, another window, other transforms or other stores, and the component has an object | See "Another object with another plan" above: [`Runner::prepares`] and [`Runner::built_with`]. It begins again, and its readers restart by themselves, also when they run |
 //! | the same, and the component has no object and has never run | [`Runner::replan`], and build it. A reader of it that has run is first treated as one whose connection goes (K2) |
+//! | another plan, other ports or other inputs, and the component of a logged graph has no object | [`Runner::prepares`] and [`Runner::gets_its_place`], and build it. What the log has of it is erased (LG3). Its readers are treated as in an exchange |
 //! | a new reader | add it and start it. Its senders go on |
 //! | a connection comes or goes, and the object of the reader has never run | [`Runner::connect`] or [`Runner::disconnect`]. The object stays |
 //! | a connection comes or goes, and the reader has an object (K2) | [`Runner::prepares`] and [`Runner::built_with`] for the reader, with its new inputs. It begins again |
-//! | the same in a logged graph, and the reader has run (LG2, LG3) | stop it, `dispose` with `Data::Erase`, [`Runner::leaves`], which erases its data, `disconnect` or `connect`, build it, [`Runner::built`] with `false` and start it. It begins again, and so do its readers |
 //! | a sender goes and comes back, and the reader has run (P5) | [`Runner::sender_is_back`]. The object stays, and the reader begins again. In a logged graph it is erased in the log, and an error that it had stays there until a start request (G9) |
 //! | a bootstrap provider goes and comes back, and its reader has run (P5) | [`Runner::names_provider`]. The object and the data stay |
-//! | settings that change the ports of a component: a new port, or one that goes | [`Runner::prepares`] and [`Runner::built_with`]. It begins again, and so do its readers. A port that stays is one with the same name, and its readers stay connected. A reader of an OUT port that goes must be at rest when it has run (P7): it loses that connection and keeps its object. In a logged graph, or without an object: `remove` and `add` of the component, so its readers are disconnected first. In a logged graph a reader that has run is erased before that, as in the row above for a connection that comes or goes there. No model has a port that comes or goes on a component that stays |
+//! | settings that change the ports of a component: a new port, or one that goes | [`Runner::prepares`] and [`Runner::built_with`]. It begins again, and so do its readers. A port that stays is one with the same name, and its readers stay connected. A reader of an OUT port that goes must be at rest when it has run (P7): it loses that connection and keeps its object, and in a logged graph its data is erased. Without an object: [`Runner::gets_its_place`] in a logged graph, and in a memory graph `remove` and `add` of the component, so its readers are disconnected first. No model has a port that comes or goes on a component that stays |
 //!
 //! A component in error stays in error with a new object that keeps the data (UF5):
 //! the next [`Runner::runs`] is answered with [`Event::Failed`], and the one of a
@@ -203,10 +210,12 @@
 //! | [`Runner::names_provider`] | a component that works; one that starts from its inputs or empty ([`RunnerError::StartsWithoutProvider`]); a provider that is not there, or whose removal waits for the store | |
 //! | [`Runner::graph_side`] | | |
 //! | [`Runner::built`] | an object of another role than its plan says ([`RunnerError::OtherRole`]); work that has not ended; inputs that the ports do not allow; `true` without an object, and without data that waits for one, in a memory graph ([`RunnerError::NoDataToKeep`]; in a logged one the component goes on from the data of the graph, and begins when there is none), or `true` for a state that is not known ([`RunnerError::Torn`]); with `false`, a state store that cannot be emptied | |
-//! | [`Runner::prepares`] | a component without an object ([`RunnerError::NotBuilt`]); another role; what `add` refuses in a plan; for each input what `connect` refuses, but not that its reader has run; an input of another component ([`RunnerError::NotItsInput`]); inputs that the ports do not allow; a logged graph ([`RunnerError::NotInALoggedGraph`]). It changes nothing | |
+//! | [`Runner::has_something_of`] | | |
+//! | [`Runner::prepares`] | in a memory graph, a component without an object ([`RunnerError::NotBuilt`]); another role; what `add` refuses in a plan; for each input what `connect` refuses, but not that its reader has run; an input of another component ([`RunnerError::NotItsInput`]); inputs that the ports do not allow. It changes nothing | |
 //! | [`Runner::record_of`], [`Runner::has_record`] | | |
 //! | [`Runner::gives_index`] | | |
-//! | [`Runner::built_with`] | what `prepares` refuses, because the graph can have changed since; work that has not ended; an object of another role; a component that was removed and added again since ([`RunnerError::PreparedForAnother`]); a reader of an OUT port that goes, when it has run and is not at rest ([`RunnerError::ReaderHasRun`]); a state store that cannot be emptied. A refusal has changed nothing | |
+//! | [`Runner::built_with`] | what `prepares` refuses, because the graph can have changed since; a component without an object; work that has not ended; an object of another role; a component that was removed and added again since ([`RunnerError::PreparedForAnother`]); a reader of an OUT port that goes, when it has run and is not at rest ([`RunnerError::ReaderHasRun`]); a state store that cannot be emptied. A refusal has changed nothing | |
+//! | [`Runner::gets_its_place`] | a memory graph ([`RunnerError::InAMemoryGraph`]); a component with an object ([`RunnerError::HasAnObject`]); what `built_with` refuses for the plan, the inputs and the readers. A refusal has changed nothing | |
 //! | [`Runner::runs`] | work that has not ended; an object that is gone, also when its data waits ([`RunnerError::NotBuilt`]), or that another one has replaced ([`RunnerError::NotItsObject`]); no `rests` after a stop ([`RunnerError::NotAtRest`]); [`RunnerError::Torn`]; a plan that names no bootstrap provider yet ([`RunnerError::WaitsForProvider`]); [`StartedBy::Graph`] for a component in error; inputs that the ports do not allow; no receiver of the events | [`Event::WorkEnded`], once. Before it: [`Event::RunReturned`] for each `run`, [`Event::Ready`] each time that the component takes its place on its inputs, [`Event::Failed`] at most once |
 //! | [`Runner::stops`] | a component without work, but not after a failure; no receiver of the events | [`Event::WorkEnded`]. [`Event::Failed`] can come before it, also for a place that is lost in the drain |
 //! | [`Runner::pauses`] | a component without work, one that has failed, one that is stopping; no receiver of the events | [`Event::WorkEnded`]. [`Event::Failed`] can come before it, when the component lost its place or failed during a commit |
@@ -229,7 +238,7 @@
 //!
 //! ```ignore
 //! let log = LogOptions { log: store.open_log("shop").await?, steps_behind: 2 };
-//! let graph = WholeGraph { components, without_a_plan, inputs, open_erases };
+//! let graph = WholeGraph { components, without_a_plan, inputs };
 //! let (runner, events) = Runner::logged(Handle::current(), options, log, graph).await?;
 //! // Each component is there, with its data. It gets an object, and goes on.
 //! let orders = runner.with_room(orders, |runner, it| runner.built(&id, it, true, None)).await?;
@@ -281,7 +290,7 @@
 //! - A call that was taken is done to its end before anything else happens, also when it needs
 //!   more than one write. Only a reaction that waits for its place can begin in between.
 //!   [`Runner::renamed`] and [`Runner::names_provider`] never wait: they change the plan that
-//!   such a call still has to bring.
+//!   such a call still has to bring. [`Runner::prepares`] waits only for the rest of such a call.
 //! - When the store fails, the graph ends: every call gets [`RunnerError::StoreFailed`], every
 //!   object comes back with [`EndedBy::StoreFailed`], and no component fails for it.
 //!
@@ -297,8 +306,7 @@
 //! - Nothing in the flow says that the data of a component was to be erased, so whoever keeps the
 //!   definition keeps a record with the data ([`Runner::built`]) and compares it with the definition
 //!   before an object gets the data ([`Runner::record_of`]). An erase that the log does not have yet
-//!   is then made by the next process. Another way is to keep the erases that are open, and to name
-//!   them ([`WholeGraph::open_erases`]).
+//!   is then made by the next process.
 //! - A component gets its first object with [`Runner::built`], with `true` when its data is that of
 //!   the definition of now. With `false` it begins again, and so do its readers.
 //! - A reader that has its place in the log keeps it and misses nothing. One that has none

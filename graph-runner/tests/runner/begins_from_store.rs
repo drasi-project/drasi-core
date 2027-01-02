@@ -32,6 +32,7 @@ use serde_json::json;
 use tokio::{runtime::Handle, time::sleep};
 
 use crate::{
+    exchange::{changes, input, no_change},
     host::{id, orders, quiet, Host, BEGIN},
     loads_logged::{erases, has_error, has_nothing, lost, rows_of, sender_is_replaced, swap},
     logged::{waits, Logged},
@@ -49,10 +50,10 @@ const COMPONENT: u8 = 1;
 const EPOCH: u8 = 2;
 const BUFFER: u8 = 3;
 const RECORD: u8 = 4;
-const READING: u8 = 5;
+pub const READING: u8 = 5;
 
 /// The rows of the flow of one component, of this kind.
-async fn of_the_flow(log: &dyn GraphLog, kind: u8, name: &str) -> usize {
+pub async fn of_the_flow(log: &dyn GraphLog, kind: u8, name: &str) -> usize {
     let mut prefix = vec![kind];
     prefix.extend_from_slice(id(name).as_uuid().as_bytes());
     let rows = log.scan(&LogPart::Flow, &prefix, None, 1000).await;
@@ -75,7 +76,7 @@ impl Logged {
 
     /// The next process begins, with the plans and the inputs that the host has now.
     async fn next_process(&mut self, steps_behind: usize) {
-        let begun = self.tries_next(steps_behind, at_begin(), &[]).await;
+        let begun = self.tries_next(steps_behind, at_begin()).await;
         begun.expect("the graph begins");
     }
 
@@ -83,11 +84,9 @@ impl Logged {
         &mut self,
         steps_behind: usize,
         options: Options,
-        open_erases: &[&str],
     ) -> Result<(), RunnerError> {
         self.follows_the_log(self.opens_again().await);
-        self.tries_this_log(steps_behind, options, open_erases)
-            .await
+        self.tries_this_log(steps_behind, options).await
     }
 
     /// The same with the log that the graph follows already.
@@ -95,18 +94,16 @@ impl Logged {
         &mut self,
         steps_behind: usize,
         options: Options,
-        open_erases: &[&str],
     ) -> Result<(), RunnerError> {
         let log = LogOptions {
             log: self.written.clone(),
             steps_behind,
         };
-        let open = open_erases.iter().map(|name| id(name)).collect();
-        self.host.in_a_new_process(options, log, open).await
+        self.host.in_a_new_process(options, log).await
     }
 
     /// The process ends, and the next one has its first write in the store.
-    async fn crashes(&mut self, steps_behind: usize) {
+    pub async fn crashes(&mut self, steps_behind: usize) {
         self.ends().await;
         self.next_process(steps_behind).await;
         self.is_stored().await;
@@ -117,6 +114,14 @@ impl Logged {
         self.is_built_again(name).await;
         self.host.start(name).await;
         quiet().await;
+    }
+
+    /// LG3: the component stops, and the store has its erase.
+    pub async fn leaves_the_graph(&mut self, name: &str) {
+        self.host.stop(name).await;
+        self.is_stored().await;
+        self.host.leaves(name).await;
+        self.is_stored().await;
     }
 
     async fn is_built_again(&mut self, name: &str) {
@@ -290,7 +295,7 @@ async fn l4_a_log_that_cannot_be_read_is_refused_and_unchanged() {
         };
         log.write(write).await.expect("a write");
         let before = graph.disk.writes();
-        let refused = graph.tries_next(1, at_begin(), &[]).await;
+        let refused = graph.tries_next(1, at_begin()).await;
         assert!(
             matches!(refused, Err(RunnerError::LogNotRead(_))),
             "{refused:?}"
@@ -395,7 +400,7 @@ async fn l4_a_log_that_panics_or_fails_in_the_first_read_is_refused_and_unchange
             };
             graph.follows_the_log(Arc::new(log));
             let before = graph.disk.writes();
-            let refused = graph.tries_this_log(steps_behind, at_begin(), &[]).await;
+            let refused = graph.tries_this_log(steps_behind, at_begin()).await;
             let is_it = matches!(&refused, Err(RunnerError::LogNotRead(cause))
                 if cause.to_string().contains("a bad log"));
             assert!(is_it, "{fault:?}: {refused:?}");
@@ -403,7 +408,7 @@ async fn l4_a_log_that_panics_or_fails_in_the_first_read_is_refused_and_unchange
             assert_eq!(graph.disk.writes(), before);
             assert!(graph.written.writes.lock_recover().is_empty());
 
-            let begun = graph.tries_this_log(steps_behind, at_begin(), &[]).await;
+            let begun = graph.tries_this_log(steps_behind, at_begin()).await;
             begun.expect("the graph begins");
             graph.all_go_on(&["orders", "big-orders", "email"]).await;
             graph.host.push("o2").await.expect("a push");
@@ -422,19 +427,19 @@ async fn l4_a_plan_that_is_refused_has_written_nothing() {
     let before = graph.disk.writes();
     let plans = graph.host.plans.clone();
     graph.host.plans.push(plans[0].clone());
-    let refused = graph.tries_next(1, at_begin(), &[]).await;
+    let refused = graph.tries_next(1, at_begin()).await;
     assert!(matches!(refused, Err(RunnerError::IsThere(_))));
 
     graph.host.plans = plans;
     graph.host.plan_of("email").start = Start::FromProvider(id("history"));
-    let refused = graph.tries_next(1, at_begin(), &[]).await;
+    let refused = graph.tries_next(1, at_begin()).await;
     assert!(matches!(refused, Err(RunnerError::UnknownComponent(_))));
 
     graph.host.plan_of("email").start = Start::Empty;
     let input = graph.host.input("big-orders", "email");
     let inputs = graph.host.inputs.clone();
     graph.host.inputs.push(input);
-    let refused = graph.tries_next(1, at_begin(), &[]).await;
+    let refused = graph.tries_next(1, at_begin()).await;
     assert!(matches!(refused, Err(RunnerError::NoSuchPort { .. })));
     quiet().await;
     assert_eq!(graph.disk.writes(), before);
@@ -660,10 +665,21 @@ async fn lg3_a_record_is_in_the_write_of_the_beginning() {
         assert_eq!(graph.erased_with(since, "orders"), [None, some("orders 2")]);
         assert_eq!(graph.erased_with(since, "big-orders"), [some("big 1")]);
 
+        // Another object with its plan (UF2): the component leaves, and so does the sender of its
+        // notices. Both begin again in this order.
+        let since = graph.last_write();
+        graph.host.records.insert("big-orders".into(), "big 2");
+        let inputs = [input("big-orders", "in", "orders", "out")];
+        let host = &mut graph.host;
+        changes::<Stock>(host, "big-orders", &json!({}), &inputs, no_change).await;
+        graph.is_stored().await;
+        let erased = graph.erased_with(since, "big-orders");
+        assert_eq!(erased, [None, None, some("big 2")]);
+
         for without_a_plan in [&[][..], &["big-orders"]] {
             graph.crashes_without(without_a_plan, steps_behind).await;
             assert_eq!(graph.host.record_of("orders"), some("orders 2"));
-            assert_eq!(graph.host.record_of("big-orders"), some("big 1"));
+            assert_eq!(graph.host.record_of("big-orders"), some("big 2"));
         }
 
         let since = graph.last_write();
@@ -686,6 +702,21 @@ async fn lg3_a_record_is_in_the_write_of_the_beginning() {
             [None, some("big 1")]
         );
     }
+}
+
+/// A host can give the record in a memory graph too. No store has it, and the data flows as without one.
+#[tokio::test(start_paused = true)]
+async fn lg2_a_memory_graph_writes_no_record() {
+    let mut host = Host::new();
+    for name in ["orders", "big-orders", "email"] {
+        host.records.insert(name.to_owned(), "new");
+    }
+    host.source("orders", 100).await;
+    host.model("big-orders", "orders", 100).await;
+    host.reaction("email", "big-orders").await;
+    host.push("o1").await.expect("a push");
+    quiet().await;
+    assert_eq!(host.received("email"), ["o1"]);
 }
 
 /// An object gets new settings, or a new object goes on. No write is added for the record: the next
@@ -890,39 +921,6 @@ async fn lg5_a13_a_switch_is_as_the_plan_says_and_a_drain_is_over() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn lg3_an_open_erase_is_repeated() {
-    for steps_behind in [0, 1, 3] {
-        let mut graph = stock(steps_behind).await;
-        for order in ["o1", "o2"] {
-            graph.host.push(order).await.expect("a push");
-        }
-        graph.is_stored().await;
-        graph.ends().await;
-        // One that the plan lacks can be named too, and one that nobody knows.
-        let open = ["big-orders", "audit"];
-        let begun = graph.tries_next(steps_behind, at_begin(), &open).await;
-        begun.expect("the graph begins");
-        graph.is_stored().await;
-        let log = graph.written.log.clone();
-        // G5: what it had sent stays for its reader until it is there again.
-        let of_its_reader = Kept {
-            records: 2,
-            ..Kept::default()
-        };
-        assert_eq!(kept(&*log, "big-orders").await, of_its_reader);
-
-        graph.all_go_on(&["orders", "big-orders", "email"]).await;
-        assert_eq!(kept(&*log, "big-orders").await, Kept::default());
-        graph.host.push("o3").await.expect("a push");
-        graph.is_stored().await;
-        assert_eq!(kept(&*log, "big-orders").await.count, Some(1));
-        // B7: `email` begins again with it, so it gets nothing of the earlier life.
-        assert_eq!(graph.host.received("email"), ["o3"]);
-        replays(&mut graph.host, &["orders", "big-orders", "email"]);
-    }
-}
-
 // ---- LG6: an error of the store
 
 /// The first start fails with the error of the store, and the second one of a person ends it.
@@ -971,7 +969,7 @@ async fn lg6_g9_a_stored_error_fails_the_first_start() {
                 watcher: Some(seen.clone()),
                 ..at_begin()
             };
-            let begun = graph.tries_next(steps_behind, options, &[]).await;
+            let begun = graph.tries_next(steps_behind, options).await;
             begun.expect("the graph begins");
             graph.is_stored().await;
             assert_eq!(
@@ -1260,7 +1258,7 @@ async fn c10_a_stored_notice_comes_once_after_a_crash() {
                 graph_time: Some(BEGIN + away),
                 ..Options::default()
             };
-            let begun = graph.tries_next(steps_behind, options, &[]).await;
+            let begun = graph.tries_next(steps_behind, options).await;
             begun.expect("the graph begins");
             graph.is_stored().await;
             graph.all_go_on(&["orders", "big-orders", "email"]).await;
@@ -1437,6 +1435,36 @@ async fn c9_no_id_comes_twice_over_three_processes() {
     }
 }
 
+/// `orders` gets another plan, and the process ends before it has an object for it. The log has only
+/// the epoch of it then, and the next process does not know it. Later it is there again.
+#[tokio::test(start_paused = true)]
+async fn c9_a_component_that_left_without_a_new_beginning_gives_no_id_again() {
+    let mut graph = Logged::new(1).await;
+    graph.source("orders", 100).await;
+    graph.reads::<ScriptedReaction>("email", "orders").await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+
+    let host = &mut graph.host;
+    let prepared = host.prepares::<ScriptedSource>("orders", &json!({}), &[], no_change);
+    host.stop("orders").await;
+    host.object_gone("orders").expect("it is gone");
+    let got = host.runner.gets_its_place(&prepared.expect("prepared"));
+    got.expect("its place");
+    graph.is_stored().await;
+    graph.ends().await;
+    graph.forgets("orders");
+    graph.next_process(1).await;
+
+    graph.source("orders", 100).await;
+    graph.host.connect("email", "orders");
+    graph.all_go_on(&["email"]).await;
+    graph.host.push("o1").await.expect("a push");
+    graph.is_stored().await;
+    let places = graph.places("email");
+    assert!(places.len() == 2 && places[0] != places[1], "{places:?}");
+}
+
 // ---- C8: the time
 
 #[tokio::test(start_paused = true)]
@@ -1473,7 +1501,7 @@ async fn c8_the_graph_time_is_never_before_the_stored_one() {
             },
             _ => Options::default(),
         };
-        let begun = graph.tries_next(1, options, &[]).await;
+        let begun = graph.tries_next(1, options).await;
         begun.expect("the graph begins");
         graph.is_stored().await;
         let now = graph.graph_time();
@@ -1523,7 +1551,7 @@ impl HostClock {
     async fn says_after_a_crash(&self, time: GraphTime, graph: &mut Logged, steps_behind: usize) {
         graph.ends().await;
         self.says(time);
-        let begun = graph.tries_next(steps_behind, self.options(), &[]).await;
+        let begun = graph.tries_next(steps_behind, self.options()).await;
         begun.expect("the graph begins");
     }
 }
@@ -2285,35 +2313,6 @@ async fn lg3_a_place_holder_that_is_removed_is_erased() {
     }
 }
 
-/// The erase of `big-orders` was open, and it has no plan: it is erased as one that has a plan.
-#[tokio::test(start_paused = true)]
-async fn lg3_an_open_erase_of_a_place_holder_is_repeated() {
-    for steps_behind in [0, 1, 3] {
-        let mut graph = stock(steps_behind).await;
-        graph.host.push("o1").await.expect("a push");
-        graph.is_stored().await;
-        graph.ends().await;
-        graph.host.without_a_plan.insert(id("big-orders"));
-        let open = ["big-orders"];
-        let begun = graph.tries_next(steps_behind, at_begin(), &open).await;
-        begun.expect("the graph begins");
-        graph.is_stored().await;
-        // G5: what it had sent stays for its reader until it is there again.
-        let of_its_reader = Kept {
-            records: 1,
-            ..Kept::default()
-        };
-        let has = kept(&*graph.written.log, "big-orders").await;
-        assert_eq!(has, of_its_reader);
-        graph.plan_comes("big-orders").await.expect("its plan");
-        graph.all_go_on(&["orders", "big-orders", "email"]).await;
-        graph.host.push("o2").await.expect("a push");
-        graph.is_stored().await;
-        assert_eq!(graph.counts(), counted(["o2"]));
-        replays(&mut graph.host, &["orders", "big-orders", "email"]);
-    }
-}
-
 /// `big-orders` names its ports `out` and `more`, with buffers of these sizes, and has run. The
 /// log has `more` before `out`.
 pub async fn with_two_outputs(steps_behind: usize, sizes: [usize; 2]) -> Logged {
@@ -2340,19 +2339,12 @@ pub fn with_sizes(plan: &mut ComponentPlan, sizes: [usize; 2]) {
 async fn lg3_a_port_is_at_its_place_after_another_plan() {
     let names = ["orders", "big-orders", "email"];
     for steps_behind in [0, 1, 3] {
-        for is_open in [false, true] {
+        {
             let mut graph = with_two_outputs(steps_behind, [100, 100]).await;
-            let mut open = vec!["big-orders"];
-            if !is_open {
-                graph.host.stop("big-orders").await;
-                graph.is_stored().await;
-                graph.host.leaves("big-orders").await;
-                graph.is_stored().await;
-                open.clear();
-            }
+            graph.leaves_the_graph("big-orders").await;
             graph.ends().await;
             graph.host.without_a_plan.insert(id("big-orders"));
-            let begun = graph.tries_next(steps_behind, at_begin(), &open).await;
+            let begun = graph.tries_next(steps_behind, at_begin()).await;
             begun.expect("the graph begins");
             graph.host.without_a_plan.clear();
             graph.plan_comes("big-orders").await.expect("its plan");
@@ -2402,12 +2394,7 @@ async fn adds_one_with_notices(graph: &mut Logged) {
 /// `big-orders` has a port for notices. It and `email` were erased, and the process ended before
 /// another one of them began. With `is_cut` the store has the erase of `big-orders`, and not that
 /// of the sender of its notices, which no host knows of.
-async fn erased_with_notices(
-    steps_behind: usize,
-    is_cut: bool,
-    options: Options,
-    open: &[&str],
-) -> Logged {
+async fn erased_with_notices(steps_behind: usize, is_cut: bool, options: Options) -> Logged {
     let mut graph = Logged::new(steps_behind).await;
     graph.source("orders", 100).await;
     adds_one_with_notices(&mut graph).await;
@@ -2431,31 +2418,29 @@ async fn erased_with_notices(
     }
     assert_eq!(graph.disk.crashed(), is_cut);
     graph.ends().await;
-    let begun = graph.tries_next(steps_behind, options, open).await;
+    let begun = graph.tries_next(steps_behind, options).await;
     begun.expect("the graph begins");
     graph.is_stored().await;
     graph
 }
 
-/// How far the store may be behind, whether the erase was cut, and the erases that the host names.
-fn all_erases() -> impl Iterator<Item = (usize, bool, &'static [&'static str])> {
-    let named: [&[&str]; 2] = [&[], &["big-orders"]];
+/// How far the store may be behind, and whether the erase was cut.
+fn all_erases() -> impl Iterator<Item = (usize, bool)> {
     let steps = [0, 1, 3].into_iter();
-    let cuts = steps.flat_map(|steps| [false, true].map(|is_cut| (steps, is_cut)));
-    cuts.flat_map(move |(steps, is_cut)| named.map(|open| (steps, is_cut, open)))
+    steps.flat_map(|steps| [false, true].map(|is_cut| (steps, is_cut)))
 }
 
 #[tokio::test(start_paused = true)]
 async fn lg3_a_component_with_notices_that_was_erased_gets_another_plan() {
     let names = ["orders", "big-orders", "email"];
-    for (steps_behind, is_cut, open) in all_erases() {
-        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin(), open).await;
+    for (steps_behind, is_cut) in all_erases() {
+        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin()).await;
         let mut plan = graph.host.plan_of("big-orders").clone();
         let size = NonZeroUsize::new(7).expect("a size");
         plan.buffers.insert("out".to_owned(), size);
         *graph.host.plan_of("big-orders") = plan.clone();
         let done = graph.host.runner.replan(plan);
-        assert!(done.is_ok(), "{steps_behind} {is_cut} {open:?}: {done:?}");
+        assert!(done.is_ok(), "{steps_behind} {is_cut}: {done:?}");
         graph.is_stored().await;
         graph.all_go_on(&names).await;
         let ports = graph.host.runner.ports_of(&id("big-orders"));
@@ -2477,8 +2462,8 @@ async fn lg3_a_component_with_notices_that_was_erased_gets_another_plan() {
 
 #[tokio::test(start_paused = true)]
 async fn lg3_a_component_with_notices_that_was_erased_is_removed() {
-    for (steps_behind, is_cut, open) in all_erases() {
-        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin(), open).await;
+    for (steps_behind, is_cut) in all_erases() {
+        let mut graph = erased_with_notices(steps_behind, is_cut, at_begin()).await;
         let big_orders = id("big-orders");
         let refused = graph.host.runner.remove(&big_orders);
         assert!(matches!(refused, Err(RunnerError::HasAReader { .. })));
@@ -2486,7 +2471,7 @@ async fn lg3_a_component_with_notices_that_was_erased_is_removed() {
         let gone = graph.host.runner.disconnect(&input);
         gone.expect("`email` has nothing");
         let done = graph.host.runner.remove(&big_orders);
-        assert!(done.is_ok(), "{steps_behind} {is_cut} {open:?}: {done:?}");
+        assert!(done.is_ok(), "{steps_behind} {is_cut}: {done:?}");
         graph.is_stored().await;
         let gone = graph.host.runner.flow_of(&big_orders);
         assert!(matches!(gone, Err(RunnerError::UnknownComponent(_))));
@@ -2513,7 +2498,7 @@ async fn lg3_a_component_with_notices_that_was_erased_is_removed() {
 }
 
 /// The process ended in the first beginning of `big-orders`. The store has that of the sender of its
-/// notices alone. Nothing was erased, so no host can name an open erase.
+/// notices alone, and nothing was erased.
 #[tokio::test(start_paused = true)]
 async fn lg3_a_component_whose_first_beginning_was_cut_gets_another_plan_or_goes() {
     for steps_behind in [0, 1, 3] {
@@ -2592,7 +2577,7 @@ async fn lg3_the_answer_for_an_erased_component_with_notices_goes_without_the_lo
             watcher: Some(Arc::new(asks.clone())),
             ..at_begin()
         };
-        let mut graph = erased_with_notices(0, false, options, &[]).await;
+        let mut graph = erased_with_notices(0, false, options).await;
         let runner = graph.host.runner.clone();
         asks.runner.set(Arc::downgrade(&runner)).expect("once");
         let done = if removes {
@@ -2775,12 +2760,13 @@ async fn lg2_s8_another_plan_with_the_same_sizes_changes_nothing_in_the_flow() {
     ] {
         for has_a_plan in [true, false] {
             let mut graph = with_two_outputs(1, of_the_log).await;
+            graph.leaves_the_graph("big-orders").await;
             graph.ends().await;
             with_sizes(graph.host.plan_of("big-orders"), sizes);
             if !has_a_plan {
                 graph.host.without_a_plan.insert(id("big-orders"));
             }
-            let begun = graph.tries_next(1, at_begin(), &["big-orders"]).await;
+            let begun = graph.tries_next(1, at_begin()).await;
             begun.expect("the graph begins");
             graph.is_stored().await;
             graph.host.without_a_plan.clear();
@@ -3107,7 +3093,6 @@ async fn lg5_a_component_with_a_plan_and_without_one_is_refused_and_nothing_is_w
         components: graph.host.plans.clone(),
         without_a_plan: vec![without(&mut graph)],
         inputs: graph.host.inputs.clone(),
-        open_erases: Vec::new(),
     };
     let twice = WholeGraph {
         without_a_plan: vec![without(&mut graph), without(&mut graph)],

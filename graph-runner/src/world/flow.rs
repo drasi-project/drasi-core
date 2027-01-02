@@ -94,6 +94,7 @@ of_the_flow! {
     fn switch(at: Place) -> Result<Switch, FlowError>;
     fn drains(at: Place) -> Result<bool, FlowError>;
     fn is_in_error(at: Place) -> Result<bool, FlowError>;
+    fn holds_nothing(at: Place) -> bool;
     fn senders_without_an_object(at: Place) -> Result<BTreeSet<Place>, FlowError>;
     fn window_left(at: Place) -> Result<Option<u64>, FlowError>;
 }
@@ -160,11 +161,17 @@ impl Flow {
             return Ok(false);
         };
         let mut written = false;
-        while let Some(write) = flow.next_write() {
-            flow.store(write.number)?;
+        loop {
+            let log = flow.flow().log();
+            // The store can have the first one, and has not answered.
+            let out = log.line().next().filter(|_| log.write_is_out());
+            let number = out.map(|write| write.number);
+            let Some(number) = number.or_else(|| Some(flow.next_write()?.number)) else {
+                return Ok(written);
+            };
+            flow.store(number)?;
             written = true;
         }
-        Ok(written)
     }
 
     pub(super) fn add_component(

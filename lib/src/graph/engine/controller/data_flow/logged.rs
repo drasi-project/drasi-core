@@ -464,7 +464,6 @@ fn without_a_plan(desired: &DesiredFlow, places: &Places) -> BTreeMap<ComponentI
 fn whole_graph(
     desired: DesiredFlow,
     trial: &Trial,
-    open_erases: Vec<ComponentId>,
     switched_on: impl Fn(&ComponentId) -> bool,
 ) -> WholeGraph {
     let DesiredFlow {
@@ -499,7 +498,6 @@ fn whole_graph(
         components,
         without_a_plan,
         inputs,
-        open_erases,
     }
 }
 
@@ -588,7 +586,7 @@ impl DataFlow {
             |error: anyhow::Error| format!("the data flow of the graph did not begin: {error:#}");
         let trial = self.tries(&desired).map_err(failed)?;
         let is_on = |id: &ComponentId| self.switches.is_on(id);
-        let graph = whole_graph(desired.clone(), &trial, Vec::new(), is_on);
+        let graph = whole_graph(desired.clone(), &trial, is_on);
         let inputs = graph.inputs.clone();
         let runtime = tokio::runtime::Handle::try_current();
         let options = LogOptions {

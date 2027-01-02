@@ -42,7 +42,8 @@ pub(crate) type Answer = oneshot::Receiver<Result<(), RunnerError>>;
 /// A push of a source or a notice, whose write is on the line.
 pub(crate) struct Made {
     write: u64,
-    source: Place,
+    /// None: the source was exchanged since, and begins anew.
+    source: Option<Place>,
     /// Another component can have the place of the source when the store answers.
     number: u64,
     answer: oneshot::Sender<Result<(), RunnerError>>,
@@ -94,7 +95,7 @@ impl World {
         if let Some(line) = &mut self.line {
             line.made.push_back(Made {
                 write,
-                source,
+                source: Some(source),
                 number,
                 answer,
             });
@@ -111,13 +112,23 @@ impl World {
         let Some(made) = line.made.pop_front_if(|made| made.write == write) else {
             return Ok(None);
         };
-        // The flow has forgotten a source that was removed, and the store has its record.
-        let is_there = self.node(made.source).map(|node| node.number) == Ok(made.number);
-        if let Some(flow) = self.flow.as_logged_mut().filter(|_| is_there) {
-            flow.accept(made.source)?;
-            self.observe(|| Observed::Accepted(made.source));
+        // The flow has forgotten a source that was removed or exchanged, and the store has its record.
+        let is_there = |at: &Place| self.node(*at).is_ok_and(|node| node.number == made.number);
+        let source = made.source.filter(is_there);
+        if let (Some(flow), Some(source)) = (self.flow.as_logged_mut(), source) {
+            flow.accept(source)?;
+            self.observe(|| Observed::Accepted(source));
         }
         Ok(Some(made))
+    }
+
+    /// L3: the flow counts anew what it has accepted of this source. A push of before that waits
+    /// for the store has still its answer to get.
+    pub(super) fn counts_its_pushes_anew(&mut self, source: Place) {
+        let made = self.line.iter_mut().flat_map(|line| &mut line.made);
+        for made in made.filter(|made| made.source == Some(source)) {
+            made.source = None;
+        }
     }
 
     /// How often each source was told "accepted", a sender of notices too.

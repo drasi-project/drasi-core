@@ -33,7 +33,7 @@ use crate::{
     store::Fragile,
 };
 
-fn input(reader: &str, in_port: &str, sender: &str, out_port: &str) -> Input {
+pub fn input(reader: &str, in_port: &str, sender: &str, out_port: &str) -> Input {
     Input {
         reader: id(reader),
         in_port: in_port.to_owned(),
@@ -42,10 +42,10 @@ fn input(reader: &str, in_port: &str, sender: &str, out_port: &str) -> Input {
     }
 }
 
-fn no_change(_: &mut ComponentPlan) {}
+pub fn no_change(_: &mut ComponentPlan) {}
 
 /// The controller asks for the object, and calls its `pause`.
-async fn pauses(host: &mut Host, name: &str) {
+pub async fn pauses(host: &mut Host, name: &str) {
     host.runner.pauses(&id(name)).expect("a pause");
     host.gets_back(name).await;
     let hooks = host.object(name).hooks();
@@ -54,7 +54,7 @@ async fn pauses(host: &mut Host, name: &str) {
 
 /// The whole change of a component that runs, as the controller makes it: the new object is
 /// built while the old one works.
-async fn changes<C: Component>(
+pub async fn changes<C: Component>(
     host: &mut Host,
     name: &str,
     settings: &Value,
@@ -66,6 +66,10 @@ async fn changes<C: Component>(
     let object = host.staged_for::<C>(&prepared, settings);
     let object = object.expect("an object");
     pauses(host, name).await;
+    if host.runner.line().expect("it works").is_some() {
+        // The store of a logged graph has to have the pause first.
+        quiet().await;
+    }
     let before = host.exchanges(name, &prepared, object);
     before.expect("exchanged")
 }
@@ -107,11 +111,11 @@ fn readers(host: &Host, sender: &str, port: &str) -> usize {
 }
 
 /// How many actions the flow has taken. They stay for [`replays`].
-fn actions(host: &Host) -> usize {
+pub fn actions(host: &Host) -> usize {
     host.observed.len()
 }
 
-fn were_observed(host: &mut Host) -> Vec<Observed> {
+pub fn were_observed(host: &mut Host) -> Vec<Observed> {
     std::iter::from_fn(|| host.observed.try_recv().ok()).collect()
 }
 
@@ -412,14 +416,25 @@ async fn a10_a_new_object_of_a_provider_answers_what_the_old_one_did_not() {
 /// The old port of notices goes with what was asked for there, and the new one works.
 #[tokio::test(start_paused = true)]
 async fn c10_the_notices_follow_the_new_ports() {
+    notices_follow(line().await).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn c10_the_notices_follow_the_new_ports_in_a_logged_graph() {
+    for steps_behind in [0, 1, 3] {
+        notices_follow(Logged::line(steps_behind).await.host).await;
+    }
+}
+
+async fn notices_follow(mut host: Host) {
     let minute = Duration::from_secs(60);
-    let mut host = line().await;
     let inputs = [input("big-orders", "in", "orders", "out")];
     let model = host.script("big-orders");
     let mut sent = 1;
     for ports in [vec!["due"], vec!["first", "late"], vec![], vec!["late"]] {
         let settings = json!({ "notices": ports });
         changes::<ScriptedModel>(&mut host, "big-orders", &settings, &inputs, no_change).await;
+        quiet().await;
         host.start("big-orders").await;
         let steps = model.count(Hook::Step);
         sleep(3 * minute).await;
@@ -448,7 +463,7 @@ async fn c10_the_notices_follow_the_new_ports() {
             quiet().await;
         }
     }
-    replays(&mut host, &NAMES);
+    replays(&mut host, &["orders", "big-orders", "email"]);
     host.no_event().await;
 }
 
@@ -649,7 +664,7 @@ async fn uf2_a_refused_exchange_changes_nothing() {
     // It works.
     let refused = host
         .runner
-        .built_with(&prepared, object)
+        .built_with(&prepared, object, None)
         .err()
         .expect("a refusal");
     assert!(
@@ -665,7 +680,9 @@ async fn uf2_a_refused_exchange_changes_nothing() {
     let so_far = actions(&host);
     // An object of another role.
     let other = host.staged_for::<ScriptedReaction>(&prepared, &json!({}));
-    let refused = host.runner.built_with(&prepared, other.expect("an object"));
+    let refused = host
+        .runner
+        .built_with(&prepared, other.expect("an object"), None);
     let refused = refused.err().expect("a refusal");
     assert!(
         matches!(refused.error, RunnerError::OtherRole { .. }),
@@ -675,7 +692,7 @@ async fn uf2_a_refused_exchange_changes_nothing() {
     state.panics_at(3);
     let refused = host
         .runner
-        .built_with(&prepared, object)
+        .built_with(&prepared, object, None)
         .err()
         .expect("a refusal");
     assert!(
@@ -693,7 +710,7 @@ async fn uf2_a_refused_exchange_changes_nothing() {
     let so_far = actions(&host);
     let refused = host
         .runner
-        .built_with(&prepared, object)
+        .built_with(&prepared, object, None)
         .err()
         .expect("a refusal");
     assert!(
@@ -753,22 +770,6 @@ async fn uf2_a_plan_that_was_prepared_for_a_removed_component_is_refused() {
     quiet().await;
     assert_eq!(host.received("email"), ["1", "2"]);
     host.no_event().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn uf2_a_logged_graph_exchanges_no_object_with_its_plan() {
-    let mut graph = Logged::line(2).await;
-    graph.is_stored().await;
-    let inputs = [input("big-orders", "in", "orders", "out")];
-    let host = &mut graph.host;
-    let so_far = actions(host);
-    let prepared = host.prepares::<ScriptedModel>("big-orders", &json!({}), &inputs, no_change);
-    let refused = refusal(prepared);
-    assert!(
-        matches!(refused, RunnerError::NotInALoggedGraph(_)),
-        "{refused:?}"
-    );
-    assert_eq!(actions(host), so_far);
 }
 
 // ---- The index, and the way back
@@ -1017,7 +1018,7 @@ async fn uf3_c6_a_later_index_is_the_one_of_the_component_when_it_has_the_object
 // ---- P7: a port that goes under a reader
 
 /// `email` reads the port `out` of `big-orders`, which gives only `other` with this plan.
-async fn without_out(host: &mut Host) -> (Prepared, ComponentObject) {
+pub async fn without_out(host: &mut Host) -> (Prepared, ComponentObject) {
     let settings = json!({"outputs": ["other"]});
     let inputs = [input("big-orders", "in", "orders", "out")];
     let prepared = host.prepares::<ScriptedModel>("big-orders", &settings, &inputs, no_change);
@@ -1064,7 +1065,7 @@ async fn p7_a_running_reader_of_a_port_that_goes_refuses_the_exchange() {
     let so_far = actions(&host);
     let refused = host
         .runner
-        .built_with(&prepared, object)
+        .built_with(&prepared, object, None)
         .err()
         .expect("a refusal");
     let read = input("email", "in", "big-orders", "out");
@@ -1083,7 +1084,7 @@ async fn p7_a_running_reader_of_a_port_that_goes_refuses_the_exchange() {
     let so_far = actions(&host);
     let refused = host
         .runner
-        .built_with(&prepared, refused.object)
+        .built_with(&prepared, refused.object, None)
         .err()
         .expect("a refusal");
     assert!(

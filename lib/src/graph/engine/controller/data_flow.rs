@@ -2672,7 +2672,7 @@ impl Wired<'_> {
             }
         };
         let running = &self.link.running;
-        match running.runner.built_with(&place.prepared, object) {
+        match running.runner.built_with(&place.prepared, object, None) {
             Ok(exchanged) => {
                 let mailbox = &self.link.mailbox;
                 mailbox.has_run.store(false, Ordering::Release);

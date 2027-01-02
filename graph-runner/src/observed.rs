@@ -57,6 +57,10 @@ pub enum Observed {
     ChangedInPlace {
         /// The component.
         component: ComponentId,
+        /// The names of its OUT ports now, in the order of the flow.
+        out_ports: Vec<String>,
+        /// The names of its IN ports, in the order of [`Change::inputs`].
+        in_ports: Vec<String>,
         /// What it has now.
         change: Change,
     },

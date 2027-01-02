@@ -38,7 +38,7 @@ impl World {
         log: &LogOptions,
         graph: WholeGraph,
         stored: &StoredGraph,
-    ) -> Result<(Self, OpenErases), RunnerError> {
+    ) -> Result<Self, RunnerError> {
         let mut without = graph.without_a_plan.iter().map(|it| &it.id);
         if let Some(both) = without.find(|id| graph.components.iter().any(|it| it.id == **id)) {
             return Err(RunnerError::WithAndWithoutAPlan(both.clone()));
@@ -64,17 +64,7 @@ impl World {
                 world.connects(&input)?;
             }
         }
-        let open = graph.open_erases.iter();
-        let mut open: BTreeSet<_> = open
-            .filter_map(|id| world.places.get(id).copied())
-            .collect();
-        // The sender of its notices goes with it.
-        let senders = open
-            .iter()
-            .filter_map(|at| world.node(*at).ok()?.notice_sender);
-        let senders: Vec<_> = senders.collect();
-        open.extend(senders);
-        Ok((world, OpenErases(open)))
+        Ok(world)
     }
 
     /// L4, LG4: the graph goes on from what was found. Returns what makes the rows of the writes
@@ -82,7 +72,6 @@ impl World {
     pub(crate) fn begins_from(
         &mut self,
         found: Found,
-        OpenErases(open): OpenErases,
         steps_behind: usize,
         now: GraphTime,
         observer: Option<UnboundedSender<Observed>>,
@@ -102,8 +91,7 @@ impl World {
             reactions: reactions.map(|(at, _)| at).collect(),
         };
         let places: Vec<_> = nodes.map(|(at, _)| at).collect();
-        let in_graph = places.iter().filter(|at| !open.contains(at));
-        let in_graph: BTreeSet<_> = in_graph.copied().collect();
+        let in_graph: BTreeSet<_> = places.iter().copied().collect();
         let graph = self.flow.graph().clone();
         self.flow = Flow::logged(
             graph.clone(),
@@ -142,7 +130,7 @@ impl World {
             let node = self.node_mut(at)?;
             node.has_begun = node.has_run && goes_on && had_begun;
         }
-        self.follows_at_first(&open);
+        self.follows_at_first();
         Ok(placed.form)
     }
 
@@ -226,17 +214,11 @@ impl World {
         found.map(|(input, _)| *input)
     }
 
-    /// LG4, LG3: what the flow does when the store has the first write, before any call is
-    /// taken: it follows whom the end of the process left behind, and repeats each open erase.
-    fn follows_at_first(&mut self, open: &BTreeSet<Place>) {
-        let behind = self.flow.all_behind();
-        let behind = behind.into_iter().filter(|at| !open.contains(at));
-        let behind = behind.map(|at| (at, Lifecycle::AtRest));
-        let erased = open.iter().map(|at| (*at, Lifecycle::NotInGraph));
-        let again = open.iter().map(|at| (*at, Lifecycle::AtRest));
-        let all: Vec<_> = behind.chain(erased).chain(again).collect();
-        for (at, lifecycle) in all {
-            let object = None;
+    /// LG4: what the flow does when the store has the first write, before any call is
+    /// taken: it follows whom the end of the process left behind.
+    fn follows_at_first(&mut self) {
+        for at in self.flow.all_behind() {
+            let (lifecycle, object) = (Lifecycle::AtRest, None);
             self.leaves_for_later(Rest::Report(at, Report { lifecycle, object }));
         }
         self.leaves_for_later(Rest::Settle);
@@ -299,6 +281,3 @@ impl World {
         Ok(())
     }
 }
-
-/// LG3: the places of the components whose erase was open, and of the senders of their notices.
-pub(crate) struct OpenErases(BTreeSet<Place>);

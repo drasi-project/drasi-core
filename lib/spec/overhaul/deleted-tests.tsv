@@ -1682,3 +1682,10 @@ management graph_kind::m1_a_logged_graph_is_refused_until_it_can_run	tests/manag
 # The forty-second group left when a put-back ended also with an object that cannot be stopped (step 8.2-put-back):
 #   changed-rule         the test held that the change stays open until the object has stopped; the one in the reason has the same case
 unit graph::engine::controller::tests::open_change::u6_a_put_back_waits_for_a_new_object_that_does_not_stop	src/graph/engine/controller/tests/open_change.rs	changed-rule	P12	`u5_p12_a_put_back_ends_when_the_new_object_does_not_stop`
+# The forty-third group left when a component of a logged graph got another plan in one step (part 4 of the step 16b of stage 7):
+#   no-longer-refused    the graph does now what the test expected to be refused; the test in the reason is its opposite
+#   part-is-gone         the list of the open erases, which the record of the data has made needless
+drasi-graph-flow::flow logged_changes::lg2_a_logged_graph_changes_no_component_in_place	../graph-flow/tests/flow/logged_changes.rs	no-longer-refused	LG3	`lg3_an_erased_component_gets_another_definition` and `lg3_a_changed_component_is_one_that_left_and_one_that_was_added`; a component with its data is refused there as before
+drasi-graph-runner::runner exchange::uf2_a_logged_graph_exchanges_no_object_with_its_plan	../graph-runner/tests/runner/exchange.rs	no-longer-refused	UF2	`exchange_logged::uf2_a_logged_graph_exchanges_an_object_with_its_plan`
+drasi-graph-runner::runner begins_from_store::lg3_an_open_erase_is_repeated	../graph-runner/tests/runner/begins_from_store.rs	part-is-gone	LG3	a controller that named the erases that were open; it compares the record of the data now (`lg3_a_record_is_in_the_write_of_the_beginning`, and the tests of `controller::tests::logged::losses`)
+drasi-graph-runner::runner begins_from_store::lg3_an_open_erase_of_a_place_holder_is_repeated	../graph-runner/tests/runner/begins_from_store.rs	part-is-gone	LG3	the same for a component without a plan, whose record can be asked for too (`lg3_a_record_is_in_the_write_of_the_beginning`)

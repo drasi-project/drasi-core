@@ -142,6 +142,21 @@ impl Host {
         answer
     }
 
+    /// For the data it is another component in the same place from then on.
+    pub(crate) fn tries_to_change(
+        &mut self,
+        c: ComponentId,
+        change: core::Change,
+    ) -> Result<(), GraphError> {
+        let answer = self.flow.change_component(c, change);
+        if answer.is_ok() {
+            self.lives[c.0] = (self.lives[c.0].0 + 1, 0);
+        }
+        self.dropped |= answer.is_ok();
+        self.looks();
+        answer
+    }
+
     pub(crate) fn tries_to_connect(&mut self, k: Connection) -> Result<(), GraphError> {
         let answer = self.flow.add_connection(k);
         self.looks();
@@ -795,6 +810,13 @@ fn l2_lg5_a_change_of_the_graph_waits_for_the_end_of_an_action() {
         assert_eq!(added, Err(answer.clone()));
         assert_eq!(flow.remove_component(ComponentId(1)), Err(answer.clone()));
         assert_eq!(flow.add_connection(k), Err(answer.clone()));
+        let change = core::Change {
+            definition: definition(&[1]),
+            ports_that_stay: [].into(),
+            inputs: Vec::new(),
+        };
+        let changed = flow.change_component(ComponentId(1), change);
+        assert_eq!(changed, Err(answer.clone()));
         assert_eq!(*flow, before);
         flow.clone_from(&before);
     };
@@ -820,21 +842,195 @@ fn l2_lg5_a_change_of_the_graph_waits_for_the_end_of_an_action() {
     assert_eq!(there, Ok(()));
 }
 
-/// LG2: no model says what a component that changes in place keeps of its data.
+// ---- LG2, LG3: another definition in the same place
+
+fn port(component: ComponentId, port: usize) -> PortId {
+    PortId { component, port }
+}
+
+fn reads(number: usize, reader: ComponentId) -> Connection {
+    Connection {
+        from: port(BIG_ORDERS, number),
+        reader,
+    }
+}
+
+/// `email` reads the port 0 of `big-orders`, and `audit` its port 1. `big-orders` has sent two
+/// records, and `email` has one of them.
+fn two_readers(ahead: usize) -> Host {
+    let mut host = Host::nothing(ahead);
+    for ports in [&[4][..], &[4, 4], &[], &[4], &[]] {
+        host.adds(ports, ports.is_empty());
+    }
+    host.connects(ORDERS, BIG_ORDERS);
+    for k in [reads(0, EMAIL), reads(1, AUDIT)] {
+        assert_eq!(host.tries_to_connect(k), Ok(()));
+    }
+    for c in [ORDERS, BIG_ORDERS, EMAIL, RETURNS, AUDIT] {
+        host.begins(c);
+    }
+    host.pushes(ORDERS);
+    host.finishes(BIG_ORDERS);
+    host.finishes(EMAIL);
+    host.pushes(ORDERS);
+    host.finishes(BIG_ORDERS);
+    host
+}
+
+/// It reads `returns` too, and has a new port. The port of `email` has this number now, and the
+/// one of `audit` goes.
+fn change_to(number: usize) -> core::Change {
+    core::Change {
+        definition: definition(&[2, 3]),
+        ports_that_stay: [(0, number)].into(),
+        inputs: vec![port(ORDERS, 0), port(RETURNS, 0)],
+    }
+}
+
 #[test]
-fn lg2_a_logged_graph_changes_no_component_in_place() {
-    let mut host = Host::chain(2);
-    host.loses_its_object(BIG_ORDERS);
-    host.stores_all();
-    let change = core::Change {
-        definition: definition(&[1]),
-        ports_that_stay: [(0, 0)].into(),
-        inputs: vec![from(ORDERS, BIG_ORDERS).from],
+fn lg3_an_erased_component_gets_another_definition() {
+    for (ahead, number) in [(0, 0), (0, 1), (2, 0), (2, 1)] {
+        let mut host = two_readers(ahead);
+        let refused = |host: &mut Host, why| {
+            let before = host.flow.clone();
+            let answer = host.tries_to_change(BIG_ORDERS, change_to(number));
+            assert_eq!(answer, Err(why));
+            assert_eq!(host.flow, before);
+        };
+        refused(&mut host, GraphError::HasAnObject(BIG_ORDERS));
+        host.loses_its_object(BIG_ORDERS);
+        refused(&mut host, GraphError::IsNotErased(BIG_ORDERS));
+        assert_eq!(host.reports(BIG_ORDERS, GONE), Due::Nothing);
+        let of_audit = reads(1, AUDIT);
+        refused(&mut host, GraphError::ReaderHasAnObject(of_audit));
+        host.loses_its_object(AUDIT);
+        refused(&mut host, GraphError::ReaderKeepsItsData(of_audit));
+        assert_eq!(host.reports(AUDIT, GONE), Due::Nothing);
+
+        let writes = host.writes_so_far();
+        let answer = host.tries_to_change(BIG_ORDERS, change_to(number));
+        assert_eq!(answer, Ok(()));
+        assert_eq!(host.writes_so_far(), writes, "no write is for the change");
+        // B7: `email` keeps its object, and is where nothing comes.
+        assert_eq!(host.place(reads(number, EMAIL)), Some(Place::Lost));
+        // The next write is a step of another component.
+        host.pushes(RETURNS);
+        host.stores_all();
+        let disk = host.disk();
+        assert!(!disk.components.contains_key(&BIG_ORDERS));
+        assert!(disk.buffers.keys().all(|p| p.component != BIG_ORDERS));
+        let kept = disk.readings.keys();
+        let kept: Vec<_> = kept.filter(|k| k.from.component == BIG_ORDERS).collect();
+        assert!(disk.readings.keys().all(|k| k.reader != BIG_ORDERS));
+        assert_eq!(kept, [&reads(number, EMAIL)]);
+        assert_eq!(disk.readings[&reads(number, EMAIL)].place, Place::Lost);
+
+        host.begins(BIG_ORDERS);
+        assert_eq!(host.state(BIG_ORDERS).epoch, 2);
+        host.up_again();
+        host.pushes(ORDERS);
+        host.pushes(RETURNS);
+        assert_eq!(host.finishes(BIG_ORDERS).len(), 2);
+        assert_eq!(host.finishes(EMAIL), [(BIG_ORDERS, 1), (BIG_ORDERS, 2)]);
+    }
+}
+
+/// What the flow and the store have. Where a reader has no place, neither says how far it was.
+fn all_of(
+    host: &Host,
+) -> (
+    Graph,
+    core::World<Payload>,
+    Vec<Joint>,
+    Vec<Option<u64>>,
+    Stores,
+) {
+    let (flow, mut disk) = (host.flow.flow(), host.disk().clone());
+    let mut world = flow.world().clone();
+    for reading in &mut world.readings {
+        if reading.place == Place::None {
+            (reading.done, reading.read) = (0, 0);
+        }
+    }
+    disk.readings.retain(|_, row| row.place != Place::None);
+    let of_all = host.places();
+    let joints = of_all.iter().map(|c| host.joint(*c)).collect();
+    let accepted = of_all.iter().map(|c| flow.log().accepted(*c)).collect();
+    (flow.graph().clone(), world, joints, accepted, disk)
+}
+
+/// The steps that the store does not have yet are of the component before.
+#[test]
+fn lg3_a_changed_component_is_one_that_left_and_one_that_was_added() {
+    let a_source = core::Change {
+        inputs: Vec::new(),
+        ..change_to(0)
     };
-    let before = host.flow.clone();
-    let refused = Err(GraphError::ChangesInALoggedGraph(BIG_ORDERS));
-    assert_eq!(host.flow.change_component(BIG_ORDERS, change), refused);
-    assert_eq!(host.flow, before);
+    let other_sizes = core::Change {
+        definition: definition(&[2]),
+        ports_that_stay: [(0, 0)].into(),
+        inputs: Vec::new(),
+    };
+    let changes = [
+        (BIG_ORDERS, change_to(1)),
+        (BIG_ORDERS, a_source),
+        (RETURNS, other_sizes),
+    ];
+    for (c, change) in changes {
+        for steps_stored in 0..8 {
+            let mut host = two_readers(8);
+            host.stores_all();
+            host.pushes(RETURNS);
+            for leaves in [EMAIL, AUDIT, c] {
+                host.leaves(leaves);
+            }
+            let line = host.flow.flow().log().line().len();
+            for _ in 0..steps_stored.min(line) {
+                host.stores();
+            }
+            let mut added = host.clone();
+            assert_eq!(host.tries_to_change(c, change.clone()), Ok(()));
+            let all: Vec<_> = added.flow.flow().graph().connections().collect();
+            let read: Vec<_> = all.into_iter().filter(|k| k.from.component == c).collect();
+            for k in &read {
+                assert_eq!(added.tries_to_disconnect(*k), Ok(()));
+            }
+            assert_eq!(added.tries_to_forget(c), Ok(()));
+            let sizes: Vec<_> = change.definition.ports.iter().map(|p| p.get()).collect();
+            assert_eq!(added.adds(&sizes, false), c);
+            let inputs = change.inputs.iter();
+            let inputs = inputs.map(|from| Connection {
+                from: *from,
+                reader: c,
+            });
+            let stay = read.iter().filter_map(|k| {
+                let number = change.ports_that_stay.get(&k.from.port)?;
+                let from = port(c, *number);
+                Some(Connection {
+                    from,
+                    reader: k.reader,
+                })
+            });
+            for k in inputs.chain(stay) {
+                assert_eq!(added.tries_to_connect(k), Ok(()));
+            }
+            assert_eq!(all_of(&host), all_of(&added), "{steps_stored}");
+            for host in [&mut host, &mut added] {
+                host.pushes(ORDERS);
+                host.stores_all();
+            }
+            assert_eq!(all_of(&host), all_of(&added), "{steps_stored}");
+            for host in [&mut host, &mut added] {
+                for c in [c, EMAIL, AUDIT] {
+                    host.begins(c);
+                }
+                host.pushes(RETURNS);
+                host.finishes(BIG_ORDERS);
+                host.stores_all();
+            }
+            assert_eq!(all_of(&host), all_of(&added), "{steps_stored}");
+        }
+    }
 }
 
 // ---- LG3: a removal
@@ -1304,7 +1500,7 @@ impl Host {
     /// One step that can come now, whatever it is. Returns its name when it happened.
     pub(crate) fn any_step(&mut self, random: &mut Random) -> Option<&'static str> {
         let places = self.places();
-        let what = random.below(100);
+        let what = random.below(106);
         if places.is_empty() || (what < 6 && places.len() < PLACES) {
             let ports: &[usize] = random.one_of(&[&[1], &[2, 1], &[3]]);
             let reaction = random.percent(30);
@@ -1347,6 +1543,17 @@ impl Host {
                     return Some("store");
                 }
                 return None;
+            }
+            100.. => {
+                let mut erased = places.clone();
+                erased.retain(|c| self.lifecycle(*c) == Lifecycle::NotInGraph);
+                let c = random.one_of(if erased.is_empty() { &places } else { &erased });
+                let changed = self.tries_to_change(c, any_change(random, &places));
+                let connections = self.flow.flow().graph().connections();
+                let mut read = connections.filter(|k| k.from.component == c);
+                let takes_a_place = read.any(|k| self.place(k) == Some(Place::Lost));
+                let name = ["change", "change under a reader"][usize::from(takes_a_place)];
+                (name, changed.is_ok())
             }
             _ => return self.any_data(c),
         };
@@ -1423,13 +1630,34 @@ impl Host {
     }
 }
 
+/// Other ports, of which some stay, and other inputs.
+fn any_change(random: &mut Random, places: &[ComponentId]) -> core::Change {
+    let ports: &[usize] = random.one_of(&[&[1], &[2, 1], &[3, 1]]);
+    let stay: &[(usize, usize)] = random.one_of(&[&[(0, 0)], &[(0, 1)], &[(0, 1), (1, 0)], &[]]);
+    let inputs = (0..random.below(3)).map(|_| PortId {
+        component: random.one_of(places),
+        port: random.below(2),
+    });
+    core::Change {
+        definition: definition(ports),
+        ports_that_stay: stay.iter().copied().collect(),
+        inputs: inputs.collect(),
+    }
+}
+
 /// What every step above is checked for, in scripts that no one wrote. A crash comes after each step too.
 #[test]
 fn lg3_lg4_lg5_c9_the_rules_hold_in_random_scripts_of_a_logged_graph_that_changes() {
     let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
     for seed in 0..30 {
         let mut random = Random::new(seed);
-        let mut host = Host::nothing(random.one_of(&[0, 1, 2, 4]));
+        let ahead = random.one_of(&[0, 1, 2, 4]);
+        let begins_with_data = seed % 2 == 0;
+        let mut host = if begins_with_data {
+            two_readers(ahead)
+        } else {
+            Host::nothing(ahead)
+        };
         for _ in 0..400 {
             if let Some(name) = host.any_step(&mut random) {
                 *counts.entry(name).or_default() += 1;
@@ -1440,6 +1668,8 @@ fn lg3_lg4_lg5_c9_the_rules_hold_in_random_scripts_of_a_logged_graph_that_change
     }
     let all = [
         "add",
+        "change",
+        "change under a reader",
         "forget",
         "connect",
         "disconnect",

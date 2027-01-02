@@ -53,18 +53,6 @@ pub struct WholeGraph {
     /// is made only when the log has it. The others are in
     /// [`Runner::inputs_not_connected`](crate::Runner::inputs_not_connected).
     pub inputs: Vec<Input>,
-    /// LG3: the components whose erase ([`Runner::leaves`](crate::Runner::leaves)) was open when the
-    /// last process ended. It is open until the log has what follows it: the removal of the
-    /// component, or its new beginning. The log does not always show that an erase is open. Also
-    /// when it has the whole erase, two kinds look as if they had stayed: a source, and a reader
-    /// that never had its starting data. Each component that is named here is erased before
-    /// anything else of it happens. One that `components` lacks is erased all the same, so it can
-    /// be here or not. One that has no plan is erased as one that has a plan: it stays in the
-    /// graph, and has nothing.
-    ///
-    /// A controller that keeps a record with the data ([`Runner::built`](crate::Runner::built)) needs
-    /// no list: an erase that is open is one whose record does not fit, or that has none.
-    pub open_erases: Vec<ComponentId>,
 }
 
 /// What the definition says of a component that has no plan now. Everything here is known

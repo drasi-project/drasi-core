@@ -32,12 +32,15 @@ use drasi_contracts::contract::{
     ComponentId,
 };
 use drasi_core_types::interface::{GraphLog, GraphLogError};
-use drasi_graph_flow::{Action, Command, ComponentId as Place, FlowError, Reason, Report};
+use drasi_graph_flow::{
+    Action, Command, ComponentId as Place, FlowError, Lifecycle, Reason, Report,
+};
 
 use super::{
     commit::{self, PutOff},
     edges::Made,
     epochs::StoredEpochs,
+    exchange::Exchange,
     replan::Replan,
     sender_back::Moved,
     without_a_plan::BeginsWith,
@@ -47,6 +50,7 @@ use crate::{
     index::Indexes,
     session::{Erasure, Session},
     stored_form::{ComponentData, FlowWrite, Member, Names},
+    transforms::Form,
     ComponentPlan, LineNow, Observed, RunnerError,
 };
 
@@ -66,6 +70,8 @@ pub(super) enum Rest {
     Moved(Moved),
     /// LG3: a component that the graph keeps nothing of gets another plan.
     Replan(Box<Replan>),
+    /// G6, LG3: the same for one that gets other ports and inputs, and a new object.
+    Exchange(Box<Exchange>),
     /// G6, LG3: a place holder that the graph keeps nothing of begins again with its plan.
     BeginsWith(Box<BeginsWith>),
     /// LG3: a place holder that the graph keeps nothing of is forgotten.
@@ -204,8 +210,18 @@ impl World {
     /// A call of the controller that goes onto the line. Refused, it has changed nothing.
     #[inline]
     pub(super) fn takes_a_call(&mut self) -> Result<(), RunnerError> {
+        self.takes_a_call_when(self.has_room())
+    }
+
+    /// The same for one that puts nothing there. It waits only for the rest of another call.
+    pub(super) fn takes_a_call_without_a_write(&mut self) -> Result<(), RunnerError> {
+        self.takes_a_call_when(self.rest.is_empty())
+    }
+
+    #[inline]
+    fn takes_a_call_when(&mut self, can: bool) -> Result<(), RunnerError> {
         self.require_a_store()?;
-        if self.has_room() {
+        if can {
             return Ok(());
         }
         if let Some(line) = &mut self.line {
@@ -261,9 +277,29 @@ impl World {
     pub(super) fn plan_that_waits(&mut self, at: Place) -> Option<&mut ComponentPlan> {
         self.rest.iter_mut().find_map(|rest| match rest {
             Rest::Replan(replan) if replan.at == at => Some(&mut replan.plan),
+            Rest::Exchange(exchange) if exchange.at == at => Some(&mut exchange.plan),
             Rest::BeginsWith(begins) if begins.at == at => Some(&mut begins.plan),
             _ => None,
         })
+    }
+
+    /// The ports that the component has when the exchange that was taken is over. Its new object
+    /// has them at once.
+    pub(super) fn ports_that_wait(&self, at: Place) -> Option<&Arc<Form>> {
+        self.rest.iter().find_map(|rest| match rest {
+            Rest::Exchange(exchange) if exchange.at == at => Some(&exchange.form),
+            _ => None,
+        })
+    }
+
+    /// The component would lose something if it were erased: it has run, in this process or in an
+    /// earlier one. An erase that waits for the store has happened.
+    pub(crate) fn has_something_of(&self, at: Place) -> bool {
+        let is_erased = |rest: &Rest| match rest {
+            Rest::Report(it, report) => *it == at && report.lifecycle == Lifecycle::NotInGraph,
+            _ => false,
+        };
+        !self.flow.holds_nothing(at) && !self.rest.iter().any(is_erased)
     }
 
     /// The removal of the component was taken, and waits for the store.
@@ -281,6 +317,7 @@ impl World {
             Rest::PutOff(at, asked) => self.does_put_off(at, asked),
             Rest::Moved(moved) => self.moves_the_input(moved),
             Rest::Replan(replan) => self.replans(replan),
+            Rest::Exchange(exchange) => self.takes_its_place_in_the_graph(exchange),
             Rest::BeginsWith(begins) => self.begins_with_its_plan(begins),
             Rest::Removes(at) => self.removes_what_is_erased(at),
             Rest::Settle => self.settles(),
@@ -501,6 +538,9 @@ impl World {
         before: usize,
         mut with: With,
     ) -> Result<(), FlowError> {
+        if self.line.is_none() {
+            return Ok(());
+        }
         let node = self.node_mut(at)?;
         if !with.data.is_erased && std::mem::take(&mut node.record_is_new) {
             with.data.record.clone_from(&node.record);
@@ -624,6 +664,7 @@ impl World {
             | Rest::Settle
             | Rest::Moved(_)
             | Rest::Replan(_)
+            | Rest::Exchange(_)
             | Rest::BeginsWith(_)
             | Rest::Removes(_) => false,
         })
