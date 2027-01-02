@@ -40,6 +40,9 @@ pub(super) struct OpenState {
     putting_back: Option<PuttingBack>,
     /// When its time limit passes.
     ends: Instant,
+    /// How it stops the components that it changes, also with a put-back. They are not among
+    /// those of [`Driver::at_once`] before its end: until then an earlier change can stop them.
+    pub(super) ways: Option<Ways>,
 }
 
 /// A put-back that the driver writes.
@@ -215,13 +218,14 @@ pub(crate) async fn put_back_what_is_open(
 
 impl Driver {
     /// Takes over the change that `committed` has open.
-    pub(super) fn opened(&mut self, committed: &CommittedConfiguration) {
+    pub(super) fn opened(&mut self, committed: &CommittedConfiguration, ways: Option<Ways>) {
         let ends = self.look_at.take();
         self.open = committed.open_change().map(|open| OpenState {
             revision: open.revision,
             has_begun: false,
             putting_back: None,
             ends: ends.unwrap_or_else(Instant::now),
+            ways,
         });
     }
 

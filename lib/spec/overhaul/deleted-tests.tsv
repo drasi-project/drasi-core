@@ -1689,3 +1689,6 @@ drasi-graph-flow::flow logged_changes::lg2_a_logged_graph_changes_no_component_i
 drasi-graph-runner::runner exchange::uf2_a_logged_graph_exchanges_no_object_with_its_plan	../graph-runner/tests/runner/exchange.rs	no-longer-refused	UF2	`exchange_logged::uf2_a_logged_graph_exchanges_an_object_with_its_plan`
 drasi-graph-runner::runner begins_from_store::lg3_an_open_erase_is_repeated	../graph-runner/tests/runner/begins_from_store.rs	part-is-gone	LG3	a controller that named the erases that were open; it compares the record of the data now (`lg3_a_record_is_in_the_write_of_the_beginning`, and the tests of `controller::tests::logged::losses`)
 drasi-graph-runner::runner begins_from_store::lg3_an_open_erase_of_a_place_holder_is_repeated	../graph-runner/tests/runner/begins_from_store.rs	part-is-gone	LG3	the same for a component without a plan, whose record can be asked for too (`lg3_a_record_is_in_the_write_of_the_beginning`)
+# The forty-fourth group has a new name (decision 109, part 3):
+#   renamed              the test holds rule UF6 exactly, so its name says that
+management how_a_change_stops::p5_g5_a_sender_and_its_reader_leave_in_one_change	tests/management/how_a_change_stops.rs	renamed	UF6	`uf6_p5_g5_a_sender_and_its_reader_leave_in_one_change`

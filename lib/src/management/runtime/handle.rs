@@ -142,7 +142,7 @@ impl Management {
             pending_realization: None,
             erasures: Erasures::default(),
             at_once: BTreeSet::new(),
-            stops: None,
+            ways: None,
             waiting: BTreeSet::new(),
             pending_activation_guard: None,
             desired,
@@ -572,13 +572,14 @@ impl Management {
         self.request(|reply| Command::ConfigurationChanges(after_revision, reply))
             .await
     }
-    /// Accepts `desired` with one-time `directives`.
+    /// Accepts `desired` with one-time `directives`. Those in `at_once` stop at once for it.
     pub(crate) async fn apply_directed(
         &self,
         expected: u64,
         request: String,
         desired: DesiredInstance,
         directives: Vec<ChangeDirective>,
+        at_once: BTreeSet<ComponentId>,
     ) -> Result<AcceptanceReceipt> {
         self.accept(
             expected,
@@ -589,6 +590,7 @@ impl Management {
                     additions: Vec::new(),
                 },
                 directives,
+                at_once,
             },
         )
         .await

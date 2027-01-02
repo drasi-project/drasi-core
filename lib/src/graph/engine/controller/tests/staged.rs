@@ -192,7 +192,7 @@ impl Controlled {
         let generation = ComponentGeneration(self.graph.next_generation);
         self.graph.next_generation += 1;
         self.operations
-            .switch_to(&self.graph, index, update, generation);
+            .switch_to(&self.graph, index, update, generation, false);
     }
 
     async fn staged(&mut self, operation: &str) -> GraphResult<()> {

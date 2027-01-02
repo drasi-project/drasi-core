@@ -65,15 +65,6 @@ impl RequestMode {
             None => ChangeMode::BestEffort,
         }
     }
-
-    /// How the change stops what it stops. What an all-or-nothing change stops finishes its
-    /// work, whatever the request says.
-    fn change_stop(self) -> ChangeStop {
-        match self.all_or_nothing {
-            Some(_) => ChangeStop::DrainThenStop,
-            None => self.stop,
-        }
-    }
 }
 
 pub(crate) enum AuthoringOperation {
@@ -87,6 +78,8 @@ pub(crate) enum AuthoringOperation {
     Directed {
         input: ConfigurationRequest,
         directives: Vec<ChangeDirective>,
+        /// The components that stop at once.
+        at_once: BTreeSet<ComponentId>,
     },
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,

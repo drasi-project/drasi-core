@@ -91,9 +91,9 @@ pub(super) struct Driver {
     /// The components whose last change says that it stops at once (P5), as long as the graph
     /// has something of that change to do. It also holds for each reader that loses one of them.
     pub(super) at_once: BTreeSet<ComponentId>,
-    /// How the change that is being accepted stops what it stops, and the components that it
-    /// changes, until it is known whether the store has the change.
-    pub(super) stops: Option<(ChangeStop, BTreeSet<ComponentId>)>,
+    /// How the change that is being accepted stops the components that it changes, until it is
+    /// known whether the store has the change.
+    pub(super) ways: Option<Ways>,
     /// The components that wait for a removal whose clean-up failed for good, as the last pass
     /// of the graph said ([`ManagementStatus::waiting`]).
     pub(super) waiting: BTreeSet<ComponentId>,
@@ -125,6 +125,12 @@ pub(super) struct Driver {
     pub(super) values_are_due: bool,
 }
 
+/// How a change stops the components that it changes (P5).
+pub(super) struct Ways {
+    pub(super) at_once: BTreeSet<ComponentId>,
+    drain: BTreeSet<ComponentId>,
+}
+
 /// What a request makes of the configuration.
 #[derive(Default)]
 pub(super) struct Proposal {
@@ -133,6 +139,9 @@ pub(super) struct Proposal {
     pub(super) directives: Vec<ChangeDirective>,
     pub(super) owner: Option<String>,
     pub(super) mode: RequestMode,
+    /// The parent of a child instance says for each component how it stops, and not for the
+    /// request: these stop at once.
+    pub(super) at_once: Option<BTreeSet<ComponentId>>,
     /// Whether it stores values of references that are used already
     /// ([`Basis::has_values_to_store`]).
     pub(super) stores_values: bool,
@@ -247,17 +256,21 @@ impl Driver {
     pub(super) fn adopt_committed(&mut self, committed: CommittedConfiguration) -> Result<()> {
         self.validate_committed(&committed)?;
         let changed = self.basis.stored.revision != committed.revision;
-        match self.stops.take().filter(|_| changed) {
-            Some((ChangeStop::StopAtOnce, components)) => self.at_once.extend(components),
-            Some((ChangeStop::DrainThenStop, components)) => {
-                self.at_once.retain(|id| !components.contains(id));
-            }
-            None => {}
-        }
+        let mut ways = self.ways.take().filter(|_| changed);
         let is_open = committed.open_change().is_some();
         let was_open = self.basis.current.open_change().is_some();
         let (opens, is_put_back) = (is_open && !was_open, was_open && !is_open && changed);
         let ends = was_open && !is_open && !changed;
+        let mut of_the_open_change = None;
+        if opens {
+            of_the_open_change = ways.take();
+        } else if ends {
+            // What the change removes goes now.
+            ways = self.open.as_mut().and_then(|open| open.ways.take());
+        }
+        if let Some(ways) = ways {
+            self.takes_over(ways);
+        }
         let desired = match changed && !is_put_back {
             // The new configuration was made from the form that was used, so it is the form
             // that is used now.
@@ -316,7 +329,7 @@ impl Driver {
             current.pending_directives = directives.cloned().collect();
         }
         if opens || !is_open {
-            self.opened(&committed);
+            self.opened(&committed, of_the_open_change);
         }
         self.basis.stored = Arc::new(committed);
         self.publish();
@@ -340,6 +353,12 @@ impl Driver {
             self.pending();
         }
         Ok(())
+    }
+
+    /// The last change of a component says how it stops.
+    fn takes_over(&mut self, ways: Ways) {
+        self.at_once.retain(|id| !ways.drain.contains(id));
+        self.at_once.extend(ways.at_once);
     }
 
     /// Forgets the updates of values that a new revision replaces: it changes the component
@@ -520,6 +539,7 @@ impl Driver {
             directives,
             owner,
             mode,
+            at_once,
             stores_values,
             ends_the_keeping,
         } = proposal;
@@ -620,7 +640,15 @@ impl Driver {
             _ => None,
         };
         let accepts = change.as_ref().filter(|_| !retry);
-        self.stops = accepts.map(|change| (mode.change_stop(), self.basis.changed_by(change)));
+        self.ways = accepts.map(|change| {
+            let stops_at_once = |id: &ComponentId| match &at_once {
+                Some(at_once) => at_once.contains(id),
+                None => mode.stop == ChangeStop::StopAtOnce,
+            };
+            let changed = self.basis.changed_by(change).into_iter();
+            let (at_once, drain) = changed.partition(stops_at_once);
+            Ways { at_once, drain }
+        });
         let (creation_of, change_of) = (creation.as_ref(), change.as_ref());
         let result = if ends_the_keeping && !retry {
             // The store is confirmed, so it has everything from before this request. It gets

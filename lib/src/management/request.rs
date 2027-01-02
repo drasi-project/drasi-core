@@ -340,8 +340,9 @@ impl<'a, T> ChangeRequest<'a, T> {
 
     /// What the change stops ends its work at once: a step that runs is cut, and the records
     /// that wait are not processed. The word holds for every component that the change stops:
-    /// one that it removes, each reader that loses its sender or the OUT port that it reads, and
-    /// each component that uses a resource which the change removes or changes.
+    /// one that it removes or that gets a new object, each reader that loses its sender or the
+    /// OUT port that it reads, and each component that uses a resource which the change removes
+    /// or changes.
     ///
     /// ```no_run
     /// # async fn example(core: &drasi_lib::DrasiLib) -> drasi_lib::Result<()> {
@@ -358,9 +359,8 @@ impl<'a, T> ChangeRequest<'a, T> {
     ///   record comes again whose step was cut, and then those that waited. So what that step
     ///   did outside the graph can happen twice, for example a mail that was sent already.
     /// - The word says how a component is stopped, and not when. A component that gets a new
-    ///   object works on until that object is ready, and then it finishes its work as with
-    ///   [`Self::drain_then_stop`]. So does a component of an isolation group. An
-    ///   all-or-nothing change removes last, and what it removes finishes its work too.
+    ///   object works on until that object is ready. An all-or-nothing change removes last, and
+    ///   its put-back stops in the same way as the change.
     /// - A stop that is under way keeps its way: a later request with this word does not hurry
     ///   it. Only the setting `cleanupTimeoutMs` of the instance ends its work.
     pub fn stop_at_once(mut self) -> Self {

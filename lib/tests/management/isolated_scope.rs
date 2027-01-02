@@ -20,11 +20,12 @@ use crate::support::HostAccess as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::configuration_change::ConfigurationOperation;
-use drasi_contracts::contract::{prelude::*, ComponentType, Loss};
+use drasi_contracts::contract::{prelude::*, ComponentType, Loss, StopMode};
 use drasi_core::graph::{StateStore as _, StoreInventory};
 use drasi_lib::definition::{
     GraphDefinition, GraphDefinitionExt, ProviderDescriptor, ProviderRegistry, ResourceRole,
@@ -34,15 +35,19 @@ use drasi_lib::graph::{
     LifecycleState, ResourcePurpose,
 };
 use drasi_lib::management::isolation::{applicable_directives, IsolatedShare, IsolationHost};
-use drasi_lib::management::{diff, Request};
+use drasi_lib::management::{diff, ApplyOptions, ChangeStop, Request};
 use drasi_lib::status::{Cause, Fix, Problem};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
-use drasi_scripted_components::WAIT;
+use drasi_scripted_components::{Hook, Scripts, WAIT};
 use tokio::sync::Mutex;
 
 use super::stores::{on_disk, STORE};
 use crate::support::{
-    definition::host_resources, kept_store::KeptStore, marked_store::MarkedStore, query,
+    definition::host_resources,
+    kept_store::KeptStore,
+    marked_store::MarkedStore,
+    query,
+    scripted_instance::{called, entered, push, stopped_with},
     wait_status, MODEL, REACTION, SOURCE,
 };
 
@@ -212,6 +217,7 @@ async fn apply_share(
             format!("share-{}-{request}", share.revision),
             &operations,
             directives,
+            share.at_once.clone(),
         )
         .await?;
     let status = child.reconcile().await?;
@@ -518,6 +524,61 @@ async fn a_word_for_an_isolated_member_reaches_its_child() -> anyhow::Result<()>
     }
     lib.shutdown().await.result?;
     children.shutdown().await
+}
+
+/// `email` runs in its child, and its step never ends, or only when the test lets it. First it
+/// gets a new object, and then it leaves. Its child stops it each time in the way that the request
+/// of the parent says, and not at the limit of a drain, which is told `Abort` too.
+#[tokio::test(start_paused = true)]
+async fn p5_a_child_instance_stops_in_the_way_of_the_change() -> anyhow::Result<()> {
+    for (change_stop, told) in [
+        (ChangeStop::DrainThenStop, StopMode::Drain),
+        (ChangeStop::StopAtOnce, StopMode::Abort),
+    ] {
+        let (scripts, directory) = (Scripts::new(), tempfile::tempdir()?);
+        let children = Arc::new(Children::new());
+        let lib = builder()?
+            .with_id(scripts.instance().as_str())
+            .with_temporary_directory(directory.path())
+            .with_isolation_host(children.clone());
+        let lib = lib.build().await?;
+        lib.start().await?;
+        lib.apply(edge("{}, bootstrap: none", "")?).await?;
+        let child = children.child("edge").await?;
+        wait_status(&child, "email", LifecycleState::Running).await;
+        let [orders, email] = ["orders", "email"].map(|name| scripts.script(name));
+        let another = Request::merge(GraphDefinition::new());
+        let requests = [lib.apply(another).replace("email"), lib.remove_component("email")];
+        for (number, request) in (1..).zip(requests) {
+            let step = email.hold_step();
+            push(&orders, number).await?;
+            entered(&step).await?;
+            let options = ApplyOptions {
+                change_stop: Some(change_stop),
+                ..ApplyOptions::default()
+            };
+            let began = tokio::time::Instant::now();
+            let accepted = request.options(options).await?;
+            if told == StopMode::Drain {
+                step.release();
+            }
+            tokio::time::timeout(WAIT, lib.settled(accepted.revision)).await??;
+            settled(&child).await?;
+            called(&email, Hook::Stop, number).await?;
+            assert!(
+                began.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                began.elapsed()
+            );
+            assert_eq!(stopped_with(&email), vec![told; number]);
+        }
+        // The new object did the step again that was cut. Nobody did the second one.
+        let finished = if told == StopMode::Drain { 2 } else { 1 };
+        assert_eq!(email.records().len(), finished);
+        lib.shutdown().await.result?;
+        children.shutdown().await?;
+    }
+    Ok(())
 }
 
 /// The instance `shop` with its own model `all-orders`, and the model `big-orders`. Both have

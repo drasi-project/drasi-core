@@ -9,7 +9,12 @@
 //! revision, the journal and the receipts stay as they are. The next accepted definition
 //! stores the form that is used.
 
-use std::{collections::BTreeMap, future::IntoFuture as _, num::NonZeroUsize, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::IntoFuture as _,
+    num::NonZeroUsize,
+    sync::Arc,
+};
 
 use drasi_continuous_model_query::continuous_query::ContinuousQuery;
 use drasi_contracts::configuration_change::{
@@ -310,7 +315,7 @@ async fn u2_a_return_to_the_stored_form_is_a_change() -> anyhow::Result<()> {
     let used = core.configuration()?.desired;
     let back = diff(&used, &stored.desired)?;
     let receipt = core
-        .apply_operations(stored.revision, "back", &back, Vec::new())
+        .apply_operations(stored.revision, "back", &back, Vec::new(), BTreeSet::new())
         .await?;
     assert_eq!(receipt.revision, stored.revision + 1);
     // `audit` gets another store with it, so its data begins anew there.

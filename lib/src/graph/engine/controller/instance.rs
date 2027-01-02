@@ -44,7 +44,7 @@ pub(in crate::graph::engine) struct InstanceSlot {
     can_have_data: std::sync::atomic::AtomicBool,
     pub(super) damaged: Mutex<Option<Arc<GraphError>>>,
     /// The next hook `stop` is told `Abort`: the start, the work or an update has failed
-    /// (`stopMode` in `spec/component_state.qnt`).
+    /// (`stopMode` in `spec/component_state.qnt`), or [`Self::stops_at_once`].
     pub(super) stop_aborts: std::sync::atomic::AtomicBool,
     /// The update that the object refused, with the failure that this is for the component. The
     /// object is not used again (U4).
@@ -189,6 +189,13 @@ impl InstanceSlot {
         *self.taken_update.lock_recover() = None;
         *self.owed_update.lock_recover() = None;
         let _changed = MetadataChange(self);
+    }
+
+    /// The change that stops the component says that this is at once (P5), and the component has
+    /// no work yet.
+    pub(super) fn stops_at_once(&self) {
+        self.stop_aborts
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// The graph has the settings of this update from now on. When it gives the update again, the

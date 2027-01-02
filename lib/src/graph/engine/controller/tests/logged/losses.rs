@@ -132,6 +132,31 @@ impl Shop {
     }
 }
 
+/// A change with `stop_at_once` gives `big-orders` a new object, and its step on the third order
+/// never ends. The step that is cut leaves nothing in the store, so that order is counted once.
+#[tokio::test(start_paused = true)]
+async fn uf2_p5_a_step_that_a_change_cuts_comes_again_from_the_log() {
+    for steps_behind in [0, 3] {
+        let shop = Shop::that_counts_behind(steps_behind);
+        let core = shop.has_counted_two().await;
+        let [big_orders, email] = ["big-orders", "email"].map(|name| shop.scripts.script(name));
+        let step = big_orders.hold_step();
+        push(&shop.scripts, "third").await;
+        step.entered().await.unwrap();
+        let began = tokio::time::Instant::now();
+        let change = core.apply(Request::merge(yaml(&counting("keptSetting: 2"))));
+        let change = change.stop_at_once().await.unwrap();
+        in_time(core.settled(change.revision)).await.unwrap();
+        email.wait_records(3).await.unwrap();
+        // That is the limit of a drain.
+        assert!(began.elapsed() < Duration::from_secs(5), "{steps_behind}");
+        assert_eq!(shop.counts(), [1, 2, 3], "{steps_behind}");
+        assert_eq!(shop.counts_another("fourth").await, 4, "{steps_behind}");
+        assert_eq!(big_orders.count(Hook::Stop), 1, "{steps_behind}");
+        shut_down(core).await;
+    }
+}
+
 /// `big-orders` has counted two orders. The process ends at each write of a change, and after each.
 /// The next one counts from 1 when the change lost the data, and the one after it goes on.
 #[tokio::test(start_paused = true)]

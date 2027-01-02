@@ -284,11 +284,13 @@ impl Driver {
             }
         };
         let previous = self.basis.applied.as_ref().clone();
+        let ways = self.open.as_ref().and_then(|open| open.ways.as_ref());
+        let at_once = ways.is_some_and(|ways| !ways.at_once.is_empty());
         let (accepted, _) = compiled(current.for_the_graph(), ComponentTypeRegistry::default());
         let opens = async move {
             let before = [previous, accepted];
             control
-                .open_change(revision, before, desired, bindings, updates)
+                .open_change(revision, before, desired, bindings, updates, at_once)
                 .await
         };
         if let Some(it) = &mut self.in_the_graph {

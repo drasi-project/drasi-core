@@ -296,7 +296,8 @@ async fn update_component(
             .checked_add(1)
             .ok_or_else(|| GraphError::internal("construction generation exhausted"))?;
         slot.goes_on_with(resources_of_settings(graph, &id, &update.current));
-        operations.switch_to(graph, index, update.clone(), generation);
+        // Its object has ended its work.
+        operations.switch_to(graph, index, update.clone(), generation, false);
         return Ok(CreationOutcome::NotAttempted);
     }
     slot.take()?.pending_update = Some(update.clone());

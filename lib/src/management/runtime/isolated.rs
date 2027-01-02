@@ -61,12 +61,20 @@ impl Driver {
                 }
             })
             .collect();
+        // One that leaves the group is only in what the group ran last.
+        let both = [Some(configuration), self.isolated_applied.as_ref()];
+        let is_of_the_group = |id: &&ComponentId| {
+            let mut both = both.iter().flatten();
+            both.any(|of| isolation::group_of(of, id) == Some(group))
+        };
+        let at_once = self.at_once.iter().filter(is_of_the_group).cloned();
         Ok(IsolatedShare {
             group: group.to_owned(),
             revision: self.basis.current.revision,
             instance_id: self.basis.instance_id.clone(),
             desired,
             directives,
+            at_once: at_once.collect(),
             parameters: self.basis.parameters.clone(),
             temporary_directory,
         })

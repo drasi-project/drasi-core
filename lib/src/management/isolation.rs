@@ -49,6 +49,10 @@ pub struct IsolatedShare {
     /// Each applies to the child only while it runs the component
     /// ([`applicable_directives`]).
     pub directives: Vec<ChangeDirective>,
+    /// The components of the group whose change in the parent says that it stops them at once
+    /// ([`super::ChangeRequest::stop_at_once`]), for [`crate::DrasiLib::apply_operations`]. Every
+    /// other one that the share stops finishes its work first.
+    pub at_once: BTreeSet<ComponentId>,
     /// The parameter values of this run.
     pub parameters: BTreeMap<String, serde_json::Value>,
     /// The child's temporary directory, beneath the parent's.

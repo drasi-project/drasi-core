@@ -158,6 +158,14 @@ impl ReconciliationPreview {
     pub(crate) fn stops_at_once(&mut self, components: BTreeSet<ComponentId>) {
         self.at_once = components;
     }
+    /// Everything that this plan stops ends its work at once.
+    pub(in crate::graph::engine::controller) fn stops_all_at_once(&mut self) {
+        self.at_once = self.touched().cloned().collect();
+    }
+    /// Whether the component stops at once for the object that it gets beside its own.
+    pub(super) fn is_cut_for_its_object(&self, id: &ComponentId) -> bool {
+        self.at_once.contains(id)
+    }
     /// Those of `stop`, which the plan stops, that end their work at once.
     pub(super) fn cut(&self, stop: &BTreeSet<ComponentId>) -> BTreeSet<ComponentId> {
         let lost = self.unbind.iter().filter(|edge| {

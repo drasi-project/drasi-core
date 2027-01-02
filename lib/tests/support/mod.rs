@@ -97,8 +97,14 @@ pub async fn apply_desired(
 ) -> drasi_lib::Result<drasi_lib::management::AcceptanceReceipt> {
     let current = core.configuration()?;
     let operations = drasi_lib::management::diff(&current.desired, &desired)?;
-    core.apply_operations(expected_revision, request_id, &operations, Vec::new())
-        .await
+    core.apply_operations(
+        expected_revision,
+        request_id,
+        &operations,
+        Vec::new(),
+        Default::default(),
+    )
+    .await
 }
 
 /// The ID of the component `name` in the accepted configuration, which an

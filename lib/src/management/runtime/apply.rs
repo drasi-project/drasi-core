@@ -444,7 +444,7 @@ impl Basis {
             change.unwrap_or_else(|| requests::empty_change(self.current.revision, request_id));
         change.mode = mode.change_mode();
         change.owner = request.owner().map(str::to_owned);
-        change.erased_unread = erased_unread(&change, mode.change_stop(), &control.observed());
+        change.erased_unread = erased_unread(&change, mode.stop, &control.observed());
         Ok(super::Previewed {
             change,
             findings: crate::management::Findings::from_waits(

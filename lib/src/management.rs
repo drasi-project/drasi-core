@@ -634,7 +634,10 @@ impl crate::DrasiLib {
     /// committed configuration, which must be at `expected_revision`, into
     /// the configuration they describe. A child instance of an isolation
     /// group receives its share this way; the parent assigned every ID and
-    /// name. This instance plans each update itself.
+    /// name. This instance plans each update itself. Those in `at_once`
+    /// stop at once when this change stops them, as
+    /// [`ChangeRequest::stop_at_once`] says it for a whole request, and
+    /// every other one finishes its work first.
     ///
     /// # Errors
     ///
@@ -649,6 +652,7 @@ impl crate::DrasiLib {
         request_id: impl Into<String>,
         operations: &[drasi_contracts::configuration_change::ConfigurationOperation],
         directives: Vec<drasi_contracts::configuration_change::ChangeDirective>,
+        at_once: BTreeSet<crate::graph::ComponentId>,
     ) -> crate::Result<AcceptanceReceipt> {
         let management = self.management()?;
         let current = management.configuration()?;
@@ -662,7 +666,13 @@ impl crate::DrasiLib {
         }
         let desired = apply_change(&current.desired, operations)?;
         management
-            .apply_directed(expected_revision, request_id.into(), desired, directives)
+            .apply_directed(
+                expected_revision,
+                request_id.into(),
+                desired,
+                directives,
+                at_once,
+            )
             .await
             .map_err(Into::into)
     }

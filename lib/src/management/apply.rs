@@ -39,7 +39,7 @@ pub enum ApplyMode {
     Merge,
 }
 
-/// How a change stops a component that it removes, and a reader that loses its sender with it.
+/// How a change stops a component, for example one that it removes or that gets a new object.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ChangeStop {

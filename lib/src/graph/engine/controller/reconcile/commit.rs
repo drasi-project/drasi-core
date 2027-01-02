@@ -329,7 +329,8 @@ pub(super) fn commit_desired(
         if let Some(resources) = go_on_with.get(id) {
             graph.components[index].goes_on_with(resources.clone());
         }
-        operations.switch_to(graph, index, update.clone(), *generation);
+        let at_once = plan.is_cut_for_its_object(id);
+        operations.switch_to(graph, index, update.clone(), *generation, at_once);
     }
     let released = operations.the_change_commits(graph);
     // Who reads the new definition sees with it that these objects are due.

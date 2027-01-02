@@ -122,6 +122,7 @@ pub(crate) async fn apply_desired(
                     additions: Vec::new(),
                 },
                 directives: Vec::new(),
+                at_once: Default::default(),
             },
         )
         .await

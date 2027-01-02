@@ -175,8 +175,9 @@ async fn u5_p5_a_removed_component_finishes_first_in_a_whole_change() -> anyhow:
     graph.shut_down().await
 }
 
+/// What is removed finishes from the senders to the readers, and nothing that was sent is lost.
 #[tokio::test(start_paused = true)]
-async fn p5_g5_a_sender_and_its_reader_leave_in_one_change() -> anyhow::Result<()> {
+async fn uf6_p5_g5_a_sender_and_its_reader_leave_in_one_change() -> anyhow::Result<()> {
     let graph = Flowing::open(Scripts::new(), DEFINITION).await?;
     let [model, email] = both_work(&graph).await?;
     let both = Request::removal("orders").remove("big-orders");
@@ -186,7 +187,10 @@ async fn p5_g5_a_sender_and_its_reader_leave_in_one_change() -> anyhow::Result<(
     model.release();
     email.release();
     is_applied(&graph, revision).await?;
-    assert_eq!(graph.got("email", "in"), sent(FIRST, 1, orders(1..=5)));
+    for name in ["big-orders", "email"] {
+        let got = graph.got(name, "in");
+        assert_eq!(got, sent(FIRST, 1, orders(1..=5)), "{name}");
+    }
     for name in ["orders", "big-orders"] {
         has_left(&graph, name, &[StopMode::Drain]).await;
     }

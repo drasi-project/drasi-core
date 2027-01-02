@@ -182,6 +182,9 @@ impl GraphControl {
     /// Opens an all-or-nothing change (rules 53 to 58): the graph has the nodes that it adds,
     /// which wait, and the new objects are built beside while it goes on with `previous`.
     ///
+    /// With `at_once` every component that the change or its put-back stops ends its work at
+    /// once.
+    ///
     /// Returns when the change is open. How far it is comes with
     /// [`GraphControl::subscribe_registry`]: the first failure for which the change has to
     /// be put back too.
@@ -196,6 +199,7 @@ impl GraphControl {
         desired: super::super::DesiredTopology,
         bindings: super::super::TopologyBindings,
         updates: BTreeMap<ComponentId, super::super::ComponentUpdateExecution>,
+        at_once: bool,
     ) -> GraphResult<()> {
         let change = Box::new(open_change::ToOpen {
             revision,
@@ -204,6 +208,7 @@ impl GraphControl {
             desired,
             bindings,
             updates,
+            at_once,
         });
         self.of_the_change(|reply| Command::OpenChange { change, reply })
             .await

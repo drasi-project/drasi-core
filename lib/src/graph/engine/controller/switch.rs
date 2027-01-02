@@ -47,6 +47,8 @@ pub(super) struct Switch {
     pub(super) update: ComponentUpdateExecution,
     build: Build,
     stops: Option<Stops>,
+    /// The change says that the component stops at once (P5), and not after a drain.
+    pub(super) at_once: bool,
     /// The component is at rest for the exchange of a sender, and goes on after it.
     rests_for_a_sender: bool,
     /// What the log says that it waits for.
@@ -93,7 +95,7 @@ pub(super) fn poll_build(build: &mut Build) {
 enum Stops {
     /// It drains until then.
     Drains(Instant),
-    /// The time limit has ended the drain.
+    /// It ends its work at once: the change says so, or the time limit has ended the drain.
     IsCut,
 }
 
@@ -240,13 +242,14 @@ fn gives_place(graph: &Graph, index: usize, update: &ComponentUpdateExecution) -
 impl Operations {
     /// The accepted change gives the component at `index` a new object with the settings of
     /// `update`. A change that came before and is not carried out goes: the newest one
-    /// counts, and it loses what that one lost.
+    /// counts, and it loses what that one lost. `at_once` is how the component stops for it.
     pub(super) fn switch_to(
         &mut self,
         graph: &Graph,
         index: usize,
         update: ComponentUpdateExecution,
         generation: ComponentGeneration,
+        at_once: bool,
     ) {
         let slot = &graph.components[index];
         let earlier = self.switches.remove(&index);
@@ -269,6 +272,7 @@ impl Operations {
             update,
             build: Build::Due,
             stops,
+            at_once,
             rests_for_a_sender: earlier.is_some_and(|earlier| earlier.rests_for_a_sender),
             said: Vec::new(),
         };
@@ -760,16 +764,26 @@ impl Operations {
         Ok(())
     }
 
-    /// The stop of a component that is started, with a drain and its time limit.
+    /// The stop of a component that is started, as its change says: with a drain and its time
+    /// limit, or at once.
     fn begins_to_stop(&mut self, graph: &Graph, index: usize) {
-        super::publish_stopping_if_started(graph, &graph.components[index].id);
+        let id = &graph.components[index].id;
+        super::publish_stopping_if_started(graph, id);
         let until = Instant::now().checked_add(graph.cleanup_timeout);
-        if let Some(switch) = self.switches.get_mut(&index) {
-            switch.stops = Some(until.map_or(Stops::IsCut, Stops::Drains));
-        }
+        let Some(switch) = self.switches.get_mut(&index) else {
+            return;
+        };
+        let (mode, stops) = match switch.at_once {
+            true => (StopMode::Abort, Stops::IsCut),
+            false => (StopMode::Drain, until.map_or(Stops::IsCut, Stops::Drains)),
+        };
+        switch.stops = Some(stops);
         let active = self.active.get(&index);
         if active.is_some_and(|active| active.operation == Operation::Process) {
-            self.pause_for_drain(graph, index, Ask::Stop(StopMode::Drain));
+            self.pause_for_drain(graph, index, Ask::Stop(mode));
+            if mode == StopMode::Abort {
+                component_log::ends_at_once(graph, id);
+            }
         }
     }
 

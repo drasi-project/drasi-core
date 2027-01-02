@@ -124,13 +124,16 @@ impl Driver {
         // entry, and so is matched at check point 1 here (5.5).
         let mut matched = false;
         let mut owner = None;
+        let mut at_once = None;
         let mut ends_the_keeping = false;
         let (input, request_digest) = match operation {
             AuthoringOperation::Directed {
                 input,
                 directives: requested,
+                at_once: cut,
             } => {
                 matched = true;
+                at_once = Some(cut);
                 let request_digest = digest(b"directed\0", &(&input, &requested))?;
                 if let Some(receipt) = &prior {
                     anyhow::ensure!(
@@ -315,6 +318,7 @@ impl Driver {
                 directives,
                 owner,
                 mode,
+                at_once,
                 stores_values: false,
                 ends_the_keeping,
             },

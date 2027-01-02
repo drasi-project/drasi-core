@@ -139,6 +139,8 @@ pub(super) struct OpenChange {
     changed: BTreeSet<ComponentId>,
     /// The updates of the changed components.
     updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
+    /// What the change and its put-back stop ends its work at once.
+    at_once: bool,
     preparations: BTreeMap<ComponentId, Preparation>,
     /// The state of the graph for which `preparations` were planned.
     planned_for: Option<(GraphRevision, Vec<Planned>)>,
@@ -152,8 +154,9 @@ pub(super) struct OpenChange {
     failed_before: BTreeMap<ComponentId, ComponentGeneration>,
     /// The settings of the object that each component had at the apply.
     had: BTreeMap<ComponentId, Arc<ComponentSpecification>>,
-    /// The new object that an earlier change gives the component, and that is not there.
-    earlier: BTreeMap<ComponentId, ComponentUpdateExecution>,
+    /// The new object that an earlier change gives the component, and that is not there, with
+    /// how the component stops for it.
+    earlier: BTreeMap<ComponentId, (ComponentUpdateExecution, bool)>,
     /// The components that take the change on the object that they have.
     in_place: BTreeSet<ComponentId>,
     /// The components whose object the graph builds at the apply, and not beside another.
@@ -216,6 +219,8 @@ pub(in crate::graph::engine) struct ToOpen {
     pub(in crate::graph::engine) desired: DesiredTopology,
     pub(in crate::graph::engine) bindings: TopologyBindings,
     pub(in crate::graph::engine) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
+    /// What the change and its put-back stop ends its work at once (P5).
+    pub(in crate::graph::engine) at_once: bool,
 }
 
 /// Opens a change: the graph gets the nodes that it adds, which wait, and the resources that
@@ -242,6 +247,7 @@ pub(super) async fn open(
         desired,
         mut bindings,
         mut updates,
+        at_once,
     } = to_open;
     let current = graph.snapshot.select(GraphSelection::All)?;
     operations.gives_what_was_left(graph, &mut previous, &desired);
@@ -285,6 +291,7 @@ pub(super) async fn open(
         commits: None,
         failed_before: BTreeMap::new(),
         had: BTreeMap::new(),
+        at_once,
         earlier: BTreeMap::new(),
         in_place: BTreeSet::new(),
         built_at_the_apply: BTreeSet::new(),
@@ -526,6 +533,9 @@ async fn commits(
     let Some(open) = operations.open.as_mut() else {
         return Ok(());
     };
+    if open.at_once {
+        preview.stops_all_at_once();
+    }
     if commits == Some(Commits::Apply) {
         // The driver can have withdrawn it while something settled.
         if matches!(open.asked, Some(Asked::PutBack)) || open.status.failure.is_some() {
@@ -538,10 +548,10 @@ async fn commits(
                 .ids
                 .get(id)
                 .and_then(|index| operations.switches.get(index));
-            let earlier = switch.map(|switch| switch.update.clone());
+            let earlier = switch.map(|switch| (switch.update.clone(), switch.at_once));
             let accepted = graph.snapshot.specifications.get(id);
             let had = match &earlier {
-                Some(earlier) => Some(earlier.current.clone()),
+                Some((earlier, _)) => Some(earlier.current.clone()),
                 None => accepted.map(|accepted| Arc::new(accepted.clone())),
             };
             open.had.extend(had.map(|had| (id.clone(), had)));
@@ -676,6 +686,7 @@ async fn puts_back(
             .filter_map(|id| graph.ids.get(id).copied())
             .filter(|index| !operations.stop_failed.contains(index))
             .collect();
+        let at_once = open.at_once;
         // The `start` of an object that goes is cut, as by any other stop (P9).
         let goes = open.added.iter().chain(&open.come_back).chain(&rebuild);
         let mut starts: BTreeSet<_> = goes.filter_map(|id| graph.ids.get(id).copied()).collect();
@@ -684,6 +695,12 @@ async fn puts_back(
             active.is_some_and(|active| active.operation == Operation::Start)
         });
         if !starts.is_empty() {
+            if at_once {
+                // None of these has work that the graph could cut.
+                starts
+                    .iter()
+                    .for_each(|index| graph.components[*index].stops_at_once());
+            }
             let (reply, _) = tokio::sync::oneshot::channel();
             operations.begin_stop_of_the_instance(graph, starts, reply);
         }
@@ -750,7 +767,7 @@ async fn finishes_the_put_back(
     let Some(open) = operations.open.take() else {
         return Ok(());
     };
-    for (id, update) in open.earlier {
+    for (id, (update, at_once)) in open.earlier {
         let is_wanted = graph.snapshot.specifications.get(&id) == Some(&*update.proposed);
         let Some(&index) = graph.ids.get(&id).filter(|_| is_wanted) else {
             continue;
@@ -764,7 +781,7 @@ async fn finishes_the_put_back(
         graph.next_generation =
             next.ok_or_else(|| GraphError::internal("construction generation exhausted"))?;
         slot.goes_on_with(resources_of_settings(graph, &id, &update.current));
-        operations.switch_to(graph, index, update, generation);
+        operations.switch_to(graph, index, update, generation, at_once);
         follow_graph(graph);
     }
     operations.publish_next_steps(graph);
