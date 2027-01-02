@@ -9,7 +9,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
     },
 };
 
@@ -17,6 +17,8 @@ use async_trait::async_trait;
 use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::{graph::ComponentId, management::*};
 use tokio::sync::{OwnedRwLockWriteGuard, RwLock};
+
+type Told = Box<dyn Fn(&StoredConfiguration) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct KeptStore {
@@ -28,6 +30,7 @@ pub struct KeptStore {
     refused: Arc<AtomicUsize>,
     reads_no_snapshot: Arc<AtomicBool>,
     refused_switches: Arc<AtomicUsize>,
+    told: Arc<OnceLock<Told>>,
 }
 
 impl Default for KeptStore {
@@ -48,6 +51,7 @@ impl KeptStore {
             refused: Arc::default(),
             reads_no_snapshot: Arc::default(),
             refused_switches: Arc::default(),
+            told: Arc::default(),
         }
     }
 
@@ -79,6 +83,25 @@ impl KeptStore {
     /// The store refuses the next `count` switches.
     pub fn refuse_switches(&self, count: usize) {
         self.refused_switches.store(count, Ordering::SeqCst);
+    }
+
+    /// Calls `told` with what the store has after each write that it took, and before it
+    /// answers.
+    pub fn after_each_write(&self, told: impl Fn(&StoredConfiguration) + Send + Sync + 'static) {
+        let is_the_first = self.told.set(Box::new(told)).is_ok();
+        assert!(is_the_first, "somebody else is told of the writes");
+    }
+
+    fn write<T>(
+        &self,
+        write: impl FnOnce(&mut StoredConfiguration) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let mut stored = self.stored();
+        let answer = write(&mut stored)?;
+        if let Some(told) = self.told.get() {
+            told(&stored);
+        }
+        Ok(answer)
     }
 
     /// All that the store has: the configuration, the journal and the receipts.
@@ -118,8 +141,7 @@ impl ConfigurationSession for KeptStore {
         change: Option<&ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
         has_room(&self.refused)?;
-        self.stored()
-            .commit(expected, request, desired, creation, change)
+        self.write(|stored| stored.commit(expected, request, desired, creation, change))
     }
     async fn configuration_changes(&self, after: u64) -> anyhow::Result<Vec<ConfigurationChange>> {
         self.stored().configuration_changes(after)
@@ -143,10 +165,10 @@ impl ConfigurationSession for KeptStore {
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration> {
         let _taken = self.completions.read().await;
-        self.stored().complete_updates(expected, updates)
+        self.write(|stored| stored.complete_updates(expected, updates))
     }
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
-        let ended = self.stored().end_change(revision);
+        let ended = self.write(|stored| stored.end_change(revision));
         let _said = self.ends.read().await;
         ended
     }
@@ -156,7 +178,7 @@ impl ConfigurationSession for KeptStore {
         is_on: bool,
     ) -> anyhow::Result<CommittedConfiguration> {
         has_room(&self.refused_switches)?;
-        self.stored().set_switch(component, is_on)
+        self.write(|stored| stored.set_switch(component, is_on))
     }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         let _given = self.receipts.read().await;

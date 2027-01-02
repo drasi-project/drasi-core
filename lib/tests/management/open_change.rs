@@ -7,18 +7,30 @@
 //!
 //! The change gives `big-orders` a setting that makes it begin again, adds `audit` and
 //! removes `email`. The program ended while the change was open, or after it was applied and
-//! before `email` was erased.
+//! before `email` was erased. The last test takes each write of the store as the end of the
+//! program, also for the same change in best effort.
 
-use std::{future::IntoFuture as _, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeSet,
+    fmt::Debug,
+    future::IntoFuture as _,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use drasi_contracts::configuration_change::{ChangeMode, ConfigurationChange, PutBackReason};
-use drasi_contracts::contract::{Change, Data, Node};
+use drasi_contracts::contract::{Change, Data, Error, Node};
 use drasi_lib::{
-    graph::LifecycleState, management::StoredConfiguration, status::ChangeEnd, DrasiLib,
+    definition::{ExportOptions, GraphDefinitionExt as _},
+    graph::LifecycleState,
+    management::StoredConfiguration,
+    status::{ChangeEnd, ChangeStatus, ComponentFilter},
+    DrasiLib,
 };
 use drasi_scripted_components::{Hook, Script, ScriptedStateStore, Scripts, With};
 use serde_json::Value as Json;
 
+use super::unit_change::HOUR;
 use crate::support::{
     kept_store::KeptStore,
     scripted_instance::{
@@ -176,4 +188,234 @@ graph: { kind: logged, stateStore: disk }
     assert_eq!(built, [before, now.clone(), now]);
     assert_eq!(core.needs_fixing().await?, []);
     shut_down(core).await
+}
+
+// ---------------------------------------------------------------------
+// The program ends at any write of the store.
+// ---------------------------------------------------------------------
+
+/// How the change goes.
+#[derive(Clone, Copy, Debug)]
+enum Goes {
+    BestEffort,
+    /// In best effort. The new object of `big-orders` cannot be built.
+    NotBuilt,
+    AllOrNothing,
+    /// All-or-nothing. The `start` of `audit` fails.
+    PutBack,
+}
+
+/// What the store had after a write, and how many calls there were before it.
+struct Write {
+    stored: StoredConfiguration,
+    calls: usize,
+}
+
+/// A program has ended after a write, and before the next one.
+struct End {
+    place: String,
+    stored: StoredConfiguration,
+    /// Who can have data: it has started by then, and the program did not tell it `Erase`
+    /// before the write.
+    has_data: BTreeSet<String>,
+}
+
+/// What a store has, in the name of a place.
+fn words(stored: &StoredConfiguration) -> anyhow::Result<String> {
+    let it = stored.load()?;
+    let open = it.open_change().map_or("", |_| ", open");
+    let (updates, erases) = (it.pending_updates.len(), it.pending_directives.len());
+    let revision = it.revision;
+    Ok(format!(
+        "revision {revision}{open}, {updates} updates, {erases} erases"
+    ))
+}
+
+/// The life of a program on a store.
+struct Program {
+    scripts: Scripts,
+    store: KeptStore,
+    writes: Arc<Mutex<Vec<Write>>>,
+    /// The end that it goes on from.
+    began: End,
+}
+
+impl Program {
+    /// The program that goes on from this end.
+    fn after(began: End) -> Self {
+        let (scripts, store) = (Scripts::new(), KeptStore::of(began.stored.clone()));
+        let writes = Arc::<Mutex<Vec<Write>>>::default();
+        let (kept, called) = (writes.clone(), scripts.clone());
+        store.after_each_write(move |stored| {
+            let (stored, calls) = (stored.clone(), called.mark());
+            let mut kept = kept.lock().expect("the writes");
+            kept.push(Write { stored, calls });
+        });
+        Self {
+            scripts,
+            store,
+            writes,
+            began,
+        }
+    }
+
+    /// Each end that it could have had.
+    fn ends(&self) -> anyhow::Result<Vec<End>> {
+        let (writes, calls) = (
+            self.writes.lock().expect("the writes"),
+            self.scripts.calls(),
+        );
+        let mut ends = Vec::new();
+        for (number, write) in writes.iter().enumerate() {
+            let next = writes
+                .get(number + 1)
+                .map_or(calls.len(), |next| next.calls);
+            let mut has_data = self.began.has_data.clone();
+            for (at, call) in calls[..next].iter().enumerate() {
+                let is_before = at < write.calls;
+                if call.hook == Hook::Start {
+                    has_data.insert(call.component.clone());
+                } else if is_before && call.with == With::Dispose(Data::Erase) {
+                    has_data.remove(&call.component);
+                }
+            }
+            let (place, stored) = (&self.began.place, write.stored.clone());
+            let place = format!("{place}; write {}: {}", number + 1, words(&stored)?);
+            ends.push(End {
+                place,
+                stored,
+                has_data,
+            });
+        }
+        Ok(ends)
+    }
+
+    /// It opens what the end before it left, starts, and has everything as it has to be.
+    async fn goes_on(&self) -> anyhow::Result<()> {
+        let core = started(&self.scripts, &self.store).await?;
+        let checked = self.is_right(&core).await;
+        shut_down(core).await?;
+        checked
+    }
+
+    async fn is_right(&self, core: &DrasiLib) -> anyhow::Result<()> {
+        let was = self.began.stored.load()?;
+        let open = was.open_change().map(|open| open.revision);
+        let mut journal = self.store.stored().configuration_changes(0)?;
+        if open.is_some() {
+            let entry = journal.pop().expect("the entry that puts it back");
+            let why = (entry.reverses, entry.reason);
+            is(
+                "the last entry",
+                why,
+                (open, Some(PutBackReason::NewInstance)),
+            )?;
+        }
+        let of_the_end = self.began.stored.configuration_changes(0)?;
+        is("the journal", &journal, &of_the_end)?;
+        let revision = was.revision + u64::from(open.is_some());
+        is("the revision", core.configuration()?.revision, revision)?;
+
+        let is_back = journal.last().is_some_and(|last| last.reverses.is_some());
+        let (text, names, setting) = match open.is_some() || is_back || was.revision == 1 {
+            true => (BEFORE.to_owned(), ["big-orders", "email", "orders"], None),
+            false => (after(), ["audit", "big-orders", "orders"], Some(2.into())),
+        };
+        is("the export", export(core).await?, exported(&text).await?)?;
+        let there = core.components(ComponentFilter::all()).await?;
+        let mut there: Vec<_> = there.into_iter().map(|it| (it.name, it.state)).collect();
+        there.sort_by(|(one, _), (other, _)| one.cmp(other));
+        let run = names.map(|name| (name.to_owned(), RUNNING));
+        is("the components", there, run.to_vec())?;
+        for name in names {
+            let setting = setting.clone().filter(|_| name == "big-orders");
+            is(name, settings(&self.scripts.script(name)), vec![setting])?;
+        }
+        let status = core.status().await?;
+        is("the status", status.change, ChangeStatus::Settled)?;
+        is("what needs fixing", status.needs_fixing, Vec::new())?;
+        let stored = self.store.stored().load()?;
+        is("the open change", stored.open_change(), None)?;
+        is("the updates", stored.pending_updates.len(), 0)?;
+        is("the erases", stored.pending_directives.len(), 0)?;
+
+        let names = names.map(str::to_owned);
+        for name in self.began.has_data.iter().filter(|it| !names.contains(it)) {
+            is(name, self.was_told_to_erase(name), true)?;
+        }
+        is("orders", self.was_told_to_erase("orders"), false)
+    }
+
+    fn was_told_to_erase(&self, name: &str) -> bool {
+        disposed_with(&self.scripts.script(name)).contains(&Data::Erase)
+    }
+}
+
+fn is<T: Debug + PartialEq>(what: &str, it: T, has_to_be: T) -> anyhow::Result<()> {
+    anyhow::ensure!(it == has_to_be, "{what}: {it:?}, and not {has_to_be:?}");
+    Ok(())
+}
+
+async fn export(core: &DrasiLib) -> anyhow::Result<String> {
+    Ok(core
+        .export_definition(ExportOptions::default())
+        .await?
+        .to_yaml())
+}
+
+/// What an instance with this definition exports.
+async fn exported(definition: &str) -> anyhow::Result<String> {
+    let core = builder(&Scripts::new(), definition).build().await?;
+    export(&core).await
+}
+
+/// The first program, on a new store: it carries the change out.
+async fn carries_out(change: Goes) -> anyhow::Result<Program> {
+    let program = Program::after(End {
+        place: format!("{change:?}"),
+        stored: StoredConfiguration::new(None, true),
+        has_data: BTreeSet::new(),
+    });
+    let core = started(&program.scripts, &program.store).await?;
+    let [model, audit] = ["big-orders", "audit"].map(|name| program.scripts.script(name));
+    let request = core.apply(yaml(&after())?);
+    match change {
+        Goes::BestEffort => request.await?,
+        Goes::NotBuilt => {
+            model.fail_next(Hook::Build, Error::permanent("no"));
+            request.await?
+        }
+        Goes::AllOrNothing => request.all_or_nothing(HOUR).await?,
+        Goes::PutBack => {
+            audit.fail_next(Hook::Start, Error::permanent("no"));
+            request.all_or_nothing(HOUR).await?
+        }
+    };
+    settle(&core).await?;
+    shut_down(core).await?;
+    is("orders", program.was_told_to_erase("orders"), false)?;
+    Ok(program)
+}
+
+/// The program that carries the change out ends after each of its writes in turn, and the next one
+/// goes on. Then that one ends after each of its writes too.
+#[tokio::test(start_paused = true)]
+async fn u1_u5_the_next_process_goes_on_from_any_write() -> anyhow::Result<()> {
+    let mut red = Vec::new();
+    for change in [Goes::BestEffort, Goes::NotBuilt, Goes::AllOrNothing, Goes::PutBack] {
+        let mut ends = carries_out(change).await?.ends()?;
+        for _ in 0..2 {
+            let mut later = Vec::new();
+            for end in ends {
+                let program = Program::after(end);
+                if let Err(error) = program.goes_on().await {
+                    red.push(format!("{}: {error:#}", program.began.place));
+                }
+                later.extend(program.ends()?);
+            }
+            ends = later;
+        }
+    }
+    assert!(red.is_empty(), "{red:#?}");
+    Ok(())
 }
