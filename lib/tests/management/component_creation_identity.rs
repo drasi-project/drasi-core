@@ -146,8 +146,7 @@ fn cause(error: &GraphError) -> &GraphError {
 }
 
 #[tokio::test]
-async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -> anyhow::Result<()>
-{
+async fn default_creation_owns_the_uuid_and_refuses_every_outside_one() -> anyhow::Result<()> {
     let core = DrasiLib::builder()
         .with_id("not-a-component-uuid")
         .with_component::<ScriptedSource>()

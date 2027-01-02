@@ -3,8 +3,8 @@
 
 use crate::graph::{ComponentId, GraphError, GraphResult};
 
-/// UUID allocation scoped to one DrasiLib-owned batch constructor.
-/// Allocations are not reusable admission permits and cannot be serialized.
+/// The IDs that DrasiLib gives to the new components of one request. Each is for one of them,
+/// and the same request gets the same IDs when it comes again.
 pub(crate) struct ComponentIds {
     issued: std::collections::BTreeSet<ComponentId>,
     allocations: Vec<crate::management::ComponentIdAllocation>,

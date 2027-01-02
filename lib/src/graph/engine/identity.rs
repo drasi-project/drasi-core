@@ -149,7 +149,7 @@ impl GraphControl {
 }
 
 impl Graph {
-    pub(super) fn check_identity_admission(&self, component: &ComponentId) -> GraphResult<()> {
+    pub(super) fn takes_an_outside_id(&self, component: &ComponentId) -> GraphResult<()> {
         if !self.allow_external_component_ids {
             return Err(GraphError::ExternalComponentId {
                 component: component.clone(),

@@ -19,7 +19,7 @@ use crate::support::HostAccess as _;
 use super::new_data_path::{running, ALL};
 
 use drasi_contracts::contract::Error;
-use drasi_lib::internals::{LifecycleReportError, StopOutcome};
+use drasi_lib::{error::LifecycleReportError, internals::StopOutcome};
 use drasi_lib::{status::LogSelector, DrasiLib};
 use drasi_scripted_components::{Hook, Scripts};
 use futures::StreamExt as _;
@@ -232,6 +232,19 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
     for name in ALL {
         assert_eq!(scripts.script(name).count(Hook::Dispose), 1, "{name}");
     }
+}
+
+#[tokio::test]
+async fn a_shutdown_that_failed_has_the_report_of_its_stop_too() {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await.unwrap();
+    let orders = scripts.script("orders");
+    orders.fail_next(Hook::Stop, Error::permanent("incomplete cleanup"));
+    let ended = tokio::time::timeout(Duration::from_secs(5), core.shutdown()).await;
+    let error = ended.expect("the shutdown must end").result.unwrap_err();
+    let report = error.downcast_ref::<LifecycleReportError>();
+    let is_a_stop = matches!(report, Some(LifecycleReportError::Stop(_)));
+    assert!(is_a_stop, "{error:?}");
 }
 
 #[tokio::test]

@@ -475,8 +475,7 @@ async fn uncertain_update_completion_is_confirmed_before_processing_resumes() ->
 /// The two updates that keep the data: the running object takes the setting, or a new
 /// object goes on with the data.
 #[tokio::test]
-async fn restart_recovery_retains_original_update_identity_and_compatible_state(
-) -> anyhow::Result<()> {
+async fn a_restart_keeps_the_identity_of_an_update_and_the_data_that_fits() -> anyhow::Result<()> {
     for (loses, change, applied) in [
         (Loss::Object, &[("keptFactor", 2)], "build"),
         (Loss::None, &[("liveFactor", 2)], "settings_changed"),

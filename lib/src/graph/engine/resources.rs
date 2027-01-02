@@ -192,9 +192,9 @@ pub(super) fn validate_constructed_dependencies(
 impl GraphControl {
     /// Queue explicitly reported plugin provenance without mutating descriptors.
     ///
-    /// Both admission and publication reject conflicts with declared provenance
-    /// or a previously accepted origin. Queue admission does not await publication;
-    /// conflicts discovered by the controller remain on the component observation.
+    /// This call and the controller both refuse an origin that conflicts with the declared one or
+    /// with one that was taken before. The call does not wait for the controller: a conflict that
+    /// the controller finds stays on the observation of the component.
     pub fn observe_plugin(
         &self,
         component: &ComponentId,

@@ -320,8 +320,8 @@ impl DrasiLib {
     /// First the stored configuration's environment and parameter references
     /// are resolved with the current environment and the parameter values of
     /// this run ([`DrasiLibBuilder::with_parameters`](crate::DrasiLibBuilder::with_parameters)).
-    /// A value that differs from the stored one is assessed as an apply
-    /// would assess it, then stored and applied before anything starts.
+    /// A value that differs from the stored one is planned as an apply
+    /// would plan it, then stored and applied before anything starts.
     ///
     /// Components with `auto_start = false` stay stopped, also after a restart. One that could
     /// not be created is tried again, as every other one, and rests then.

@@ -197,6 +197,29 @@ class CodeNameTests(unittest.TestCase):
         self.assertEqual(words("core/src/query/continuous_query.rs", "let consumer = 1;"), [])
         self.assertEqual(violations("core/src/query/auto_future_queue_consumer.rs", ""), [])
 
+    def test_words_of_the_design_before_the_graph_runner_are_refused_in_the_library(self):
+        text = "\n".join([
+            "fn admission_failure(error: &PipeError) {}",
+            "let qos = 1; struct OutboxWriter;",
+            'let key = "qos"; // a pipe',
+            "const LAST_WATERMARK: u64 = 1;",
+        ])
+        names = ["admission_failure", "PipeError", "qos", "OutboxWriter", "LAST_WATERMARK"]
+        self.assertEqual(words("lib/src/graph.rs", text), names)
+        self.assertEqual(words("graph-runner/src/world.rs", text), names)
+        self.assertEqual(words("components/sources/http/src/lib.rs", text), [])
+        self.assertEqual(violations("lib/tests/management/recovery.rs", ""),
+                         [(0, "lib/tests/management/recovery.rs")])
+
+    def test_reviewed_names_with_such_a_word_are_allowed(self):
+        text = "\n".join([
+            "fn claims(&self) -> Vec<Claim> { io::ErrorKind::BrokenPipe }",
+            "let pipeline = the_pipeline(); let claimed = 1; let delivered = 2;",
+        ])
+        self.assertEqual(words("lib/src/graph.rs", text), [])
+        self.assertEqual(words("lib/src/management/removed.rs", "let recovery = 1;"), [])
+        self.assertEqual(words("lib/src/management/apply.rs", "let recovery = 1;"), ["recovery"])
+
     def test_transformer_is_found_in_every_file(self):
         self.assertEqual(
             retired_role_violations("docs/a.md", "A transformer.\nkind: x\n"),

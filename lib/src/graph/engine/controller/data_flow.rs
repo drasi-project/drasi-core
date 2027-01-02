@@ -1376,8 +1376,10 @@ impl Places {
                 Err(error) if waiting.contains(&old.reader) => {
                     log::debug!("{} goes on without the input: {error}", old.reader);
                 }
+                // Its `stop` has not returned. It is connected after that.
+                Err(RunnerError::NotAtRest(_)) => {}
                 // It has no connection to the new one, so it is blocked with that.
-                Err(error) => log::error!("{} does not go on: {error}", old.reader),
+                Err(error) => log::warn!("{} does not go on: {error}", old.reader),
             }
         }
 

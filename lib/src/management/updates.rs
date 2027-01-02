@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Durable author-assessed update intent, separate from authoring input.
+//! What an accepted change does to the components that it changes, as the store keeps it.
 
 use drasi_contracts::contract::Loss;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ impl UpdatePlan {
     }
 }
 
-/// The configuration owner's assessment accepted atomically with the target definition.
+/// The update of one component, accepted in one write with the definition that it leads to.
 ///
 /// These records are execution data, not caller-issued update or restoration permits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ impl UpdatePlan {
 pub struct AcceptedComponentUpdate {
     /// Immutable logical component identity.
     pub component_id: ComponentId,
-    /// Stable execution identity across retries and process recovery.
+    /// The identity of this update. It stays through every retry and every restart.
     pub operation_id: String,
     /// What the update loses.
     pub plan: UpdatePlan,
@@ -98,7 +98,7 @@ impl AcceptedComponentUpdate {
 pub struct AcceptedDirective {
     /// The component the directive applies to.
     pub component_id: ComponentId,
-    /// Stable execution identity across retries and process recovery.
+    /// The identity of this directive. It stays through every retry and every restart.
     pub operation_id: String,
     /// What is done to the component.
     pub action: DirectiveAction,

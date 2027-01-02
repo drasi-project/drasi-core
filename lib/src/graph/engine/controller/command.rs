@@ -304,7 +304,7 @@ impl CommandSender {
 
 impl CommandReceiver {
     pub(super) fn recv(&mut self) -> impl std::future::Future<Output = Option<Command>> + '_ {
-        // Alternate ready queues without allowing a busy lane to starve another.
+        // Alternate ready queues, so that a busy one does not starve the other.
         futures::future::poll_fn(move |cx| {
             let (first, second) = if self.construction_first {
                 (&mut self.construction, &mut self.regular)

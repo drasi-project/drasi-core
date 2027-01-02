@@ -21,11 +21,11 @@ sources:
   other: {kind: test.source/restartable}
 continuousModels:
   upper:
-    kind: test.continuous-model/fingerprinted
+    kind: test.continuous-model/keeps-data
     inputs: [feed]
     config: {state: 1, runtime: 1, live: 1}
   lower:
-    kind: test.continuous-model/fingerprinted
+    kind: test.continuous-model/keeps-data
     inputs: [upper]
     stateStore: main
     config: {state: 1, runtime: 1, live: 1}
@@ -116,7 +116,7 @@ fn a_predictable_id_changes_with_what_makes_the_component_the_same() {
     // Its kind.
     let kind = ids(&compiled(
         &BASE.replacen(
-            "  upper:\n    kind: test.continuous-model/fingerprinted\n    inputs: [feed]\n    config: {state: 1, runtime: 1, live: 1}\n",
+            "  upper:\n    kind: test.continuous-model/keeps-data\n    inputs: [feed]\n    config: {state: 1, runtime: 1, live: 1}\n",
             "  upper:\n    kind: test.continuous-model/passthrough\n    inputs: [feed]\n",
             1,
         ),
@@ -145,9 +145,9 @@ fn a_predictable_id_stays_when_the_component_is_the_same() {
 fn a_predictable_id_does_not_depend_on_what_joins_with_it() {
     const SOURCE: &str = "version: 1\nsources:\n  feed: {kind: test.source/restartable}\n";
     const READER: &str =
-        "continuousModels:\n  reader: {kind: test.continuous-model/input-fingerprinted, inputs: [feed]}\n";
+        "continuousModels:\n  reader: {kind: test.continuous-model/keeps-input, inputs: [feed]}\n";
     const FOLLOWER: &str =
-        "  follower: {kind: test.continuous-model/input-fingerprinted, inputs: [reader]}\n";
+        "  follower: {kind: test.continuous-model/keeps-input, inputs: [reader]}\n";
     let host = host(true);
     let whole = format!("{SOURCE}{READER}{FOLLOWER}");
     let at_once = ids(&compiled(&whole, &host));
@@ -164,7 +164,7 @@ fn a_predictable_id_does_not_depend_on_what_joins_with_it() {
 fn an_authored_id_equal_to_a_predictable_one_is_refused() {
     let base = ids(&compiled(BASE, &host(true)));
     let text = format!(
-        "instance:\n  allowExternalComponentIds: true\n{}  extra:\n    kind: test.continuous-model/fingerprinted\n    id: {}\n    inputs: [other]\n    config: {{state: 9, runtime: 1, live: 1}}\n",
+        "instance:\n  allowExternalComponentIds: true\n{}  extra:\n    kind: test.continuous-model/keeps-data\n    id: {}\n    inputs: [other]\n    config: {{state: 9, runtime: 1, live: 1}}\n",
         BASE.trim_start_matches('\n'),
         base["upper"]
     );

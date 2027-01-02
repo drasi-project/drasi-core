@@ -93,7 +93,7 @@ fn a_built_object_is_published_without_a_topology_or_status_change() {
 }
 
 #[tokio::test]
-async fn construction_does_not_remove_backpressure_or_block_handle_stop() {
+async fn construction_keeps_the_limit_of_commands_and_lets_a_stop_pass() {
     let (sender, mut receiver) = command_channel();
     for _ in 0..COMMAND_CAPACITY {
         sender.try_send(Command::AutoStart).unwrap();

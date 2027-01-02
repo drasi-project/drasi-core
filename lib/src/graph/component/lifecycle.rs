@@ -290,9 +290,6 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
         if let Some(error) = cause.downcast_ref::<GraphError>() {
             return error.failure_disposition();
         }
-        if let Some(error) = cause.downcast_ref::<drasi_contracts::PipeError>() {
-            return admission_failure_disposition(error);
-        }
         if let Some(error) = cause.downcast_ref::<drasi_core::graph::QueryExecutionError>() {
             use drasi_core::graph::QueryExecutionError;
             match error {
@@ -422,19 +419,6 @@ impl GraphError {
             | Self::Poisoned(_)
             | Self::Emission { .. } => Terminal,
         }
-    }
-}
-
-/// The disposition of what a source's admission reports.
-fn admission_failure_disposition(error: &drasi_contracts::PipeError) -> FailureDisposition {
-    use drasi_contracts::PipeError;
-    match error {
-        PipeError::Backend(source) => operation_failure_disposition(source),
-        PipeError::CapacityExhausted => FailureDisposition::Retryable,
-        PipeError::Contract(_)
-        | PipeError::Closed
-        | PipeError::AcceptanceUnknown { .. }
-        | PipeError::AcknowledgementUnknown { .. } => FailureDisposition::Terminal,
     }
 }
 
@@ -578,8 +562,7 @@ pub struct ObservedComponent {
     /// It stays when the component fails, waits, gets another object or stops with the
     /// instance.
     pub to_run: bool,
-    /// Reaction inputs this construction generation skipped after a permanent
-    /// delivery failure under `PermanentFailurePolicy::Skip`.
+    /// Always zero: no component skips an input.
     pub skipped_inputs: u64,
     /// How many times the graph has tried the component again by itself
     /// since the last start, stop or retry request for it (`retries` in
@@ -608,9 +591,8 @@ impl ObservedComponent {
         self.transition_time = Utc::now();
     }
 
-    /// Whether an unchanged reconciliation retries the component: a
-    /// retryable failure it does not recover from in place (a running
-    /// reaction retrying a delivery does).
+    /// Whether an unchanged reconciliation tries the component again: its failure can pass, and is
+    /// not one of a step while the component goes on running.
     pub(crate) fn retried_by_reconciliation(&self) -> bool {
         self.failure.as_ref().is_some_and(|failure| {
             failure.disposition == FailureDisposition::Retryable
@@ -780,7 +762,6 @@ pub struct DeploymentReport {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub enum StartOutcome {
     Started,
     StartFailed(ComponentFailure),
@@ -795,7 +776,6 @@ pub enum StartOutcome {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct StartReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
@@ -811,7 +791,6 @@ pub enum StopOutcome {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub struct StopReport {
     pub revision: GraphRevision,
     pub summary: OperationSummary,
@@ -998,8 +977,8 @@ pub struct ObservedResource {
 /// What a connection does beside moving data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RelationshipPolicy {
-    /// Request current state before live delivery. If omitted, the receiving
-    /// component's configured initialization policy applies.
+    /// `false` when the reader starts empty or from a bootstrap provider (B1, B3): it asks this
+    /// sender for no state. Without a value it asks (B2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_state: Option<bool>,
     /// Whether the connection stays declared without one of its ends. The graph makes no

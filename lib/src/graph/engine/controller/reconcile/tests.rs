@@ -784,7 +784,7 @@ async fn start_members_joins_committed_construction_and_binding() {
             std::task::Poll::Pending => None,
         };
         if premature.is_none() {
-            // A later read-only command fences admission without releasing the initializer.
+            // The answer to a later command shows that the graph has taken the one before it.
             tokio::select! {
                 biased;
                 result = &mut start => premature = Some(result),

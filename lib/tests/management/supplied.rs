@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A component whose object the program built itself (`Entry::object`; rules 7, 8, 9, 44 to
-//! 49 of `lib/spec/rules/drasilib-as-a-unit.md`), through the public API of DrasiLib only.
+//! A component whose object the program built itself (`Entry::object`; rules 29 to 31 and 44
+//! to 49 of `lib/spec/rules/drasilib-as-a-unit.md`), through the public API of DrasiLib only.
 //!
 //! The running example is the source `orders`, the continuous model `big-orders` that reads
 //! it, and the reaction `email`, whose object the program hands over.

@@ -137,7 +137,7 @@ fn source_change_codec_preserves_all_raw_metadata_and_typed_float_datetime_value
 }
 
 #[test]
-fn graph_codec_uses_owned_ingress_and_rejects_corrupt_record_images() {
+fn graph_codec_takes_an_owned_event_and_rejects_corrupt_record_images() {
     let change = SourceChange::Delete {
         metadata: ElementMetadata {
             reference: ElementReference::new("source", "node"),

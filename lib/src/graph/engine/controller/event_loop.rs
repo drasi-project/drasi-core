@@ -647,7 +647,7 @@ pub(super) fn handle_command<'a>(
                 Some(Command::Reconcile { preview, bindings, management_access, reply }) => {
                     let permission = configuration_access(graph, management_access).and_then(|_| {
                         for id in preview.created() {
-                            graph.check_identity_admission(id)?;
+                            graph.takes_an_outside_id(id)?;
                         }
                         Ok(())
                     });

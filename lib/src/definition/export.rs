@@ -231,13 +231,13 @@ fn rank<'a>(
     mut incoming: Vec<&'a g::DesiredRelationship>,
     order: &[g::EdgeDefinition],
 ) -> Vec<&'a g::DesiredRelationship> {
-    let mut ranked = Vec::new();
+    let mut in_order = Vec::new();
     for recorded in order {
         let at = incoming.iter().position(|it| &it.definition == recorded);
-        ranked.extend(at.map(|at| incoming.remove(at)));
+        in_order.extend(at.map(|at| incoming.remove(at)));
     }
-    ranked.append(&mut incoming);
-    ranked
+    in_order.append(&mut incoming);
+    in_order
 }
 
 impl<'a> Exporter<'a> {

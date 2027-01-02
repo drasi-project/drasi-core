@@ -525,7 +525,7 @@ impl Basis {
             ))
     }
 
-    fn assess_resource_updates(
+    fn plan_resource_updates(
         &self,
         desired: &DesiredInstance,
         control: &GraphControl,
@@ -621,7 +621,7 @@ impl Basis {
             let user = users
                 .first()
                 .ok_or_else(|| anyhow::anyhow!("resource update has no live user"))?;
-            let loses = control.assess_component_update(user, || {
+            let loses = control.plan_component_update(user, || {
                 self.resolver
                     .plan_update(resource, previous, &desired.topology)
             })?;
@@ -792,7 +792,7 @@ impl Basis {
         settling.extend(named.replace.union(&named.begin_again).cloned());
         settle_creation(&control, &settling).await;
         let publication = control.registry_snapshot();
-        let resource_users = self.assess_resource_updates(desired, &control, &publication)?;
+        let resource_users = self.plan_resource_updates(desired, &control, &publication)?;
         let moved = moved_components(&self.current.desired, desired);
         let awaited = [&self.current.desired, desired].map(crate::management::awaited_parts);
         let sides =
@@ -911,7 +911,7 @@ impl Basis {
                     has_the_same_inputs(id) && !moved.contains(id) && !loses_its_store(id);
                 let answer = |change: &PlannedChange<'_>, component_type: &dyn TypeDescription| {
                     let plans = || crate::graph::plan_by_loss(component_type, change);
-                    control.assess_component_update(id, plans).ok()
+                    control.plan_component_update(id, plans).ok()
                 };
                 let loss = self.loss_on_disk((current, proposed), is_kept, answer);
                 told.extend(loss.map(|loss| (id.clone(), loss)));
@@ -980,7 +980,7 @@ impl Basis {
                 let Some(component_type) = component_type else {
                     return Ok(Loss::Data);
                 };
-                control.assess_component_update(id, || {
+                control.plan_component_update(id, || {
                     crate::graph::plan_by_loss(
                         component_type.as_ref(),
                         &PlannedChange {
@@ -1185,7 +1185,7 @@ mod tests {
 
     #[test]
     fn resource_owner_requires_explicit_live_update_support() -> Result<()> {
-        let topology = crate::graph::Graph::empty("owner-assessment")?
+        let topology = crate::graph::Graph::empty("owner-plan")?
             .snapshot()
             .select(crate::graph::GraphSelection::All)?;
         let error = NoManagementResources

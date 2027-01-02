@@ -667,6 +667,8 @@ impl DrasiLib {
     /// place does, and with the reason that a later request stopped the
     /// component when that came before the start had succeeded; the failure
     /// of the start otherwise.
+    ///
+    /// [`Problem::UpdateRefused`]: crate::status::Problem::UpdateRefused
     pub async fn start_component(&self, name: &str) -> Result<Started> {
         let (id, role, observed) = self.component_state(name)?;
         let state = observed.state();
@@ -852,6 +854,9 @@ impl DrasiLib {
     /// refused an update ([`Problem::UpdateRefused`], with [`Fix::ChangeDefinition`]) unless
     /// the object of a later definition could not be built; the failure of the retry
     /// otherwise.
+    ///
+    /// [`Problem::UpdateNotBuilt`]: crate::status::Problem::UpdateNotBuilt
+    /// [`Problem::UpdateRefused`]: crate::status::Problem::UpdateRefused
     pub async fn retry_component(&self, name: &str) -> Result<()> {
         let (id, role, observed) = self.component_state(name)?;
         let state = observed.state();

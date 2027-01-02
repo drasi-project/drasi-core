@@ -6,9 +6,11 @@
 //!
 //! Each is stored with its owner ([`super::ComponentRecord::owner`]) and a
 //! name that begins with the owner's reserved prefix. An author's apply,
-//! merge or preview never matches, adds, updates or removes one; when the
-//! author's change removes or renames a component one reads, the same change
-//! drops that input. The host changes its own components with
+//! merge or preview never matches, adds, updates or removes one. When the
+//! author's change gives a component that one reads another name, its input
+//! has the new name. When the change removes that component, the input stays
+//! as it is written, and the host's component waits for that name (`rewire`).
+//! The host changes its own components with
 //! [`crate::DrasiLib::apply`] and [`super::Request::host`], through the same configuration
 //! change as every other request, with the owner recorded on it.
 

@@ -17,7 +17,7 @@ impl Drop for Completion {
     }
 }
 
-async fn cancelled_before_admission() -> Result<()> {
+async fn cancelled_before_it_is_taken() -> Result<()> {
     let (commands, mut receive) = mpsc::channel(1);
     let completed = Arc::new(AtomicUsize::new(0));
     let driver = tokio::spawn({
@@ -163,7 +163,7 @@ async fn driver_failure_is_retained() -> Result<()> {
 }
 
 async fn verify_close_boundaries() -> Result<()> {
-    cancelled_before_admission().await?;
+    cancelled_before_it_is_taken().await?;
     cancelled_after_acknowledgement().await?;
     concurrent_callers_share_close().await?;
     driver_failure_is_retained().await

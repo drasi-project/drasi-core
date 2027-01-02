@@ -15,8 +15,8 @@
 //! Error types for drasi-lib operations.
 //!
 //! [`DrasiError`] is the public error of DrasiLib operations; [`Result`] is
-//! its alias. The typed causes [`PartialStartError`] and [`OperationFailures`]
-//! travel inside it.
+//! its alias. The typed causes [`PartialStartError`], [`OperationFailures`] and
+//! [`LifecycleReportError`] travel inside it.
 //!
 //! # Error Handling Architecture
 //!
@@ -74,6 +74,11 @@
 
 use crate::{ComponentId, ComponentName};
 use thiserror::Error;
+
+/// The cause of a [`DrasiLib::stop`](crate::DrasiLib::stop) or a
+/// [`DrasiLib::shutdown`](crate::DrasiLib::shutdown) that failed
+/// ([`DrasiError::downcast_ref`]): what came of each component.
+pub use crate::graph::names_of_the_engine::LifecycleReportError;
 
 /// The words a message uses for a component role: the `continuousModel`
 /// collection reads as "continuous model".

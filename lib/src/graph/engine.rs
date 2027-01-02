@@ -99,23 +99,35 @@ async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|cancelled| *cancelled).await;
 }
 
-/// Authoritative DAG runtime, usable standalone or owned by [`crate::DrasiLib`].
+/// The graph of one instance: its components, its connections and its resources. It works alone,
+/// or a [`crate::DrasiLib`] owns it.
 ///
-/// `start` deploys and requests automatic startup in a caller-polled run; `run`
-/// deploys without automatic activation and keeps its command controller open.
-/// No graph worker is spawned. Drive the scope with `.await`, `join!`, or
-/// `select!`; merely constructing it does not run components.
-/// A failed start does not stop independently activated components. The control handle exposes per-item outcomes.
-/// Instance leases serialize mutable calls without holding a mutex across await.
+/// The rules of the graph are in the models of `lib/spec`, and
+/// `lib/spec/rules/computation-graph.md` has them on one page.
 ///
-/// Only natural drain followed by successful stop permits a new run. Boxes and
-/// stream high-watermarks are retained.
-/// Failed component activation can be explicitly stopped and retried through the
-/// controller; no automatic retry or rollback is implied. Dropping a run
-/// requests cancellation. The graph retains actual tasks, instance
-/// leases and join handles until `shutdown().await` completes cleanup. A panic
-/// quarantines the construction generation even after a successful stop.
-/// Components owning external workers must retain and join them in their hooks.
+/// # Who does what
+///
+/// - The controller (`engine/controller`) decides the state of each component
+///   ([`LifecycleState`](crate::graph::LifecycleState)), calls its hooks, tries again what can
+///   still pass, and carries out each change. No component waits for another one to run.
+/// - A component waits for a part that is not there or does not fit, and
+///   [`DependencyWait`](crate::graph::DependencyWait) says for what. It goes on by itself when
+///   the part is there.
+/// - The data moves in the graph runner (`drasi_graph_runner`): one buffer for each OUT port,
+///   with a position for each reader. The controller tells the runner each state and each
+///   object. A graph logs none of its data, or all of it in one store.
+/// - [`GraphControl`] brings the controller a change or a request while the graph runs, and
+///   [`ObservedGraph`] is what the controller publishes. [`crate::DrasiLib`] uses them through
+///   `instance` and `runtime`.
+///
+/// # The end of a run
+///
+/// [`Graph::start`] and [`Graph::run`] give a [`GraphRun`], which does nothing before it is
+/// polled. With `start` the components start at once, and with `run` when they are asked to. A
+/// run that is dropped before its end asks the work to end and waits for nothing: the graph
+/// keeps the tasks, the objects and the resources, and its state is
+/// [`GraphState::CleanupRequired`]. [`Graph::shutdown`] then ends them, and [`Graph::dispose`]
+/// also releases the resources.
 pub struct Graph {
     snapshot: GraphSnapshot,
     // Stable runtime indices survive compact desired snapshots and removals.

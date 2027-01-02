@@ -19,7 +19,7 @@ use super::*;
 /// Outcome of [`GraphControl::reconcile`].
 ///
 /// Once a reconciliation commits, its report is always returned: post-commit
-/// failures (creation, recovery validation, activation, deadlines) are recorded
+/// failures (creation, activation, deadlines) are recorded
 /// in `failures` with `summary == CompletedWithFailures`, never surfaced as an
 /// `Err`. Only controller cancellation aborts a committed reconciliation.
 #[derive(Debug, Clone)]

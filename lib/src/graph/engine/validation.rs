@@ -34,7 +34,7 @@ pub(super) fn validate_role(
     let bootstrap_outputs = count(PortDirection::Output, PortKind::Bootstrap);
     // Several state inputs are valid when each belongs to a distinct data
     // input. A lone bootstrap input may instead be a component-wide seed.
-    let distinct_input_lanes = || {
+    let distinct_inputs = || {
         descriptor
             .ports()
             .iter()
@@ -42,7 +42,7 @@ pub(super) fn validate_role(
             .filter_map(|p| descriptor.state_port_for(p.id()))
             .count()
     };
-    let valid = (bootstrap_inputs <= 1 || distinct_input_lanes() == bootstrap_inputs)
+    let valid = (bootstrap_inputs <= 1 || distinct_inputs() == bootstrap_inputs)
         && match role {
             ComponentRole::Source => inputs == 0 && outputs > 0,
             ComponentRole::ContinuousModel => inputs > 0 && outputs > 0,

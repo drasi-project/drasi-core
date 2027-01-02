@@ -66,7 +66,7 @@ pub use drasi_contracts::data::{
     PortId, Record, RecordId, RecordImage, RecordValidationError, RecordValidator, ResourceId,
     Schema, SchemaDescriptor, SchemaId, SchemaVersion, StreamId,
 };
-pub(crate) use drasi_contracts::error::ContractError;
+pub use drasi_contracts::error::ContractError;
 pub(crate) use drasi_contracts::graph::ports::{validate_connection, OutputProgress, PortKind};
 pub use drasi_contracts::graph::ports::{
     ComponentDescriptor, PipeCapability, PipeRequirements, PortDescriptor, PortDirection,

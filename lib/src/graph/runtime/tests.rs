@@ -1165,7 +1165,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
 }
 
 #[tokio::test]
-async fn instance_root_identity_is_rejected_by_admission_with_cleanup_ownership() {
+async fn the_id_of_the_instance_is_refused_for_a_component() {
     let id = ComponentId::generate();
     let scripts = Scripts::of(id.as_str());
     let core = scripted::builder(&scripts)

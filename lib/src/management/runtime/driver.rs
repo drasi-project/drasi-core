@@ -1026,7 +1026,7 @@ impl Driver {
     /// of this run, before the instance starts (3.10).
     ///
     /// When every value is unchanged nothing happens. Otherwise the new
-    /// values are assessed as an apply would assess them: each changed
+    /// values are planned as an apply would plan them: each changed
     /// component through its component type's update plan. An accepted change is
     /// stored, as a new revision whose references are unchanged, and applied
     /// before the start continues; a refused one refuses the start, naming

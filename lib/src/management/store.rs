@@ -16,7 +16,7 @@ use super::{
     AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion, DesiredInstance,
 };
 
-/// A durably accepted desired definition, not a checkpoint of running objects.
+/// A durably accepted desired definition, and nothing of the running objects.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommittedConfiguration {
@@ -138,7 +138,7 @@ pub struct AcceptedComponentIdentity {
     pub name: crate::graph::ComponentName,
 }
 
-/// One allocation step. These stored values are data, not reusable admission permits.
+/// One allocation step: which ID a component got. The record lets nobody use that ID again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentIdAllocation {
@@ -297,6 +297,8 @@ pub trait ConfigurationStore: Send + Sync {
 /// Owned store session. All calls must be safe on a current-thread runtime.
 /// Commit and receipt storage are atomic, even if the caller cancels. Callers can
 /// resolve by request ID until an explicitly configured retry window expires.
+/// [`super::StoredConfiguration`] does these operations for a store that keeps
+/// one document.
 #[async_trait]
 pub trait ConfigurationSession: Send + Sync {
     /// Read the last confirmed committed configuration.
@@ -327,17 +329,17 @@ pub trait ConfigurationSession: Send + Sync {
     /// A `change` that changes a component whose earlier update is incomplete
     /// is accepted, and closes that update in the same write: it is not in
     /// [`CommittedConfiguration::pending_updates`] any more, and no process
-    /// carries it out (`journal::replaced_operations`). Its journal
-    /// entry stays as it is. A commit that fails closes nothing. An all-or-nothing
-    /// change closes such an update when it ends ([`Self::end_change`]), and an entry
-    /// that reverses one closes none.
+    /// carries it out. Such a change gives the component other settings, plans an
+    /// update of it or deletes it; a new name alone closes nothing. The journal
+    /// entry of the closed update stays as it is. A commit that fails closes
+    /// nothing. An all-or-nothing change closes such an update when it ends
+    /// ([`Self::end_change`]), and an entry that reverses one closes none.
     ///
     /// The mode of the request is that of its `change`. An all-or-nothing
     /// change is open from this write on ([`CommittedConfiguration::open_change`]),
     /// and an entry that reverses it ends it in the write of that entry, with
     /// the operations of the reversed entry void. While a change is open, every
-    /// other new request fails with [`ManagementError::ChangeInProgress`]
-    /// (`journal::open_after`).
+    /// other new request fails with [`ManagementError::ChangeInProgress`].
     ///
     /// The default contract retains receipts indefinitely. An explicitly opted-in
     /// expiry mode must require generated, persisted-batch-scoped IDs and reject
@@ -389,8 +391,8 @@ pub trait ConfigurationSession: Send + Sync {
     ) -> anyhow::Result<CommittedConfiguration>;
 
     /// Durably end the open change of `revision` as applied: it is not put back
-    /// any more. The same write closes the earlier updates that the change
-    /// replaces (`journal::replaced_at_the_end`). The revision, the journal and
+    /// any more. The same write closes the earlier updates that a best-effort change
+    /// closes in [`Self::commit`]. The revision, the journal and
     /// the other pending operations stay as they are, so the erasures of the change are
     /// still pending. Repeating it
     /// while that change is the last one is harmless. Fails with

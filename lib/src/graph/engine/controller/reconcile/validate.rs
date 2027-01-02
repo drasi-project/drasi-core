@@ -70,8 +70,8 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
     Ok(())
 }
 
-/// The only explicit bootstrap relationship is an owner attaching its seed
-/// provider. A producer's data binding owns the lane to each subscriber.
+/// A bootstrap connection comes from a bootstrap provider, and a component has one at most. The
+/// current state of a producer comes through its data connection.
 pub(in crate::graph) fn validate_bootstrap_relationships(
     ids: &BTreeMap<ComponentId, usize>,
     nodes: &[NodeSnapshot],

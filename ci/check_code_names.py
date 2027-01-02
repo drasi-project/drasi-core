@@ -26,6 +26,11 @@ checked file and in file names. A store keeps indexes; it is not one
 (docs/glossary.md, "State store"). The query engine's own trait for a store
 that creates a query's indexes keeps its reviewed name (STORE_ROLE_ALLOWED).
 
+Rust names and Rust file names of the library and of the graph's crates
+(REMOVED_IN) must not have a word of the design before the graph runner, such
+as "pipe", "outbox" or "admission" (REMOVED_PARTS). Strings keep them: they are
+the keys that a definition must not have.
+
 "transformer" is retired everywhere outside components/legacy/: the role is a
 continuous model (docs/glossary.md). It is refused, in any case, in the names
 and contents of every tracked text file: identifiers, serialized names,
@@ -109,6 +114,38 @@ TRANSITIONAL_ALLOWED_IN_FILE = {
 }
 # The future-queue consumer's module file.
 TRANSITIONAL_ALLOWED_FILES = {"core/src/query/auto_future_queue_consumer.rs"}
+# Words of the design before the graph runner. The stages 1, 5 and 7 of the overhaul
+# (lib/spec/overhaul/plan.md) removed what they named.
+REMOVED_PARTS = {
+    "admission", "admissions", "assess", "assessment", "assessments", "backpressure",
+    "checkpoint", "checkpoints", "claim", "claims", "delivery", "deliveries", "fingerprint",
+    "fingerprinted", "fingerprints", "frontier", "frontiers", "ingress", "lane", "lanes",
+    "outbox", "pipe", "pipes", "qos", "ranked", "rebootstrap", "recovery", "relay", "relays",
+    "transactional", "watermark", "watermarks",
+}
+REMOVED_IN = (
+    "lib/src/", "lib/tests/", "graph-flow/", "graph-runner/",
+    "components/contracts/src/contract", "components/contracts/src/definition",
+    "components/scripted/", "components/test-graph/",
+)
+# Not in the build. What they test follows at its stage.
+REMOVED_LEFT_OUT = ("lib/tests/fixtures/query_semantics.rs", "lib/tests/handled-branch-ownership/")
+# Types and a function of the contract that the plugins use, until they move (stages 10 and 11).
+REMOVED_UNTIL = {
+    "PipeRequirements", "PipeCapability", "RankedEventOrder", "Backpressure",
+    "DeliveryBatchIdentity", "DeliveryScope", "Claim", "InstanceClaims", "claims",
+    "state_store_claims", "Fingerprint", "fingerprint", "Relay",
+}
+# Another sense: the standard library, the query engine, and the plain English of three tests.
+REMOVED_ALLOWED = {
+    "BrokenPipe", "RecoveryRequired", "recovery_required", "relay_the_pods",
+    "story_11_a_reaction_tries_its_delivery_again", "story_11_a_failed_delivery_is_in_the_log",
+}
+# The tables of the removed keys.
+REMOVED_ALLOWED_IN_FILE = {
+    ("lib/src/management/removed.rs", "recovery"),
+    ("lib/src/management/removed/tests.rs", "pipe"),
+}
 # The standard library's discarding writer.
 SINK_ALLOWED = re.compile(r"\bio::sink\b")
 # A "v1" module path segment, as in `computation::v1::Graph` or `mod v1`.
@@ -323,6 +360,25 @@ def transitional_violations(path, code):
     return found
 
 
+def removed_violations(path, code):
+    """A word of the design before the graph runner, in a Rust name of the library or a path."""
+    if (not path.endswith(".rs") or not path.startswith(REMOVED_IN)
+            or path.startswith(REMOVED_LEFT_OUT)):
+        return []
+    found = []
+    for number, line in enumerate(rust_without_strings(code).splitlines(), 1):
+        for match in IDENTIFIER.finditer(line):
+            word = match.group(0)
+            if (word in REMOVED_UNTIL or word in REMOVED_ALLOWED
+                    or (path, word) in REMOVED_ALLOWED_IN_FILE):
+                continue
+            if any(part.group(0).lower() in REMOVED_PARTS for part in PART.finditer(word)):
+                found.append((number, word))
+    if any(part.lower() in REMOVED_PARTS for part in re.split(r"[/._-]", path)):
+        found.insert(0, (0, path))
+    return found
+
+
 # The state store role under its earlier names.
 STORE_ROLE = re.compile(r"index(?:es)?[ _-]?(?:backend|plugin|provider)s?", re.IGNORECASE)
 # Reviewed names that keep the phrase.
@@ -386,6 +442,7 @@ def retired_role_violations(path, text):
 def violations(path, text):
     code = code_of(path, text)
     transitional = transitional_violations(str(path), code)
+    transitional += removed_violations(str(path), code)
     transitional += store_role_violations(str(path), code)
     for pattern in ALLOWED:
         code = pattern.sub(lambda m: " " * len(m.group(0)), code)

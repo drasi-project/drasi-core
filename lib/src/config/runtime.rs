@@ -26,7 +26,7 @@ use crate::GraphClock;
 pub struct RuntimeConfig {
     /// Unique identifier for this DrasiLib instance
     pub id: String,
-    /// Immutable component identity-admission policy.
+    /// Whether a new component can bring its own UUID (`instance.allowExternalComponentIds`).
     pub allow_external_component_ids: bool,
     /// State stores registered on the instance, for query storage
     pub state_stores: Arc<StateStores>,

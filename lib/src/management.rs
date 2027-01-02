@@ -385,10 +385,10 @@ impl DesiredInstance {
 /// released if the resolver fails or its future is dropped.
 #[async_trait]
 pub trait ManagementResourceResolver: Send + Sync {
-    /// Assesses an explicit provider recipe change that replaces live users.
+    /// What a change of a provider's recipe loses, when components that are there use it.
     ///
-    /// This is the provider owner's pure configuration assessment, not permission
-    /// from its subscribers. Both topologies include the provider's prerequisites.
+    /// The owner of the provider answers from the configuration alone, and asks none of those
+    /// components. Both topologies include the provider's prerequisites.
     /// The answer is what the change loses, as a component type says it.
     /// DrasiLib accepts only [`Loss::Object`](drasi_contracts::contract::Loss):
     /// reconciliation retires old users and ownership before constructing the

@@ -298,7 +298,7 @@ fn public_identifiers_and_schema_versions_reject_invalid_inputs_without_repair()
 }
 
 #[test]
-fn full_descriptors_and_fingerprints_include_identity_version_encoding_and_definition() {
+fn full_descriptors_and_their_digests_include_identity_version_encoding_and_definition() {
     let base = descriptor();
     for different in [
         descriptor_with("example.other", 1, "meter-bin-v1", b"id:u8,value:u16be"),

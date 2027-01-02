@@ -274,14 +274,14 @@ async fn concurrent_add_and_rename_have_one_owner_per_name() -> anyhow::Result<(
     settle(&core).await?;
     let winner = declared_id(&core, "winner")?;
     let other = declared_id(&core, "other")?;
-    let claim = |id: &ComponentId| {
+    let with_the_id_of = |id: &ComponentId| {
         yaml(&format!(
             "version: 1\nsources: {{ claimed: {{ id: {id}, kind: {SOURCE} }} }}\n"
         ))
     };
     let (left, right) = tokio::join!(
-        core.apply(Request::merge(claim(&winner)?)),
-        core.apply(Request::merge(claim(&other)?)),
+        core.apply(Request::merge(with_the_id_of(&winner)?)),
+        core.apply(Request::merge(with_the_id_of(&other)?)),
     );
     assert_ne!(left.is_ok(), right.is_ok());
     let (owner, unchanged) = if left.is_ok() {

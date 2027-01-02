@@ -33,7 +33,7 @@ impl WorkerTelemetry {
         }
     }
 
-    /// Begin actual effect work, separately from trace/checkpoint scope.
+    /// Begin actual effect work, separately from the scope of the trace.
     pub fn reaction_work(&self) -> ReactionWork {
         ReactionWork::new(self.owner.clone(), ObservedOperation::Reaction)
     }
@@ -106,7 +106,7 @@ impl WorkerObservation {
     }
 }
 
-/// One local handling attempt. Checkpointing must happen after `finish`.
+/// One local handling attempt. The position of what it handled is stored after `finish`.
 pub struct ReactionWork {
     owner: Arc<ComponentObservations>,
     operation: ObservedOperation,

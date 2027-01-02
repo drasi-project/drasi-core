@@ -20,13 +20,13 @@
 //! module read the model's text and fail when a table here differs from it,
 //! so a rule cannot change on one side only.
 //!
-//! The controller does not follow the model yet. It publishes two fields,
-//! [`RealizationState`] and [`ComponentLifecycle`], and it writes them in a
-//! way that the model does not allow in several places (the model's header
-//! lists them under "Where DrasiLib differs today").
+//! The controller follows the model, and publishes the state in two fields,
+//! [`RealizationState`] and [`ComponentLifecycle`].
 //! [`ObservedComponent::state`] gives the one state that the two fields
 //! publish, name for name, so that a published change can be checked against
-//! [`LifecycleState::transition_allowed`].
+//! [`LifecycleState::transition_allowed`]: `lib/spec/conformance.py` does that
+//! for every change that the tests make. The model's header lists where the
+//! controller differs in other ways, under "Where DrasiLib differs today".
 
 #[cfg(any(test, feature = "test-support"))]
 use super::ObservedGraph;
@@ -44,7 +44,8 @@ pub enum LifecycleState {
     /// also runs in this state.
     Creating,
     /// The object is built, and it cannot start until something outside it
-    /// changes: a producer is not started, or a connection does not fit.
+    /// changes: a producer is not in the graph or is leaving it, or a
+    /// connection does not fit.
     Blocked,
     /// The last attempt to build the object failed.
     CreationFailed,

@@ -65,8 +65,12 @@ help:
 # Its features (drasi-host-sdk/registry, drasi-host-sdk/fetcher, drasi-host-sdk/watcher) come back here with it.
 CLIPPY_FEATURES := drasi-middleware/all,drasi-continuous-model-query/middleware-jq
 
+# The two checks are of what a host builds. The feature `internals` is off there, and code that only
+# the tests reach is an error (`deny(unused)`).
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)"
+	RUSTFLAGS="$(RUSTFLAGS)" cargo check --locked -p drasi-lib --lib
+	RUSTFLAGS="$(RUSTFLAGS)" cargo check --locked -p drasi-test-graph --lib
 
 clippy-fix:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix

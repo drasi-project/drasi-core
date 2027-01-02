@@ -379,10 +379,10 @@ impl GraphControl {
         self.observed.borrow().clone()
     }
 
-    pub(crate) fn assess_component_update(
+    pub(crate) fn plan_component_update(
         &self,
         component: &ComponentId,
-        assess: impl FnOnce() -> anyhow::Result<drasi_contracts::contract::Loss>,
+        loses: impl FnOnce() -> anyhow::Result<drasi_contracts::contract::Loss>,
     ) -> GraphResult<drasi_contracts::contract::Loss> {
         super::super::execution::GraphIdentity {
             graph: self.desired.borrow().id.clone(),
@@ -390,7 +390,7 @@ impl GraphControl {
             phase: FailurePhase::Validation,
         }
         .call(|| {
-            assess().map_err(|source| GraphError::Validation {
+            loses().map_err(|source| GraphError::Validation {
                 component: component.clone(),
                 source,
             })
@@ -451,7 +451,7 @@ impl GraphControl {
     /// Start selected components explicitly, independently of auto-start defaults.
     ///
     /// This revision-scoped request rejects overlapping lifecycle/reconciliation
-    /// work. Use [`Self::start_members`] to queue a group start.
+    /// work.
     #[cfg(feature = "internals")]
     pub async fn start_requested(
         &self,

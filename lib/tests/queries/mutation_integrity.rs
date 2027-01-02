@@ -98,7 +98,7 @@ async fn assert_element(query: &QueryExecution, value: Option<i64>, deleted_at: 
 }
 
 #[tokio::test]
-async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
+async fn deletion_and_recreation_times_share_the_real_index_transaction() {
     let temp = tempfile::tempdir().unwrap();
     let provider = provider(temp.path());
     {
@@ -175,7 +175,7 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
 }
 
 #[tokio::test]
-async fn cancelled_delete_rolls_back_the_frontier_and_cross_kind_batch_rolls_back_every_change() {
+async fn cancelled_delete_rolls_back_the_time_and_cross_kind_batch_rolls_back_every_change() {
     let temp = tempfile::tempdir().unwrap();
     let provider = provider(temp.path());
     {

@@ -462,8 +462,8 @@ impl Management {
         let initial = control.registry_snapshot();
         let configuration = self.configuration()?;
         let desired = &configuration.for_the_graph().topology;
-        // The native startup sweep leaves stopped constructions to management.
-        // Join their reconciled generations under this startup's activation intent.
+        // The start of the graph leaves a component whose construction was stopped to this pass,
+        // which builds it again. It belongs to this start.
         let interrupted: BTreeSet<_> = desired
             .components
             .iter()

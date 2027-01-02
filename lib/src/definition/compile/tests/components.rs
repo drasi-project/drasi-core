@@ -27,8 +27,8 @@ pub(crate) fn component_types() -> ComponentTypeRegistry {
         ComponentType::of::<Marked>(),
         ComponentType::of::<Provider>(),
         ComponentType::of::<Restartable>(),
-        ComponentType::of::<Fingerprinted>(),
-        ComponentType::of::<InputFingerprinted>(),
+        ComponentType::of::<KeepsData>(),
+        ComponentType::of::<KeepsInput>(),
         ComponentType::of::<Passthrough>(),
         ComponentType::of::<Forms>(),
         ComponentType::of::<StatefulJoin>(),
@@ -256,7 +256,7 @@ struct ThreeLosses {
 
 reader!(
     /// A continuous model that keeps its data when `runtime` or `live` changes.
-    ContinuousModel Fingerprinted, "test/fingerprinted", ThreeLosses,
+    ContinuousModel KeepsData, "test/keeps-data", ThreeLosses,
     |_, ports| {
         ports.input("in");
         ports.output("out");
@@ -269,7 +269,7 @@ reader!(
 
 reader!(
     /// A continuous model that keeps indexes of its input.
-    ContinuousModel InputFingerprinted, "test/input-fingerprinted", Nothing,
+    ContinuousModel KeepsInput, "test/keeps-input", Nothing,
     |_, ports| {
         ports.input("in");
         ports.output("out");

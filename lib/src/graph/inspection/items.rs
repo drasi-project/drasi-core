@@ -51,8 +51,7 @@ fn relation_item(id: &str, label: &str, from: &str, to: &str, properties: Value)
 /// endpoint is a `Relationship` node, which retains its endpoints even when a
 /// component is absent; its endpoint links are emitted only for present components.
 /// `USES_RESOURCE` includes component type and attached-provider dependencies.
-/// `DEPENDS_ON_DATA` is from a subscriber to a producer that is present; it describes
-/// the connection, not another delivery or activation policy.
+/// `DEPENDS_ON_DATA` is from a subscriber to a producer that is present.
 pub(crate) fn items(view: &GraphInspection) -> BTreeMap<String, Item> {
     let mut items = BTreeMap::new();
     let topology = view.topology();

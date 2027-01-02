@@ -21,13 +21,13 @@
 //!
 //! Sources, continuous models and reactions are graph components: built-in
 //! [`crate::application`] components, plugin components loaded through the
-//! Host SDK, or components assembled in process with [`crate::graph`].
+//! Host SDK, or components of the program ([`DrasiLibBuilder::with_component`]).
 //! Declare them by kind in the graph definition, from YAML
 //! ([`DrasiLibBuilder::with_definition_yaml`]) or one by one in code
 //! ([`DrasiLibBuilder::with_source`],
 //! [`DrasiLibBuilder::with_continuous_model`],
-//! [`DrasiLibBuilder::with_reaction`]), or give assembled components to the
-//! built instance with [`crate::management::ChangeRequest::provide`]. DrasiLib assigns
+//! [`DrasiLibBuilder::with_reaction`]). The three also take an object that the
+//! program built itself ([`Entry::object`](crate::Entry::object)). DrasiLib assigns
 //! component UUIDs unless the definition opts into external IDs with
 //! `instance.allowExternalComponentIds`; that immutable policy also applies to
 //! those components.
@@ -685,7 +685,7 @@ impl DrasiLibBuilder {
     ///
     /// The number is not stored and not exported, and it is no change of the configuration: the
     /// definition keeps its own, and the next process without this call uses that one. Components
-    /// of an isolation group run in a process of their own, with the number of the definition.
+    /// of an isolation group run in a process of their own, which this call does not reach.
     ///
     /// ```
     /// use drasi_lib::DrasiLib;
@@ -702,23 +702,23 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Registers a named state store for query storage.
+    /// Supplies the object of a state store that the definition declares.
+    ///
+    /// The definition has to name the store too, with the kind
+    /// `drasi.state-store/application`: `stateStores: {rocks: {kind:
+    /// drasi.state-store/application}}`. This call alone declares none, and
+    /// `build` refuses a configuration with such a store that nobody supplies.
+    /// A query selects the store by its name with its `stateStore`
+    /// ([`Query::state_store`]), and a logged graph with the `stateStore` of
+    /// `graph`. Each query uses its own namespace of the provider, scoped by
+    /// instance, graph and query.
     ///
     /// State stores are static-only plugins: the host constructs the
     /// provider from a provider plugin's factory (for example
     /// `drasi_state_store_rocksdb::provider::plugin()`, through the Host SDK's
-    /// provider registry) or directly, and registers it here under a name. A
-    /// query selects it by that name with its `stateStore`
-    /// ([`Query::state_store`]). Each query uses its own
-    /// namespace of the provider, scoped by instance, graph and query.
-    ///
-    /// The provider also supplies a graph definition's store of the same
-    /// name declared `kind: drasi.state-store/application` (`stateStores:
-    /// {rocks: {kind: drasi.state-store/application}}`), ahead of a host
-    /// resolver that supplies that name too
+    /// provider registry) or directly. This one goes ahead of a host resolver
+    /// that supplies the same name
     /// ([`ManagementResourceResolver::application_stores`](crate::management::ManagementResourceResolver::application_stores)).
-    /// `build` refuses a configuration with an application store that
-    /// neither supplies.
     ///
     /// Without a provider, queries keep their storage in memory.
     ///
@@ -737,6 +737,9 @@ impl DrasiLibBuilder {
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
     /// let core = DrasiLib::builder()
+    ///     .with_definition_yaml(
+    ///         "version: 1\nstateStores:\n  rocks: {kind: drasi.state-store/application}\n",
+    ///     )
     ///     .with_state_store("rocks", Arc::new(provider))
     ///     .build()
     ///     .await?;

@@ -299,7 +299,7 @@ async fn plugin_provenance_is_validated_before_queuing_and_again_at_publication(
 }
 
 #[tokio::test]
-async fn observation_admission_is_nonblocking_and_reports_full_or_closed_queues() {
+async fn an_observation_never_waits_and_tells_a_full_or_closed_queue() {
     let mut graph = graph(&["component"]);
     let run = graph.run().unwrap();
     let control = run.control();

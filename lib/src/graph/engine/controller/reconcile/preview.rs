@@ -510,7 +510,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 .component_types
                 .get(&current.implementation)
                 .ok_or_else(|| topology("component updates require a registered component type"))?;
-            let assessment = crate::graph::engine::execution::GraphIdentity {
+            let loses = crate::graph::engine::execution::GraphIdentity {
                 graph: graph.snapshot.id.clone(),
                 run_epoch: graph.observed().run_epoch,
                 phase: FailurePhase::Validation,
@@ -544,7 +544,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 id.clone(),
                 ComponentUpdateExecution {
                     operation_id: uuid::Uuid::new_v4().to_string().into(),
-                    plan: UpdatePlan::new(assessment, false),
+                    plan: UpdatePlan::new(loses, false),
                     current: Arc::new(current.clone()),
                     proposed: Arc::new(proposed.clone()),
                     require_confirmation: false,

@@ -223,9 +223,6 @@ fn structural_failure_policy_precedes_nested_transient_causes() {
             failure: Box::new(QueryExecutionError::Index(IndexError::IoError)),
             rollback: IndexError::IoError,
         }),
-        anyhow::Error::new(drasi_contracts::PipeError::AcceptanceUnknown {
-            source: IndexError::IoError.into(),
-        }),
         anyhow::Error::new(GraphError::Cleanup {
             primary: Some(Box::new(GraphError::Component {
                 component: crate::test_fixtures::component_id(46),
@@ -263,20 +260,7 @@ fn a_broken_graph_invariant_is_internal_and_keeps_its_cause() {
 }
 
 #[test]
-fn uncertain_admission_effects_and_mixed_cleanup_failures_are_terminal() {
-    for error in [
-        drasi_contracts::PipeError::AcceptanceUnknown {
-            source: drasi_core::interface::IndexError::IoError.into(),
-        },
-        drasi_contracts::PipeError::AcknowledgementUnknown {
-            source: drasi_core::interface::IndexError::IoError.into(),
-        },
-    ] {
-        assert_eq!(
-            admission_failure_disposition(&error),
-            FailureDisposition::Terminal
-        );
-    }
+fn mixed_cleanup_failures_are_terminal() {
     let transient = || GraphError::StopTimeout {
         component: crate::test_fixtures::component_id(46),
     };

@@ -51,7 +51,7 @@ impl GraphControl {
         observation
     }
 
-    /// The immutable identity-admission policy selected by the graph's owner.
+    /// Whether a new component can bring its own UUID. The owner of the graph says it once.
     pub fn allows_external_component_ids(&self) -> bool {
         self.allow_external_component_ids
     }
