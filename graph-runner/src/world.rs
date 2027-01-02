@@ -55,6 +55,7 @@ use crate::{
     shared::drop_caught,
     state::Store,
     transforms::Form,
+    turns::Waits,
     watch::{Hears, Refused, Trace},
     BufferGauges, BuiltObject, ComponentFlow, ComponentGauges, ComponentPlan, ComponentPorts,
     EndedBy, Event, Failure, InPortNow, IndexStore, Input, LostInput, ObjectNumber, Observed,
@@ -327,6 +328,8 @@ pub(crate) enum Next {
     /// It waits for its turn. When its join waits for a sender that lags (C5), or
     /// a notice will be due (C10), it looks again after this time too.
     Wait(Option<Duration>),
+    /// L2: it waits at the line, where it has a number.
+    AtTheLine(Waits),
 }
 
 pub(crate) struct World {
@@ -1741,7 +1744,7 @@ impl World {
             None if has_steps => self.next(at)?,
             None => Next::Wait(None),
         };
-        self.node_mut(at)?.in_a_call = !matches!(next, Next::Wait(_));
+        self.node_mut(at)?.in_a_call = !matches!(next, Next::Wait(_) | Next::AtTheLine(_));
         Ok(next)
     }
 
@@ -1758,17 +1761,20 @@ impl World {
             }
             // L2: what goes onto the line is asked before it is done. The next answer of the
             // store wakes the component.
-            if !self.is_free() || (!self.may_send(at) && self.due_notice(at, now)?.is_some()) {
-                return Ok(self.waits_at_the_line(at));
+            if !self.is_free() {
+                return Ok(self.waits_to_look(at));
+            }
+            if !self.may_send(at) && self.due_notice(at, now)?.is_some() {
+                return Ok(self.waits_for_a_place(at));
             }
             self.sends_notice(at, now)?;
             if !self.is_free() {
-                return Ok(self.waits_at_the_line(at));
+                return Ok(self.waits_to_look(at));
             }
             if let Some(next) = self.flow.next_record(at) {
                 if self.has_already(at, &next)? {
                     if !self.may_send(at) {
-                        return Ok(self.waits_at_the_line(at));
+                        return Ok(self.waits_for_a_place(at));
                     }
                     // B4: there is no step of the component for it, and no output.
                     let ticket = next.ticket;
@@ -1812,15 +1818,16 @@ impl World {
                 continue;
             }
             if self.waits_for_its_record(at) {
-                return Ok(self.waits_at_the_line(at));
+                self.waits_for_the_store(at);
+                return Ok(Next::Wait(None));
             }
             if self.flow.doing(at)? != Doing::Processes {
                 return Ok(Next::Wait(None));
             }
             // Both are refused while the join has a record and waits its window.
             let drains = self.flow.switch(at)? == Switch::Draining;
-            if drains && !self.has_room() {
-                return Ok(self.waits_at_the_line(at));
+            if drains && !self.has_its_place(at) {
+                return Ok(self.waits_for_a_place(at));
             }
             let ended = if drains {
                 self.flow.finish_drain(at)
@@ -1844,9 +1851,18 @@ impl World {
         }
     }
 
-    fn waits_at_the_line(&mut self, at: Place) -> Next {
+    fn waits_to_look(&mut self, at: Place) -> Next {
         self.waits_for_the_store(at);
-        Next::Wait(None)
+        Next::AtTheLine(Waits::ToLook)
+    }
+
+    fn waits_for_a_place(&mut self, at: Place) -> Next {
+        self.waits_for_the_store(at);
+        // A15: it waits until the store has everything, and not for a place.
+        match self.is_held(at) {
+            true => Next::Wait(None),
+            false => Next::AtTheLine(Waits::ForAPlace),
+        }
     }
 
     /// The record says what the OUT port carries that it came through (C3).

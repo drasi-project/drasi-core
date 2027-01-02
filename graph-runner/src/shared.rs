@@ -25,8 +25,9 @@ use tokio::{
 
 use crate::{
     session::Pieces,
+    turns::{AtTheLine, InTheQueue, Number},
     watch::{tells_all, Hears, PortNames, Told, Watcher},
-    world::World,
+    world::{Owner, World},
     GraphClock, RunnerError, TaskScope,
 };
 
@@ -180,8 +181,7 @@ impl Shared {
         }
     }
 
-    /// The flow when `can` holds now, and always in a memory graph. None: the store has to go on
-    /// first ([`Self::world_when`]).
+    /// The flow when `can` holds now, and always in a memory graph. None: it has to wait.
     #[inline]
     pub(crate) fn world_if(
         &self,
@@ -191,37 +191,61 @@ impl Shared {
         Ok(can(&world)?.then_some(world))
     }
 
-    /// The flow at the first moment at which `can` holds. When it does not, the store has to go
-    /// on first, and `can` is asked again after each answer of it.
-    ///
-    /// This is large, so who is called for each record asks [`Self::world_if`] first, and puts
-    /// this into a box only when it has to wait: a memory graph never does.
-    pub(crate) async fn world_when(
-        &self,
-        at: Option<Place>,
-        can: impl Fn(&World) -> Result<bool, RunnerError>,
-    ) -> Result<Locked<'_>, RunnerError> {
+    /// L2: a push that was not taken waits behind the others of its source, and this returns when it
+    /// may ask. None: the graph refuses it at once.
+    pub(crate) async fn queues(&self, at: Place, owner: Owner) -> Option<InTheQueue<'_>> {
+        let (source, turn) = self.world().ok()?.queues(at, owner)?;
+        let place = InTheQueue {
+            shared: self,
+            source,
+            turn,
+        };
+        tokio::select! {
+            () = place.turn.notified() => {}
+            () = self.is_broken() => {}
+        }
+        Some(place)
+    }
+
+    /// L2: returns when a call of the controller has its place on the line, or is refused.
+    pub(crate) async fn has_a_place(&self, number: &mut Option<Number>, turn: &Arc<Notify>) {
         loop {
             let answer = {
-                let mut world = self.world()?;
-                if can(&world)? {
-                    return Ok(world);
-                }
-                if let Some(at) = at {
-                    world.waits_for_the_store(at);
+                let Ok(mut world) = self.world() else {
+                    return;
+                };
+                if world.call_has_its_place(number, turn) {
+                    return;
                 }
                 self.next_answer()
             };
-            self.has_answered(answer).await;
+            self.is_told(turn, answer).await;
         }
     }
 
-    /// The same for an action that adds nothing to the line: none may be half done.
+    /// Who waits at the line looks again: it was told that it is the first, or the store has more.
+    pub(crate) async fn is_told(&self, turn: &Notify, answer: watch::Receiver<()>) {
+        tokio::select! {
+            () = turn.notified() => {}
+            () = self.has_answered(answer) => {}
+        }
+    }
+
+    /// The flow for an action that adds nothing to the line: none may be half done. When one is, the
+    /// store has to go on first.
     pub(crate) async fn world_when_free(&self, at: Place) -> Result<Locked<'_>, RunnerError> {
-        self.world_when(Some(at), |world| {
-            world.require_a_store().map(|()| world.is_free())
-        })
-        .await
+        let (mut at_the_line, turn) = (AtTheLine::new(self), Arc::default());
+        loop {
+            let answer = {
+                let mut world = self.world()?;
+                world.require_a_store()?;
+                if world.is_free_for(at, &mut at_the_line.number, &turn) {
+                    return Ok(world);
+                }
+                self.next_answer()
+            };
+            self.is_told(&turn, answer).await;
+        }
     }
 
     fn locked<'a>(&'a self, world: MutexGuard<'a, World>) -> Locked<'a> {
@@ -328,7 +352,9 @@ impl DerefMut for Locked<'_> {
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
         self.unlocked.thrown_away = self.world.thrown_away();
-        self.unlocked.wakes_the_line = self.world.wakes_the_line();
+        // The line looks after one that may not come.
+        let has_a_guest = self.world.tells_the_first();
+        self.unlocked.wakes_the_line = self.world.wakes_the_line() || has_a_guest;
         if let Some(moments) = self.world.moments() {
             self.unlocked.moments = moments;
         }

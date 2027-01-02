@@ -209,7 +209,7 @@ impl Side {
         origin: &Origin,
     ) -> Result<Result<Option<Answer>, Refused>, StepWrites> {
         let (at, owner, run) = (self.at, self.owner, self.run);
-        let can = |world: &World| world.can_push(at, owner, run, &writes);
+        let can = |world: &World| world.can_push(at, owner, run, &writes, None);
         match self.shared.world_if(can) {
             Ok(Some(mut world)) => Ok(world.push(at, owner, run, writes, origin)),
             Ok(None) => Err(writes),
@@ -225,10 +225,32 @@ impl Side {
     ) -> Result<Option<Answer>, Refused> {
         let _goes_on = self.shared.push_goes_on();
         let (at, owner, run) = (self.at, self.owner, self.run);
-        let can = |world: &World| world.can_push(at, owner, run, &writes);
-        let world = self.shared.world_when(Some(at), can).await;
-        let world = world.map_err(|error| self.refused_by_the_store(error, &writes));
-        world?.push(at, owner, run, writes, &origin)
+        let place = self.shared.queues(at, owner).await;
+        let mut gave_a_turn = false;
+        loop {
+            let answer = {
+                let refused = |error| self.refused_by_the_store(error, &writes);
+                let mut world = self.shared.world().map_err(|error| refused(error.into()))?;
+                let can = world.can_push(at, owner, run, &writes, place.as_ref());
+                match (can.map_err(refused)?, &place) {
+                    (false, Some(place)) => {
+                        world.push_waits(at, &writes, place).map_err(refused)?;
+                        Some((self.shared.next_answer(), &place.turn))
+                    }
+                    (true, Some(place))
+                        if !gave_a_turn && world.gives_up_its_place(at, &writes, place) =>
+                    {
+                        gave_a_turn = true;
+                        None
+                    }
+                    _ => return world.push(at, owner, run, writes, &origin),
+                }
+            };
+            match answer {
+                Some((answer, turn)) => self.shared.is_told(turn, answer).await,
+                None => yield_now().await,
+            }
+        }
     }
 
     /// L3: the graph has the push, and only the store says how it ends: also when the component

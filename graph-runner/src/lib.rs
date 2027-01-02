@@ -275,6 +275,10 @@
 //!   of a load, a drain and a change of the size of a buffer wait by themselves. A call of the
 //!   controller is refused with [`RunnerError::WaitsForTheStore`], and [`Runner::with_room`]
 //!   makes it again. No wait is a failure, and [`Runner::line`] says who waits.
+//! - Who waits for that gets its turn in the order in which it came, and a component waits once: a
+//!   source that pushes a hundred records side by side, or one after the other without a pause,
+//!   keeps none of its readers from the store. Who does not come to his turn is passed over after a
+//!   moment, so code that blocks its thread holds up its own component only.
 //! - **What comes in** (L3): the push of a source returns when the store has it, also a push of
 //!   nothing with a value. A refusal comes at once. When the graph has the push, only the store
 //!   says how it ends, also when the component has stopped or left since: `Ok`, or
@@ -573,6 +577,7 @@ mod side;
 mod state;
 mod stored_form;
 mod transforms;
+mod turns;
 mod watch;
 mod work;
 mod world;

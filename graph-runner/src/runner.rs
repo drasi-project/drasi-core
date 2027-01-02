@@ -29,6 +29,7 @@ use crate::{
     session::Piece,
     shared::{Clock, Locked, Shared},
     side::Side,
+    turns::AtTheLine,
     watch::{Hears, PortNames},
     work::work,
     world::World,
@@ -371,8 +372,9 @@ impl Runner {
     ///
     /// The calls of the runner do not wait. One that puts something on the line of writes is
     /// refused with [`RunnerError::WaitsForTheStore`] while the store is as far behind as it may
-    /// be. It has changed nothing then. This is the one place where a controller waits: also
-    /// when another caller took the room first, the call is only made once more.
+    /// be. It has changed nothing then. This is the one place where a controller waits, and it gets
+    /// its turn in the order in which it came: also when another caller took the room first, the
+    /// call is only made once more.
     ///
     /// `given` is what the call takes and its refusal gives back: the object of
     /// [`Self::built`] and [`Self::runs`], and `()` for each other call.
@@ -393,18 +395,17 @@ impl Runner {
         mut call: impl FnMut(&Self, G) -> Result<T, E>,
     ) -> Result<T, E> {
         let mut given = given;
+        let (mut at_the_line, turn) = (AtTheLine::new(&self.shared), Arc::default());
         loop {
             given = match call(self, given).map_err(GivesBack::given_back) {
                 Ok(done) => return Ok(done),
                 Err(Err(error)) => return Err(error),
                 Err(Ok(given)) => given,
             };
-            let can = |world: &World| {
-                world.require_a_store()?;
-                Ok(world.is_closed() || world.has_room())
-            };
             // The call itself says what is wrong, and gives back what it was given.
-            drop(self.shared.world_when(None, can).await);
+            self.shared
+                .has_a_place(&mut at_the_line.number, &turn)
+                .await;
         }
     }
 

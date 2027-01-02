@@ -182,6 +182,8 @@ pub struct Run<'a> {
     /// The number of calls at each command that can cut a step, and its component.
     pub commands: Vec<(usize, usize)>,
     pub since: Since,
+    /// The number of calls at each rest.
+    pub rests: Vec<usize>,
     /// The graph as the last rest left it.
     pub before: Option<Seen>,
     /// The components that were too slow and that nobody has started since.
@@ -303,6 +305,7 @@ impl<'a> Run<'a> {
             panics: BTreeSet::new(),
             commands: Vec::new(),
             since: Since::default(),
+            rests: Vec::new(),
             before: None,
             slow: BTreeSet::new(),
             owe_a_setting: BTreeSet::new(),
@@ -1264,6 +1267,7 @@ impl<'a> Run<'a> {
             mark: seen.calls.len(),
             ..Since::default()
         };
+        self.rests.push(seen.calls.len());
         self.before = Some(seen);
         self.is_at_rest = true;
         self.processes.has_come_to_rest();

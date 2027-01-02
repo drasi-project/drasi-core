@@ -9,11 +9,20 @@ use drasi_contracts::contract::graph_side::{position, record, record_id};
 use drasi_test_graph::prelude::{Record, RecordId, SourceTime};
 
 use super::*;
-use crate::{graphs::HIGH_RISK_CONTAINERS, run::Ended, script::How};
+use crate::{
+    graphs::{BUILDING_COMFORT, HIGH_RISK_CONTAINERS},
+    run::Ended,
+    script::How,
+};
 
 const LOGGED: Graph = Graph {
     is_logged: true,
     ..EXAMPLE
+};
+
+const COMFORT: Graph = Graph {
+    is_logged: true,
+    ..BUILDING_COMFORT
 };
 
 const AND_AN_EMPTY_READER: Graph = Graph {
@@ -151,6 +160,51 @@ async fn l3_a_record_that_an_empty_reader_lost_with_the_process_is_found() {
         }
     });
     finds("C2, C6, C9", run.line(&Line::Rest).await);
+}
+
+/// `building-comfort-level-calc` was too slow, and a person has started it. `console-log`, which
+/// starts empty, takes one more record of `floor-alert` and begins again then (S1, B7), so the one
+/// that it has not read is not for it. When it has begun again, each one is.
+#[tokio::test]
+async fn b7_an_empty_reader_that_begins_again_later_than_the_start_above_it_loses_nothing() {
+    let mut run = after_in(&COMFORT, &[]).await;
+    let [floor_alert, building_alert] = [(); 2].map(|()| ComponentId::generate());
+    let call = |component: &str, hook, with| Call {
+        component: component.into(),
+        hook,
+        object: 1,
+        with,
+        succeeded: true,
+    };
+    let starts = |component: &str| call(component, Hook::Start, With::Nothing);
+    let gets = |of: &ComponentId, name: &str, epoch, number| {
+        let id = record_id(of.clone(), "out", position(epoch, number), None);
+        let rows = vec![Change::insert(Node::new("Item", "1"))];
+        let record = record(id, name, rows, SourceTime::from_millis(1));
+        call("console-log", Hook::Step, With::Record(record))
+    };
+    let floor = |number| gets(&floor_alert, "floor-alert", 1, number);
+    let building = |epoch| gets(&building_alert, "building-alert", epoch, 1);
+    let calc = "building-comfort-level-calc";
+    let checks = |run: &Run, later: Vec<Call>| {
+        let mut calls = vec![
+            starts("console-log"),
+            starts(calc),
+            building(1),
+            starts(calc),
+        ];
+        calls.extend(later);
+        run.each_record_comes_once_and_in_order(&calls)
+    };
+    let missing = "C2, C6, C9";
+    holds(checks(&run, vec![floor(5), floor(7), floor(8)]));
+    holds(checks(&run, vec![floor(5), building(2), floor(7)]));
+    finds(missing, checks(&run, vec![floor(5), floor(7), floor(9)]));
+    finds(missing, checks(&run, vec![building(2), floor(5), floor(7)]));
+    // A rest came between the start and the number 5.
+    run.rests = vec![4];
+    finds(missing, checks(&run, vec![floor(5), floor(7)]));
+    holds(checks(&run, vec![floor(5), floor(6)]));
 }
 
 /// `big-orders` sends the record `number` for the record `cause` of `orders`.

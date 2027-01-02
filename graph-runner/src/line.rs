@@ -30,12 +30,13 @@
 //! earlier.
 //!
 //! The task sleeps until there is a write: the end of each look at the world wakes it when the
-//! line has something for it. At its end nobody of the runner has the log any more, also when the
-//! host keeps the runner.
+//! line has something for it, or when a push or a call has its turn. Who has the first turn may not
+//! come, and the line passes over him then ([`crate::turns`]). At its end nobody of the runner has
+//! the log any more, also when the host keeps the runner.
 
 use std::{
     any::Any, collections::VecDeque, fmt, future::Future, panic::AssertUnwindSafe, pin::pin,
-    sync::Arc,
+    sync::Arc, time::Duration,
 };
 
 use drasi_contracts::contract::{ComponentId, GraphTime};
@@ -44,7 +45,10 @@ use futures_util::{
     future::{Fuse, FusedFuture},
     FutureExt,
 };
-use tokio::{select, time::Instant};
+use tokio::{
+    select,
+    time::{sleep, Instant},
+};
 
 use crate::{
     session::text,
@@ -99,6 +103,10 @@ struct Taken {
     began: Option<Instant>,
 }
 
+/// How long the line waits for who has the first turn, when nothing else happens. Code of the host can
+/// keep him from coming for long. A thread that is only busy comes sooner than this.
+const PATIENCE: Duration = Duration::from_millis(10);
+
 /// Stores the steps of the graph until the runner is closed and has none left, or the store
 /// fails. `number` is that of the last write that the log has now, and `form` is the one for what
 /// it has.
@@ -142,6 +150,10 @@ pub(crate) async fn line(
         if let Some(last) = applied.back().filter(|_| syncing.is_terminated()) {
             syncing.set(syncs(&*log, last.number).fuse());
         }
+        let is_to_come = match form.is_some() && syncing.is_terminated() {
+            true => shared.world_of_the_line().who_is_to_come(),
+            false => None,
+        };
         let stored = select! {
             biased;
             stored = &mut syncing => stored,
@@ -151,6 +163,12 @@ pub(crate) async fn line(
                 stored
             }),
             () = shared.line_has_more(), if form.is_some() => continue,
+            () = sleep(PATIENCE), if is_to_come.is_some() => {
+                if let Some(number) = is_to_come {
+                    shared.world_of_the_line().passes_over(number);
+                }
+                continue;
+            }
         };
         match stored {
             Ok(through) => answers(&shared, &mut applied, through),

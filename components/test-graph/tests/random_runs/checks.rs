@@ -149,6 +149,8 @@ impl Run<'_> {
         let mut starts: Vec<Vec<usize>> = vec![Vec::new(); above.len()];
         // The start that gave a port its present epoch.
         let mut used: BTreeMap<(usize, &str), usize> = BTreeMap::new();
+        // The records that show that a reader has begun again: with a new epoch, or after a gap.
+        let mut renewed: Vec<Vec<usize>> = vec![Vec::new(); above.len()];
         let mut loaded: BTreeMap<(usize, &str), usize> = BTreeMap::new();
         let mut last: BTreeMap<(usize, &str), Last> = BTreeMap::new();
         // The senders that a reader had before, each with its last record and its epoch.
@@ -217,8 +219,13 @@ impl Run<'_> {
             // nothing, so a new beginning is allowed after each start of it or above it. A
             // query tells nobody of its starts.
             let has_begun_again = if self.graph.components[reader].starts_empty {
+                // After the start above it, it can still take records (S1) before it begins again
+                // (B7). It does so once, and before the next rest.
+                let last = |of: &[usize]| of.iter().copied().rfind(|it| Some(*it) <= since);
+                let rest = last(&self.rests).map(|rest| rest - 1);
+                let from = last(&renewed[reader]).max(rest);
                 let mut before = above[reader].iter().chain([&reader]);
-                before.any(|it| begun[*it] > since || !self.graph.is_scripted(*it))
+                before.any(|it| begun[*it] > from || !self.graph.is_scripted(*it))
             } else {
                 loaded.get(&port).copied() > since
             };
@@ -226,6 +233,9 @@ impl Run<'_> {
             // start that began the next one. So each new epoch needs a start of its own.
             let is_new_epoch =
                 was.is_some_and(|was| was.sender != now.sender || was.epoch < now.epoch);
+            if is_new_epoch {
+                renewed[reader].push(at);
+            }
             let has_begun_again = if is_new_epoch && self.graph.components[reader].starts_empty {
                 let line = || above[reader].iter().chain([&reader]);
                 let first = line().filter_map(|it| starts[*it].first()).max();
@@ -311,7 +321,7 @@ impl Run<'_> {
                 Some(_) if !has_begun_again => {
                     return finding("C2, C6, C9", read("a record is missing"));
                 }
-                Some(_) => {}
+                Some(_) => renewed[reader].push(at),
             }
             last.insert(port, now);
         }

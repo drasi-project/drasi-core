@@ -37,6 +37,7 @@ use crate::{
     shared::{Locked, Shared},
     side::{refuse_maps_of_the_graph, Side},
     transforms::Form,
+    turns::AtTheLine,
     watch::{Hears, StepWatch},
     world::{Next, Origin, Owner, World},
     BuiltObject, Failure, RunEnd, RunnerError, SettingsAnswer,
@@ -265,9 +266,19 @@ impl Work<'_> {
             return pending().await;
         };
         let side: Arc<dyn GraphSide> = Arc::new(self.side().for_steps());
+        let mut at_the_line = AtTheLine::new(self.shared);
         loop {
             turn.borrow_and_update();
-            match self.ask_mut(|world| world.settings_or_next(self.at, has_steps)) {
+            let next = self.ask_mut(|world| {
+                let next = world.settings_or_next(self.at, has_steps);
+                let waits = match &next {
+                    Ok(Next::AtTheLine(waits)) => Some(*waits),
+                    _ => None,
+                };
+                world.keeps_its_number(self.at, &mut at_the_line.number, waits);
+                next
+            });
+            match next {
                 Ok(Next::Settings(settings)) => {
                     if let Err(failure) = self.new_settings(settings).await {
                         return failure;
@@ -303,6 +314,11 @@ impl Work<'_> {
                             return pending().await;
                         },
                         () = ended => {}
+                    }
+                }
+                Ok(Next::AtTheLine(_)) => {
+                    if turn.changed().await.is_err() {
+                        return pending().await;
                     }
                 }
                 Err(error) => return Failure::Runner(error),
@@ -480,6 +496,7 @@ impl Work<'_> {
             + 'static,
     ) -> Result<(), Failure> {
         let at = self.at;
+        let mut at_the_line = AtTheLine::new(self.shared);
         let session = loop {
             let waits = {
                 let mut world = locked(self.shared)?;
@@ -496,13 +513,15 @@ impl Work<'_> {
                             break session;
                         }
                         let taken = take(&mut world, writes, &mut session, None);
+                        world.leaves_the_line(&mut at_the_line.number);
                         let at = world.looked_at;
                         drop(world);
                         drop(session);
                         StepWatch::ends(watch, Some(at), &taken, None);
                         return taken.map(drop);
                     }
-                    world.waits_for_the_store(at);
+                    let waits = world.step_waits(at, &writes, &mut at_the_line.number);
+                    waits.map_err(Failure::Runner)?;
                     // A11: the record can go back in the wait. The line can need the end of this
                     // session for its next write then, so this does not wait for the store alone.
                     Some((self.shared.next_answer(), world.turn(at)))

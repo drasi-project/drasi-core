@@ -8,7 +8,8 @@
 //! # A call is asked, taken, and done to its end
 //!
 //! Before a call changes anything it asks [`World::has_room`]. When the answer is no, nothing
-//! of it has happened, and whoever called waits for the store and asks again.
+//! of it has happened, and whoever called waits for the store and asks again. Steps, pushes and
+//! the calls that wait do that in the order in which they came ([`crate::turns`]).
 //!
 //! A call that was taken can need several writes, such as a start: the switch, and then the
 //! beginning. When the line has no room for the next one, the [`Rest`] stays here. The answer
@@ -35,7 +36,7 @@ use drasi_core_types::interface::{GraphLog, GraphLogError};
 use drasi_graph_flow::{
     Action, Command, ComponentId as Place, FlowError, Lifecycle, Reason, Report,
 };
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 use super::{
     commit::{self, PutOff},
@@ -52,6 +53,7 @@ use crate::{
     session::{Erasure, Session},
     stored_form::{ComponentData, FlowWrite, Member, Names},
     transforms::Form,
+    turns::{InTheQueue, Number, Order, Waits, Who},
     ComponentPlan, LineNow, Observed, RunnerError,
 };
 
@@ -98,6 +100,8 @@ pub(super) struct OnTheLine {
     with: BTreeMap<u64, With>,
     /// L3: the pushes and the notices on the line, in their order.
     pub(super) made: VecDeque<Made>,
+    /// L2: who waits for a place.
+    order: Order,
     /// A call of the controller was refused since the last answer of the store.
     pub(super) controller_waits: bool,
     /// Why the graph has ended.
@@ -114,6 +118,7 @@ impl OnTheLine {
             named: VecDeque::new(),
             with: BTreeMap::new(),
             made: VecDeque::new(),
+            order: Order::default(),
             controller_waits: false,
             failed: None,
             over: watch::Sender::new(false),
@@ -178,17 +183,30 @@ impl World {
     /// reader of it can begin only when the store has every step of it.
     #[inline]
     pub(super) fn may_send(&self, at: Place) -> bool {
-        self.has_room() && (self.line.is_none() || !self.is_held(at))
+        self.has_its_place(at) && (self.line.is_none() || !self.is_held(at))
     }
 
-    /// The same for one that sends these records. L6: it waits too while it would drop a
-    /// record that the store does not have.
-    fn has_room_for(&self, at: Place, writes: &StepWrites) -> Result<bool, FlowError> {
+    /// The component can put something onto the line now, and nobody waits who came before it.
+    #[inline]
+    pub(super) fn has_its_place(&self, at: Place) -> bool {
+        let line = self.line.as_ref();
+        self.has_room() && line.is_none_or(|line| line.order.is_next(at))
+    }
+
+    /// The same for a push or a call with this number.
+    fn is_first(&self, number: Option<Number>) -> bool {
+        let first = self.line.as_ref().and_then(|line| line.order.first());
+        first.is_none_or(|(first, _)| Some(first) == number)
+    }
+
+    /// This component waits until the store has more, and not for a place. L6: these records would
+    /// drop one that the store does not have.
+    fn waits_for_an_answer(&self, at: Place, writes: &StepWrites) -> Result<bool, FlowError> {
         let ports = writes.records.iter().filter(|(_, sent)| !sent.is_empty());
         // One that is not there is refused later, by its name.
         let ports = ports.filter_map(|(port, _)| Some(self.port(at, port).ok()?.port));
         let ports: Vec<_> = ports.collect();
-        Ok(self.may_send(at) && !self.flow.push_waits(at, &ports)?)
+        Ok(self.is_held(at) || self.flow.push_waits(at, &ports)?)
     }
 
     /// The work of this component waits for the store. The next answer of it wakes the
@@ -196,6 +214,171 @@ impl World {
     pub(crate) fn waits_for_the_store(&mut self, at: Place) {
         if let Ok(node) = self.node_mut(at) {
             node.waits_for_the_store = true;
+        }
+    }
+
+    // ---- L2: the order at the line
+
+    /// After a look of a component. While that ends at the line, the component keeps its number.
+    #[inline]
+    pub(crate) fn keeps_its_number(
+        &mut self,
+        at: Place,
+        number: &mut Option<Number>,
+        waits: Option<Waits>,
+    ) {
+        let waits_or_did = waits.is_some() || number.is_some();
+        if let Some(line) = self.line.as_mut().filter(|_| waits_or_did) {
+            match waits {
+                Some(waits) => line.order.stays(number, waits, || Who::Component(at)),
+                None => line.order.leaves(number),
+            }
+        }
+    }
+
+    /// The end of a step was refused. Who waits for the store alone holds nobody back.
+    pub(crate) fn step_waits(
+        &mut self,
+        at: Place,
+        writes: &StepWrites,
+        number: &mut Option<Number>,
+    ) -> Result<(), RunnerError> {
+        let for_a_place = !self.has_room() || !self.waits_for_an_answer(at, writes)?;
+        self.waits_for_the_store(at);
+        self.keeps_its_number(at, number, for_a_place.then_some(Waits::ForAPlace));
+        Ok(())
+    }
+
+    /// A call of the controller can go onto the line now, or is refused for another reason. Else it
+    /// gets a number.
+    pub(crate) fn call_has_its_place(
+        &mut self,
+        number: &mut Option<Number>,
+        turn: &Arc<Notify>,
+    ) -> bool {
+        if self.closed || self.has_failed() || (self.has_room() && self.is_first(*number)) {
+            return true;
+        }
+        if let Some(line) = &mut self.line {
+            let who = || Who::Call(turn.clone());
+            line.order.stays(number, Waits::ForAPlace, who);
+        }
+        false
+    }
+
+    /// Nothing is half done, so this component can do what takes no place. Else it gets a number.
+    pub(crate) fn is_free_for(
+        &mut self,
+        at: Place,
+        number: &mut Option<Number>,
+        turn: &Arc<Notify>,
+    ) -> bool {
+        let is_free = self.is_free();
+        if !is_free {
+            self.waits_for_the_store(at);
+        }
+        if let Some(line) = &mut self.line {
+            match is_free {
+                true => line.order.leaves(number),
+                false => line
+                    .order
+                    .stays(number, Waits::ToLook, || Who::Call(turn.clone())),
+            }
+        }
+        is_free
+    }
+
+    pub(crate) fn leaves_the_line(&mut self, number: &mut Option<Number>) {
+        if let Some(line) = &mut self.line {
+            line.order.leaves(number);
+        }
+    }
+
+    /// The push waits behind the others of its source. None: it is refused at once.
+    pub(crate) fn queues(&mut self, at: Place, owner: Owner) -> Option<(u64, Arc<Notify>)> {
+        if !self.is_there(at, owner) || self.line_has_ended() {
+            return None;
+        }
+        let (source, has_room) = (self.node(at).ok()?.number, self.has_room());
+        Some((source, self.line.as_mut()?.order.queues(source, has_room)))
+    }
+
+    pub(crate) fn push_waits(
+        &mut self,
+        at: Place,
+        writes: &StepWrites,
+        place: &InTheQueue<'_>,
+    ) -> Result<(), RunnerError> {
+        let has_room = self.has_room();
+        let for_a_place = !has_room || !self.waits_for_an_answer(at, writes)?;
+        self.waits_for_the_store(at);
+        if let Some(line) = &mut self.line {
+            let waits = (for_a_place, has_room);
+            line.order.push_waits(place.source, &place.turn, waits);
+        }
+        Ok(())
+    }
+
+    /// S3: the push has its place, and gives a reader of it one turn before. Who waits behind it
+    /// goes first meanwhile.
+    pub(crate) fn gives_up_its_place(
+        &mut self,
+        at: Place,
+        writes: &StepWrites,
+        place: &InTheQueue<'_>,
+    ) -> bool {
+        let gives = self.gives_a_turn(at, writes);
+        if let Some(line) = self.line.as_mut().filter(|_| gives) {
+            line.order.goes_last(place.source, &place.turn);
+        }
+        gives
+    }
+
+    pub(crate) fn leaves_the_queue(&mut self, place: &InTheQueue<'_>) {
+        let has_room = self.has_room();
+        if let Some(line) = &mut self.line {
+            let order = &mut line.order;
+            order.leaves_the_queue(place.source, &place.turn, has_room);
+        }
+    }
+
+    /// At the end of each look: when there is room, who is the first hears of it. Returns whether the
+    /// line has to hear of that one too. It can be the first to wait while the line sleeps, and a
+    /// component cannot: it waits only for the line or behind somebody else.
+    #[inline]
+    pub(crate) fn tells_the_first(&mut self) -> bool {
+        // The first look is all that a memory graph pays.
+        let waits = self.line.as_ref().and_then(|line| line.order.first());
+        if waits.is_none() || !self.has_room() {
+            return false;
+        }
+        let first = self.line.as_mut().and_then(|line| line.order.one_to_tell());
+        match first {
+            None => false,
+            Some(Who::Push(_, turn) | Who::Call(turn)) => {
+                turn.notify_one();
+                true
+            }
+            Some(Who::Component(at)) => {
+                let at = *at;
+                if let Ok(node) = self.node(at) {
+                    node.turn.send_replace(());
+                }
+                false
+            }
+        }
+    }
+
+    /// The store has everything and there is room, so only this one holds the others up.
+    pub(crate) fn who_is_to_come(&self) -> Option<Number> {
+        let first = self.line.as_ref()?.order.first();
+        let (number, _) = first.filter(|_| self.is_stored() && self.has_room())?;
+        Some(number)
+    }
+
+    pub(crate) fn passes_over(&mut self, number: Number) {
+        if let Some(line) = &mut self.line {
+            line.order.passes_over(number);
         }
     }
 
@@ -213,6 +396,7 @@ impl World {
         let Some(line) = &mut self.line else {
             return;
         };
+        line.order.has_ended();
         let nodes = self.nodes.iter_mut().flatten();
         let indexes: Vec<_> = nodes.filter_map(|node| node.index.take()).collect();
         // They are code of the host.
@@ -520,6 +704,7 @@ impl World {
         }
         if let Some(line) = &mut self.line {
             line.controller_waits = false;
+            line.order.the_store_has_answered();
         }
         for node in self.nodes.iter_mut().flatten() {
             let waited = std::mem::take(&mut node.waits_for_the_store);
@@ -738,14 +923,26 @@ impl World {
         owner: Owner,
         run: Option<u64>,
         writes: &StepWrites,
+        place: Option<&InTheQueue<'_>>,
     ) -> Result<bool, RunnerError> {
-        if self.line.is_none() {
+        let Some(line) = &self.line else {
             return Ok(true);
-        }
+        };
         self.require_a_store()?;
         let its_run = self.is_there(at, owner) && self.node(at)?.run == run;
+        let (number, is_behind) = match place {
+            Some(place) => (
+                line.order.number_of_the_push(place.source, &place.turn),
+                false,
+            ),
+            None => (
+                None,
+                its_run && line.order.has_a_queue(self.node(at)?.number),
+            ),
+        };
+        let is_first = !is_behind && self.is_first(number);
         Ok(!its_run
-            || self.has_room_for(at, writes)?
+            || (is_first && self.has_room() && !self.waits_for_an_answer(at, writes)?)
             || (self.is_followed(at) && self.require_right_push(at, owner, run, writes).is_err()))
     }
 
@@ -773,6 +970,6 @@ impl World {
             return Ok(true);
         }
         self.require_a_store()?;
-        Ok(self.has_room_for(at, writes)?)
+        Ok(self.has_its_place(at) && !self.waits_for_an_answer(at, writes)?)
     }
 }

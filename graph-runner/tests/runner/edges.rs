@@ -676,11 +676,12 @@ async fn a15_a_sender_is_held_only_while_the_store_is_the_cause() {
     let returned = graph.host.runner.ports_of(&id("returns"));
     let returned = returned.expect("the ports").outputs[0].sent;
     assert_eq!(returned, 1, "`email` does not read it");
-    // The cause goes away with the start: the next push does not wait for the store to go on.
+    // The cause goes away with the start: the next push does not wait for the store to go on, and
+    // the one before it goes first.
     graph.host.command("email", Command::Stop);
     pushes.push(graph.push_beside("orders", "o4"));
     quiet().await;
-    assert_eq!(graph.pushed(), 3);
+    assert_eq!(graph.pushed(), 4);
     held.release();
     for push in pushes {
         answer(push).await.expect("a push");
