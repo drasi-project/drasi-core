@@ -9,12 +9,14 @@
 //! removes `email`. The program ended while the change was open, or after it was applied and
 //! before `email` was erased.
 
-use std::sync::Arc;
+use std::{future::IntoFuture as _, sync::Arc, time::Duration};
 
 use drasi_contracts::configuration_change::{ChangeMode, ConfigurationChange, PutBackReason};
-use drasi_contracts::contract::Data;
-use drasi_lib::{graph::LifecycleState, management::StoredConfiguration, DrasiLib};
-use drasi_scripted_components::{Hook, Script, Scripts, With};
+use drasi_contracts::contract::{Change, Data, Node};
+use drasi_lib::{
+    graph::LifecycleState, management::StoredConfiguration, status::ChangeEnd, DrasiLib,
+};
+use drasi_scripted_components::{Hook, Script, ScriptedStateStore, Scripts, With};
 use serde_json::Value as Json;
 
 use crate::support::{
@@ -22,6 +24,7 @@ use crate::support::{
     scripted_instance::{
         builder, disposed_with, in_time, settle, state, yaml, DEFINITION as BEFORE,
     },
+    wait_status,
 };
 
 const RUNNING: LifecycleState = LifecycleState::Running;
@@ -124,4 +127,53 @@ async fn u5_a_new_process_finishes_the_removals_of_a_closed_change() -> anyhow::
     assert_eq!(store.stored().load()?.pending_directives, []);
     shut_down(core).await?;
     Ok(())
+}
+
+/// The configuration has the end of the change, and the store of a logged graph fails before the
+/// graph hears of it. The change is over, as in a new process: each component comes back with what
+/// the change gave it, and nothing is put back.
+#[tokio::test(start_paused = true)]
+async fn u5_a_change_that_has_ended_stays_when_the_store_of_the_graph_fails() -> anyhow::Result<()>
+{
+    let logged = "stateStores: { disk: { kind: drasi.state-store/application } }
+graph: { kind: logged, stateStore: disk }
+";
+    let (scripts, store) = (Scripts::new(), KeptStore::default());
+    let disk = Scripts::new().script("disk");
+    let program = builder(&scripts, &format!("{BEFORE}{logged}"))
+        .with_state_store("disk", Arc::new(ScriptedStateStore::new(&disk)))
+        .with_configuration_store(Arc::new(store.clone()));
+    let core = program.build().await?;
+    in_time("the start", core.start()).await?;
+    settle(&core).await?;
+
+    let says_the_end = store.hold_ends().await;
+    let change = core.update_component("big-orders", |entry| entry.setting("setting", 2));
+    let change = change.all_or_nothing(Duration::from_secs(600));
+    let revision = in_time("the change", change.into_future()).await?.revision;
+    in_time("its end", async {
+        while store.stored().configuration_changes(0)?.len() < 2
+            || store.stored().load()?.open_change().is_some()
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await?;
+    disk.fail_write(1);
+    let order = Change::insert(Node::new("Order", "1"));
+    assert!(scripts.script("orders").push("out", order).await.is_err());
+    wait_status(&core, "big-orders", LifecycleState::Pending).await;
+    drop(says_the_end);
+
+    let settled = in_time("the graph", core.settled(revision)).await?;
+    assert_eq!(settled.ended, ChangeEnd::Applied);
+    for name in ["orders", "big-orders", "email"] {
+        wait_status(&core, name, RUNNING).await;
+    }
+    let (before, now) = (None, Some(2.into()));
+    let built = settings(&scripts.script("big-orders"));
+    assert_eq!(built, [before, now.clone(), now]);
+    assert_eq!(core.needs_fixing().await?, []);
+    shut_down(core).await
 }

@@ -16,7 +16,10 @@ use crate::{
     definition::{GraphDefinition, GraphDefinitionExt},
     graph::{ComponentId, LifecycleState},
     management::Request,
-    test_fixtures::scripted::{self, handle, wait_state},
+    test_fixtures::{
+        kept_store::KeptStore,
+        scripted::{self, handle, wait_state},
+    },
     DrasiLib,
 };
 
@@ -53,8 +56,8 @@ impl Shop {
             let disk = ScriptedStateStore::new(&Scripts::new().script("disk"));
             builder = builder
                 .with_state_store("disk", Arc::new(disk))
+                .with_configuration_store(Arc::new(KeptStore::default()))
                 .with_definition_yaml(text + LOGGED);
-            builder.has_the_ids_in_memory = true;
         } else {
             builder = builder.with_definition_yaml(text);
         }

@@ -87,11 +87,14 @@ impl Operations {
         });
     }
 
-    /// When a drain ends by force, or a `dispose` that failed is called again.
+    /// When a drain ends by force, a start does not wait for the runner any more, or a `dispose`
+    /// that failed is called again.
     pub(super) fn next_deadline(&self) -> Option<tokio::time::Instant> {
         let groups = self.draining.iter().map(|group| group.deadline);
+        let starts = self.starting.iter().filter(|group| !group.has_waited);
         let of_the_change = self.next_try_of_the_change();
         groups
+            .chain(starts.filter_map(|group| group.waits_until))
             .chain(self.next_switch_deadline())
             .chain(of_the_change)
             .min()

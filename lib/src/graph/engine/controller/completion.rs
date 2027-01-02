@@ -38,8 +38,18 @@ impl Operations {
     // INVARIANT: validated active operation; component; added component; outgoing relationship;
     // creation and the staged object handled above
     #[allow(clippy::expect_used, clippy::unreachable)]
-    pub(super) fn complete(&mut self, graph: &Graph, completion: Completion) -> GraphResult<()> {
+    pub(super) fn complete(
+        &mut self,
+        graph: &Graph,
+        mut completion: Completion,
+    ) -> GraphResult<()> {
+        let store_has_failed = graph.data_flow.store_has_failed();
         if completion.operation.place() == Place::Staged {
+            if store_has_failed && completion.operation == Operation::Stage {
+                // No build has failed for it, and the object is still wanted.
+                let is_built = matches!(completion.result, Ok(Ok(())));
+                completion.result = Ok(is_built.then_some(()).ok_or(GraphError::Cancelled));
+            }
             self.complete_staged(graph, completion);
             return Ok(());
         }
@@ -52,10 +62,14 @@ impl Operations {
             log::debug!("Ignoring completion for an obsolete component generation or operation");
             return Ok(());
         }
-        let active = self
+        let mut active = self
             .active
             .remove(&completion.index)
             .expect("validated active operation");
+        if store_has_failed && self.ends_with_the_store(graph, &mut active, &mut completion) {
+            self.stop_after_abort.remove(&completion.index);
+            return Ok(());
+        }
         // The dispose that follows this stop, if the stop succeeds.
         let dispose_after = if completion.operation == Operation::Stop {
             self.dispose_after_stop.remove(&completion.index)
@@ -716,7 +730,7 @@ impl Operations {
         if matches!(operation, Operation::Start | Operation::Process) {
             for group in self.starting.iter_mut().filter(|group| {
                 group.selected.contains(&index)
-                    && (operation == Operation::Start || group.asked.is_some())
+                    && (operation == Operation::Start || group.reply.is_some())
             }) {
                 group
                     .outcomes

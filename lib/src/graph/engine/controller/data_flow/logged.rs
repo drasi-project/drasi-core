@@ -36,7 +36,9 @@
 //!
 //! Until the log is open each component waits ([`waits_for_the_log`]), and none has failed (T2,
 //! D2). A log that does not open is tried again after a time, because nobody says when its
-//! other owner has gone.
+//! other owner has gone. A store that fails later is the same: the runner has ended, every object
+//! goes, and the graph begins again with the log as the store has it
+//! ([`super::super::begins_anew`]).
 //!
 //! The store can be as far behind the graph as it may be (L2). The controller does not wait for it:
 //! what the runner had no room for ([`super::WithoutRoom`]) is done by the same step, when the
@@ -103,9 +105,23 @@ pub(super) enum ItsLog {
         store: Arc<dyn StateStore>,
         tries: u32,
         log: Arc<dyn GraphLog>,
+        /// What the store had when it was opened.
+        began_at: u64,
     },
     /// It is not open, and the graph cannot begin with this store.
     Waits(Wait),
+}
+
+impl ItsLog {
+    fn open(store: Arc<dyn StateStore>, tries: u32, log: Arc<dyn GraphLog>) -> Self {
+        let began_at = log.stored_through();
+        Self::Open {
+            store,
+            tries,
+            log,
+            began_at,
+        }
+    }
 }
 
 pub(super) struct Wait {
@@ -210,7 +226,7 @@ pub(in crate::graph::engine::controller) fn log_opens(
 
 /// Ends when [`log_goes_on`] has something to do: the log is open or does not open, the time
 /// for another try has come, or the store has gone on and a call of the runner that had no room
-/// can be made. It never ends in a memory graph.
+/// can be made. It ends too when the store has failed. It never ends in a memory graph.
 pub(in crate::graph::engine::controller) fn next_of_the_log(
     graph: &mut Graph,
 ) -> BoxFuture<'static, ()> {
@@ -219,9 +235,14 @@ pub(in crate::graph::engine::controller) fn next_of_the_log(
     }
     let flow = &graph.data_flow;
     match (&flow.running, &flow.its_log) {
-        (Some(running), _) if !flow.places().without_room.0.is_empty() => {
-            let running = running.clone();
-            Box::pin(async move { running.has_room().await })
+        (Some(running), _) if flow.log.is_some() => {
+            let (running, waits) = (running.clone(), !flow.places().without_room.0.is_empty());
+            Box::pin(async move {
+                tokio::select! {
+                    () = running.has_room(), if waits => {}
+                    _ = running.runner.store_has_failed() => {}
+                }
+            })
         }
         (None, ItsLog::Open { .. }) => Box::pin(std::future::ready(())),
         (None, ItsLog::Waits(Wait { again, .. })) if store_that_keeps_a_log(graph).is_some() => {
@@ -267,7 +288,7 @@ async fn begins(graph: &mut Graph) {
         let (store, tries, opened) = (store.clone(), *tries, task.await);
         let opened = opened.unwrap_or_else(|error| Err(GraphLogError::Closed(error.to_string())));
         match opened {
-            Ok(log) => graph.data_flow.its_log = ItsLog::Open { store, tries, log },
+            Ok(log) => graph.data_flow.its_log = ItsLog::open(store, tries, log),
             Err(error) => {
                 let why = format!("the log of the graph does not open: {error}");
                 waits(graph, (store, tries), why);
@@ -275,7 +296,10 @@ async fn begins(graph: &mut Graph) {
             }
         }
     }
-    let ItsLog::Open { store, tries, log } = &graph.data_flow.its_log else {
+    let ItsLog::Open {
+        store, tries, log, ..
+    } = &graph.data_flow.its_log
+    else {
         return;
     };
     let (store, tries, log) = (store.clone(), *tries, log.clone());
@@ -301,6 +325,42 @@ async fn begins(graph: &mut Graph) {
     }
 }
 
+/// The store of the log has failed, and no object is left. The runner and its places go, and the
+/// log is opened again after a time (L4). That time grows while the store takes no write. Returns
+/// why the store has failed.
+pub(in crate::graph::engine::controller) async fn lets_the_runner_go(graph: &mut Graph) -> String {
+    let flow = &mut graph.data_flow;
+    let Some(running) = flow.running.take() else {
+        return String::new();
+    };
+    let why = running.why_its_store_failed().unwrap_or_default();
+    running.ends().await;
+    *flow.its_places.lock_recover() = Places::default();
+    // The next runner has counters of its own.
+    flow.counters = None;
+    let store = match &flow.its_log {
+        ItsLog::Open {
+            store,
+            tries,
+            log,
+            began_at,
+        } => {
+            let has_stored = log.stored_through() > *began_at;
+            Some((store.clone(), if has_stored { 0 } else { *tries }))
+        }
+        _ => None,
+    };
+    flow.closes_the_log().await;
+    if let Some(store) = store {
+        waits(
+            graph,
+            store,
+            format!("the store of the graph has failed: {why}"),
+        );
+    }
+    why
+}
+
 /// The graph does not begin with the log, and `why` can be over after a time.
 fn waits(graph: &mut Graph, (store, tries): (Arc<dyn StateStore>, u32), why: String) {
     let again = Instant::now() + reconnect::delay(FIRST_TRY_AGAIN, LAST_TRY_AGAIN, tries, None);
@@ -320,7 +380,8 @@ pub(in crate::graph::engine::controller) fn waits_for_the_log(
     graph: &Graph,
 ) -> Option<DependencyWait> {
     let flow = &graph.data_flow;
-    let log = flow.log.as_ref().filter(|_| flow.running.is_none())?;
+    let is_over = || flow.running.is_none() || flow.store_has_failed();
+    let log = flow.log.as_ref().filter(|_| is_over())?;
     if !graph.resource_handles.contains_key(&log.store) {
         let id = log.store.clone();
         return Some(DependencyWait::Resource { id });
@@ -630,7 +691,7 @@ impl DataFlow {
         {
             let (store, tries, opened) = (store.clone(), *tries, task.await);
             self.its_log = match opened {
-                Ok(Ok(log)) => ItsLog::Open { store, tries, log },
+                Ok(Ok(log)) => ItsLog::open(store, tries, log),
                 _ => ItsLog::Closed,
             };
         }

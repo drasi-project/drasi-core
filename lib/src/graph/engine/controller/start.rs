@@ -58,6 +58,8 @@ impl Operations {
             reply: Some(reply),
             by: StartedBy::Person,
             asked: Some(Asked::Start),
+            waits_until: None,
+            has_waited: false,
             cancellation: None,
         });
     }
@@ -99,6 +101,8 @@ impl Operations {
             reply,
             by,
             asked: None,
+            waits_until: None,
+            has_waited: false,
             cancellation,
         });
     }
@@ -163,17 +167,30 @@ impl Operations {
     #[allow(clippy::expect_used)]
     fn decide_start_members(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<()> {
         for index in graph.order.iter().rev().copied() {
-            if !group.pending.contains(&index)
-                || self.suspended_starts.contains(&index)
-                || self.holds_starts(index)
-                || self.retiring.contains(&index)
-                || self.gets_settings(graph, index)
-                || graph.data_flow.has_no_room(&graph.components[index].id)
-            {
+            if !group.pending.contains(&index) {
                 continue;
             }
             let node = &graph.nodes[index];
             let id = node.descriptor.id();
+            let flow = &graph.data_flow;
+            let has_no_room = flow.has_no_room(id);
+            if flow.store_has_failed() || has_no_room && !group.waits_for_the_runner(graph) {
+                // It starts when the store is back, or has gone on.
+                if starts_by_itself(graph, id) {
+                    self.pending_auto_start.insert(index, group.intent());
+                }
+                group.pending.remove(&index);
+                group.outcomes.insert(id.clone(), StartOutcome::NotCreated);
+                continue;
+            }
+            if has_no_room
+                || self.suspended_starts.contains(&index)
+                || self.holds_starts(index)
+                || self.retiring.contains(&index)
+                || self.gets_settings(graph, index)
+            {
+                continue;
+            }
             let observed = graph.observed();
             let current = &observed.components[id];
             if graph.components[index].awaiting_update_confirmation() && current.to_run {
@@ -313,10 +330,10 @@ impl Operations {
         Ok(())
     }
 
-    /// Whether the start of a member is still to come to something: its hook runs, or a person
+    /// Whether the start of a member is still to come to something: its hook runs, or somebody
     /// waits for the answer of the runner. That one can refuse the start, and the first start
     /// after a lost place ends in that error (G9).
-    fn is_still_starting(&self, graph: &Graph, group: &Starting) -> bool {
+    fn is_still_starting(&self, graph: &Graph, group: &mut Starting) -> bool {
         let observed = graph.observed();
         let waits_for_the_runner = |index: usize| {
             let id = graph.nodes[index].descriptor.id();
@@ -327,14 +344,17 @@ impl Operations {
                 _ => false,
             })
         };
-        group.selected.iter().any(|index| {
-            let active = self.active.get(index).map(|active| active.operation);
-            match active {
-                Some(Operation::Start) => true,
-                Some(Operation::Process) => group.asked.is_some() && waits_for_the_runner(*index),
-                _ => false,
-            }
-        })
+        let does = |index: &usize| self.active.get(index).map(|active| active.operation);
+        let mut selected = group.selected.iter();
+        if selected.any(|index| does(index) == Some(Operation::Start)) {
+            return true;
+        }
+        let mut selected = group.selected.iter();
+        let waits = group.reply.is_some()
+            && selected.any(|index| {
+                does(index) == Some(Operation::Process) && waits_for_the_runner(*index)
+            });
+        waits && group.waits_for_the_runner(graph)
     }
 
     /// Finishes `group` once every member is decided and no start of a

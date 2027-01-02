@@ -177,10 +177,11 @@ impl Indexes {
         })
     }
 
-    pub(crate) fn of_the_log(log: Arc<dyn GraphLog>, component: ComponentId) -> Arc<Self> {
+    /// Without a log, because the graph has ended, each call is refused.
+    pub(crate) fn of_the_log(log: Option<Arc<dyn GraphLog>>, component: ComponentId) -> Arc<Self> {
         Arc::new(Self {
             set: OnceCell::new(),
-            log: Some((log, component)),
+            log: log.map(|log| (log, component)),
             calls: Arc::default(),
         })
     }

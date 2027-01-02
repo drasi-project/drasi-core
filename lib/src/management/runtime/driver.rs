@@ -17,7 +17,8 @@ const OWN_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The components for which a retry of the graph's own is still to come
 /// ([`crate::graph::ObservedGraph::own_retry_due`]), each with the count of
-/// the retries the graph made and the time of its failure. So is each whose object is still to
+/// the retries the graph made and the time of its failure; None for the count of a removal that
+/// only the store of the graph held up, because it is no retry. So is each whose object is still to
 /// get one of `updates`: its change has ended before that, at a time limit. One that works and
 /// was given the update is still to answer, and no pass helps it.
 ///
@@ -26,8 +27,8 @@ const OWN_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 fn own_retries_due(
     publication: &crate::graph::GraphRegistrySnapshot,
     updates: &[AcceptedComponentUpdate],
-) -> BTreeMap<ComponentId, (u32, chrono::DateTime<chrono::Utc>, Option<Arc<str>>)> {
-    use crate::graph::LifecycleState::{Blocked, Failed, Running, Stopped, Stopping};
+) -> BTreeMap<ComponentId, (Option<u32>, chrono::DateTime<chrono::Utc>, Option<Arc<str>>)> {
+    use crate::graph::LifecycleState::{Blocked, Disposing, Failed, Running, Stopped, Stopping};
     let observed = &publication.observed;
     let is_left = |update: &&AcceptedComponentUpdate| {
         let component = observed.components.get(&update.component_id);
@@ -46,19 +47,28 @@ fn own_retries_due(
     };
     let left = updates.iter().filter(is_left);
     let left: BTreeSet<_> = left.map(|update| &update.component_id).collect();
+    // A removal that nothing holds up any more: the store of the graph has failed, and the failure
+    // of the clean-up with it (LG4). It is so since the graph began anew.
+    let can_leave = |component: &crate::graph::ObservedComponent| {
+        let leaves = component.state() == Disposing && component.failure.is_none();
+        observed.began_anew.filter(|_| leaves)
+    };
+    let is_due = |component| observed.own_retry_due(component) || can_leave(component).is_some();
     observed
         .components
         .iter()
-        .filter(|(id, component)| observed.own_retry_due(component) || left.contains(id))
+        .filter(|(id, component)| is_due(component) || left.contains(id))
         .map(|(id, component)| {
-            let failure = component.failure.as_ref();
-            let since = failure.map_or(component.transition_time, |failure| failure.timestamp);
+            let can_leave = can_leave(component);
+            let failed = component.failure.as_ref().map(|failure| failure.timestamp);
+            let since = failed.or(can_leave).unwrap_or(component.transition_time);
+            let retries = can_leave.is_none().then_some(component.retries);
             let object = publication
                 .new_objects
                 .get(id)
                 .filter(|object| object.under_way);
             let comes = object.and_then(|object| object.switches_to.clone());
-            (id.clone(), (component.retries, since, comes))
+            (id.clone(), (retries, since, comes))
         })
         .collect()
 }
@@ -1564,7 +1574,7 @@ impl Driver {
                                     .map(|own_retries| own_retries_due(&own_retries.borrow(), pending))
                                     .unwrap_or_default();
                                 if !due.is_empty() && due != own_retries_made {
-                                    let attempt = due.values().map(|(retries, ..)| *retries).min().unwrap_or(0);
+                                    let attempt = due.values().filter_map(|(retries, ..)| *retries).min().unwrap_or(0);
                                     own_retry = Some(Box::pin(tokio::time::sleep(
                                         drasi_contracts::runtime::reconnect::delay(
                                             OWN_RETRY_INITIAL,

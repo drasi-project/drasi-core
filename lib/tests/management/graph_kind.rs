@@ -2,18 +2,25 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The one choice for the whole graph (M1): a memory graph or a logged graph, as `graph` of a
-//! definition and as `with_graph` of the builder, through the public API. No data flows here.
+//! definition and as `with_graph` of the builder, through the public API. Data flows only in the
+//! last test.
 
 use std::sync::Arc;
 
 use anyhow::Context;
+use drasi_contracts::contract::prelude::Change;
 use drasi_core::graph::InMemoryStateStore;
 use drasi_lib::{
     definition::{DefinitionIssue, ExportOptions, GraphDefinition, GraphDefinitionExt},
     management::{HostChange, Request, SeedOutcome},
     DrasiError, DrasiLib, DrasiLibBuilder, Graph,
 };
+use drasi_scripted_components::{Hook, Scripts};
 
+use super::{
+    real_query::{self, in_time, lines, order, push},
+    stores::{on_disk, STORE},
+};
 use crate::support::{kept_store::KeptStore, query};
 
 /// `orders`, `big-orders` and `email`, with this text before them and these fields of
@@ -284,4 +291,36 @@ async fn m1_a_memory_graph_takes_no_store_and_no_steps() -> anyhow::Result<()> {
         assert!(message.contains("memory graph"), "{message}");
     }
     shut_down(core).await
+}
+
+/// A host logs its graph on its disk. The graph runs and ends, and the next instance counts on
+/// (L4, LG5): the query has its count in the log, and `email` gets no record again.
+#[tokio::test]
+async fn m1_a_host_gets_a_logged_graph() -> anyhow::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let configuration = KeptStore::default();
+    let scripts = Scripts::new();
+    let query = real_query::definition("MATCH (o:Order) RETURN count(o) AS orders");
+    let (orders, email) = (scripts.script("orders"), scripts.script("email"));
+    for count in 1..=2 {
+        let core = real_query::builder(&scripts, &format!("{query}{STORE}\n{LOGGED}\n"))
+            .with_state_store("disk", on_disk(folder.path(), false)?)
+            .with_configuration_store(Arc::new(configuration.clone()))
+            .build()
+            .await?;
+        in_time("the start", core.start()).await?;
+        in_time("the graph", core.idle()).await?;
+        assert_eq!(core.status().await?.steps_behind, Some(0));
+        // Before that the script has the `Outputs` of the instance before.
+        let runs = orders.wait_count(Hook::Run, count).await;
+        runs.map_err(anyhow::Error::msg)?;
+        push(&orders, Change::insert(order(&count.to_string(), 250))).await?;
+        in_time("the order", core.idle()).await?;
+        let counted = lines(&email);
+        assert_eq!(counted.len(), count, "{counted:?}");
+        let last = counted.last().context("a count")?;
+        assert!(last.ends_with(&format!("{{\"orders\":{count}}}")), "{last}");
+        shut_down(core).await?;
+    }
+    Ok(())
 }

@@ -9,7 +9,7 @@
 use std::{
     future::IntoFuture as _,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
     time::Duration,
@@ -325,14 +325,20 @@ async fn p5_p12_a_reader_waits_while_the_clean_up_of_its_sender_waits_for_a_retr
     Ok(())
 }
 
-/// The identity provider of `orders`, which cannot be closed while this is set.
+/// The identity provider of `orders`.
 #[derive(Default)]
-struct Identity(AtomicBool);
+struct Identity {
+    /// It cannot be closed while this is set.
+    is_in_use: AtomicBool,
+    /// How often somebody tried to close it.
+    closes: AtomicUsize,
+}
 
 #[async_trait]
 impl ResourceCleanup for Identity {
     async fn shutdown(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.0.load(Ordering::SeqCst), "it is in use");
+        self.closes.fetch_add(1, Ordering::SeqCst);
+        anyhow::ensure!(!self.is_in_use.load(Ordering::SeqCst), "it is in use");
         Ok(())
     }
 }
@@ -353,6 +359,45 @@ impl ManagementResourceResolver for Host {
     }
 }
 
+/// All runs, and `orders` has this identity provider, `corp`.
+async fn with_corp(scripts: &Scripts, identity: &Arc<Identity>) -> anyhow::Result<DrasiLib> {
+    let kind = "test.identity-provider/held";
+    let kinds = stores::provider_kind(ResourceRole::IdentityProvider, kind)?;
+    let host = Plugins::new(Arc::new(Host(identity.clone()))).providers(kinds);
+    let orders = "orders: { identity: corp, config: { needs: [identity] }, kind";
+    let with = DEFINITION.replacen("orders: { kind", orders, 1);
+    let with = format!("{with}identityProviders: {{ corp: {{ kind: {kind} }} }}\n");
+    let core = builder(scripts, &with).with_plugins(&host).build().await?;
+    core.start().await?;
+    settle(&core).await?;
+    Ok(core)
+}
+
+/// One change removes `orders` and `corp`, which cannot be closed. No component has failed then, so
+/// the graph does not try it again and again.
+#[tokio::test(start_paused = true)]
+async fn p6_p8_a_provider_that_cannot_be_closed_is_not_tried_for_ever() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let identity = Arc::new(Identity::default());
+    let core = with_corp(&scripts, &identity).await?;
+    identity.is_in_use.store(true, Ordering::SeqCst);
+    let mut without = yaml(DEFINITION)?;
+    without.sources.clear();
+    let change = core.apply(Request::replace(without)).into_future();
+    in_time("the change", change).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let closes = identity.closes.load(Ordering::SeqCst);
+    assert!(closes > 0);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(identity.closes.load(Ordering::SeqCst), closes);
+
+    identity.is_in_use.store(false, Ordering::SeqCst);
+    core.reconcile().await?;
+    settle(&core).await?;
+    assert!(core.component("orders").await.is_err());
+    ends(&core).await
+}
+
 /// `orders` is disposed, and a resource that it used holds it in the graph. A start and a retry of
 /// `big-orders` do not wait for that.
 #[tokio::test(start_paused = true)]
@@ -360,21 +405,13 @@ async fn p5_p12_a_reader_waits_while_a_resource_holds_its_sender() -> anyhow::Re
     let scripts = Scripts::new();
     let model = scripts.script("big-orders");
     let identity = Arc::new(Identity::default());
-    let kind = "test.identity-provider/held";
-    let kinds = stores::provider_kind(ResourceRole::IdentityProvider, kind)?;
-    let host = Plugins::new(Arc::new(Host(identity.clone()))).providers(kinds);
-    let orders = "orders: { identity: corp, config: { needs: [identity] }, kind";
-    let with = DEFINITION.replacen("orders: { kind", orders, 1);
-    let with = format!("{with}identityProviders: {{ corp: {{ kind: {kind} }} }}\n");
-    let core = builder(&scripts, &with).with_plugins(&host).build().await?;
-    core.start().await?;
-    settle(&core).await?;
+    let core = with_corp(&scripts, &identity).await?;
     model.fail_next(Hook::Initialize, Error::permanent("no room"));
     let change = core.apply(Request::merge(with_kept_setting()?));
     in_time("the change", change.into_future()).await?;
     settle(&core).await?;
 
-    identity.0.store(true, Ordering::SeqCst);
+    identity.is_in_use.store(true, Ordering::SeqCst);
     let mut without = with_kept_setting()?;
     without.sources.clear();
     let change = core.apply(Request::replace(without)).into_future();
@@ -388,7 +425,7 @@ async fn p5_p12_a_reader_waits_while_a_resource_holds_its_sender() -> anyhow::Re
     assert!(matches!(&answer, Started::Waiting(_)), "{answer:?}");
     assert_eq!(model.count(Hook::Start), 1);
 
-    identity.0.store(false, Ordering::SeqCst);
+    identity.is_in_use.store(false, Ordering::SeqCst);
     core.reconcile().await?;
     settle(&core).await?;
     waits_for_orders(&core, "the start").await?;

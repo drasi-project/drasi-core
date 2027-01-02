@@ -32,18 +32,25 @@ pub(crate) struct MemoryConfigStore {
 
 impl Default for MemoryConfigStore {
     fn default() -> Self {
+        Self::of(StoredConfiguration::new(
+            Some(MEMORY_JOURNAL_RETENTION),
+            false,
+        ))
+    }
+}
+
+impl MemoryConfigStore {
+    pub(crate) fn of(stored: StoredConfiguration) -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
-                stored: StoredConfiguration::new(Some(MEMORY_JOURNAL_RETENTION), false),
+                stored,
                 snapshots: BTreeMap::new(),
                 owner: None,
                 next_owner: 0,
             })),
         }
     }
-}
 
-impl MemoryConfigStore {
     /// A store that goes on in memory after `committed`, which another store has.
     ///
     /// # Errors
@@ -51,14 +58,7 @@ impl MemoryConfigStore {
     /// As for [`StoredConfiguration::after`].
     pub(crate) fn after(committed: &CommittedConfiguration) -> anyhow::Result<Self> {
         let stored = StoredConfiguration::after(committed, MEMORY_JOURNAL_RETENTION)?;
-        Ok(Self {
-            state: Arc::new(Mutex::new(State {
-                stored,
-                snapshots: BTreeMap::new(),
-                owner: None,
-                next_owner: 0,
-            })),
-        })
+        Ok(Self::of(stored))
     }
 }
 

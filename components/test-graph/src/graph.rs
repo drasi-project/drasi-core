@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeSet,
     fmt,
-    future::{ready, Future},
+    future::{pending, ready, Future},
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         OnceLock,
@@ -245,6 +245,11 @@ impl TestGraph {
         }
     }
 
+    fn has_crashed(&self) -> bool {
+        let log = self.recipe.log.as_ref();
+        log.is_some_and(|log| self.script(&log.store).crashed())
+    }
+
     async fn comes_to_rest(&self) -> Result<()> {
         loop {
             let core = self.core();
@@ -262,7 +267,11 @@ impl TestGraph {
                 }
             }
             if runs && core.configuration()?.revision == revision {
-                return Ok(());
+                return match self.has_crashed() {
+                    // The graph rests too while it waits for its store.
+                    true => pending().await,
+                    false => Ok(()),
+                };
             }
         }
     }

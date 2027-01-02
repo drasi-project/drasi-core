@@ -53,6 +53,29 @@ fn is_clean_up(cause: &Cause, of: &str) -> bool {
     cause.component == of && matches!(cause.problem, Problem::CleanUpFailed { .. })
 }
 
+/// One change removes `big-orders` and `email`, and `email` cannot be disposed for a second. The
+/// pauses between the tries grow, so there is a try left after that second, and nobody has to ask.
+#[tokio::test(start_paused = true)]
+async fn p8_two_removals_outlast_a_failure_of_one_of_them() -> anyhow::Result<()> {
+    let scripts = Scripts::new();
+    let core = running(&scripts).await?;
+    let email = scripts.script("email");
+    for _ in 0..20 {
+        email.fail_next(Hook::Dispose, Error::retryable("no answer"));
+    }
+    let change = core.apply(merge("")?.remove("big-orders").remove("email"));
+    let change = in_time("the change", change.into_future()).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    email.clear(Hook::Dispose);
+
+    let settled = in_time("the graph", core.settled(change.revision)).await?;
+    assert_eq!(settled.needs_fixing, []);
+    for name in ["big-orders", "email"] {
+        assert!(core.component(name).await.is_err(), "{name}");
+    }
+    ends(&core).await
+}
+
 #[tokio::test]
 async fn t3_a_removal_calls_no_clean_up_that_failed_for_good() -> anyhow::Result<()> {
     for (name, hook) in

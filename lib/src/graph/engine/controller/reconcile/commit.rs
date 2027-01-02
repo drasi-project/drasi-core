@@ -368,20 +368,8 @@ pub(super) fn commit_desired(
             state.components.remove(id);
         }
         for id in &plan.replace {
-            // The node is built anew from Disposing (`spec/component_state.qnt`).
             if let Some(component) = state.components.get_mut(id) {
-                component.generation = graph.components[graph.ids[id]].generation();
-                component.realization = RealizationState::Pending;
-                component.lifecycle = ComponentLifecycle::Stopped;
-                component.health = ComponentHealth::Unknown;
-                component.failure = None;
-                component.waiting_for.clear();
-                component.deferred = false;
-                component.exhausted = false;
-                component.started = false;
-                component.skipped_inputs = 0;
-                component.retries = 0;
-                component.transition_time = Utc::now();
+                component.is_built_anew(graph.components[graph.ids[id]].generation());
             }
         }
         // The change of these is applied, and they are built (`release` in

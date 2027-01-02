@@ -442,6 +442,7 @@ impl World {
     /// The runner goes away, and no side of it does anything any more.
     pub(crate) fn ends(&mut self) {
         self.closed = true;
+        self.line_is_over();
         for node in self.nodes.iter_mut().flatten() {
             (node.work, node.run) = (None, None);
         }

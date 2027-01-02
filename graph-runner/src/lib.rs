@@ -293,6 +293,7 @@
 //!   such a call still has to bring. [`Runner::prepares`] waits only for the rest of such a call.
 //! - When the store fails, the graph ends: every call gets [`RunnerError::StoreFailed`], every
 //!   object comes back with [`EndedBy::StoreFailed`], and no component fails for it.
+//!   [`Runner::store_has_failed`] waits for that.
 //!
 //! The state, the indexes and the archive of a component come from the log. So a plan that names
 //! a store for them is refused ([`RunnerError::HasItsOwnStore`]).

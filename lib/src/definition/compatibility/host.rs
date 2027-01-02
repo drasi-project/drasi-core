@@ -33,11 +33,6 @@ pub struct HostFacts {
     /// The application stores the program supplies, by name. Each start asks
     /// again whether the program gives the object of each.
     pub application_stores: BTreeSet<String>,
-    /// Lets a unit test of this crate have the configuration of a logged graph in a store in
-    /// memory, which it hands to the next instance. Step 16c of stage 7 of the overhaul
-    /// (`lib/spec/overhaul/plan.md`) takes it out.
-    #[cfg(test)]
-    pub(crate) has_the_ids_in_memory: bool,
 }
 
 impl HostFacts {
@@ -72,10 +67,6 @@ impl HostFacts {
 
     /// Whether the next start of the instance finds the components under the IDs that they have.
     pub(super) fn keeps_the_ids(&self) -> bool {
-        #[cfg(test)]
-        if self.has_the_ids_in_memory {
-            return true;
-        }
         self.persistent_configuration
     }
 

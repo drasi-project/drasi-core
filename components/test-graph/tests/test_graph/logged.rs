@@ -10,7 +10,7 @@ use std::sync::{
     Arc,
 };
 
-use drasi_test_graph::prelude::*;
+use drasi_test_graph::{prelude::*, With};
 
 use crate::{
     components::{AtLeast, Counter},
@@ -299,13 +299,13 @@ async fn the_old_instance_writes_nothing_after_a_crash() -> Result<()> {
     restarted
 }
 
-/// An instance whose store has failed does not end well, and the next one begins all the same.
+/// The graph goes on after a write that failed, so its instance ends well.
 #[tokio::test]
 async fn the_next_process_goes_on_after_a_write_that_failed() -> Result<()> {
     let graph = that_has_counted_one().await?;
     graph.script("disk").fail_write(1);
     assert!(graph.send("in", order("2", 10)).await.is_err());
-    let _ = graph.restart().await;
+    graph.restart().await?;
     counts_on(&graph, &["1", "2"]).await
 }
 
@@ -337,6 +337,29 @@ continuousModels:
   big-orders: { kind: test.continuous-model/scripted, bootstrap: none, inputs: [orders] }
 reactions: { email: { kind: test.reaction/scripted, bootstrap: none, inputs: [big-orders] } }
 ";
+
+/// The store ends in a crash, and the instance is shut down after it. The work of each object was
+/// cut, so it is told `Abort` and sends nothing more, and each hook comes once (L4).
+#[tokio::test]
+async fn l4_a_crash_ends_each_object_once_and_at_once() -> Result<()> {
+    let graph = TestGraph::from_yaml(AHEAD).await?;
+    let names = ["orders", "big-orders", "email"];
+    let old = names.map(|name| graph.script(name).objects());
+    graph.script("disk").crash_at_write(1);
+    assert!(graph.send("orders", order("1", 10)).await.is_err());
+    graph.restart().await?;
+    for (name, old) in names.into_iter().zip(old) {
+        let calls = graph.script(name).calls().into_iter();
+        let ends = calls.filter(|call| matches!(call.hook, Hook::Stop | Hook::Dispose));
+        let ends: Vec<_> = ends.map(|call| (call.object, call.with)).collect();
+        let once = old.into_iter().flat_map(|object| {
+            let stops = With::Stop(StopMode::Abort);
+            [(object, stops), (object, With::Dispose(Data::Keep))]
+        });
+        assert_eq!(ends, Vec::from_iter(once), "{name}");
+    }
+    Ok(())
+}
 
 /// `big-orders` has processed an order that the store does not have yet. The crash takes that
 /// back, and nobody has heard of it (L3).

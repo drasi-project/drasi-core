@@ -249,7 +249,7 @@ pub enum RunnerError {
     /// L1: the store of a logged graph did not take a write. The runner has ended with it:
     /// every call gets this error, and every object goes back
     /// ([`EndedBy::StoreFailed`](crate::EndedBy::StoreFailed)). No component has failed for it.
-    #[error("the store of the graph has failed, and the graph has stopped: {0}")]
+    #[error("the store of the graph has failed: {0}")]
     StoreFailed(#[source] Arc<dyn std::error::Error + Send + Sync>),
     /// L4: the log of a logged graph cannot be read, or lacks something of the graph, so no
     /// runner begins from it. Nothing was written.

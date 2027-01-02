@@ -128,7 +128,9 @@ pub enum Problem {
         /// (``store `disk` ``). None when the entry names none, and for a setting
         /// without a value.
         part: Option<String>,
-        /// What the part must provide and does not. None for a setting without a value.
+        /// What the part must provide and does not. None for a setting without a value, and for
+        /// a store that can provide everything and does not work now: its disk is full, or
+        /// another process has it open.
         lacks: Option<Need>,
         /// What it needs, and what is there.
         reason: String,
@@ -198,6 +200,12 @@ impl Problem {
             | Self::Damaged { .. }
             | Self::UpdateNotBuilt { .. }
             | Self::CleanUpFailed { .. } => Fix::Retry,
+            // The store that it names is the right one, and does not work now.
+            Self::NeedNotMet {
+                part: Some(_),
+                lacks: None,
+                ..
+            } => Fix::ProvideResource,
             Self::UpdateRefused { .. } | Self::DoesNotFit { .. } | Self::NeedNotMet { .. } => {
                 Fix::ChangeDefinition
             }
@@ -418,6 +426,11 @@ pub struct InstanceStatus {
     pub change: ChangeStatus,
     /// What needs a person or a change from outside.
     pub needs_fixing: Vec<Cause>,
+    /// How many steps the store of a logged graph does not have yet: a crash takes these back.
+    /// The most is the `stepsBehind` of the definition, and 1 in the middle of a step when that
+    /// is 0. None for a memory graph, and while the log of the graph is not open:
+    /// [`Self::needs_fixing`] says why then, for each component that waits for the store.
+    pub steps_behind: Option<usize>,
     /// Where the configuration is kept.
     pub persistence: Persistence,
     /// What the orphan clean-up of the latest start found and did.

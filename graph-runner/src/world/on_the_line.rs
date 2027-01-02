@@ -35,6 +35,7 @@ use drasi_core_types::interface::{GraphLog, GraphLogError};
 use drasi_graph_flow::{
     Action, Command, ComponentId as Place, FlowError, Lifecycle, Reason, Report,
 };
+use tokio::sync::watch;
 
 use super::{
     commit::{self, PutOff},
@@ -85,8 +86,8 @@ pub(crate) type Cause = Arc<dyn Error + Send + Sync>;
 
 /// What the world of a logged graph keeps beside its flow.
 pub(super) struct OnTheLine {
-    /// The log of the graph, from which the indexes come.
-    log: Arc<dyn GraphLog>,
+    /// The log of the graph, from which the indexes come. None when the line has ended.
+    log: Option<Arc<dyn GraphLog>>,
     /// The names of the graph as it is now. None: it has changed since they were made.
     names: Option<Arc<Names>>,
     /// The names at each write of the line that was put there before the graph changed.
@@ -99,18 +100,21 @@ pub(super) struct OnTheLine {
     pub(super) controller_waits: bool,
     /// Why the graph has ended.
     failed: Option<RunnerError>,
+    /// The store has failed, or the runner is closed. Who waits for that is not woken before.
+    over: watch::Sender<bool>,
 }
 
 impl OnTheLine {
     pub(super) fn new(log: Arc<dyn GraphLog>) -> Self {
         Self {
-            log,
+            log: Some(log),
             names: None,
             named: VecDeque::new(),
             with: BTreeMap::new(),
             made: VecDeque::new(),
             controller_waits: false,
             failed: None,
+            over: watch::Sender::new(false),
         }
     }
 
@@ -191,6 +195,31 @@ impl World {
         if let Ok(node) = self.node_mut(at) {
             node.waits_for_the_store = true;
         }
+    }
+
+    /// The runner is closed.
+    pub(super) fn line_is_over(&self) {
+        if let Some(line) = &self.line {
+            line.over.send_replace(true);
+        }
+    }
+
+    /// The line has ended, and nothing of the graph reaches the log any more. A log is open as long
+    /// as anybody has it, and a program can keep the runner for longer: with the `Outputs` of a
+    /// source, or with the state of a component.
+    pub(crate) fn lets_go_of_the_log(&mut self) {
+        let Some(line) = &mut self.line else {
+            return;
+        };
+        let nodes = self.nodes.iter_mut().flatten();
+        let indexes: Vec<_> = nodes.filter_map(|node| node.index.take()).collect();
+        // They are code of the host.
+        self.thrown_away.push(Box::new((line.log.take(), indexes)));
+    }
+
+    /// For who waits for the end of a logged graph. None in a memory graph.
+    pub(crate) fn hears_the_end(&self) -> Option<watch::Receiver<bool>> {
+        self.line.as_ref().map(|line| line.over.subscribe())
     }
 
     /// The error of a graph whose store has failed.
@@ -495,6 +524,7 @@ impl World {
                 made.answers(Err(failed.clone()));
             }
             line.failed = Some(failed);
+            line.over.send_replace(true);
             (line.controller_waits, line.names) = (false, None);
             line.named.clear();
             // The sessions are code of the host.

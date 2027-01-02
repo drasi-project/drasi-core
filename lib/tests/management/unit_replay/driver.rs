@@ -311,6 +311,7 @@ impl<'a> Driver<'a> {
                     PutBackReason::TimeLimit => "timeLimit".to_owned(),
                     PutBackReason::Withdrawn => "withdraw".to_owned(),
                     PutBackReason::NewInstance => "newInstance".to_owned(),
+                    PutBackReason::StoreFailed { .. } => bail!("the model has no store"),
                 };
                 json!(["PutBack", self.of_the_model(revision), reason])
             }

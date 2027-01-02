@@ -31,6 +31,5 @@ pub(crate) fn settings(id: &str) -> Arc<RuntimeConfig> {
         retry_limit: None,
         change_time_limit_ms: None,
         graph_clock: None,
-        has_the_ids_in_memory: false,
     })
 }

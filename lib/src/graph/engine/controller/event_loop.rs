@@ -64,6 +64,10 @@ async fn controls(
         if *cancel.borrow() {
             return Err(GraphError::Cancelled);
         }
+        if graph.data_flow.store_has_failed() {
+            begins_anew(graph, operations, cancel).await?;
+            continue;
+        }
         if let Some(command) = graph.pending_exclusive_commands.pop_front() {
             handle_command(graph, operations, cancel, command, &mut commands).await?;
             continue;

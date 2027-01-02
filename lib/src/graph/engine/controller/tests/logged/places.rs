@@ -840,12 +840,13 @@ async fn u54_another_place_in_a_whole_change_goes_back() {
 }
 
 /// The next process puts the change back when it had not ended, and has the place from before then.
-/// It counts on only when the store has nothing of the loss.
+/// It counts on only when the store has nothing of the loss. The first end is one after the change.
 #[tokio::test(start_paused = true)]
 async fn u56_another_place_in_a_whole_change_holds_over_a_crash() {
     for (steps_behind, ends) in ENDS {
         let mut seen = std::collections::BTreeSet::new();
-        for crash in (1..50).map(ends) {
+        let crashes = (1..50).map(|write| Some(ends(write)));
+        for crash in std::iter::once(None).chain(crashes) {
             let what = format!("{steps_behind} behind, {crash:?}");
             let shop = Shop::beside_returns("", steps_behind);
             let core = shop.has_counted_two().await;

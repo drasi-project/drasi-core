@@ -24,6 +24,7 @@ pub(in crate::graph::engine) fn initial_observations(
     ObservedGraph {
         retry_limit,
         instance_runs: true,
+        began_anew: None,
         revision: snapshot.revision,
         run_epoch: 0,
         components: snapshot

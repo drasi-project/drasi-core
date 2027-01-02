@@ -46,6 +46,7 @@ fn outgoing_relationship_ranges_select_exact_producers_without_scanning_the_grap
         startup: None,
         retry_limit: DEFAULT_RETRY_LIMIT,
         instance_runs: true,
+        began_anew: None,
     };
     for index in 0..1024 {
         for port in ["a", "z"] {

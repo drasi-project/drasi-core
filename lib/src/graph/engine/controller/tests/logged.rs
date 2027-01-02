@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A logged graph has all its data in one store (M1, L1, L2): `orders` -> `big-orders` ->
-//! `email`, with the store `disk`. The configuration of each instance here is in memory, with
-//! the permission of `HostFacts::has_the_ids_in_memory`.
+//! `email`, with the store `disk`. The configuration of each instance here is in a store that the
+//! test hands to the next one.
 
 use std::{
     future::{Future, IntoFuture as _},
@@ -40,19 +40,20 @@ use crate::{
         ImplementationIdentity, LifecycleState, ResourceEntry, ResourceHandle, ResourceId,
         ResourceSpecification, StoreInMemory,
     },
-    management::{memory::MemoryConfigStore, Concern, ManagementResourceResolver, Request},
+    management::{Concern, ManagementResourceResolver, Request},
     observability::{
         MetricRegistrationContext, TelemetryOptions, TelemetryProfile, TelemetrySettings,
     },
     status::{Activity, Cause, ChangeStatus, Flow, Problem},
     test_fixtures::{
-        creation::BuilderFixtures as _,
+        kept_store::KeptStore,
         metrics::RecordingMetrics,
         scripted::{self, handle, wait_state, NoSettings},
     },
     DrasiLib, DrasiLibBuilder,
 };
 
+mod fails;
 mod losses;
 mod places;
 mod room;
@@ -207,12 +208,11 @@ fn yaml(text: &str) -> GraphDefinition {
 }
 
 fn builder(scripts: &Scripts, disk: Arc<dyn StateStore>, text: &str) -> DrasiLibBuilder {
-    let mut builder = scripted::builder(scripts)
+    scripted::builder(scripts)
         .with_component::<Counted>()
         .with_state_store("disk", disk)
-        .with_definition_yaml(text);
-    builder.has_the_ids_in_memory = true;
-    builder
+        .with_configuration_store(Arc::new(KeptStore::default()))
+        .with_definition_yaml(text)
 }
 
 /// A started instance with this store.
@@ -394,8 +394,8 @@ async fn rows(log: &dyn GraphLog, id: &ComponentId) -> usize {
 }
 
 /// What the store has of `big-orders` after one order: the rows of its state, the count in its
-/// index and the writes since the order came. `fails`: the write of its step fails.
-async fn stored_of_a_step(fails: bool) -> (usize, isize, u64) {
+/// index and the writes since the order came. `crashes`: the store does not have its step.
+async fn stored_of_a_step(crashes: bool) -> (usize, isize, u64) {
     let (disk, store) = scripted_disk();
     let scripts = Scripts::new();
     let text = components("kind: test.continuous-model/counted") + DISK + &logged(0);
@@ -403,27 +403,24 @@ async fn stored_of_a_step(fails: bool) -> (usize, isize, u64) {
     all_are(&core, LifecycleState::Running).await;
     in_time(core.idle()).await.unwrap();
     let before = disk.writes();
-    if fails {
+    if crashes {
         // The first write is the step of `orders`.
-        disk.fail_write(2);
+        disk.crash_at_write(2);
     }
     let id = handle(&core, "big-orders").id().clone();
     push(&scripts, "first").await;
-    match fails {
-        true => {
-            let step = core.idle();
-            in_time(step).await.unwrap_err();
-        }
+    match crashes {
+        true => disk.wait_crash().await.unwrap(),
         false => {
             let email = scripts.script("email");
             email.wait_records(1).await.unwrap();
             in_time(core.idle()).await.unwrap();
         }
     }
-    // The end of a graph whose store failed is step 16.
-    let ended = in_time(core.shutdown()).await.result;
-    assert!(fails || ended.is_ok(), "{ended:?}");
-    drop(core);
+    shut_down(core).await;
+    if crashes {
+        disk.restart();
+    }
     let log = log_of(&*store, &scripts).await.unwrap();
     (
         rows(&*log, &id).await,
@@ -785,7 +782,7 @@ struct Shop {
     scripts: Scripts,
     disk: Script,
     store: Arc<ScriptedStateStore>,
-    configuration: Arc<MemoryConfigStore>,
+    configuration: Arc<KeptStore>,
     text: String,
 }
 
@@ -794,9 +791,9 @@ impl Shop {
         let (disk, store) = scripted_disk();
         Self {
             scripts: Scripts::new(),
+            configuration: Arc::new(KeptStore::beside(&disk)),
             disk,
             store,
-            configuration: Arc::default(),
             text: components(big_orders) + DISK + &logged(0),
         }
     }
@@ -837,9 +834,13 @@ impl Shop {
 
     /// The process ends, as a crash ends it: nothing of it reaches the store any more.
     async fn crashes(&self, core: DrasiLib) {
-        self.disk.restart();
+        if !self.disk.crashed() {
+            self.disk.restart();
+        }
         // It says that its store is gone, or had nothing more to write.
         let _ = in_time(core.shutdown()).await;
+        // No log opens before this, so the old instance has not gone on with one.
+        self.disk.restart();
     }
 
     async fn log(&self) -> Arc<dyn GraphLog> {
@@ -969,8 +970,10 @@ async fn lg4_a_load_that_was_cut_begins_again() {
             shop.disk.crash_at_write(1);
         }
         gate.release();
-        let ended = in_time(core.idle()).await;
-        assert_eq!((ended.is_err(), shop.disk.crashed()), (is_cut, is_cut));
+        match is_cut {
+            true => shop.disk.wait_crash().await.unwrap(),
+            false => in_time(core.idle()).await.unwrap(),
+        }
         shop.crashes(core).await;
         // One row says with which settings its data is made, and nothing else is there.
         assert_eq!(rows(&*shop.log().await, &id).await == 1, is_cut);
@@ -1146,12 +1149,10 @@ type Kept = (Rows, Rows, isize);
 impl Shop {
     /// A builder without a component type.
     fn without_types(&self) -> DrasiLibBuilder {
-        let mut builder = DrasiLib::builder()
+        DrasiLib::builder()
             .with_id(self.scripts.instance().as_str())
             .with_state_store("disk", self.store.clone())
-            .with_definition_yaml(&self.text);
-        builder.has_the_ids_in_memory = true;
-        builder
+            .with_definition_yaml(&self.text)
     }
 
     /// A process in which the plugin of `big-orders` is not installed.
@@ -1807,44 +1808,29 @@ async fn g6_a_change_before_the_first_object_loses_the_data() {
     shut_down(core).await;
 }
 
-/// The definition of each process names the IDs of its components, so one of them can lack
-/// `email`.
+/// The configuration has lost `email`, and the process ends before the log has anything of that. So
+/// the log of the next process has more than its definition.
 #[tokio::test]
 async fn lg3_what_the_definition_lacks_is_erased_at_the_start() {
-    let ids = [1, 2, 3].map(crate::test_fixtures::component_id);
-    let [orders, big_orders, email] = &ids;
-    let with_email = components(KIND) + DISK + &logged(0);
-    let with_email = NAMES.iter().zip(&ids).fold(with_email, |text, (name, id)| {
-        text.replacen(
-            &format!("{name}: {{ "),
-            &format!("{name}: {{ id: {id}, "),
-            1,
-        )
-    });
-    let reactions = with_email
-        .lines()
-        .filter(|it| !it.starts_with("reactions:"));
-    let without_email: Vec<_> = reactions.collect();
-    let without_email = without_email.join("\n");
-    let (disk, store) = scripted_disk();
-    let scripts = Scripts::new();
-    scripts.script("big-orders").keep(Keep::Count);
+    let shop = Shop::that_counts();
+    let (scripts, disk) = (&shop.scripts, &shop.disk);
     scripts.script("email").keep(Keep::Count);
-    let opens = async |text: &str| {
-        let builder = builder(&scripts, store.clone(), text).with_external_ids();
-        in_time(builder.build()).await.unwrap()
-    };
-    let core = opens(&with_email).await;
-    in_time(core.start()).await.unwrap();
+    let core = shop.starts().await;
     all_are(&core, LifecycleState::Running).await;
-    order_reaches(&scripts, "first", "big-orders").await;
+    let ids = ids(&core);
+    let [orders, big_orders, email] = &ids;
+    order_reaches(scripts, "first", "big-orders").await;
     in_time(core.idle()).await.unwrap();
     // An order that `email` has not processed is in the buffer for it.
     in_time(core.stop_component("email")).await.unwrap();
-    order_reaches(&scripts, "second", "big-orders").await;
+    order_reaches(scripts, "second", "big-orders").await;
     in_time(core.idle()).await.unwrap();
-    shut_down(core).await;
-    let log = log_of(&*store, &scripts).await.unwrap();
+    disk.crash_at_write(1);
+    let leaves = Request::merge(yaml("version: 1")).remove("email");
+    in_time(core.apply(leaves).into_future()).await.unwrap();
+    disk.wait_crash().await.unwrap();
+    shop.crashes(core).await;
+    let log = shop.log().await;
     let writes = log.stored_through();
     let had = kept_of_the_two(&*log, [orders, big_orders]).await;
     assert!(!of_the_flow(&*log, RECORD, big_orders).await.is_empty());
@@ -1855,17 +1841,12 @@ async fn lg3_what_the_definition_lacks_is_erased_at_the_start() {
 
     // The process ends at its second write, so the log has the first one and no more.
     disk.crash_at_write(2);
-    let core = opens(&without_email).await;
+    let usual = || builder(scripts, shop.store.clone(), &shop.text);
+    let core = shop.builds(usual()).await;
     let _ = in_time(core.start()).await;
-    in_time(async {
-        while !disk.crashed() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
-    disk.restart();
-    let _ = in_time(core.shutdown()).await;
-    let log = log_of(&*store, &scripts).await.unwrap();
+    disk.wait_crash().await.unwrap();
+    shop.crashes(core).await;
+    let log = shop.log().await;
     assert_eq!(log.stored_through(), writes + 1);
     assert_eq!(rows(&*log, email).await, 0);
     for kind in [COMPONENT, BUFFER, RECORD, READING] {
@@ -1876,12 +1857,12 @@ async fn lg3_what_the_definition_lacks_is_erased_at_the_start() {
     assert_eq!(kept_of_the_two(&*log, [orders, big_orders]).await, had);
     drop(log);
 
-    let core = opens(&without_email).await;
+    let core = shop.builds(usual()).await;
     in_time(core.start()).await.unwrap();
     for name in ["orders", "big-orders"] {
         wait_state(&core, name, LifecycleState::Running).await;
     }
-    order_reaches(&scripts, "third", "big-orders").await;
+    order_reaches(scripts, "third", "big-orders").await;
     in_time(core.idle()).await.unwrap();
     let records = scripts.script("big-orders").records();
     let places = records.iter().map(|record| record.id().position());
@@ -2119,13 +2100,13 @@ async fn t2_a_component_of_a_fresh_logged_graph_is_built_started_and_stopped() {
         waits_at(gate, core.stop(), async { never_failed(&core) }).await;
         all_are(&core, LifecycleState::Stopped).await;
         let gate = disk.hold_stored();
-        // A component is Running when its `start` has returned, and the flow follows it (P12):
-        // the start of the instance ends before that, and the graph is Changing.
-        in_time(core.start()).await.unwrap();
-        in_time(gate.entered()).await.unwrap();
-        never_failed(&core);
-        assert_eq!(core.status().await.unwrap().change, ChangeStatus::Changing);
-        gate.release();
+        // A component is Running when its `start` has returned, and the flow follows it (P12).
+        // The start of the instance waits for that, and the graph is Changing.
+        let held = async {
+            never_failed(&core);
+            assert_eq!(core.status().await.unwrap().change, ChangeStatus::Changing);
+        };
+        waits_at(gate, core.start(), held).await;
         in_time(core.idle()).await.unwrap();
         assert_eq!(core.status().await.unwrap().change, ChangeStatus::Settled);
         all_are(&core, LifecycleState::Running).await;

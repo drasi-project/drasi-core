@@ -203,7 +203,7 @@ fn a_change_round_trips_in_its_published_form() {
 }
 
 /// Every reason with its stored form and its text.
-fn reasons() -> [(PutBackReason, serde_json::Value, &'static str); 4] {
+fn reasons() -> [(PutBackReason, serde_json::Value, &'static str); 5] {
     let failed = PutBackReason::Failed {
         component: "email".into(),
         cause: "no route to the server".into(),
@@ -228,6 +228,13 @@ fn reasons() -> [(PutBackReason, serde_json::Value, &'static str); 4] {
             PutBackReason::NewInstance,
             json!("newInstance"),
             "a new instance found the change unfinished",
+        ),
+        (
+            PutBackReason::StoreFailed {
+                cause: "the disk is full".into(),
+            },
+            json!({"storeFailed": {"cause": "the disk is full"}}),
+            "the store of the graph failed: the disk is full",
         ),
     ]
 }

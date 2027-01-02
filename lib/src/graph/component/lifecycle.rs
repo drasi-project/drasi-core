@@ -591,6 +591,23 @@ pub struct ObservedComponent {
 }
 
 impl ObservedComponent {
+    /// The component has no object any more and gets this one, built anew from Disposing
+    /// (`spec/component_state.qnt`). Nothing of the one before it stays on record.
+    pub(crate) fn is_built_anew(&mut self, generation: ComponentGeneration) {
+        self.generation = generation;
+        self.realization = RealizationState::Pending;
+        self.lifecycle = ComponentLifecycle::Stopped;
+        self.health = ComponentHealth::Unknown;
+        self.failure = None;
+        self.waiting_for.clear();
+        self.deferred = false;
+        self.exhausted = false;
+        self.started = false;
+        self.skipped_inputs = 0;
+        self.retries = 0;
+        self.transition_time = Utc::now();
+    }
+
     /// Whether an unchanged reconciliation retries the component: a
     /// retryable failure it does not recover from in place (a running
     /// reaction retrying a delivery does).
@@ -882,6 +899,9 @@ pub struct ObservedGraph {
     /// Whether the instance runs (`life` in `spec/drasilib_unit.qnt`). A graph that is not of
     /// an instance always runs.
     pub(crate) instance_runs: bool,
+    /// When the graph began anew, because the store of its log had failed (L4). None when it never
+    /// has, and always in a memory graph.
+    pub(crate) began_anew: Option<DateTime<Utc>>,
 }
 
 // Sentinels bracket a producer's entire key prefix, including every port.

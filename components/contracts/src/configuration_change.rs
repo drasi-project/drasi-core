@@ -131,6 +131,12 @@ pub enum PutBackReason {
     Withdrawn,
     /// A new instance found the change unfinished in its store.
     NewInstance,
+    /// The store of a logged graph failed before the change had ended. No
+    /// component failed.
+    StoreFailed {
+        /// The error of the store.
+        cause: String,
+    },
 }
 
 impl std::fmt::Display for PutBackReason {
@@ -142,6 +148,9 @@ impl std::fmt::Display for PutBackReason {
             Self::TimeLimit => formatter.write_str("the time limit of the change passed"),
             Self::Withdrawn => formatter.write_str("the change was withdrawn"),
             Self::NewInstance => formatter.write_str("a new instance found the change unfinished"),
+            Self::StoreFailed { cause } => {
+                write!(formatter, "the store of the graph failed: {cause}")
+            }
         }
     }
 }

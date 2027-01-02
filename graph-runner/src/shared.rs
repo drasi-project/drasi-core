@@ -243,10 +243,11 @@ impl Shared {
             moved.borrow_and_update();
             {
                 let world = self.world()?;
+                // A runner whose store has failed is closed after that, and it is still the cause.
+                world.require_a_store()?;
                 if world.is_closed() {
                     return Err(RunnerError::Closed);
                 }
-                world.require_a_store()?;
                 if !world.has_work()? && self.pushes.load(SeqCst) == 0 {
                     return Ok(world.events_told());
                 }

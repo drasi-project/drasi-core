@@ -24,6 +24,7 @@ pub struct KeptStore {
     snapshots: Arc<Mutex<BTreeMap<String, CommittedConfiguration>>>,
     receipts: Arc<RwLock<()>>,
     completions: Arc<RwLock<()>>,
+    ends: Arc<RwLock<()>>,
     refused: Arc<AtomicUsize>,
     reads_no_snapshot: Arc<AtomicBool>,
     refused_switches: Arc<AtomicUsize>,
@@ -43,6 +44,7 @@ impl KeptStore {
             snapshots: Arc::default(),
             receipts: Arc::default(),
             completions: Arc::default(),
+            ends: Arc::default(),
             refused: Arc::default(),
             reads_no_snapshot: Arc::default(),
             refused_switches: Arc::default(),
@@ -57,6 +59,11 @@ impl KeptStore {
     /// The store takes no record of completed work until the answer is dropped.
     pub async fn hold_completions(&self) -> OwnedRwLockWriteGuard<()> {
         self.completions.clone().write_owned().await
+    }
+
+    /// The store has the end of a change, and says so when the answer is dropped.
+    pub async fn hold_ends(&self) -> OwnedRwLockWriteGuard<()> {
+        self.ends.clone().write_owned().await
     }
 
     /// The store refuses the next `count` commits.
@@ -139,7 +146,9 @@ impl ConfigurationSession for KeptStore {
         self.stored().complete_updates(expected, updates)
     }
     async fn end_change(&self, revision: u64) -> anyhow::Result<CommittedConfiguration> {
-        self.stored().end_change(revision)
+        let ended = self.stored().end_change(revision);
+        let _said = self.ends.read().await;
+        ended
     }
     async fn set_switch(
         &self,

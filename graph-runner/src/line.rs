@@ -25,7 +25,8 @@
 //! earlier.
 //!
 //! The task sleeps until there is a write: the end of each look at the world wakes it when the
-//! line has something for it.
+//! line has something for it. At its end nobody of the runner has the log any more, also when the
+//! host keeps the runner.
 
 use std::{fmt, panic::AssertUnwindSafe, sync::Arc};
 
@@ -90,10 +91,11 @@ pub(crate) async fn line(
     loop {
         let next = {
             let mut world = shared.world_of_the_line();
-            match world.line_has_ended() {
-                true => return,
-                false => world.next_write(),
+            if world.line_has_ended() {
+                world.lets_go_of_the_log();
+                return;
             }
+            world.next_write()
         };
         let Some(next) = next else {
             shared.line_has_more().await;

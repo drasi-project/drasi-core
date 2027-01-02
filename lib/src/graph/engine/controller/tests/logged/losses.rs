@@ -32,7 +32,7 @@ pub(super) enum Crash {
 /// write it has at the next one too, so one end for each number is enough.
 pub(super) const ENDS: [(usize, fn(u64) -> Crash); 2] = [(0, Crash::At), (2, Crash::After)];
 
-fn counting(config: &str) -> String {
+pub(super) fn counting(config: &str) -> String {
     components(&format!("{KIND}, config: {{ {config} }}"))
 }
 
@@ -76,18 +76,23 @@ impl Shop {
     }
 
     /// Makes this change, and waits until it is done or the process has ended at `crash`. Returns
-    /// whether it has.
+    /// whether it has. Without a crash its end comes after the change.
     pub(super) async fn ends_in(
         &self,
         core: &DrasiLib,
         change: impl IntoFuture<Output = crate::Result<ApplyOutcome>>,
-        crash: Crash,
+        crash: impl Into<Option<Crash>>,
     ) -> bool {
         let changes = async {
             let change = change.into_future().await.unwrap();
             let _ = core.settled(change.revision).await;
         };
-        self.ends_while(core, changes, crash).await
+        if let Some(crash) = crash.into() {
+            return self.ends_while(core, changes, crash).await;
+        }
+        in_time(changes).await;
+        in_time(core.idle()).await.unwrap();
+        true
     }
 
     async fn ends_while(
@@ -314,7 +319,7 @@ async fn lg2_a_reader_whose_sender_came_back_goes_on() {
                 // The first write is the order.
                 shop.disk.crash_at_write(2);
                 push(&shop.scripts, "third").await;
-                in_time(core.idle()).await.unwrap_err();
+                shop.disk.wait_crash().await.unwrap();
             }
         }
         shop.crashes(core).await;
@@ -414,13 +419,15 @@ async fn g6_a_preview_tells_the_loss_without_an_object() {
     shut_down(core).await;
 }
 
-/// The same crashes in an all-or-nothing change. The next process puts the change back when it had
-/// not ended, and goes on only when the store has nothing of the loss.
+/// The same crashes in an all-or-nothing change, and an end of the process after the change. A
+/// change that has not ended is put back, and the next process goes on only when the store has
+/// nothing of the loss.
 #[tokio::test(start_paused = true)]
 async fn u56_a_loss_in_an_all_or_nothing_change_holds_over_a_crash() {
     for (steps_behind, ends) in ENDS {
-        let mut seen = std::collections::BTreeSet::new();
-        for crash in (1..50).map(ends) {
+        // Whether the change is put back then, and whether the store has the data from before it.
+        // None when the change has no such write.
+        let is_so_after = async |crash: Option<Crash>| {
             let what = format!("{steps_behind} behind, {crash:?}");
             let shop = Shop::that_counts_behind(steps_behind);
             let core = shop.has_counted_two().await;
@@ -430,7 +437,7 @@ async fn u56_a_loss_in_an_all_or_nothing_change_holds_over_a_crash() {
             let has_ended = shop.ends_in(&core, change, crash).await;
             shop.crashes(core).await;
             if !has_ended {
-                break;
+                return None;
             }
             let log = shop.log().await;
             let has_the_data = !rows_of(&*log, STATE, &id).await.is_empty();
@@ -448,7 +455,14 @@ async fn u56_a_loss_in_an_all_or_nothing_change_holds_over_a_crash() {
             };
             assert_eq!(shop.counts_another("third").await, next, "{what}");
             shut_down(core).await;
-            seen.insert((is_put_back, has_the_data));
+            Some((is_put_back, has_the_data))
+        };
+        let mut seen = std::collections::BTreeSet::from_iter(is_so_after(None).await);
+        for crash in (1..50).map(ends) {
+            let Some(so) = is_so_after(Some(crash)).await else {
+                break;
+            };
+            seen.insert(so);
         }
         for it in [(true, true), (true, false), (false, false)] {
             assert!(seen.contains(&it), "{steps_behind}: {seen:?}");

@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 
 use drasi_lib::status::Flow;
 use drasi_test_graph::{prelude::*, With, WAIT};
-use tokio::try_join;
+use tokio::{
+    time::{sleep, timeout},
+    try_join,
+};
 
 use crate::{
     a_moment, counts, is_too_slow, merges, order, sends, shop, started, started_as, state,
@@ -174,6 +177,41 @@ async fn lg4_a_crash_ends_every_failure_on_record() -> Result<()> {
     sends(&graph, "1").await?;
     assert_eq!(counts(&graph, "email"), [1]);
     assert_eq!(counts(&graph, "audit"), [1]);
+    Ok(())
+}
+
+/// One write fails, and the process lives on. A program that has a results view reads its rows again
+/// when the store is back: the orders from before, and those that come then.
+#[tokio::test]
+async fn l4_a_results_view_goes_on_after_a_write_that_failed() -> Result<()> {
+    let graph = started(0).await?;
+    let core = graph.core();
+    let view = core.add_results_view("all-orders", ["orders"]).await?;
+    let of = |total: i64| Change::insert(Node::new("Order", total.to_string()).set("total", total));
+    let totals = async || -> Result<BTreeSet<i64>> {
+        let rows: Vec<serde_json::Value> = timeout(WAIT, view.rows()).await??;
+        Ok(rows
+            .iter()
+            .filter_map(|row| row["total"].as_i64())
+            .collect())
+    };
+    graph.send("orders", of(100)).await?;
+    graph.settled().await?;
+    assert_eq!(totals().await?, BTreeSet::from([100]));
+    graph.script("disk").fail_write(1);
+    assert!(graph.send("orders", of(200)).await.is_err());
+
+    let comes_back = async {
+        while state(&graph, "all-orders").await? != LifecycleState::Running {
+            sleep(Duration::from_millis(10)).await;
+        }
+        totals().await
+    };
+    assert_eq!(timeout(WAIT, comes_back).await??, BTreeSet::from([100]));
+    graph.send("orders", of(300)).await?;
+    graph.settled().await?;
+    assert_eq!(totals().await?, BTreeSet::from([100, 300]));
+    assert_eq!(counts(&graph, "email"), [1, 2]);
     Ok(())
 }
 

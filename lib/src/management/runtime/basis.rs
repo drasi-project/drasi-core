@@ -285,10 +285,6 @@ impl Basis {
         for name in self.application_stores.keys() {
             host = host.with_application_store(name.clone());
         }
-        #[cfg(test)]
-        {
-            host.has_the_ids_in_memory = self.runtime.has_the_ids_in_memory();
-        }
         host
     }
 

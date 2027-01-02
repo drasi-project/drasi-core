@@ -131,10 +131,12 @@ pub(super) struct Starting {
     pub(super) outcomes: BTreeMap<ComponentId, StartOutcome>,
     pub(super) reply: Option<oneshot::Sender<GraphResult<StartReport>>>,
     pub(super) by: StartedBy,
-    /// What a person asked for this one component. The answer waits until the runner works with
-    /// the component or has refused it. A start of the instance ends before that, because the
-    /// runner of a logged graph waits for the store.
+    /// What a person asked for this one component.
     pub(super) asked: Option<Asked>,
+    /// The start waits for the runner until then, when it has for nothing else.
+    pub(super) waits_until: Option<tokio::time::Instant>,
+    /// It has waited for that long.
+    pub(super) has_waited: bool,
     pub(super) cancellation: Option<crate::graph::instance::StartupCancellation>,
 }
 
@@ -156,6 +158,18 @@ impl Default for PendingActivation {
 }
 
 impl Starting {
+    /// Whether the start waits for the runner still. That one has no room while the store of a
+    /// logged graph is as far behind as it may be (L2), so the start waits for no longer than a
+    /// hook may take. The graph has taken it then (P9), and the component says what it comes to.
+    pub(super) fn waits_for_the_runner(&mut self, graph: &Graph) -> bool {
+        let now = tokio::time::Instant::now();
+        let until = self
+            .waits_until
+            .get_or_insert(now + graph.activation_timeout);
+        self.has_waited |= *until <= now;
+        !self.has_waited
+    }
+
     pub(super) fn intent(&self) -> PendingActivation {
         PendingActivation {
             by: self.by,

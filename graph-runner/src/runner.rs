@@ -328,9 +328,10 @@ impl Runner {
 
     fn world(&self) -> Result<Locked<'_>, RunnerError> {
         let world = self.shared.world()?;
+        world.require_a_store()?;
         match world.is_closed() {
             true => Err(RunnerError::Closed),
-            false => world.require_a_store().map(|()| world),
+            false => Ok(world),
         }
     }
 
@@ -414,6 +415,36 @@ impl Runner {
     /// Refuses a runner that is closed or whose store has failed.
     pub fn line(&self) -> Result<Option<LineNow>, RunnerError> {
         Ok(self.world()?.line_now())
+    }
+
+    /// L4: an error when the store of a logged graph has failed, also when the runner is closed since.
+    /// It costs only the lock of the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns what every call gets then ([`RunnerError::StoreFailed`]).
+    pub fn has_its_store(&self) -> Result<(), RunnerError> {
+        self.shared.world()?.require_a_store()
+    }
+
+    /// L4: waits until the store of a logged graph has failed. The graph has ended then, and this
+    /// returns what every call gets from there on ([`RunnerError::StoreFailed`]). When the runner is
+    /// closed before that it returns [`RunnerError::Closed`]. A memory graph has no such store, so
+    /// there it never returns.
+    ///
+    /// Nothing wakes it before, so it costs nothing while the graph works. It can be dropped at its
+    /// await.
+    pub async fn store_has_failed(&self) -> RunnerError {
+        let over = self.shared.world_at_the_end().hears_the_end();
+        let Some(mut over) = over else {
+            return std::future::pending().await;
+        };
+        // The sender is in the world, so there is no error.
+        let _ = over.wait_for(|over| *over).await;
+        match self.line() {
+            Err(error) => error,
+            Ok(_) => RunnerError::Closed,
+        }
     }
 
     // ---- The graph

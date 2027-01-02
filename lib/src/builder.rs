@@ -187,9 +187,6 @@ pub struct DrasiLibBuilder {
     limits: crate::definition::InstanceSettings,
     state_stores: HashMap<String, Arc<dyn StateStore>>,
     graph_clock: Option<crate::GraphClock>,
-    /// See `HostFacts::has_the_ids_in_memory`.
-    #[cfg(test)]
-    pub(crate) has_the_ids_in_memory: bool,
     definition: Option<DefinitionSource>,
     temporary_directory: Option<PathBuf>,
     /// What the program gave for its own components.
@@ -594,8 +591,6 @@ impl DrasiLibBuilder {
             limits: Default::default(),
             state_stores: HashMap::new(),
             graph_clock: None,
-            #[cfg(test)]
-            has_the_ids_in_memory: false,
             definition: None,
             temporary_directory: None,
             program: Program::default(),
@@ -827,10 +822,6 @@ impl DrasiLibBuilder {
         for name in management.application_stores.keys() {
             host = host.with_application_store(name.clone());
         }
-        #[cfg(test)]
-        {
-            host.has_the_ids_in_memory = builder.has_the_ids_in_memory;
-        }
         let opened = crate::management::seed::open(
             &store,
             &id,
@@ -970,8 +961,6 @@ impl DrasiLibBuilder {
                 .and_then(|setting| setting.value().copied()),
             change_time_limit_ms: limit(limits.change_time_limit_ms),
             graph_clock: self.graph_clock.take(),
-            #[cfg(test)]
-            has_the_ids_in_memory: self.has_the_ids_in_memory,
         };
         runtime_config.validate()?;
         let runtime_config = Arc::new(runtime_config);

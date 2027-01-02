@@ -71,7 +71,7 @@ use crate::graph::{
 };
 use crate::observability::{FlowCounters, GaugeTask, ScopedComponent};
 pub(super) use logged::{
-    log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
+    lets_the_runner_go, log_goes_on, log_opens, next_of_the_log, waits_for_room, waits_for_the_log,
 };
 
 mod logged;
@@ -502,6 +502,34 @@ impl Running {
         mut call: impl FnMut(&Runner) -> Result<T, RunnerError>,
     ) -> Result<T, RunnerError> {
         self.runner.with_room((), |runner, ()| call(runner)).await
+    }
+
+    /// Why the store of the log has failed. The runner has ended then, and refuses every call.
+    fn why_its_store_failed(&self) -> Option<String> {
+        match self.runner.has_its_store() {
+            Err(RunnerError::StoreFailed(cause)) => Some(cause.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Ends the runner and the task that reads its events. Nothing works any more when it returns.
+    /// It can be called again, also after a call that was cancelled.
+    async fn ends(&self) {
+        self.runner.close().await;
+        let mut postman = self.postman.lock().await;
+        if let Some(task) = postman.as_mut() {
+            task.abort();
+            // The slot keeps the task until its end is seen.
+            if let Err(error) = task.await {
+                if error.is_panic() {
+                    log::error!("The task that reads the events of the runner failed: {error}");
+                }
+            }
+            *postman = None;
+        }
+        if let Some(gauges) = &self.gauges {
+            gauges.ends().await;
+        }
     }
 
     /// The same for a call that takes the object of a component: the object is in its slot
@@ -1014,6 +1042,8 @@ impl DataFlow {
             return;
         }
         let running = match &self.running {
+            // The next runner begins with the whole graph ([`super::begins_anew`]).
+            Some(running) if running.why_its_store_failed().is_some() => return,
             Some(running) => running.clone(),
             // It begins with its log and the whole graph ([`log_goes_on`]).
             None if self.log.is_some() => return,
@@ -2187,7 +2217,13 @@ impl DataFlow {
     /// Whether the runner is still to be called for the component, when the store has gone on (L2).
     /// It does not start before that: it would go on reading an input that the graph has no more.
     pub(super) fn has_no_room(&self, id: &ComponentId) -> bool {
-        self.places().without_room.0.contains(id)
+        self.store_has_failed() || self.places().without_room.0.contains(id)
+    }
+
+    /// Whether the graph is to begin anew, because the store of its log has failed (L4).
+    pub(super) fn store_has_failed(&self) -> bool {
+        let running = self.running.as_ref().filter(|_| self.log.is_some());
+        running.is_some_and(|running| running.why_its_store_failed().is_some())
     }
 
     /// Whether other connections of the component need a new object: it has run with the data
@@ -2296,21 +2332,7 @@ impl DataFlow {
     /// again, also after a call that was cancelled.
     pub(in crate::graph::engine) async fn close(&mut self) {
         if let Some(running) = &self.running {
-            running.runner.close().await;
-            let mut postman = running.postman.lock().await;
-            if let Some(task) = postman.as_mut() {
-                task.abort();
-                // The slot keeps the task until its end is seen.
-                if let Err(error) = task.await {
-                    if error.is_panic() {
-                        log::error!("The task that reads the events of the runner failed: {error}");
-                    }
-                }
-                *postman = None;
-            }
-            if let Some(gauges) = &running.gauges {
-                gauges.ends().await;
-            }
+            running.ends().await;
         }
         if let Some(counters) = &self.counters {
             counters.ends();
@@ -2478,9 +2500,8 @@ impl FlowView {
         followed
     }
 
-    /// How far the store of a logged graph is behind. None without a runner, and for a memory
-    /// graph.
-    #[cfg(test)]
+    /// How far the store of a logged graph is behind. None without a runner or when its store has
+    /// failed, and for a memory graph.
     pub(crate) fn line(&self) -> Option<drasi_graph_runner::LineNow> {
         self.running.upgrade()?.runner.line().ok()?
     }
@@ -2566,6 +2587,15 @@ impl Link {
             component: self.id.clone(),
             operation,
             source: LifecycleError::terminal(source).into(),
+        }
+    }
+
+    /// What the runner said of the end of an object. It has none any more when the store of the log
+    /// has failed (L4).
+    fn is_done(&self, operation: &'static str, ended: Result<(), RunnerError>) -> GraphResult<()> {
+        match ended {
+            Ok(()) | Err(RunnerError::StoreFailed(_)) => Ok(()),
+            Err(error) => Err(self.error(operation, error)),
         }
     }
 
@@ -2711,13 +2741,14 @@ impl Link {
         });
         match asked.await {
             // The work ends already, and its end comes to the mailbox. After a fault of
-            // the runner every object comes back.
+            // the runner, and when its store has failed, every object comes back.
             Ok(())
             | Err(
                 RunnerError::HasFailed(_)
                 | RunnerError::Stops(_)
                 | RunnerError::DoesNotWork(_)
-                | RunnerError::Poisoned(_),
+                | RunnerError::Poisoned(_)
+                | RunnerError::StoreFailed(_),
             ) => Ok(()),
             Err(error) => Err(self.error(operation, error)),
         }
@@ -3107,7 +3138,9 @@ impl Wired<'_> {
         matches!(
             self.held,
             HeldObject::Back {
-                ended_by: Some(EndedBy::Failure | EndedBy::Stop(StopMode::Abort)),
+                ended_by: Some(
+                    EndedBy::Failure | EndedBy::StoreFailed | EndedBy::Stop(StopMode::Abort)
+                ),
                 ..
             }
         )
@@ -3120,9 +3153,7 @@ impl Wired<'_> {
             .link
             .running
             .calls(|runner| runner.rests(&self.link.id));
-        rests
-            .await
-            .map_err(|error| self.link.error("stop", error))?;
+        self.link.is_done("stop", rests.await)?;
         if let HeldObject::Back { ended_by, .. } = self.held {
             *ended_by = None;
         }
@@ -3155,9 +3186,7 @@ impl Wired<'_> {
             (Leaves::ItsData, HeldObject::Back { object, .. }) => {
                 let object = object.number();
                 let gone = running.calls(|runner| runner.object_gone_data_stays(id, object));
-                return gone
-                    .await
-                    .map_err(|error| self.link.error("dispose", error));
+                return self.link.is_done("dispose", gone.await);
             }
             (_, HeldObject::Back { object, .. }) => {
                 let object = object.number();
@@ -3167,7 +3196,7 @@ impl Wired<'_> {
             // it keeps is of an object from before this one.
             (_, HeldObject::New(..) | HeldObject::WithTheRunner) => return Ok(()),
         };
-        gone.map_err(|error| self.link.error("dispose", error))?;
+        self.link.is_done("dispose", gone)?;
         mailbox.has_run.store(false, Ordering::Release);
         Ok(())
     }

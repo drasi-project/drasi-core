@@ -155,6 +155,12 @@ impl Drop for StagedLease {
 }
 
 impl InstanceSlot {
+    /// What is left in the second place goes. Its `dispose` was called, and has failed.
+    pub(super) fn gives_up_the_staged(&self) {
+        let left = std::mem::take(&mut *self.staged.held.lock_recover());
+        destroys(&self.id, left);
+    }
+
     /// Whether a staged object with the settings of `update` is ready for the exchange.
     pub(super) fn is_ready_for(&self, update: &str) -> bool {
         let held = self.staged.held.lock_recover();

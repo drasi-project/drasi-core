@@ -48,6 +48,7 @@ use crate::graph::{
 };
 
 mod additions;
+mod begins_anew;
 mod build;
 mod command;
 mod completion;
@@ -75,13 +76,15 @@ mod stop;
 mod switch;
 mod to_run;
 
+use begins_anew::begins_anew;
 use build::*;
 use command::*;
 pub(super) use command::{command_channel, Command, CommandReceiver, CommandSender};
 pub(super) use component_log::{of_the_flow as log_the_flow, Told};
 use data_flow::{
-    follow_graph, has_out_port, log_goes_on, log_opens, next_of_the_log, waits_for_room,
-    waits_for_the_log, wired, Ask, Leaves, Link, NewPlace, NewSettings, OldPlace, SettingsOfWork,
+    follow_graph, has_out_port, lets_the_runner_go, log_goes_on, log_opens, next_of_the_log,
+    waits_for_room, waits_for_the_log, wired, Ask, Leaves, Link, NewPlace, NewSettings, OldPlace,
+    SettingsOfWork,
 };
 pub(crate) use data_flow::{lost_inputs, FlowView};
 pub(super) use data_flow::{DataFlow, HeldObject};

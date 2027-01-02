@@ -601,7 +601,15 @@ impl DrasiLib {
         loop {
             let publication = publications.borrow_and_update().clone();
             let flow = &publication.flow;
-            let told = flow.idle().await.map_err(failed)?;
+            let told = match flow.idle().await {
+                // The graph begins again with what the store has (L4).
+                Err(RunnerError::StoreFailed(_)) => {
+                    let changed = publications.changed().await;
+                    changed.map_err(|_| DrasiError::ShutDown)?;
+                    continue;
+                }
+                told => told.map_err(failed)?,
+            };
             let is_newest = !publications
                 .has_changed()
                 .map_err(|_| DrasiError::ShutDown)?;
@@ -617,7 +625,7 @@ impl DrasiLib {
             {
                 // The states were read after the look at the flow, so it is looked at again.
                 // When nothing was told meanwhile, they are still true.
-                if flow.idle().await.map_err(failed)? == told {
+                if flow.idle().await.is_ok_and(|now| now == told) {
                     return Ok(());
                 }
             } else {
@@ -1047,7 +1055,8 @@ impl DrasiLib {
 
     /// The instance's status: whether it runs, the accepted and the applied
     /// revision, whether the graph is Changing or Settled, what needs
-    /// fixing, and where the configuration is kept.
+    /// fixing, how far the store of a logged graph is behind, and where the
+    /// configuration is kept.
     ///
     /// # Errors
     ///
@@ -2084,6 +2093,7 @@ async fn status_of(
             ChangeStatus::Changing
         },
         needs_fixing: graph.needs_fixing,
+        steps_behind: publication.flow.line().map(|line| line.not_stored),
         persistence: status.persistence,
         orphan_cleanup: management.pruning().borrow().clone(),
     })

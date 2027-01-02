@@ -59,19 +59,28 @@ pub(crate) enum OpenChangePhase {
     PuttingBack,
 }
 
-/// The component for which the change is put back, with its failure.
+/// The failure for which the change is put back.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct FailedInChange {
-    pub(crate) component: ComponentName,
-    pub(crate) failure: ComponentFailure,
+pub(crate) enum FailedInChange {
+    Component {
+        name: ComponentName,
+        failure: ComponentFailure,
+    },
+    /// The store of a logged graph has failed, and no component has (L4).
+    Store { cause: String },
 }
 
 impl FailedInChange {
     /// The failure as the entry of the put-back has it.
     pub(crate) fn reason(&self) -> PutBackReason {
-        PutBackReason::Failed {
-            component: self.component.to_string(),
-            cause: self.failure.cause.to_string(),
+        match self {
+            Self::Component { name, failure } => PutBackReason::Failed {
+                component: name.to_string(),
+                cause: failure.cause.to_string(),
+            },
+            Self::Store { cause } => PutBackReason::StoreFailed {
+                cause: cause.clone(),
+            },
         }
     }
 }
@@ -836,6 +845,24 @@ impl Operations {
         if let Some(open) = &mut self.open {
             open.asked = Some(Asked::PutBack);
             open.again = None;
+        }
+    }
+
+    /// The store of a logged graph has failed, and every object has gone, also those that the
+    /// change has made and those that it keeps. So the change goes back as in a new process (rule
+    /// 56), which builds each component again. One whose end the driver has written is over.
+    pub(super) fn the_store_fails_the_change(&mut self, cause: String) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        open.preparations.clear();
+        open.planned_for = None;
+        open.in_place.clear();
+        open.built_at_the_apply.clear();
+        open.come_back.clear();
+        if open.status.failure.is_none() && open.status.phase != OpenChangePhase::PuttingBack {
+            log::error!("The store of the graph fails the open change: {cause}");
+            open.status.failure = Some(FailedInChange::Store { cause });
         }
     }
 
@@ -1623,8 +1650,8 @@ impl OpenChange {
             return;
         };
         log::error!("`{}` fails the open change: {}", node.name, failure.cause);
-        self.status.failure = Some(FailedInChange {
-            component: node.name.clone(),
+        self.status.failure = Some(FailedInChange::Component {
+            name: node.name.clone(),
             failure,
         });
     }

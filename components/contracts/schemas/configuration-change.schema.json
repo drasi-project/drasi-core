@@ -1879,6 +1879,29 @@
           "const": "newInstance",
           "description": "A new instance found the change unfinished in its store.",
           "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The store of a logged graph failed before the change had ended. No\ncomponent failed.",
+          "properties": {
+            "storeFailed": {
+              "additionalProperties": false,
+              "properties": {
+                "cause": {
+                  "description": "The error of the store.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cause"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "storeFailed"
+          ],
+          "type": "object"
         }
       ]
     },

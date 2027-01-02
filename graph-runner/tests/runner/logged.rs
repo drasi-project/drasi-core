@@ -7,7 +7,10 @@
 
 use std::{
     future::Future,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
     task::Poll,
 };
 
@@ -795,6 +798,51 @@ async fn l1_a_write_that_fails_ends_the_graph_and_fails_no_component() {
             assert!(is_it, "{answer:?}");
         }
     }
+}
+
+/// Who waits for the end of the store sleeps through every write that the store has, and hears its
+/// failure once. The end of the runner ends the wait too, and a memory graph never says so.
+#[tokio::test(start_paused = true)]
+async fn l4_the_runner_says_once_that_its_store_has_failed() {
+    for fails in [true, false] {
+        let graph = Logged::line(1).await;
+        let runner = graph.host.runner.clone();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let (counts, waits) = (wakes.clone(), runner.clone());
+        let hears = tokio::spawn(async move {
+            let mut end = Box::pin(waits.store_has_failed());
+            std::future::poll_fn(|context| {
+                counts.fetch_add(1, Ordering::SeqCst);
+                end.as_mut().poll(context)
+            })
+            .await
+        });
+        for id in ["o1", "o2", "o3"] {
+            let push = graph.push_beside("orders", id);
+            push.await.expect("no panic").expect("the store has it");
+        }
+        graph.is_stored().await;
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        if fails {
+            graph.disk.fail_write(1);
+            let push = graph.push_beside("orders", "o4");
+            push.await.expect("no panic").expect_err("a failed store");
+            is_the_failed_store(&Err::<(), _>(hears.await.expect("no panic")));
+            // Who asks later hears it at once, also when the runner is closed.
+            is_the_failed_store(&runner.has_its_store());
+            runner.close().await;
+            is_the_failed_store(&Err::<(), _>(runner.store_has_failed().await));
+            is_the_failed_store(&runner.line());
+            is_the_failed_store(&runner.idle().await);
+        } else {
+            runner.close().await;
+            let heard = hears.await.expect("no panic");
+            assert!(matches!(heard, RunnerError::Closed), "{heard:?}");
+        }
+    }
+    let host = Host::new();
+    let mut never = Box::pin(host.runner.store_has_failed());
+    assert!(waits(&mut never).await);
 }
 
 /// The store has the first half of a start, and fails at the second.
