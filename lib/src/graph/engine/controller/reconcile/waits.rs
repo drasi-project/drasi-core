@@ -641,7 +641,8 @@ pub(super) async fn stop_instance(
 }
 
 /// Disposes the staged object of a component that leaves its node, after the active one,
-/// which has the data. A component that only stops keeps it.
+/// which has the data, and ends the build that waits for its place (T3). A component that only
+/// stops keeps both.
 pub(super) async fn discard_staged(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -650,7 +651,8 @@ pub(super) async fn discard_staged(
     retirement: Option<super::super::Retirement>,
     commands: &mut CommandReceiver,
 ) -> GraphResult<()> {
-    let Some(retirement) = retirement.filter(|_| graph.components[index].staged.is_taken()) else {
+    let Some(retirement) = retirement.filter(|_| operations.uses_the_second_place(graph, index))
+    else {
         return Ok(());
     };
     let answered = operations.discard(graph, index, retirement.reason);

@@ -72,7 +72,7 @@ impl Operations {
             }
         }
         for &index in &graph.order {
-            if self.staging.contains_key(&index) || graph.components[index].staged.is_taken() {
+            if self.uses_the_second_place(graph, index) {
                 drop(self.discard(graph, index, DisposeReason::Replacement));
             }
         }

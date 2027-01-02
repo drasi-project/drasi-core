@@ -8,7 +8,7 @@
 
 use drasi_test_graph::{prelude::Data, With};
 
-use super::*;
+use super::{logged::logged, *};
 use crate::other_kind::with_the_other_kinds;
 
 /// `big-orders` is kept in the graph, because its `stop` failed for good, and another one waits
@@ -247,6 +247,47 @@ async fn p10_the_last_object_of_a_component_that_leaves_erases_its_data() -> Res
         let told: Vec<_> = ends.map(|call| (call.object, &call.with)).collect();
         let (_, last) = told.last().expect("a dispose");
         assert_eq!(*last, &With::Dispose(Data::Erase), "{told:?}");
+    }
+    Ok(())
+}
+
+/// The removal of `orders` comes while its second object, which a later change does not want any
+/// more, is disposed: the one for that change is still to be built. The two objects of `orders` end
+/// in the same moment.
+async fn orders_leaves_while_its_next_object_waits(graph: &TestGraph) -> Result<()> {
+    let with = |number: u32| {
+        let orders = "orders: {kind: test.source/scripted, ports: {out: {buffer: 2}}";
+        put(&format!(
+            "sources: {{{orders}, config: {{keptSetting: {number}}}}}}}"
+        ))
+    };
+    let (core, script) = (graph.core(), graph.script("orders"));
+    let build = script.hold(Hook::Initialize);
+    core.apply(with(1)?).await?;
+    build.entered().await?;
+    let second = script.hold(Hook::Dispose);
+    core.apply(with(2)?).await?;
+    second.entered().await?;
+    let first = script.hold(Hook::Dispose);
+    core.apply(without("orders")).await?;
+    first.entered().await?;
+    first.release();
+    second.release();
+    settles(graph).await?;
+    core.apply(with(3)?).await?;
+    settles(graph).await?;
+    assert_eq!(state(graph, "email").await?, LifecycleState::Running);
+    Ok(())
+}
+
+// T3: a component that leaves takes with it what its changes still wanted. The next object of
+// `orders` was built after `orders` had left, nine times of ten, and the controller of the graph
+// panicked.
+#[tokio::test]
+async fn t3_a_removal_ends_what_a_change_still_wants() -> Result<()> {
+    for _ in 0..3 {
+        orders_leaves_while_its_next_object_waits(&graph().await?).await?;
+        orders_leaves_while_its_next_object_waits(&logged().await?).await?;
     }
     Ok(())
 }

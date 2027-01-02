@@ -633,6 +633,12 @@ impl Operations {
             .any(|staging| matches!(staging.work, Work::Build(_)) || staging.next.is_some())
     }
 
+    /// Whether the second place of a component has an object, or a build waits for it. Before that
+    /// build begins, the place is free for a moment.
+    pub(super) fn uses_the_second_place(&self, graph: &Graph, index: usize) -> bool {
+        self.staging.contains_key(&index) || graph.components[index].staged.is_taken()
+    }
+
     /// Launches the build of an object with the settings of its update.
     fn launch_stage(
         &mut self,
@@ -812,8 +818,11 @@ impl Operations {
             _ => generation,
         };
         let scope = self.scope(graph, index, of_object, operation)?;
+        let observed = graph.observed();
+        // Nobody builds an object for a component that has left.
+        let node = observed.components.get(&slot.id);
         // It has no epoch of its own: that would be a publication.
-        let epoch = graph.observed().components[&slot.id].operation;
+        let epoch = node.ok_or(GraphError::StaleGeneration)?.operation;
         let identity = super::super::execution::Identity {
             slot: slot.clone(),
             place: Place::Staged,

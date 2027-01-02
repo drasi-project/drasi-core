@@ -67,7 +67,7 @@ pub(super) fn commit_desired(
     for id in plan.remove.iter().chain(&plan.replace) {
         let &index = graph.ids.get(id).ok_or(GraphError::StaleGeneration)?;
         // An object is dropped only after its `dispose`.
-        if graph.components[index].staged.is_taken() {
+        if operations.uses_the_second_place(graph, index) {
             return Err(GraphError::OperationInProgress);
         }
         required.insert(index);

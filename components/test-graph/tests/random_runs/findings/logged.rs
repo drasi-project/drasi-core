@@ -12,7 +12,7 @@ use drasi_lib::management::ChangeStop;
 use drasi_test_graph::{prelude::Data, With};
 
 /// The graph of the other findings, with its log in `disk`.
-async fn logged() -> Result<TestGraph> {
+pub(super) async fn logged() -> Result<TestGraph> {
     let (big_orders, email) = (big_orders(""), email(""));
     let yaml = format!("version: 1\nsources:{ORDERS}{big_orders}{email}");
     let graph = TestGraph::from_yaml(yaml).logged().not_started().await?;
