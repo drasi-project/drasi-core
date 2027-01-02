@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The rows of a component beside those of the flow: its state, its notices, what a source said
-//! of the log that it reads, and what a reader knows of the logs of its senders. They are in [`LogPart::Component`], under the id of the
+//! of the log that it reads, what a reader knows of the logs of its senders, and the record that
+//! the controller keeps with all that. They are in [`LogPart::Component`], under the id of the
 //! component.
 //!
 //! | The first byte | The parts after it | The value |
@@ -12,6 +13,7 @@
 //! | 2 | OUT port | the positions in the log of the source (B4) |
 //! | 3 | IN port | the position in the log of the sender that the starting data has (B4) |
 //! | 4 | IN port | nothing: the component is in error for this input, and the flow has no row that says so (G9) |
+//! | 5 | no name | the record of the controller ([`Runner::built`](crate::Runner::built)), as it gave it |
 //!
 //! A map and a port are the length of the name in 4 bytes, and the name. A key is the rest.
 //!
@@ -23,6 +25,10 @@
 //! **No row of an earlier epoch comes back.** The write in which a component begins again or
 //! leaves has [`LogChange::Erase`], which takes away every row here and every index. So all that
 //! the store has here belongs to the epoch that the flow has there.
+//!
+//! **The record says whose data this is**, so it is in the write in which the component begins,
+//! and never in one that only erases: after a crash between the two the component has no data, and
+//! its next object must not take that for data of its own.
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -40,6 +46,7 @@ const NOTICE: u8 = 1;
 const PORT_LOG: u8 = 2;
 const HAS_UP_TO: u8 = 3;
 const IN_ERROR: u8 = 4;
+const MADE_WITH: u8 = 5;
 
 /// The notices that steps ask for and withdraw.
 type Notices = BTreeMap<(String, String), Option<GraphTime>>;
@@ -70,6 +77,7 @@ pub(crate) struct ComponentData {
     pub(crate) has_up_to: Vec<(Arc<str>, u64)>,
     /// By IN port, and whether the component is in error for it.
     pub(crate) in_error: Vec<(Arc<str>, bool)>,
+    pub(crate) record: Option<Arc<[u8]>>,
     /// The only rows here of **another** component: the end of a load says what the log of a
     /// sender has, for an OUT port, because the sender said it with the data of this load (B4).
     /// It is true from the moment in which the load counts, so both are in one write.
@@ -86,6 +94,7 @@ impl ComponentData {
             logs: Vec::new(),
             has_up_to: Vec::new(),
             in_error: Vec::new(),
+            record: None,
             logs_of_senders: Vec::new(),
         }
     }
@@ -105,6 +114,7 @@ impl ComponentData {
             logs,
             has_up_to,
             in_error,
+            record,
             logs_of_senders,
         } = self;
         !is_erased
@@ -113,6 +123,7 @@ impl ComponentData {
             && logs.is_empty()
             && has_up_to.is_empty()
             && in_error.is_empty()
+            && record.is_none()
             && logs_of_senders.is_empty()
     }
 
@@ -153,6 +164,9 @@ impl ComponentData {
         for (port, is_in_error) in self.in_error {
             puts(key_of(IN_ERROR, &port, ""), is_in_error.then(Vec::new));
         }
+        if let Some(record) = self.record {
+            puts(key_of(MADE_WITH, "", ""), Some(record.to_vec()));
+        }
         for (sender, port, log) in self.logs_of_senders {
             let value = values::to_bytes("the log of a source", &log)?;
             changes.push(LogChange::Put {
@@ -179,6 +193,7 @@ pub(crate) struct StoredData {
     pub(crate) has_up_to: BTreeMap<String, u64>,
     /// By IN port.
     pub(crate) in_error: Vec<String>,
+    pub(crate) record: Option<Arc<[u8]>>,
 }
 
 impl StoredData {
@@ -209,6 +224,7 @@ impl StoredData {
                     data.has_up_to.insert(name, position);
                 }
                 (IN_ERROR, true) => data.in_error.push(name),
+                (MADE_WITH, true) if name.is_empty() => data.record = Some(value.into()),
                 _ => return Err(FormError::UnknownKey(key)),
             }
         }

@@ -1058,8 +1058,8 @@ impl Basis {
     }
 
     /// What a change loses of the data that a component without an object can have in a store
-    /// that outlives the process. When nobody answers for the type it is lost (G6). None
-    /// without such a store.
+    /// that outlives the process, or in the log of a logged graph. When nobody answers for the type
+    /// it is lost (G6). None without such a store.
     fn loss_on_disk(
         &self,
         (before, after): (&DesiredComponent, &DesiredComponent),
@@ -1071,14 +1071,20 @@ impl Basis {
         else {
             return None;
         };
-        let stores = &self.current.desired.topology.resource_configurations;
-        let is_on_disk = matches!(
-            stores.get(store_of(old)?),
-            Some(crate::graph::ResourceEntry::StateStore {
-                temporary: false,
-                ..
-            })
-        );
+        let topology = &self.current.desired.topology;
+        let its_store = store_of(old).and_then(|it| topology.resource_configurations.get(it));
+        // The log of a logged graph has the data of every component.
+        let is_on_disk = topology.log.is_some()
+            || matches!(
+                its_store,
+                Some(crate::graph::ResourceEntry::StateStore {
+                    temporary: false,
+                    ..
+                })
+            );
+        if !is_on_disk {
+            return None;
+        }
         let change = PlannedChange {
             instance_id: &self.instance_id,
             name: after.name.as_str(),
@@ -1091,7 +1097,7 @@ impl Basis {
         let loss = component_type.and_then(|it| answer(&change, it.as_ref()));
         // It has no object to lose.
         let is_lost = loss.is_none_or(|loss| loss == Loss::Data);
-        (is_on_disk && is_lost).then_some(Loss::Data)
+        is_lost.then_some(Loss::Data)
     }
 
     /// What the isolated component `id` loses, as its type and the word of the request say.

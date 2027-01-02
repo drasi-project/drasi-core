@@ -21,6 +21,12 @@
 //! holder ([`super::PlaceHolder`]), and every other component runs. One of which the log has
 //! nothing comes with its plan, as in a memory graph ([`follow_graph`]).
 //!
+//! Nothing is compared here. Each object gets the data of its component only when the record that the
+//! log has with the data fits the configuration ([`super::Wired::built`],
+//! `component_stores/made_with.rs`). The configuration has each change at once, and the log comes
+//! later. So data that a change has lost does not come back, wherever the process ended (G6, LG3):
+//! the log has the erase by then, or a record that does not fit.
+//!
 //! Until then each component waits ([`waits_for_the_log`]), and none has failed (T2,
 //! D2). A log that does not open is tried again after a time, because nobody says when its
 //! other owner has gone.

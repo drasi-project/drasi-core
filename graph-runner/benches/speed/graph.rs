@@ -78,7 +78,7 @@ impl Graph {
 
     pub async fn starts<C: Component>(&self, name: &str, settings: &Value) {
         let object = self.object::<C>(name, settings);
-        let built = self.runner.built(&id(name), object, false);
+        let built = self.runner.built(&id(name), object, false, None);
         let mut built = built.map_err(|refused| refused.error).expect("built");
         built.hooks().start().await.expect("`start`");
         let runs = self.runner.runs(built, StartedBy::Person);

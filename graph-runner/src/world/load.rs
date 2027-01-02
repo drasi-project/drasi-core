@@ -528,7 +528,7 @@ impl World {
                 with.data.logs_of_senders.push(log);
             }
         }
-        self.goes_with(before, with)
+        self.goes_with(at, before, with)
     }
 
     /// A8, S3, S5: a load that was given up has an open session no more, so the next one of its

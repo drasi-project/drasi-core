@@ -598,6 +598,191 @@ async fn lg2_a_new_object_in_the_same_process_goes_on() {
     assert!(matches!(refused, Err(RunnerError::NoDataToKeep(_))));
 }
 
+// ---- The record that the controller keeps with the data
+
+/// The row of a component with it.
+const MADE_WITH: u8 = 5;
+
+/// The record of the component that this write has.
+fn record_in(write: &GraphWrite, name: &str) -> Option<String> {
+    let part = rows_of(name);
+    let mut puts = write.changes.iter().filter_map(|change| match change {
+        LogChange::Put {
+            part: of,
+            key,
+            value,
+        } if *of == part && key[0] == MADE_WITH => {
+            Some(String::from_utf8_lossy(value).into_owned())
+        }
+        _ => None,
+    });
+    puts.next()
+}
+
+impl Logged {
+    fn last_write(&self) -> u64 {
+        let writes = self.written.writes.lock_recover();
+        writes.last().map_or(0, |write| write.number)
+    }
+
+    /// The record in each write since this one that erases the component.
+    fn erased_with(&self, since: u64, name: &str) -> Vec<Option<String>> {
+        let writes = self.since(since).into_iter();
+        let erases = writes.filter(|write| erases(write, name));
+        erases.map(|write| record_in(&write, name)).collect()
+    }
+}
+
+/// A component that begins again is erased by the write with which it begins, or by one before
+/// that. Only the write of the beginning has the record: after a crash between the two the
+/// component has no data, and a record would say that it has.
+#[tokio::test(start_paused = true)]
+async fn lg3_a_record_is_in_the_write_of_the_beginning() {
+    let some = |record: &str| Some(record.to_owned());
+    for steps_behind in [0, 1, 3] {
+        let mut graph = Logged::new(steps_behind).await;
+        graph.host.records.insert("orders".into(), "orders 1");
+        graph.host.records.insert("big-orders".into(), "big 1");
+        graph.source("orders", 100).await;
+        graph.reads::<Stock>("big-orders", "orders").await;
+        graph.is_stored().await;
+        assert_eq!(graph.erased_with(0, "orders"), [some("orders 1")]);
+        graph.host.push("o1").await.expect("a push");
+        graph.is_stored().await;
+
+        // Another object of `orders` begins again, and so does its reader (B7).
+        graph.host.stop("orders").await;
+        graph.is_stored().await;
+        let since = graph.last_write();
+        graph.host.records.insert("orders".into(), "orders 2");
+        graph.begins("orders").await;
+        graph.is_stored().await;
+        assert_eq!(graph.erased_with(since, "orders"), [None, some("orders 2")]);
+        assert_eq!(graph.erased_with(since, "big-orders"), [some("big 1")]);
+
+        for without_a_plan in [&[][..], &["big-orders"]] {
+            graph.crashes_without(without_a_plan, steps_behind).await;
+            assert_eq!(graph.host.record_of("orders"), some("orders 2"));
+            assert_eq!(graph.host.record_of("big-orders"), some("big 1"));
+        }
+
+        let since = graph.last_write();
+        graph.host.leaves_without_an_object("big-orders");
+        graph.is_stored().await;
+        assert_eq!(graph.erased_with(since, "big-orders"), [None]);
+        assert_eq!(graph.host.record_of("big-orders"), None);
+
+        // P5: the sender of `big-orders` is there again.
+        let graph = sender_is_replaced(steps_behind, false).await;
+        let runner = &graph.host.runner;
+        let has = runner.has_record(&id("big-orders"), (*b"big 1").into());
+        has.expect("a component");
+        let since = graph.last_write();
+        let (gone, back) = swap(&graph.host);
+        runner.sender_is_back(&gone, &back).expect("it is back");
+        graph.is_stored().await;
+        assert_eq!(
+            graph.erased_with(since, "big-orders"),
+            [None, some("big 1")]
+        );
+    }
+}
+
+/// An object gets new settings, or a new object goes on. No write is added for the record: the next
+/// one of the component has it, so what comes of the new settings is never there without them.
+#[tokio::test(start_paused = true)]
+async fn lg2_a_new_record_goes_with_the_next_write_of_its_component() {
+    let names = ["orders", "big-orders", "email"];
+    for steps_behind in [0, 1, 3] {
+        let mut graph = Logged::line(steps_behind).await;
+        graph.is_stored().await;
+        let since = graph.last_write();
+        for name in names {
+            let has = graph.host.runner.has_record(&id(name), (*b"new").into());
+            has.expect("a component");
+        }
+        quiet().await;
+        assert_eq!(graph.last_write(), since);
+        for (order, expected) in [("o1", Some("new")), ("o2", None)] {
+            let since = graph.last_write();
+            graph.host.push(order).await.expect("a push");
+            graph.is_stored().await;
+            let writes = graph.since(since);
+            assert_eq!(writes.len(), names.len(), "{order}");
+            // One step of each, in the order of the data.
+            for (write, name) in writes.iter().zip(names) {
+                assert_eq!(
+                    record_in(write, name).as_deref(),
+                    expected,
+                    "{order}, {name}"
+                );
+            }
+        }
+
+        graph.host.stop("big-orders").await;
+        graph.is_stored().await;
+        let since = graph.last_write();
+        graph.host.records.insert("big-orders".into(), "newer");
+        graph.goes_on("big-orders").await;
+        graph.is_stored().await;
+        let with_it = |graph: &Logged| {
+            let writes = graph.since(since).into_iter();
+            writes
+                .filter_map(|write| record_in(&write, "big-orders"))
+                .count()
+        };
+        assert_eq!(with_it(&graph), 0);
+        graph.host.push("o3").await.expect("a push");
+        graph.is_stored().await;
+        assert_eq!(with_it(&graph), 1);
+        assert_eq!(graph.erased_with(since, "big-orders"), []);
+        graph.crashes(steps_behind).await;
+        assert_eq!(graph.host.record_of("big-orders").as_deref(), Some("newer"));
+    }
+}
+
+/// The sender of `big-orders` is there again, as another component, and the controller says so in the
+/// record. The write with which `big-orders` takes its place there has it. So what the log gets after
+/// that stays when the process ends before `big-orders` has done a step.
+#[tokio::test(start_paused = true)]
+async fn lg2_a_new_record_is_in_the_write_of_the_place() {
+    for steps_behind in [0, 1, 3] {
+        let mut graph = Logged::new(steps_behind).await;
+        graph.source("orders", 100).await;
+        let big_orders = "big-orders";
+        graph.reads::<ScriptedReaction>(big_orders, "orders").await;
+        graph.host.push("o1").await.expect("a push");
+        graph.is_stored().await;
+        for name in [big_orders, "orders"] {
+            graph.host.stop(name).await;
+            graph.is_stored().await;
+        }
+        graph.host.leaves("orders").await;
+        graph.source("new orders", 100).await;
+        graph.is_stored().await;
+        let (gone, back) = swap(&graph.host);
+        let runner = &graph.host.runner;
+        runner.sender_is_back(&gone, &back).expect("it is back");
+        graph.is_stored().await;
+        graph.forgets("orders");
+        graph.host.inputs.push(back);
+        let runner = &graph.host.runner;
+        let has = runner.has_record(&id(big_orders), (*b"new").into());
+        has.expect("a component");
+        graph.host.start_as(big_orders, StartedBy::Graph).await;
+        graph.is_stored().await;
+        let step = graph.host.script(big_orders).hold_step();
+        graph.host.push_at("new orders", "n1", 1).await;
+        step.entered().await.expect("the step");
+
+        graph.crashes(steps_behind).await;
+        let record = graph.host.record_of(big_orders);
+        assert_eq!(record.as_deref(), Some("new"), "{steps_behind}");
+        graph.all_go_on(&["new orders", big_orders]).await;
+        assert_eq!(graph.host.received(big_orders), ["o1", "n1"]);
+    }
+}
+
 // ---- LG3, LG5: the definition is not in the store
 
 #[tokio::test(start_paused = true)]
@@ -2776,7 +2961,7 @@ async fn lg2_a_call_that_needs_the_plan_of_a_place_holder_is_refused() {
     let plan = graph.host.plan_of("big-orders").clone();
 
     has_no_plan(runner.graph_side(&big_orders).map(drop));
-    let built = runner.built(&big_orders, object, true);
+    let built = runner.built(&big_orders, object, true, None);
     has_no_plan(built.map(drop).map_err(|refused| refused.error));
     let runs = runner.runs(works, StartedBy::Person);
     has_no_plan(runs.map_err(|refused| refused.error));

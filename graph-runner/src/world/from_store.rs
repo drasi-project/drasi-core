@@ -206,7 +206,7 @@ impl World {
             component: node.name.to_string(),
             error,
         })?;
-        node.notices = data.notices;
+        (node.notices, node.record) = (data.notices, data.record);
         for (port, log) in node.ports.out_ports().iter().zip(&mut node.logs) {
             *log = data.logs.get(port.name()).copied().unwrap_or_default();
         }

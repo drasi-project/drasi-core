@@ -146,6 +146,11 @@ struct Node {
     sizes: Vec<(PortId, NonZeroUsize)>,
     /// G9: the IN ports for which the store of a logged graph has such an error.
     stored_error: Vec<Arc<str>>,
+    /// What the controller keeps with the data of the component ([`World::built`]). An erase
+    /// leaves it here, because the component that begins again after it has the same one.
+    record: Option<Arc<[u8]>>,
+    /// No write of a logged graph has this record yet.
+    record_is_new: bool,
     /// S7: the inputs that the controller knows it to be slow for.
     slow_for: Vec<Connection>,
     /// S3: how many inputs in error the controller knows of, from the time in which the
@@ -228,6 +233,8 @@ impl Node {
             owes_its_error: false,
             sizes: Vec::new(),
             stored_error: Vec::new(),
+            record: None,
+            record_is_new: false,
             slow_for: Vec::new(),
             told_lost: 0,
             torn: false,
@@ -1124,6 +1131,7 @@ impl World {
         at: Place,
         role: Role,
         keeps_data: bool,
+        record: Option<Arc<[u8]>>,
     ) -> Result<ObjectNumber, RunnerError> {
         self.takes_a_call()?;
         self.require_a_plan(at)?;
@@ -1152,6 +1160,7 @@ impl World {
         if !keeps_data {
             self.begins_with_nothing(at)?;
         }
+        self.has_record(at, record)?;
         let number = self.number();
         let node = self.node_mut(at)?;
         node.object = Some(Object { number, keeps_data });
@@ -1161,6 +1170,24 @@ impl World {
             self.numbers_anew(at)?;
         }
         Ok(ObjectNumber(number))
+    }
+
+    /// The data of the component has this record from now on. The next write of the component
+    /// takes it ([`Self::goes_with`]), so nobody waits for the store.
+    pub(crate) fn has_record(
+        &mut self,
+        at: Place,
+        record: Option<Arc<[u8]>>,
+    ) -> Result<(), RunnerError> {
+        let node = self.node_mut(at)?;
+        if node.record != record {
+            (node.record, node.record_is_new) = (record, true);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_of(&self, at: Place) -> Result<Option<Arc<[u8]>>, RunnerError> {
+        Ok(self.node(at)?.record.clone())
     }
 
     /// B6, B7, G6: all that the component has made since it began goes. It is told once for each
@@ -1288,6 +1315,7 @@ impl World {
         self.must_empty(at)?;
         let node = self.node_mut(at)?;
         (node.object, node.data_waits) = (None, false);
+        (node.record, node.record_is_new) = (None, false);
         self.moves(at, Lifecycle::NotInGraph, false)?;
         Ok(self.numbers_anew(at)?)
     }
@@ -1838,7 +1866,7 @@ impl World {
         with.session = session.take();
         with.data.state = state.clone();
         with.data.notices = notices.clone();
-        self.goes_with(before, with).map_err(runner)?;
+        self.goes_with(at, before, with).map_err(runner)?;
         let written = self.writes(at, state).map_err(runner)?;
         written.map_err(Failure::State)
     }
@@ -1987,7 +2015,7 @@ impl World {
             let mut with = With::of(node.id.clone());
             (with.data.state, with.data.logs) = (state.clone(), logs.collect());
             // L1: the state and the position go into the write of the push.
-            self.goes_with(before, with).map_err(not_taken)?;
+            self.goes_with(at, before, with).map_err(not_taken)?;
             let written = self.writes(at, state).map_err(not_taken)?;
             written.map_err(PushError::Store)?;
         }

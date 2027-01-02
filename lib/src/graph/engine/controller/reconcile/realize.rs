@@ -188,15 +188,18 @@ async fn give_settings(
         .ok_or_else(|| topology("the component type of an update is not registered"))?;
     let resources = graph.resource_handles.clone();
     let id = graph.nodes[index].descriptor.id();
-    let store = { graph.data_flow.link(id) }.and_then(|link| link.store());
-    let store = store.zip(super::super::build::configured(graph, index));
+    let link = graph.data_flow.link(id);
+    let its_store = link.zip(super::super::build::configured(graph, index));
     let limit = graph.construction_timeout;
     let settings = async {
         let schema = &component_type.descriptor().configuration;
         let settings = schema.resolve_values(&update.proposed.configuration, &resources);
         let settings = settings.await.map_err(|error| error.source)?;
-        if let Some((store, configured)) = &store {
-            crate::graph::component_type::tell_store(store, configured, true).await?;
+        if let Some((link, configured)) = &its_store {
+            link.goes_on_with(configured)?;
+            if let Some(store) = link.store() {
+                crate::graph::component_type::tell_store(&store, configured, true).await?;
+            }
         }
         anyhow::Ok(crate::graph::engine::specification::settings_value(
             &settings,

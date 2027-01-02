@@ -268,20 +268,26 @@ impl BuildContext {
     /// The data of a component that starts is of what the graph has for it now. A part that it
     /// reads can have come since the store was opened. Its object goes on with its data when
     /// it `has_run` in this process: the graph has decided that. It begins again with no data
-    /// when a sender of it is another component (B6).
+    /// when a sender of it is another component (B6). In a logged graph it has begun again by then,
+    /// and only its record changes ([`Link::goes_on_with`]).
     ///
     /// # Errors
     ///
     /// Returns the error of the store.
     pub(super) async fn starts_with(
         &self,
-        store: &ComponentStore,
+        link: Option<&Link>,
         configured: &Configured,
         has_run: bool,
     ) -> GraphResult<()> {
+        let Some(link) = link else { return Ok(()) };
+        link.goes_on_with(configured)?;
+        let Some(store) = link.store() else {
+            return Ok(());
+        };
         let starts = async {
-            if !tell_store(store, configured, has_run).await? {
-                open_store(store, configured, &self.resources).await?;
+            if !tell_store(&store, configured, has_run).await? {
+                open_store(&store, configured, &self.resources).await?;
             }
             Ok(())
         };

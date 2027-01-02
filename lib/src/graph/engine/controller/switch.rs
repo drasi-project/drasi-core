@@ -784,15 +784,17 @@ impl Operations {
         self.publishes(graph, &decided);
     }
 
-    /// The store has gone on, and the connections that had no room are made (L2).
-    pub(super) fn follows_the_store(&mut self, graph: &mut Graph) -> GraphResult<()> {
+    /// The store has gone on, and the connections that had no room are made (L2). Returns whether
+    /// there are any.
+    pub(super) fn follows_the_store(&mut self, graph: &mut Graph) -> GraphResult<bool> {
         let edges = graph.snapshot.edges.clone();
         let decided = graph.data_flow.have_room_now(edges.iter());
         if decided.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.publishes(graph, &decided);
-        reconcile::clear_resolved_connections(graph)
+        reconcile::clear_resolved_connections(graph)?;
+        Ok(true)
     }
 
     /// The wait of these connections is over: each is made, or the data flow refuses it. Their

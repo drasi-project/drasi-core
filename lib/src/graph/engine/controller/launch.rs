@@ -112,7 +112,7 @@ async fn take_place(
     if let Some(mut wired) = wired(Some(link), &mut lease.component)? {
         match &settings.place {
             Some(place) => wired.built_with(place)?,
-            None => wired.built(keeps_data).await?,
+            None => wired.built(keeps_data, Some(&place.configured)).await?,
         }
     }
     lease.unplaced = None;
@@ -333,6 +333,7 @@ impl Operations {
                 }
             }
             let graph_side = graph_side.transpose()?;
+            let mut configured = configured;
             let now = tokio::time::Instant::now();
             let (starts_until, stops_until) = (now + activation_timeout, now + timeout);
             match operation {
@@ -374,12 +375,8 @@ impl Operations {
                             lease.late_failure = Some(lease.slot.preserve_failure(error));
                         }
                         // An object at rest writes no data, and its start tells the store.
-                        let has_started = lease.attempted;
-                        if let Some((store, configured)) = { component_store.as_deref() }
-                            .zip(configured.as_ref())
-                            .filter(|_| has_started)
-                        {
-                            context.starts_with(store, configured, true).await?;
+                        if let Some(configured) = configured.as_ref().filter(|_| lease.attempted) {
+                            context.starts_with(link.as_ref(), configured, true).await?;
                         }
                         super::super::observe(
                             &node,
@@ -424,7 +421,7 @@ impl Operations {
                             lease.initialization_attempted = true;
                             lease.publish_built();
                             if let Some(mut wired) = wired(link.as_ref(), &mut lease.component)? {
-                                wired.built(false).await?;
+                                wired.built(false, Some(&place.configured)).await?;
                             }
                             lease.kept = None;
                             lease.initialized = true;
@@ -468,10 +465,9 @@ impl Operations {
                                 &work_identity,
                             )
                             .await?;
-                        let configured = configured.map(|configured| Configured {
-                            entry: (*specification).clone(),
-                            ..configured
-                        });
+                        if let Some(configured) = &mut configured {
+                            configured.entry = (*specification).clone();
+                        }
                         let (object, stays) = context
                             .build(
                                 component_type.as_ref(),
@@ -531,7 +527,7 @@ impl Operations {
                         let kept = lease.kept;
                         if let Some(mut wired) = wired(link.as_ref(), &mut lease.component)? {
                             // An object from before it can have left the data (P6).
-                            wired.built(kept.is_some()).await?;
+                            wired.built(kept.is_some(), configured.as_ref()).await?;
                         }
                         lease.kept = None;
                         lease.initialized = true;
@@ -585,11 +581,11 @@ impl Operations {
                         check_descriptor(&lease.component, &node)
                     };
                     of_the_change(&lease)?;
-                    if let Some((store, configured)) = { component_store.as_deref() }
-                        .zip(configured.as_ref())
-                        .filter(|_| !has_told_its_store && !lease.slot.is_switching())
-                    {
-                        context.starts_with(store, configured, has_run).await?;
+                    let tells = !has_told_its_store && !lease.slot.is_switching();
+                    if let Some(configured) = configured.as_ref().filter(|_| tells) {
+                        context
+                            .starts_with(link.as_ref(), configured, has_run)
+                            .await?;
                     }
                     if lease.attempted {
                         return Err(topology(

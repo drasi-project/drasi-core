@@ -29,7 +29,11 @@ use drasi_contracts::Role;
 use drasi_graph_flow::{ComponentId as Place, FlowError, Phase, Reason};
 use tokio::sync::oneshot;
 
-use super::{flow, on_the_line::Rest, Node, World};
+use super::{
+    flow,
+    on_the_line::{Rest, With},
+    Node, World,
+};
 use crate::{Observed, RunnerError, Start};
 
 /// L3: the store has the write of the push, or has failed.
@@ -197,8 +201,14 @@ impl World {
             }
             Err(error) => return Err(error),
         }
-        if is_loaded {
-            self.load_is_written(at, before)?;
+        match is_loaded {
+            true => self.load_is_written(at, before)?,
+            // From this write on the log keeps what comes for this place. So it has the record too: a
+            // sender that is there again has another id, and the record of before does not name it.
+            false => {
+                let with = With::of(self.node(at)?.id.clone());
+                self.goes_with(at, before, with)?;
+            }
         }
         self.observe(|| match is_loaded {
             true => Observed::FinishLoad(at),

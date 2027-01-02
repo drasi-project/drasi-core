@@ -54,7 +54,6 @@ pub(in crate::graph::engine) async fn run(
             handle_command(graph, &mut operations, cancel, command, &mut commands).await?;
             continue;
         }
-        operations.follows_the_store(graph)?;
         if operations.resources_dirty
             || operations.resource_revision != Some(graph.snapshot.revision)
         {
@@ -63,6 +62,10 @@ pub(in crate::graph::engine) async fn run(
             super::super::resource_tasks::advance_construction(graph)?;
         }
         operations.advance_additions(graph)?;
+        // After the builds of what had no room have begun, so the graph is not at rest in between.
+        if operations.follows_the_store(graph)? {
+            continue;
+        }
         if !graph.pending_exclusive_commands.is_empty() {
             continue;
         }

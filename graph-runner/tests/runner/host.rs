@@ -73,6 +73,8 @@ pub struct Host {
     pub inputs: Vec<Input>,
     /// The components whose plan the next process does not have at its beginning.
     pub without_a_plan: BTreeSet<ComponentId>,
+    /// What the controller keeps with the data of each, from its next object on.
+    pub records: BTreeMap<String, &'static str>,
 }
 
 /// What a component had before an exchange.
@@ -200,6 +202,7 @@ impl Host {
             plans: Vec::new(),
             inputs: Vec::new(),
             without_a_plan: BTreeSet::new(),
+            records: BTreeMap::new(),
         }
     }
 
@@ -444,6 +447,11 @@ impl Host {
         })
     }
 
+    pub fn record_of(&self, name: &str) -> Option<String> {
+        let record = self.runner.record_of(&id(name)).expect("a component");
+        record.map(|it| String::from_utf8_lossy(&it).into_owned())
+    }
+
     /// This is the object of the component from now on.
     pub fn switches_to(&mut self, name: &str, object: ComponentObject, keeps_data: bool) {
         self.tries_to_build(name, object, keeps_data)
@@ -463,7 +471,8 @@ impl Host {
         object: ComponentObject,
         keeps_data: bool,
     ) -> Result<(), RunnerError> {
-        let built = self.runner.built(&id(name), object, keeps_data);
+        let record = self.records.get(name).map(|it| it.as_bytes().into());
+        let built = self.runner.built(&id(name), object, keeps_data, record);
         let built = built.map_err(|refused| refused.error)?;
         self.numbers.insert(name.to_owned(), built.number());
         self.objects.insert(name.to_owned(), Returned::Whole(built));

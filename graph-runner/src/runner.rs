@@ -260,7 +260,8 @@ impl Runner {
     ///
     /// Every component of `graph` that has a plan is there when this returns, with its data and
     /// without an object. So the controller builds each of them, with [`Self::built`] and `true`, and it
-    /// goes on where the log has it (LG4). The ids of the records go on too (A16), and the
+    /// goes on where the log has it (LG4), or with `false` when its data is not of the definition of
+    /// now ([`Self::record_of`]). The ids of the records go on too (A16), and the
     /// Graph Time is never earlier than the one that the log has (C8). It is as if the process
     /// had not ended, but for this:
     ///
@@ -378,7 +379,7 @@ impl Runner {
     ///
     /// ```ignore
     /// runner.with_room((), |runner, ()| runner.stops(&id, StopMode::Drain)).await?;
-    /// let object = runner.with_room(object, |runner, it| runner.built(&id, it, false)).await?;
+    /// let object = runner.with_room(object, |runner, it| runner.built(&id, it, false, None)).await?;
     /// ```
     ///
     /// Dropping it is safe: either the call was made, or nothing has happened.
@@ -617,6 +618,11 @@ impl Runner {
     /// also without an object before, in a new process and after [`Self::object_gone`]. A
     /// component of which the graph has nothing begins then.
     ///
+    /// `record` is for the controller alone, to say whose data this is, and the runner never reads
+    /// it. In a logged graph it is in the log beside the data, in the write with which the
+    /// component begins, and [`Self::record_of`] gives it back in every later process. It stays
+    /// when the component begins again by itself (B6, B7, P5). A memory graph writes none.
+    ///
     /// # Errors
     ///
     /// Gives the object back when its role is not the one of the plan, for a component whose
@@ -631,9 +637,10 @@ impl Runner {
         id: &ComponentId,
         object: ComponentObject,
         keeps_data: bool,
+        record: Option<Arc<[u8]>>,
     ) -> Result<BuiltObject, NotBuilt> {
         let role = object.role();
-        match self.at(id, |world, at| world.built(at, role, keeps_data)) {
+        match self.at(id, |world, at| world.built(at, role, keeps_data, record)) {
             Ok(number) => Ok(BuiltObject {
                 component: id.clone(),
                 number,
@@ -641,6 +648,29 @@ impl Runner {
             }),
             Err(error) => Err(NotBuilt { error, object }),
         }
+    }
+
+    /// The record of the data that the component has: the one that the log had, or that the
+    /// controller gave last. None for a component without data, and for one that has left the graph.
+    /// After a crash between the erase of a component and its new beginning there is none either.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn record_of(&self, id: &ComponentId) -> Result<Option<Arc<[u8]>>, RunnerError> {
+        self.at(id, |world, at| world.record_of(at))
+    }
+
+    /// The component goes on with its data, which has this record from now on: its object is about
+    /// to get new settings, for example. In a logged graph the next write of the component has it,
+    /// so what the component makes from now on is never in the log without it. This adds no write,
+    /// and never waits for the store.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a component that is not there.
+    pub fn has_record(&self, id: &ComponentId, record: Arc<[u8]>) -> Result<(), RunnerError> {
+        self.at(id, |world, at| world.has_record(at, Some(record)))
     }
 
     /// G6, UF2: checks another plan and other inputs for a component that has an object, also

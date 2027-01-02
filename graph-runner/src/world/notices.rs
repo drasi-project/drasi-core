@@ -231,7 +231,7 @@ impl World {
             // C10: the store never has both the record and the entry of the list, or neither.
             let mut with = With::of(self.node(at)?.id.clone());
             with.data.notices.insert(place, None);
-            self.goes_with(before, with)?;
+            self.goes_with(at, before, with)?;
         }
         Ok(())
     }

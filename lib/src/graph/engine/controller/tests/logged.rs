@@ -53,6 +53,7 @@ use crate::{
     DrasiLib, DrasiLibBuilder,
 };
 
+mod losses;
 mod room;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -475,8 +476,9 @@ async fn l1_a_step_is_stored_with_its_state_its_index_and_its_records() {
     let (state, index, writes) = stored_of_a_step(false).await;
     assert!(state > 0 && writes > 1, "{state} rows, {writes} writes");
     assert_eq!(index, 1);
-    // Only the step of `orders` is there: nothing that `big-orders` kept, and no record of it.
-    assert_eq!(stored_of_a_step(true).await, (0, 0, 1));
+    // Only the step of `orders` is there: nothing that `big-orders` kept, and no record of it. The
+    // one row says with which settings its data is made, and it came when `big-orders` began.
+    assert_eq!(stored_of_a_step(true).await, (1, 0, 1));
 }
 
 #[tokio::test]
@@ -969,7 +971,8 @@ async fn lg4_a_load_that_was_cut_begins_again() {
         let ended = in_time(core.idle()).await;
         assert_eq!((ended.is_err(), shop.disk.crashed()), (is_cut, is_cut));
         shop.crashes(core).await;
-        assert_eq!(rows(&*shop.log().await, &id).await == 0, is_cut);
+        // One row says with which settings its data is made, and nothing else is there.
+        assert_eq!(rows(&*shop.log().await, &id).await == 1, is_cut);
 
         let core = starts().await;
         all_are(&core, LifecycleState::Running).await;

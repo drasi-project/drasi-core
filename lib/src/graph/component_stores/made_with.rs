@@ -34,6 +34,14 @@
 //! record is never in the partition of the data: RocksDB can open a database that it had begun
 //! to delete, and then it has the record and the data from before.
 //!
+//! **In a logged graph** the log has the record, in one row with the data of the component, and the
+//! runner keeps it. It is compared in the same way before the runner gets an object
+//! ([`Configured::of_the_log`]). The write that erases the data has no record, and the one with which
+//! the component begins again has the new one. New settings and a start change the record alone
+//! ([`Configured::goes_on_in_the_log`]), and it goes with the next write of the component. So no call
+//! waits for the log because of a record, and the log never has what an object made with new settings
+//! without them.
+//!
 //! A call in a partition can be cut, and then nobody knows what it has done. So what a record
 //! says is remembered only after a call that has ended, and is read again otherwise. A start
 //! of a component that has the same configuration as before does not wait for the store.
@@ -191,6 +199,44 @@ impl Configured {
         }
     }
 
+    /// The record of the data from now on, and whether the data that has the record `old` stays.
+    /// Nobody knows whose data one without a record is, so that is lost.
+    fn record_from(&self, old: Option<&MadeWith>) -> (MadeWith, bool) {
+        match old.and_then(|old| self.goes_on_from(old)) {
+            Some(record) => (record, true),
+            None => (self.record(), false),
+        }
+    }
+
+    /// The same for the log of a logged graph, which has the record as bytes with the data
+    /// (`engine/controller/data_flow/logged.rs`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a configuration that has no written form.
+    pub(crate) fn of_the_log(&self, old: Option<&[u8]>) -> serde_json::Result<(Arc<[u8]>, bool)> {
+        let old = old.and_then(MadeWith::read);
+        let (record, stays) = self.record_from(old.as_ref());
+        if !stays && old.is_some() {
+            log::info!(
+                "The log has data of {} that its configuration did not make. It is emptied",
+                self.entry.descriptor.id()
+            );
+        }
+        Ok((serde_json::to_vec(&record)?.into(), stays))
+    }
+
+    /// The record of data in the log that stays: the graph has decided that these settings keep it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a configuration that has no written form.
+    pub(crate) fn goes_on_in_the_log(&self, old: Option<&[u8]>) -> serde_json::Result<Arc<[u8]>> {
+        let old = old.and_then(MadeWith::read);
+        let record = old.map_or_else(|| self.record(), |old| self.record_after(&old));
+        Ok(serde_json::to_vec(&record)?.into())
+    }
+
     /// The record of data that `old` made and that stays. What this configuration does not
     /// know now is as it was.
     fn record_after(&self, old: &MadeWith) -> MadeWith {
@@ -253,6 +299,13 @@ impl Configured {
             entry.descriptor = entry.descriptor.with_flow(flow);
         }
         entry
+    }
+}
+
+impl MadeWith {
+    /// None for a record that this program cannot read: it says nothing of the data.
+    fn read(record: &[u8]) -> Option<Self> {
+        serde_json::from_slice(record).ok()
     }
 }
 
@@ -327,7 +380,7 @@ impl Record {
         let Some(ElementValue::String(text)) = properties.get("record") else {
             return Ok(None);
         };
-        self.known = serde_json::from_str(text).ok().map(Arc::new);
+        self.known = MadeWith::read(text.as_bytes()).map(Arc::new);
         Ok(self.known.clone())
     }
 
@@ -366,8 +419,7 @@ impl Record {
         let mut record = Self::of(store.clone(), &configured.part, &data.owner)?;
         let stays = async {
             let old = record.read().await?;
-            let goes_on = old.as_ref().and_then(|old| configured.goes_on_from(old));
-            let stays = goes_on.is_some();
+            let (new, stays) = configured.record_from(old.as_deref());
             if !stays {
                 if old.is_some() {
                     log::info!(
@@ -378,7 +430,6 @@ impl Record {
                 record.goes().await?;
                 store.erase_owner(&data).await?;
             }
-            let new = goes_on.unwrap_or_else(|| configured.record());
             if !stays || old.as_deref() != Some(&new) {
                 record.write(new).await?;
             }

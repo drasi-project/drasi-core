@@ -49,7 +49,7 @@ fn begins_with<C: Component>(
     let side = runner.graph_side(&id(name)).expect("a side");
     let build = graph_side::build(id(name), scripts.instance().clone(), name, None, side);
     let object = kind.build(settings, &build).expect("an object");
-    let object = runner.built(&id(name), object, false).expect("built");
+    let object = runner.built(&id(name), object, false, None).expect("built");
     let started = runner.runs(object, StartedBy::Person);
     started.expect("it runs");
 }

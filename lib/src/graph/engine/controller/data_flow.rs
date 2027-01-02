@@ -59,7 +59,7 @@ use tokio::{
 
 use super::{later_side::LaterSide, Graph, InstanceSlot};
 use crate::graph::{
-    component_stores::{self, ComponentStore},
+    component_stores::{self, made_with::Configured, ComponentStore},
     component_type::hook_error,
     engine::{
         node::NodeObject, registry::MetadataChanges, specification::ComponentUpdateExecution,
@@ -162,8 +162,9 @@ struct Mailbox {
     works: AtomicBool,
     /// The component has run with the data that it has, so its connections cannot change (K2).
     has_run: AtomicBool,
-    /// The next object begins again: a change has lost the data (G6). The log of a logged graph
-    /// has it until that object is built.
+    /// The next object begins again: a change has lost the data (G6). Only in a memory graph. In a
+    /// logged one the record of the data says it ([`Wired::built`]), also after the end of the
+    /// process.
     begins_again: AtomicBool,
     /// The store of a new object that is not in the runner yet: its exchange has begun and
     /// has not ended.
@@ -1155,8 +1156,8 @@ impl Places {
             {
                 return true;
             }
-            let reader = [&input.reader];
-            let gone = self.without_room.calls(reader, || runner.disconnect(input));
+            let ends = [&input.reader, &input.sender];
+            let gone = self.without_room.calls(ends, || runner.disconnect(input));
             if matches!(gone, Err(RunnerError::WaitsForTheStore)) {
                 goes_later.push(input.clone());
             }
@@ -2376,6 +2377,29 @@ impl Link {
         side.map_err(|error| self.error("add to the data flow", error))
     }
 
+    /// The component goes on with its data, and has this configuration from now on: its object
+    /// gets new settings, or starts. In a logged graph the next write of the component has the
+    /// record of it, so nobody waits for the store. Nothing is compared: when an input is another
+    /// one now, the runner has erased the data by itself (LG3). In a memory graph this does
+    /// nothing, and the store of the component has a record of its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of the runner.
+    pub(super) fn goes_on_with(&self, configured: &Configured) -> GraphResult<()> {
+        if !self.is_logged {
+            return Ok(());
+        }
+        let runner = &self.running.runner;
+        let operation = "keep the record of its data";
+        let old = runner.record_of(&self.id);
+        let old = old.map_err(|error| self.error(operation, error))?;
+        let record = configured.goes_on_in_the_log(old.as_deref());
+        let record = record.map_err(|error| self.error(operation, error))?;
+        let has = runner.has_record(&self.id, record);
+        has.map_err(|error| self.error(operation, error))
+    }
+
     /// The store of the component is closed for the object that had it, and is empty when
     /// the next one begins again. In a logged graph the next object empties it ([`Wired::built`]).
     /// Nothing but the store has the data of one in memory, so that stays open for an object
@@ -2447,6 +2471,23 @@ impl Link {
             .map_err(|error| self.error("give up the data", error))?;
         self.mailbox.has_run.store(false, Ordering::Release);
         Ok(())
+    }
+
+    /// Whether what the log has of the component is data of this configuration, and the record of
+    /// the data from now on.
+    fn has_its_data(
+        &self,
+        configured: Option<&Configured>,
+    ) -> GraphResult<(bool, Option<Arc<[u8]>>)> {
+        let Some(configured) = configured else {
+            return Ok((false, None));
+        };
+        let operation = "read the record of its data";
+        let old = self.running.runner.record_of(&self.id);
+        let old = old.map_err(|error| self.error(operation, error))?;
+        let record = configured.of_the_log(old.as_deref());
+        let (record, stays) = record.map_err(|error| self.error(operation, error))?;
+        Ok((stays, Some(record)))
     }
 
     /// Asks the work to end.
@@ -2539,18 +2580,23 @@ impl Wired<'_> {
     /// again otherwise (G6).
     ///
     /// In a logged graph the data is that of the graph, and no object has to be there before:
-    /// each object goes on, also the first one of a process (LG2, LG4), except after a change
-    /// that has lost the data.
+    /// each object goes on, also the first one of a process (LG2, LG4), when the record that the
+    /// log has with the data fits this configuration. So a loss holds over the end of the process,
+    /// wherever it comes, and nobody has to wait until the store has the erase.
     ///
     /// # Errors
     ///
     /// Returns the refusal of the runner. The slot keeps the object.
-    pub(super) async fn built(&mut self, keeps_data: bool) -> GraphResult<()> {
+    pub(super) async fn built(
+        &mut self,
+        keeps_data: bool,
+        configured: Option<&Configured>,
+    ) -> GraphResult<()> {
         let running = &self.link.running;
         let mailbox = &self.link.mailbox;
-        let keeps_data = match self.link.is_logged {
-            true => !mailbox.begins_again.load(Ordering::Acquire),
-            false => keeps_data,
+        let (keeps_data, record) = match self.link.is_logged {
+            true => self.link.has_its_data(configured)?,
+            false => (keeps_data, None),
         };
         let mut goes_on = keeps_data;
         loop {
@@ -2561,7 +2607,8 @@ impl Wired<'_> {
                     return Ok(());
                 }
             };
-            let refused = match running.runner.built(&self.link.id, object, goes_on) {
+            let (id, runner) = (&self.link.id, &running.runner);
+            let refused = match runner.built(id, object, goes_on, record.clone()) {
                 Ok(object) => {
                     if !keeps_data {
                         mailbox.has_run.store(false, Ordering::Release);

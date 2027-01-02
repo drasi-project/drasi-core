@@ -61,6 +61,9 @@ pub struct WholeGraph {
     /// anything else of it happens. One that `components` lacks is erased all the same, so it can
     /// be here or not. One that has no plan is erased as one that has a plan: it stays in the
     /// graph, and has nothing.
+    ///
+    /// A controller that keeps a record with the data ([`Runner::built`](crate::Runner::built)) needs
+    /// no list: an erase that is open is one whose record does not fit, or that has none.
     pub open_erases: Vec<ComponentId>,
 }
 

@@ -471,7 +471,7 @@ async fn l2_a_call_that_has_to_wait_changes_nothing() {
             runner.sender_is_back(&input, &input),
             runner.remove(&id("idle")),
             runner
-                .built(&id("idle"), object, false)
+                .built(&id("idle"), object, false, None)
                 .map(drop)
                 .map_err(|it| it.error),
             runner.runs(idle, StartedBy::Person).map_err(|it| it.error),

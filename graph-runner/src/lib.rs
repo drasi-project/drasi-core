@@ -202,6 +202,7 @@
 //! | [`Runner::graph_side`] | | |
 //! | [`Runner::built`] | an object of another role than its plan says ([`RunnerError::OtherRole`]); work that has not ended; inputs that the ports do not allow; `true` without an object, and without data that waits for one, in a memory graph ([`RunnerError::NoDataToKeep`]; in a logged one the component goes on from the data of the graph, and begins when there is none), or `true` for a state that is not known ([`RunnerError::Torn`]); with `false`, a state store that cannot be emptied | |
 //! | [`Runner::prepares`] | a component without an object ([`RunnerError::NotBuilt`]); another role; what `add` refuses in a plan; for each input what `connect` refuses, but not that its reader has run; an input of another component ([`RunnerError::NotItsInput`]); inputs that the ports do not allow; a logged graph ([`RunnerError::NotInALoggedGraph`]). It changes nothing | |
+//! | [`Runner::record_of`], [`Runner::has_record`] | | |
 //! | [`Runner::gives_index`] | | |
 //! | [`Runner::built_with`] | what `prepares` refuses, because the graph can have changed since; work that has not ended; an object of another role; a component that was removed and added again since ([`RunnerError::PreparedForAnother`]); a reader of an OUT port that goes, when it has run and is not at rest ([`RunnerError::ReaderHasRun`]); a state store that cannot be emptied. A refusal has changed nothing | |
 //! | [`Runner::runs`] | work that has not ended; an object that is gone, also when its data waits ([`RunnerError::NotBuilt`]), or that another one has replaced ([`RunnerError::NotItsObject`]); no `rests` after a stop ([`RunnerError::NotAtRest`]); [`RunnerError::Torn`]; a plan that names no bootstrap provider yet ([`RunnerError::WaitsForProvider`]); [`StartedBy::Graph`] for a component in error; inputs that the ports do not allow; no receiver of the events | [`Event::WorkEnded`], once. Before it: [`Event::RunReturned`] for each `run`, [`Event::Ready`] each time that the component takes its place on its inputs, [`Event::Failed`] at most once |
@@ -229,7 +230,7 @@
 //! let graph = WholeGraph { components, without_a_plan, inputs, open_erases };
 //! let (runner, events) = Runner::logged(Handle::current(), options, log, graph).await?;
 //! // Each component is there, with its data. It gets an object, and goes on.
-//! let orders = runner.with_room(orders, |runner, it| runner.built(&id, it, true)).await?;
+//! let orders = runner.with_room(orders, |runner, it| runner.built(&id, it, true, None)).await?;
 //! runner.with_room((), |runner, ()| runner.stops(&big_orders, StopMode::Drain)).await?;
 //! ```
 //!
@@ -291,11 +292,13 @@
 //!
 //! - The definition is not in the log (LG5). Whoever keeps it gives it whole, with each switch
 //!   as the user set it last. What it lacks is erased.
-//! - An erase is done when the log has what follows it. The log has no mark for it, so whoever
-//!   keeps the definition keeps the erases that are open, and names them
-//!   ([`WholeGraph::open_erases`]).
-//! - A component gets its first object with [`Runner::built`] and `true`. With `false` it
-//!   begins again, and so do its readers.
+//! - Nothing in the flow says that the data of a component was to be erased, so whoever keeps the
+//!   definition keeps a record with the data ([`Runner::built`]) and compares it with the definition
+//!   before an object gets the data ([`Runner::record_of`]). An erase that the log does not have yet
+//!   is then made by the next process. Another way is to keep the erases that are open, and to name
+//!   them ([`WholeGraph::open_erases`]).
+//! - A component gets its first object with [`Runner::built`], with `true` when its data is that of
+//!   the definition of now. With `false` it begins again, and so do its readers.
 //! - A reader that has its place in the log keeps it and misses nothing. One that has none
 //!   waits until each of its senders has an object (G10).
 //! - A push that the log did not have was not answered (L3). Its source has the state of before,

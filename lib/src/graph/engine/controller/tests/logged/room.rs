@@ -14,7 +14,7 @@ const AUDIT: &str = "version: 1
 reactions: { audit: { kind: test.reaction/scripted, inputs: [big-orders], bootstrap: none } }";
 
 /// A source beside `orders`.
-const RETURNS: &str = "sources: { returns: { kind: test.source/scripted },";
+pub(super) const RETURNS: &str = "sources: { returns: { kind: test.source/scripted },";
 
 /// Every failure of a component that the graph publishes, as (component, failure).
 struct Failures {
@@ -59,7 +59,7 @@ impl Shop {
     /// Makes this change. What the `dispose` of `leaves` writes takes the one place of the line,
     /// and the store answers when the gate opens. So the graph commits the change while the line
     /// is full.
-    async fn changes_at_a_full_line(
+    pub(super) async fn changes_at_a_full_line(
         &self,
         core: &DrasiLib,
         leaves: &str,
@@ -77,7 +77,7 @@ impl Shop {
 
     /// An order of this source takes the one place of the line, and the store answers when the gate
     /// opens.
-    async fn an_order_is_written(&self, core: &DrasiLib, source: &str) -> Gate {
+    pub(super) async fn an_order_is_written(&self, core: &DrasiLib, source: &str) -> Gate {
         let answer = self.disk.hold_stored();
         let out = self.scripts.script(source).outputs().await.unwrap();
         tokio::spawn(async move { out.push("out", order("first")).await });
@@ -87,7 +87,7 @@ impl Shop {
     }
 
     /// The clock goes on only when the graph has nothing to do.
-    async fn has_no_room(&self, core: &DrasiLib) {
+    pub(super) async fn has_no_room(&self, core: &DrasiLib) {
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(line(core).unwrap().not_stored, 1);
     }

@@ -487,9 +487,21 @@ impl World {
         })
     }
 
-    /// This goes with the first write of the action that has just happened. There were `before`
-    /// writes on the line before it, and the lock was not open since.
-    pub(super) fn goes_with(&mut self, before: usize, with: With) -> Result<(), FlowError> {
+    /// This goes with the first write of the action of this component that has just happened. There
+    /// were `before` writes on the line before it, and the lock was not open since.
+    ///
+    /// A record that no write has yet goes with it, so the store never has what an object made with
+    /// new settings without the record of them. An erase takes none ([`Self::is_erased`]).
+    pub(super) fn goes_with(
+        &mut self,
+        at: Place,
+        before: usize,
+        mut with: With,
+    ) -> Result<(), FlowError> {
+        let node = self.node_mut(at)?;
+        if !with.data.is_erased && std::mem::take(&mut node.record_is_new) {
+            with.data.record.clone_from(&node.record);
+        }
         if with.session.is_none() && with.erasure.is_none() && with.data.is_empty() {
             return Ok(());
         }
@@ -515,7 +527,9 @@ impl World {
     /// of its log, so nothing of an earlier epoch comes back as valid.
     ///
     /// G9: an error that the runner keeps for it is no part of an earlier epoch. When it `stays`
-    /// in the graph, the same write has the error.
+    /// in the graph, the same write has the error. It has the record too, because the component
+    /// begins with this write. One that only leaves, or that begins with the next write, has none:
+    /// after a crash between the two nothing says that there is data.
     pub(super) fn is_erased(
         &mut self,
         at: Place,
@@ -529,11 +543,14 @@ impl World {
         let mut with = With::of(node.id.clone());
         with.erasure = node.index.as_ref().map(commit::Index::erasure);
         with.data.is_erased = true;
+        with.data.record = node.record.clone().filter(|_| stays);
         let lost = node.lost_at_the_load.iter().filter(|_| stays);
         let lost: Vec<_> = lost.map(|input| self.in_port(*input)).collect();
         with.data.in_error = lost.iter().map(|port| (port.clone(), true)).collect();
-        self.node_mut(at)?.stored_error = lost;
-        self.goes_with(before, with)
+        let node = self.node_mut(at)?;
+        node.stored_error = lost;
+        node.record_is_new &= !stays;
+        self.goes_with(at, before, with)
     }
 
     /// G9: the action that has just happened is the first with a write since a start request
@@ -546,7 +563,7 @@ impl World {
         let ended = std::mem::take(&mut node.stored_error);
         let mut with = With::of(node.id.clone());
         with.data.in_error = ended.into_iter().map(|port| (port, false)).collect();
-        self.goes_with(before, with)
+        self.goes_with(at, before, with)
     }
 
     /// The hidden sender of the notices of a component has the id of the component (C10).

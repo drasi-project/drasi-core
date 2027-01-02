@@ -21,7 +21,8 @@ use crate::graph::{
 ///
 /// The type is asked for its settings only. Other ports, another resource or another
 /// input lose the data whatever it answers: an object with another place in the flow
-/// begins again.
+/// begins again. Ports that the type cannot say, because it refuses one of the two settings,
+/// are not known to be other ones, and then its answer counts.
 ///
 /// # Errors
 ///
@@ -31,7 +32,11 @@ pub(crate) fn plan_by_loss(
     change: &PlannedChange<'_>,
 ) -> anyhow::Result<Loss> {
     let loss = component_type.loss_of(change)?;
-    let same_place = !ports_change(component_type, change.old, change.new)
+    let ports = |specification| component_type.ports(specification).ok();
+    let has_other_ports = ports(change.old)
+        .zip(ports(change.new))
+        .is_some_and(|(old, new)| old != new);
+    let same_place = !has_other_ports
         && change.old.descriptor == change.new.descriptor
         && change.old.dependencies == change.new.dependencies
         && !change.inputs_changed;

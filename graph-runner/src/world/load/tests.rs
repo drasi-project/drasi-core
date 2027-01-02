@@ -25,7 +25,7 @@ fn id(name: &str) -> ComponentId {
 fn runs(world: &mut World, name: &str) -> Place {
     let at = world.place(&id(name)).expect("a component");
     let role = world.node(at).expect("a component").role;
-    let object = world.built(at, role, false).expect("built");
+    let object = world.built(at, role, false, None).expect("built");
     world.runs(at, object, StartedBy::Person).expect("it runs");
     at
 }
