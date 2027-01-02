@@ -197,7 +197,8 @@ pub(super) async fn deploy(
 }
 
 /// Whether the data flow has the connection, or gets it when its sender has a plan. A sender
-/// without one blocks nothing (P4).
+/// without one blocks nothing (P4). It is false for one that the data flow makes later by itself
+/// (`DataFlow::connected`).
 ///
 /// # Errors
 ///
@@ -205,20 +206,23 @@ pub(super) async fn deploy(
 pub(in crate::graph::engine) fn check_connection(
     graph: &Graph,
     edge: &DesiredRelationship,
-) -> GraphResult<()> {
+) -> GraphResult<bool> {
     graph.data_flow.connected(edge)
 }
 
 /// Publishes a connection that the data flow has as `Bound` (K2). Whether its two ends
-/// are built has no part in it (P4).
+/// are built has no part in it (P4). Returns false for one that is made later: it stays as it was,
+/// and is published then.
 ///
 /// # Errors
 ///
-/// Returns why the data flow does not have it. The connection stays as it was.
+/// Returns why the data flow does not take it. The connection stays as it was.
 // INVARIANT: the observed state has an entry for every edge of this graph.
 #[allow(clippy::expect_used)]
-pub(super) fn bind(graph: &Graph, edge: &DesiredRelationship) -> GraphResult<()> {
-    check_connection(graph, edge)?;
+pub(super) fn bind(graph: &Graph, edge: &DesiredRelationship) -> GraphResult<bool> {
+    if !check_connection(graph, edge)? {
+        return Ok(false);
+    }
     update(graph, |state| {
         let relationships = &mut state.relationships;
         let observed = relationships
@@ -229,7 +233,7 @@ pub(super) fn bind(graph: &Graph, edge: &DesiredRelationship) -> GraphResult<()>
         observed.failure = None;
         observed.transition_time = Utc::now();
     });
-    Ok(())
+    Ok(true)
 }
 
 /// The component is built now, so each of its connections that the data flow does not take is
@@ -240,8 +244,6 @@ pub(super) fn record_what_does_not_fit(graph: &Graph, id: &ComponentId) {
         let definition = &edge.definition;
         if definition.to.component != *id
             || observed.relationships[definition].binding != BindingState::Declared
-            // It is made after the switch.
-            || graph.data_flow.waits_for_the_switch_of(definition).is_some()
         {
             continue;
         }

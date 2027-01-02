@@ -24,6 +24,10 @@
 //! Until then each component waits ([`waits_for_the_log`]), and none has failed (T2,
 //! D2). A log that does not open is tried again after a time, because nobody says when its
 //! other owner has gone.
+//!
+//! The store can be as far behind the graph as it may be (L2). The controller does not wait for it:
+//! what the runner had no room for ([`super::WithoutRoom`]) is done by the same step, when the
+//! store has gone on.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -51,7 +55,7 @@ use tokio::{sync::watch, task::JoinHandle, time::Instant};
 
 use super::{
     desired_flow, follow_graph, has_out_port, provider_of, DataFlow, DesiredFlow, Graph, Mailbox,
-    Mailboxes, Member, PlaceHolder, Places, Running,
+    Mailboxes, Member, NotMade, PlaceHolder, Places, Running,
 };
 use crate::graph::{
     component_stores,
@@ -192,8 +196,8 @@ pub(in crate::graph::engine::controller) fn log_opens(
 }
 
 /// Ends when [`log_goes_on`] has something to do: the log is open or does not open, the time
-/// for another try has come, or the store has gone on and the runner can take a component that
-/// had no room. It never ends in a memory graph.
+/// for another try has come, or the store has gone on and a call of the runner that had no room
+/// can be made. It never ends in a memory graph.
 pub(in crate::graph::engine::controller) fn next_of_the_log(
     graph: &mut Graph,
 ) -> BoxFuture<'static, ()> {
@@ -202,7 +206,7 @@ pub(in crate::graph::engine::controller) fn next_of_the_log(
     }
     let flow = &graph.data_flow;
     match (&flow.running, &flow.its_log) {
-        (Some(running), _) if !flow.places().without_room.is_empty() => {
+        (Some(running), _) if !flow.places().without_room.0.is_empty() => {
             let running = running.clone();
             Box::pin(async move { running.has_room().await })
         }
@@ -330,7 +334,7 @@ pub(in crate::graph::engine::controller) fn waits_for_room(
         // Its build, or what it waits for, says why it has none.
         Some((PlaceHolder::HasNoPlan, _)) => return None,
         Some((PlaceHolder::WaitsForTheNextProcess, why)) => why.clone()?,
-        None if places.without_room.contains(id) => {
+        None if places.without_room.0.contains(id) => {
             "the store is as far behind the graph as it may be".to_owned()
         }
         None => return None,
@@ -398,7 +402,12 @@ fn without_a_plan(desired: &DesiredFlow, places: &Places) -> BTreeMap<ComponentI
     // A sender without a plan is no reason (P4).
     let refused = places.unconnected.iter();
     let refused = refused.filter(|it| !without.contains_key(&it.input.sender));
-    let mut refused: Vec<_> = refused.map(|it| (&it.input, it.why.as_str())).collect();
+    let refused = refused.filter_map(|it| match &it.why {
+        NotMade::Refused(why) => Some((&it.input, why.as_str())),
+        // This runner has no store and no objects.
+        NotMade::WaitsForRoom | NotMade::AfterTheSwitchOf(_) => None,
+    });
+    let mut refused: Vec<_> = refused.collect();
     // The runner was not asked for an input whose other end has no plan.
     let ports_of = |id: &ComponentId| {
         let mut wanted = desired.wanted.iter();
@@ -524,6 +533,7 @@ impl Places {
                 store: None,
                 problem: Some(why.clone()),
                 has_left: false,
+                leaves_later: false,
                 desired: None,
                 had: None,
                 place_holder: Some(PlaceHolder::HasNoPlan),

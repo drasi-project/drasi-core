@@ -384,7 +384,9 @@ pub(super) async fn realize_component(
 /// Clears the failure of each component with a refused connection when the data flow takes
 /// all its connections again (a component at an end changed, or the connection went). Its
 /// connections are Bound then.
-pub(super) fn clear_resolved_connections(graph: &mut Graph) -> GraphResult<()> {
+pub(in crate::graph::engine::controller) fn clear_resolved_connections(
+    graph: &mut Graph,
+) -> GraphResult<()> {
     let failed: Vec<ComponentId> = graph
         .observed()
         .components
@@ -405,7 +407,9 @@ pub(super) fn clear_resolved_connections(graph: &mut Graph) -> GraphResult<()> {
                 continue;
             }
             match super::super::check_connection(graph, edge) {
-                Ok(()) => {
+                // Its failure ends when the connection is made.
+                Ok(false) => compatible = false,
+                Ok(true) => {
                     if graph.observed().relationships[&edge.definition].binding
                         == BindingState::Failed
                     {

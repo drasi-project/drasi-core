@@ -536,10 +536,12 @@ pub(super) async fn execute_reserved(
             defer_startup(graph, operations, later);
         }
         // An update is confirmed after this change, so its start comes later too, also
-        // when the new object is not built yet. So does the start after an exchange.
+        // when the new object is not built yet. So does the start after an exchange, and after a
+        // store that is behind.
         let (later, now): (BTreeSet<_>, BTreeSet<_>) = start.into_iter().partition(|index| {
             graph.components[*index].awaiting_update_confirmation()
                 || operations.holds_starts(*index)
+                || graph.data_flow.has_no_room(&graph.components[*index].id)
         });
         start = now;
         for index in later {

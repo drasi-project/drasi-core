@@ -53,6 +53,8 @@ use crate::{
     DrasiLib, DrasiLibBuilder,
 };
 
+mod room;
+
 const LIMIT: Duration = Duration::from_secs(20);
 const NAMES: [&str; 3] = ["orders", "big-orders", "email"];
 const DISK: &str = "stateStores: { disk: { kind: drasi.state-store/application } }\n";
@@ -1480,14 +1482,6 @@ async fn lg2_a_place_holder_keeps_its_data_when_its_provider_goes() {
     assert!(is_in_the_flow(&history));
     let removed = core.remove_component("history").await.unwrap();
     in_time(core.settled(removed.revision)).await.unwrap();
-    in_time(core.idle()).await.unwrap();
-    // A later change asks again when the store had no room for it (L2).
-    applied(
-        &core,
-        "version: 1\nsources: { returns: { kind: test.source/scripted } }",
-    )
-    .await;
-    in_time(core.idle()).await.unwrap();
     assert!(!is_in_the_flow(&history));
     assert!(is_in_the_flow(&id));
     applied(

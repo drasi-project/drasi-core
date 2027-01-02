@@ -54,6 +54,7 @@ pub(in crate::graph::engine) async fn run(
             handle_command(graph, &mut operations, cancel, command, &mut commands).await?;
             continue;
         }
+        operations.follows_the_store(graph)?;
         if operations.resources_dirty
             || operations.resource_revision != Some(graph.snapshot.revision)
         {

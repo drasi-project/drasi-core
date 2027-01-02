@@ -21,7 +21,6 @@ use crate::{
 };
 
 const ORDERS: &str = "version: 1\nsources: { orders: { kind: test.source/scripted } }\n";
-const RETURNS: &str = "version: 1\nsources: { returns: { kind: test.source/scripted } }\n";
 const LOGGED: &str = "stateStores: { disk: { kind: drasi.state-store/application } }
 graph: { kind: logged, stateStore: disk, stepsBehind: 0 }\n";
 
@@ -114,8 +113,6 @@ async fn p5_k2_the_flow_has_a_sender_that_is_away_as_long_as_a_reader_waits_for_
             assert_eq!(shop.builds(), 1, "{is_logged}");
             old.push(id);
         }
-        // A later change asks again when the store had no room for it (L2).
-        shop.gets(RETURNS).await;
         assert!(!old.iter().any(|id| shop.is_in_the_flow(id)), "{is_logged}");
         shop.shuts_down().await;
     }
@@ -139,8 +136,6 @@ async fn p5_k2_g5_the_flow_has_nothing_of_a_sender_that_nobody_waits_for() {
                 shop.gets(&big_orders("returns")).await;
                 assert_eq!(shop.builds(), 2, "{what}");
             }
-            // A later change asks again when the store had no room for it (L2).
-            shop.gets(RETURNS).await;
             assert!(!shop.is_in_the_flow(&id), "{what}");
             shop.shuts_down().await;
         }

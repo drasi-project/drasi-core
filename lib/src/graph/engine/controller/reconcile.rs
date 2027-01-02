@@ -44,6 +44,7 @@ use prepare::*;
 use preview::*;
 pub(super) use preview::{preview, preview_with_updates};
 pub use preview::{DesiredMutation, ReconciliationPreview};
+pub(super) use realize::clear_resolved_connections;
 use realize::*;
 pub use report::ReconciliationReport;
 pub(in crate::graph) use validate::validate_bootstrap_relationships;

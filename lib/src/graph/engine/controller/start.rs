@@ -147,6 +147,7 @@ impl Operations {
                 || self.holds_starts(index)
                 || self.retiring.contains(&index)
                 || self.gets_settings(graph, index)
+                || graph.data_flow.has_no_room(&graph.components[index].id)
             {
                 continue;
             }

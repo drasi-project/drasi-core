@@ -537,6 +537,8 @@ struct Member {
     /// It is not in the desired graph, and a reader of it still finishes what it had
     /// sent (G5).
     has_left: bool,
+    /// The runner has not heard yet that it left: the store had no room for that.
+    leaves_later: bool,
     /// What the desired graph says of it, while it is to get a new object beside the one that
     /// it has. All above is of the object that works.
     desired: Option<Desired>,
@@ -629,10 +631,54 @@ fn provider_of(flow: &FlowSettings) -> Option<&ComponentId> {
 /// A connection of the desired graph that the runner does not have.
 struct Unconnected {
     input: Input,
-    why: String,
+    why: NotMade,
+}
+
+enum NotMade {
+    /// It is made when the store has gone on (L2).
+    WaitsForRoom,
     /// It is made when this component has its new object: one of its ends, or one that still
     /// has an input which makes a cycle with it.
-    after_the_switch_of: Option<ComponentId>,
+    AfterTheSwitchOf(ComponentId),
+    /// The runner refuses it.
+    Refused(String),
+}
+
+impl Unconnected {
+    fn waits_for_room(&self) -> bool {
+        matches!(self.why, NotMade::WaitsForRoom)
+    }
+
+    fn comes_after(&self) -> Option<&ComponentId> {
+        match &self.why {
+            NotMade::AfterTheSwitchOf(id) => Some(id),
+            NotMade::WaitsForRoom | NotMade::Refused(_) => None,
+        }
+    }
+}
+
+/// The components of a logged graph for which the runner has to be called again when the store has
+/// gone on (L2). None of them is built or started before that, and the graph is Changing (LG1, P12).
+#[derive(Default, Clone, PartialEq)]
+struct WithoutRoom(BTreeSet<ComponentId>);
+
+impl WithoutRoom {
+    /// Makes this call of the runner for `these`. One that finds no room is made by the next follow
+    /// ([`next_of_the_log`]), and so is every later call for one of them.
+    fn calls<const N: usize>(
+        &mut self,
+        these: [&ComponentId; N],
+        call: impl FnOnce() -> Result<(), RunnerError>,
+    ) -> Result<(), RunnerError> {
+        let done = match these.iter().any(|id| self.0.contains(*id)) {
+            true => Err(RunnerError::WaitsForTheStore),
+            false => call(),
+        };
+        if matches!(done, Err(RunnerError::WaitsForTheStore)) {
+            self.0.extend(these.map(Clone::clone));
+        }
+        done
+    }
 }
 
 /// Who is in the runner, and the connections there.
@@ -648,11 +694,11 @@ struct Places {
     /// The connections that waited for a switch and whose wait is over, for the controller
     /// to publish.
     decided: Vec<Input>,
+    /// The same for those that waited for the store.
+    have_room_now: Vec<Input>,
     /// They are those of a logged graph, so no component has a store of its own (M1, L1).
     is_logged: bool,
-    /// The components of a logged graph that the runner takes when the store has gone on (L2):
-    /// they or one of their connections are not in it yet. Each is not built before that.
-    without_room: BTreeSet<ComponentId>,
+    without_room: WithoutRoom,
 }
 
 /// The data flow of one graph. It has no runner until the graph has a component.
@@ -851,6 +897,19 @@ fn desired_flow(graph: &Graph) -> DesiredFlow {
     }
 }
 
+/// The edges whose connections are among these.
+fn those_of<'a>(
+    inputs: &[Input],
+    edges: impl IntoIterator<Item = &'a DesiredRelationship>,
+) -> Vec<&'a DesiredRelationship> {
+    if inputs.is_empty() {
+        return Vec::new();
+    }
+    let edges = edges.into_iter();
+    let edges = edges.filter(|edge| inputs.contains(&input_of(&edge.definition)));
+    edges.collect()
+}
+
 fn input_of(edge: &EdgeDefinition) -> Input {
     let (from, to) = (&edge.from, &edge.to);
     Input {
@@ -924,7 +983,11 @@ impl DataFlow {
             })
         });
         let waiting = waits.map(|(id, _)| id.clone()).collect();
+        let before = places.without_room.clone();
         places.follow(&running, desired, &without, &waiting);
+        if places.without_room != before {
+            self.changes.notify();
+        }
     }
 
     /// The places, as the runner has them now.
@@ -944,6 +1007,9 @@ impl Places {
     /// `waiting` are the components that switch: each keeps the place that it has. `without`
     /// says of the components without a plan why they have none. It is looked at for the place
     /// holders only.
+    ///
+    /// The store of a logged graph can have no room for a call of the runner. So each call that
+    /// can wait goes through [`WithoutRoom::calls`], and this is called again for what is left.
     fn follow(
         &mut self,
         running: &Running,
@@ -952,6 +1018,7 @@ impl Places {
         waiting: &BTreeSet<ComponentId>,
     ) {
         let runner = &running.runner;
+        self.without_room = WithoutRoom::default();
         let held = self.holds_places(runner, &desired, without);
         let DesiredFlow {
             mut wanted,
@@ -968,7 +1035,6 @@ impl Places {
         let names_again = self.unnames_providers_of_place_holders(runner, &wanted, &held);
         let renamed = self.unnames_providers(runner, &wanted, &held, waiting);
         self.has_again(&wanted);
-        self.without_room.clear();
 
         // What has left the graph or gets other ports, another way to start or other
         // sizes goes, and comes again when the graph wants it. Its readers go on with
@@ -979,11 +1045,14 @@ impl Places {
             .map(|(id, _, _, ports, flow)| (id, (ports, flow)))
             .collect();
         for (id, member) in &mut self.members {
-            if !ports.contains_key(id) && !held.contains_key(id) && !member.has_left {
+            let is_gone = !ports.contains_key(id) && !held.contains_key(id);
+            if is_gone && (!member.has_left || member.leaves_later) {
                 member.has_left = true;
                 // A component without an object had no `dispose`. For a place holder this is
                 // its erasure (LG3).
-                if let Err(error) = runner.leaves(id) {
+                let left = self.without_room.calls([id], || runner.leaves(id));
+                member.leaves_later = matches!(left, Err(RunnerError::WaitsForTheStore));
+                if let Err(error) = left {
                     log::debug!("{id} leaves the data flow later: {error}");
                 }
             }
@@ -1010,21 +1079,31 @@ impl Places {
             .iter()
             .filter(|input| !goes.contains(&input.reader) && self.waits_for_its_sender(input));
         let waits: Vec<_> = waits.cloned().collect();
+        let mut goes_later = Vec::new();
         self.inputs.retain(|input| {
             // An object that works reads what it read until the new one is there.
             let goes_on = inputs.contains(input) || waiting.contains(&input.reader);
-            goes_on && !changes(input)
+            if goes_on && !changes(input)
                 || returns.iter().any(|(old, _)| old == input)
                 || waits.contains(input)
-                || runner.disconnect(input).is_err()
+            {
+                return true;
+            }
+            let reader = [&input.reader];
+            let gone = self.without_room.calls(reader, || runner.disconnect(input));
+            if matches!(gone, Err(RunnerError::WaitsForTheStore)) {
+                goes_later.push(input.clone());
+            }
+            gone.is_err()
         });
         for id in goes {
             // It is removed when its readers read the one that came in its place.
             if returns.iter().any(|(old, _)| old.sender == id) {
                 continue;
             }
-            match running.forgets(&id) {
+            match self.without_room.calls([&id], || running.forgets(&id)) {
                 Ok(()) => drop(self.members.remove(&id)),
+                Err(RunnerError::WaitsForTheStore) => {}
                 // It is asked again at the next change.
                 Err(error) => {
                     if let (Some(member), true) =
@@ -1085,14 +1164,13 @@ impl Places {
                     self.is_logged,
                 );
                 plan.switched_on = running.is_switched_on(&id);
-                match runner.add(plan) {
+                match self.without_room.calls([&id], || runner.add(plan)) {
                     Ok(()) => {
                         (store, is_taken) = (planned, true);
                         running.seen.lock_recover().remove(&id);
                     }
                     Err(RunnerError::WaitsForTheStore) => {
                         self.members.remove(&id);
-                        self.without_room.insert(id);
                         continue;
                     }
                     Err(error) => problem = Some(error.to_string()),
@@ -1109,6 +1187,7 @@ impl Places {
                 store,
                 problem,
                 has_left: false,
+                leaves_later: false,
                 desired: None,
                 had: None,
                 place_holder: None,
@@ -1143,7 +1222,7 @@ impl Places {
                 continue;
             }
             match self.is_back(running, &old, new) {
-                Ok(()) => {}
+                Ok(()) | Err(RunnerError::WaitsForTheStore) => {}
                 // The object that works goes on without it, and the new one has it.
                 Err(error) if waiting.contains(&old.reader) => {
                     log::debug!("{} goes on without the input: {error}", old.reader);
@@ -1153,11 +1232,13 @@ impl Places {
             }
         }
 
-        self.unconnected.clear();
+        let mut waited = mem::take(&mut self.unconnected);
+        waited.retain(Unconnected::waits_for_room);
         self.decided.clear();
         for input in inputs {
+            let is_made = self.inputs.contains(&input) && !goes_later.contains(&input);
             // The reader gets it when it has its plan.
-            if self.inputs.contains(&input) || held.contains_key(&input.reader) {
+            if is_made || held.contains_key(&input.reader) {
                 continue;
             }
             if waiting.contains(&input.reader) {
@@ -1172,6 +1253,11 @@ impl Places {
                 self.connects_or_says_why(runner, input);
             }
         }
+        let still = self.unconnected.iter().filter(|it| it.waits_for_room());
+        let still: Vec<_> = still.map(|it| &it.input).collect();
+        let waited = waited.into_iter().map(|it| it.input);
+        let over = waited.filter(|input| !still.contains(&input));
+        self.have_room_now.extend(over);
     }
 
     /// The components of the desired graph that are place holders, each with what the definition
@@ -1205,18 +1291,15 @@ impl Places {
         let why = match self.connects(runner, &input) {
             // It is made when the sender has its plan, and that fails nobody (P4).
             Ok(()) | Err(RunnerError::HasNoPlan(_)) => return,
-            Err(why) => why.to_string(),
+            Err(why) => NotMade::Refused(why.to_string()),
         };
         // An old input of a component that switches can be in the way.
-        let after_the_switch_of = self
+        let in_the_way = self
             .makes_a_cycle(&input.reader, std::slice::from_ref(&input))
             .then(|| self.still_has_an_old_input())
             .flatten();
-        self.unconnected.push(Unconnected {
-            input,
-            why,
-            after_the_switch_of,
-        });
+        let why = in_the_way.map_or(why, NotMade::AfterTheSwitchOf);
+        self.unconnected.push(Unconnected { input, why });
     }
 
     /// Whether one of these inputs of the component closes a cycle with the connections of
@@ -1242,23 +1325,23 @@ impl Places {
         Some(input.reader.clone())
     }
 
+    /// The runner connects the two, or does it when the store has gone on.
     fn connects(&mut self, runner: &Runner, input: &Input) -> Result<(), RunnerError> {
-        let connected = runner.connect(input);
-        if matches!(connected, Err(RunnerError::WaitsForTheStore)) {
-            let ends = [&input.reader, &input.sender];
-            self.without_room.extend(ends.map(Clone::clone));
+        let ends = [&input.reader, &input.sender];
+        match self.without_room.calls(ends, || runner.connect(input)) {
+            Ok(()) => self.inputs.push(input.clone()),
+            Err(RunnerError::WaitsForTheStore) => self.unconnected.push(Unconnected {
+                input: input.clone(),
+                why: NotMade::WaitsForRoom,
+            }),
+            Err(error) => return Err(error),
         }
-        connected?;
-        self.inputs.push(input.clone());
         Ok(())
     }
 
     fn waits_for_a_switch(&mut self, id: ComponentId, input: Input) {
-        self.unconnected.push(Unconnected {
-            input,
-            why: format!("it is made when {id} has its new object"),
-            after_the_switch_of: Some(id),
-        });
+        let why = NotMade::AfterTheSwitchOf(id);
+        self.unconnected.push(Unconnected { input, why });
     }
 
     /// Whether the sender gets the OUT port of this input only with its new object.
@@ -1303,11 +1386,12 @@ impl Places {
         });
         for left in left.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
             // Another reader can have it still.
-            if running.forgets(&left).is_ok() {
+            let gone = self.without_room.calls([&left], || running.forgets(&left));
+            if gone.is_ok() {
                 self.members.remove(&left);
             }
         }
-        let is_over = |it: &mut Unconnected| it.after_the_switch_of.as_ref() == Some(&id);
+        let is_over = |it: &mut Unconnected| it.comes_after() == Some(&id);
         let waited: Vec<_> = self.unconnected.extract_if(.., is_over).collect();
         for Unconnected { input, .. } in waited {
             if !self.inputs.contains(&input) {
@@ -1332,12 +1416,17 @@ impl Places {
     ///
     /// # Errors
     ///
-    /// Returns the refusal of the runner. The reader keeps the input `old` then.
+    /// Returns the refusal of the runner, or that the store has no room. The reader keeps the input
+    /// `old` then.
     fn is_back(&mut self, running: &Running, old: &Input, new: Input) -> Result<(), RunnerError> {
-        running.runner.sender_is_back(old, &new)?;
+        let ends = [&new.reader, &new.sender];
+        let back = || running.runner.sender_is_back(old, &new);
+        self.without_room.calls(ends, back)?;
         self.inputs.retain(|input| input != old);
-        if running.forgets(&old.sender).is_ok() {
-            self.members.remove(&old.sender);
+        let left = &old.sender;
+        let gone = self.without_room.calls([left], || running.forgets(left));
+        if gone.is_ok() {
+            self.members.remove(left);
         }
         self.inputs.push(new);
         Ok(())
@@ -1700,7 +1789,7 @@ impl DataFlow {
         let places = self.places();
         let mut unconnected = places.unconnected.iter();
         let waits = unconnected.find(|it| it.input == input)?;
-        waits.after_the_switch_of.clone()
+        waits.comes_after().cloned()
     }
 
     /// Those of `edges` whose wait for a switch is over since the last call: each is made, or
@@ -1709,11 +1798,15 @@ impl DataFlow {
         &self,
         edges: impl IntoIterator<Item = &'a DesiredRelationship>,
     ) -> Vec<&'a DesiredRelationship> {
-        let decided = mem::take(&mut self.places().decided);
-        let edges = edges.into_iter();
-        let is_decided =
-            |edge: &&DesiredRelationship| decided.contains(&input_of(&edge.definition));
-        edges.filter(is_decided).collect()
+        those_of(&mem::take(&mut self.places().decided), edges)
+    }
+
+    /// The same for those that waited for the store (L2).
+    pub(super) fn have_room_now<'a>(
+        &self,
+        edges: impl IntoIterator<Item = &'a DesiredRelationship>,
+    ) -> Vec<&'a DesiredRelationship> {
+        those_of(&mem::take(&mut self.places().have_room_now), edges)
     }
 
     /// Whether the flow has this connection now.
@@ -1781,15 +1874,16 @@ impl DataFlow {
         }
     }
 
-    /// Checks that the data of a connection flows, or flows when its sender has a plan. A sender
+    /// Whether the data of a connection flows, or flows when its sender has a plan. A sender
     /// without one, for whatever reason, says itself why, and that is no failure of its reader
-    /// (P4).
+    /// (P4). It is false for a connection that the flow makes later by itself: after a switch, or
+    /// when the store has gone on.
     ///
     /// # Errors
     ///
     /// Returns an error for a connection that the runner refuses, and for a reader that is not
     /// in the data flow while its sender is.
-    pub(super) fn connected(&self, edge: &DesiredRelationship) -> GraphResult<()> {
+    pub(super) fn connected(&self, edge: &DesiredRelationship) -> GraphResult<bool> {
         let (from, to) = (
             &edge.definition.from.component,
             &edge.definition.to.component,
@@ -1801,27 +1895,34 @@ impl DataFlow {
             })
         };
         let places = self.places();
+        let input = input_of(&edge.definition);
+        let mut unconnected = places.unconnected.iter();
+        let why = unconnected.find(|other| other.input == input);
+        let why = why.map(|other| &other.why);
         let sender = places.members.get(from);
         match (
             sender.is_some_and(|sender| sender.is_taken),
             places.members.contains_key(to),
+            why,
         ) {
-            (false, _) => Ok(()),
-            (true, false) => refused(format!("{to} is not in the data flow")),
-            (true, true) => {
-                let input = input_of(&edge.definition);
-                let mut unconnected = places.unconnected.iter();
-                match unconnected.find(|other| other.input == input) {
-                    Some(other) => refused(other.why.clone()),
-                    None => Ok(()),
-                }
-            }
+            (_, _, Some(NotMade::WaitsForRoom)) => Ok(false),
+            (false, ..) => Ok(true),
+            (true, false, _) => refused(format!("{to} is not in the data flow")),
+            (true, true, None) => Ok(true),
+            (true, true, Some(NotMade::AfterTheSwitchOf(_))) => Ok(false),
+            (true, true, Some(NotMade::Refused(why))) => refused(why.clone()),
         }
     }
 
     /// Whether the component has a place in the data flow.
     pub(super) fn has(&self, id: &ComponentId) -> bool {
         self.places().members.contains_key(id)
+    }
+
+    /// Whether the runner is still to be called for the component, when the store has gone on (L2).
+    /// It does not start before that: it would go on reading an input that the graph has no more.
+    pub(super) fn has_no_room(&self, id: &ComponentId) -> bool {
+        self.places().without_room.0.contains(id)
     }
 
     /// Whether other connections of the component need a new object: it has run with the data
@@ -1832,9 +1933,10 @@ impl DataFlow {
     }
 
     /// The components that are published as Running and that the runner was not told of
-    /// yet. The flow follows the states in a step of the graph's own, so the graph is
-    /// Changing while there is one (P12): a reader that starts empty has no position
-    /// before it, and gets nothing that is pushed before it (B1).
+    /// yet, and those for which a call of the runner waits until the store has gone on (L2), also
+    /// one that has left the graph. The flow follows the states in a step of the graph's own, so
+    /// the graph is Changing while there is one (P12, LG1): a reader that starts empty has no
+    /// position before it, and gets nothing that is pushed before it (B1).
     pub(in crate::graph::engine) fn behind(
         &self,
         observed: &ObservedGraph,
@@ -1845,7 +1947,8 @@ impl DataFlow {
             observed.is_some_and(|it| it.lifecycle == ComponentLifecycle::Running)
                 && !member.mailbox.works.load(Ordering::Acquire)
         });
-        behind.map(|(id, _)| id.clone()).collect()
+        let behind = behind.map(|(id, _)| id);
+        behind.chain(&places.without_room.0).cloned().collect()
     }
 
     /// S7: the runner hears of each component that is Failed now and was not, or the other way

@@ -781,10 +781,28 @@ impl Operations {
             slot.has_replaced(place);
         }
         let decided = graph.data_flow.decided(graph.snapshot.edges.iter());
-        for edge in &decided {
+        self.publishes(graph, &decided);
+    }
+
+    /// The store has gone on, and the connections that had no room are made (L2).
+    pub(super) fn follows_the_store(&mut self, graph: &mut Graph) -> GraphResult<()> {
+        let edges = graph.snapshot.edges.clone();
+        let decided = graph.data_flow.have_room_now(edges.iter());
+        if decided.is_empty() {
+            return Ok(());
+        }
+        self.publishes(graph, &decided);
+        reconcile::clear_resolved_connections(graph)
+    }
+
+    /// The wait of these connections is over: each is made, or the data flow refuses it. Their
+    /// readers can start.
+    fn publishes(&mut self, graph: &Graph, decided: &[&DesiredRelationship]) {
+        for edge in decided {
             let to = &edge.definition.to.component;
             match bind(graph, edge) {
-                Ok(()) => {
+                Ok(false) => {}
+                Ok(true) => {
                     #[cfg(feature = "test-support")]
                     crate::test_support::reconciliation::note(&graph.execution_scope, || {
                         crate::test_support::reconciliation::Step::Bound(edge.definition.clone())
@@ -798,7 +816,7 @@ impl Operations {
                 Err(_) => {}
             }
         }
-        for edge in &decided {
+        for edge in decided {
             let to = &edge.definition.to.component;
             let observed = graph.observed();
             let node = &observed.components[to];

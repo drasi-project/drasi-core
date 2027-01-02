@@ -353,7 +353,7 @@ pub(super) fn commit_desired(
         .snapshot
         .edges
         .iter()
-        .filter(|edge| check_connection(graph, edge).is_ok())
+        .filter(|edge| matches!(check_connection(graph, edge), Ok(true)))
         .map(|edge| edge.definition.clone())
         .collect();
     update(graph, |state| {
