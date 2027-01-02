@@ -262,13 +262,16 @@ pub(super) fn handle_command<'a>(
                         }
                     }
                 }
-                Some(Command::ReconcileComponents { previous, desired, mut bindings, activation, mut delete_owned_resources, mut updates, is_between, reply }) => {
+                Some(Command::ReconcileComponents { previous, mut desired, mut bindings, activation, mut delete_owned_resources, mut updates, is_between, reply }) => {
                     // A failure of the open change is told before the graph tries again.
                     operations.tells_failures(graph);
+                    let (accepted, mut first) = (desired.clone(), BTreeSet::new());
                     if !is_between {
+                        first = operations.leave_first(graph, &desired);
+                        desired.holds_back(&first);
                         operations.stay(graph, |id| desired.has_component(id));
                     }
-                    updates.retain(|id, _| !operations.is_changed_by_the_open_change(id));
+                    updates.retain(|id, _| !first.contains(id) && !operations.is_changed_by_the_open_change(id));
                     let (mut kept, mut waiting) = (BTreeSet::new(), BTreeMap::new());
                     let prepared = async {
                         // While a change is open the graph has other settings than its owner.
@@ -447,7 +450,9 @@ pub(super) fn handle_command<'a>(
                         }
                     }.await;
                     let was = graph.snapshot.select(GraphSelection::All)?;
-                    let held_back = super::super::registry::held_back(&waiting, &desired);
+                    // One that leaves first and cannot leave yet waits for nobody else.
+                    waiting.extend(first.intersection(&kept).map(|id| (id.clone(), BTreeSet::from([id.clone()]))));
+                    let held_back = super::super::registry::held_back(&waiting, &accepted);
                     let waiting = waiting.into_keys().collect();
                     let result = match prepared {
                         Ok(Next::Change(preview)) => {
@@ -472,7 +477,8 @@ pub(super) fn handle_command<'a>(
                                 }
                             }
                             open_change::activate(graph, operations, activation);
-                            Ok(reconcile::ReconciliationReport { has: Some(has.into()), ..report })
+                            let brings_them_next = first.iter().any(|id| !has.has_component(id));
+                            Ok(reconcile::ReconciliationReport { has: Some(has.into()), brings_them_next, ..report })
                         }
                         result => result,
                     };

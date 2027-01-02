@@ -817,6 +817,10 @@ impl Driver {
             resource_errors: BTreeMap::new(),
         };
         let was = self.status.borrow().clone();
+        if !was.applied {
+            // It can take two passes, and the graph is Changing between them (P12).
+            self.status.send_modify(|status| status.reconciling = true);
+        }
         let full = configuration;
         let result: Result<()> = async {
             // The graph runs the instance's own share; each isolation group
@@ -891,7 +895,7 @@ impl Driver {
                 // What the graph gets only to erase is no part of the configuration.
                 status.waiting.retain(|id| desired.has_component(id));
                 self.waiting.clone_from(&status.waiting);
-                goes_on = !self.what_is_back(desired).is_empty();
+                goes_on = report.brings_them_next;
                 self.has_made_the_pass(comes, &control);
                 status.applied = status.waiting.is_empty();
                 status.waits_for_a_clean_up = !status.applied;

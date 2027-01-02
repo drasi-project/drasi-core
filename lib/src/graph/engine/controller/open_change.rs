@@ -762,12 +762,14 @@ impl Operations {
         Ok(())
     }
 
-    /// The change is applied, so what it has stays, also what was to leave.
+    /// The change is applied, so what it brings stays, also what was to leave. Another component
+    /// that is to leave first does so, and comes with the earlier change.
     fn brings_back(&mut self, graph: &Graph) {
         let Some(mut open) = self.open.take() else {
             return;
         };
-        open.brought_back = self.stay(graph, |id| open.configurations.has(id));
+        let brings = |id: &ComponentId| open.configurations.brings(id, &open.changed);
+        open.brought_back = self.stay(graph, brings);
         self.open = Some(open);
     }
 
@@ -895,6 +897,9 @@ impl Operations {
     /// Finds how each changed component gets the settings of the change, when that can have
     /// changed since the last look.
     fn plans(&mut self, graph: &Graph) -> GraphResult<()> {
+        if self.waits_for_one_that_must_leave(graph) {
+            return Ok(());
+        }
         let Some(mut open) = self.open.take() else {
             return Ok(());
         };
@@ -989,6 +994,17 @@ impl Operations {
             }
         }
         Ok(())
+    }
+
+    /// Whether the change brings a component back that must leave first. When that has left, the
+    /// change adds it. One that the change has nothing to do with holds nothing back
+    /// (`beginApplyDue`).
+    fn waits_for_one_that_must_leave(&self, graph: &Graph) -> bool {
+        let Some(open) = &self.open else {
+            return false;
+        };
+        let mut leave = self.must_leave(graph);
+        leave.any(|id| open.configurations.brings(id, &open.changed))
     }
 
     /// Builds the new objects beside (`stageNewDue`).
@@ -1091,6 +1107,7 @@ impl Operations {
         };
         let mut preparations = open.preparations.values();
         open.status.failure.is_none()
+            && !self.waits_for_one_that_must_leave(graph)
             && preparations.all(|it| matches!(it.build, Build::Ready))
             && !self
                 .active

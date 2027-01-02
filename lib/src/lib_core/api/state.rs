@@ -99,9 +99,10 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
     let state_of = |id: &ComponentId| observed.components.get(id).map(ObservedComponent::state);
     let active = |id: &ComponentId| state_of(id).is_some_and(LifecycleState::is_active);
     // One that is accepted and not in the graph yet waits for a removal, and so does what reads
-    // it (T3, P5).
+    // it (T3, P5). The graph can have it with another name, until that one has left.
     let held_back = &publication.held_back;
-    let to_come = held_back.iter().filter(|(id, _)| !names.contains_key(id));
+    let comes = |id: &ComponentId, name: &String| names.get(id) != Some(name);
+    let to_come = held_back.iter().filter(|(id, it)| comes(id, &it.name));
     let to_come: BTreeMap<&str, _> = to_come.map(|(_, it)| (it.name.as_str(), &it.by)).collect();
 
     // The data flow follows the states in a step of the graph's own (G1).
@@ -168,7 +169,7 @@ pub(crate) fn graph_state(publication: &GraphRegistrySnapshot) -> GraphState {
         true => (BTreeSet::from([Part::Component(id.clone())]), name),
         false => (roots(id), name),
     });
-    let others = held_back.iter().filter(|(id, _)| !names.contains_key(id));
+    let others = held_back.iter().filter(|(id, it)| comes(id, &it.name));
     let others = others.map(|(_, it)| (it.by.iter().flat_map(roots).collect(), &it.name));
     let mut causes: BTreeMap<(Part, String), (Problem, BTreeSet<String>)> = BTreeMap::new();
     for (roots, name) in of_the_graph.chain(others) {

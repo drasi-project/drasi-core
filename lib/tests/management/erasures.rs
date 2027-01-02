@@ -901,7 +901,6 @@ async fn u8_t3_what_a_snapshot_brings_back_waits_for_its_name() -> anyhow::Resul
 /// The clean-up of `email` has failed for good, in this program or in the one after its removal.
 /// The snapshot brings it back, and the retry ends the clean-up, so that it runs.
 #[tokio::test(start_paused = true)]
-#[ignore = "8.2-erase, left: a component that comes back after its clean-up failed can only be removed"]
 async fn u8_p8_a_snapshot_brings_back_what_waits_for_the_retry_of_its_clean_up(
 ) -> anyhow::Result<()> {
     for is_removed_before in [false, true] {
@@ -909,11 +908,13 @@ async fn u8_p8_a_snapshot_brings_back_what_waits_for_the_retry_of_its_clean_up(
         let scripts = Scripts::new();
         let email = scripts.script("email");
         let no = || Error::permanent("no");
-        let core = match is_removed_before {
+        // What is there only to erase has a name of its own.
+        let (core, name) = match is_removed_before {
             true => {
-                let (store, _) = removed_after_a_snapshot().await?;
+                let (store, id) = removed_after_a_snapshot().await?;
                 email.fail_next(Hook::Dispose, no());
-                starts(&scripts, &store, &vault(), true).await?
+                let core = starts(&scripts, &store, &vault(), true).await?;
+                (core, format!("email-{id}"))
             }
             false => {
                 let core = starts(&scripts, &KeptStore::default(), &vault(), true).await?;
@@ -921,14 +922,23 @@ async fn u8_p8_a_snapshot_brings_back_what_waits_for_the_retry_of_its_clean_up(
                 core.save_snapshot("with-email").await?;
                 email.fail_next(Hook::Dispose, no());
                 applied(&core, Request::removal("email")).await?;
-                core
+                (core, "email".to_owned())
             }
         };
         settle(&core).await?;
         let back = core.apply_snapshot("with-email").into_future();
         in_time("the snapshot", back).await?;
         settle(&core).await?;
-        in_time("the retry", core.retry_component("email")).await?;
+        assert_eq!(
+            state(&core, &name).await?,
+            LifecycleState::Disposing,
+            "{what}"
+        );
+        let causes = core.needs_fixing().await?;
+        assert!(is_a_clean_up_of(&name, &causes), "{what}: {causes:?}");
+        let held = &causes[0].holds_back;
+        assert!(held.iter().any(|it| it == "email"), "{what}: {held:?}");
+        in_time("the retry", core.retry_component(&name)).await?;
         settle(&core).await?;
         assert_eq!(
             state(&core, "email").await?,
@@ -936,6 +946,12 @@ async fn u8_p8_a_snapshot_brings_back_what_waits_for_the_retry_of_its_clean_up(
             "{what}"
         );
         assert_eq!(disposed_with(&email), [Data::Erase; 2], "{what}");
+        assert_eq!(
+            names(&core).await?,
+            ["big-orders", "email", "orders"],
+            "{what}"
+        );
+        is_applied(&core, ChangeStatus::Settled).await?;
         ends(&core).await?;
     }
     Ok(())

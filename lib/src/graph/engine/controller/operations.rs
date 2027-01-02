@@ -15,7 +15,7 @@
 //! The controller's operation groups and the reservations that serialise them.
 
 use super::*;
-use crate::graph::{DependencyWait, EdgeDefinition};
+use crate::graph::{made_with::Beginning, DependencyWait, DesiredTopology, EdgeDefinition};
 
 /// The components that were to leave and stay, with what [`Operations::kept`] said of each.
 pub(super) type Stayed = BTreeMap<ComponentId, Option<bool>>;
@@ -311,6 +311,37 @@ impl Operations {
             }
         }
         result
+    }
+
+    /// The components whose removal nothing takes back any more: its `dispose` has begun
+    /// (`beginDispose` in `spec/component_state.qnt`).
+    pub(super) fn must_leave(&self, graph: &Graph) -> impl Iterator<Item = &ComponentId> {
+        let observed = graph.observed();
+        self.leaving.iter().filter(move |id| {
+            let node = observed.components.get(*id);
+            node.is_some_and(|node| node.state() == crate::graph::LifecycleState::Disposing)
+        })
+    }
+
+    /// The components of the graph that `desired` has again and that leave first: those that
+    /// must leave, and those that are there only to erase. A later pass brings each one as any
+    /// new component.
+    pub(super) fn leave_first(
+        &self,
+        graph: &Graph,
+        desired: &DesiredTopology,
+    ) -> BTreeSet<ComponentId> {
+        let erases = |of: &BTreeMap<ComponentId, Beginning>, id: &ComponentId| {
+            of.get(id).is_some_and(|beginning| beginning.has_left)
+        };
+        let only_erase = graph.ids.keys().filter(|id| {
+            erases(&graph.snapshot.beginnings, id) && !erases(&desired.beginnings, id)
+        });
+        let leave = self.must_leave(graph).chain(only_erase);
+        leave
+            .filter(|id| desired.has_component(id))
+            .cloned()
+            .collect()
     }
 
     /// The configuration that the graph is to have now has these components, also those that

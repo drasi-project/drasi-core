@@ -22,10 +22,6 @@
 //! DRASI_RANDOM_SEED=1000 DRASI_RANDOM_SCRIPTS=2000 cargo test --locked -p drasi-test-graph \
 //!     --test random_runs observability -- --nocapture
 //! ```
-//!
-//! While the runs with snapshots are ignored, `cargo nextest run --locked -p drasi-lib -p
-//! drasi-test-graph --run-ignored only -E 'test(with_snapshots)'` runs them, with the limits below
-//! when no variable is set, and a program that is called directly needs `--include-ignored`.
 
 mod checks;
 mod findings;
@@ -273,8 +269,7 @@ fn campaign(
             "graph {name}, seed {seed}, {threads} threads: {rule} does not hold: {read}\n{}{}run it \
              again (the seed does not fix the order of the tasks inside the graph):\n  \
              DRASI_RANDOM_SEED={seed} DRASI_RANDOM_SCRIPTS=1 DRASI_RANDOM_LINES={length} cargo \
-             test --locked -p drasi-test-graph --test random_runs {test} -- --exact --nocapture \
-             --include-ignored\n",
+             test --locked -p drasi-test-graph --test random_runs {test} -- --exact --nocapture\n",
             failed.text,
             numbered(graph, &lines[..failed.lines]),
         );
@@ -322,14 +317,6 @@ fn campaign(
 }
 
 macro_rules! random_runs {
-    ($part:ident, ignore = $why:literal: $(
-        $name:ident: $graph:ident from $seed:literal known { $($finding:literal: $most:literal),* };
-    )*) => {
-        random_runs! { $part: $(
-            #[ignore = $why]
-            $name: $graph from $seed known { $($finding: $most),* };
-        )* }
-    };
     ($part:ident: $(
         $(#[$doc:meta])*
         $name:ident: $graph:ident from $seed:literal $(known { $($finding:literal: $most:literal),* })?;
@@ -360,23 +347,18 @@ random_runs! { OLD:
 }
 
 // Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
-random_runs! {
-    SNAPSHOTS,
-    ignore = "waits for the step 8.2-name, task 6: a component that is back after its `dispose` failed goes from Disposing to Failed, and `conformance.py` allows no such change":
+random_runs! { SNAPSHOTS:
     u8_p5_random_runs_with_snapshots_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
-        known { "32": 1, "8.2-name task 6": 2 };
-    u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1
-        known { "8.2-name task 6": 3 };
+        known { "32": 1 };
+    u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1;
     u8_p5_random_runs_with_snapshots_of_building_comfort: BUILDING_COMFORT from 1
-        known { "32": 1, "8.2-name task 6": 3 };
+        known { "32": 1 };
     u8_p5_random_runs_with_snapshots_of_curbside_pickup: CURBSIDE_PICKUP from 1
-        known { "32": 1, "34": 1, "8.2-name task 6": 2 };
-    u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1
-        known { "8.2-name task 6": 2 };
-    u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1
-        known { "8.2-name task 6": 1 };
+        known { "32": 1, "34": 1 };
+    u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1;
+    u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1;
     u8_p5_random_runs_with_snapshots_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
-        known { "32": 1, "8.2-name task 6": 2 };
+        known { "32": 1 };
 }
 
 /// `inactive-senders` loses its place while a stop drains it, and then gets another object. No

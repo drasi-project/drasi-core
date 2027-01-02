@@ -44,9 +44,6 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// A slower answer is no finding, and the output tells it.
 const SLOW: Duration = Duration::from_secs(2);
 
-/// No rest needs as much, but under load.
-const LONG: Duration = Duration::from_secs(3);
-
 /// A rule that does not hold, and what was read.
 #[derive(Debug)]
 pub struct Finding {
@@ -1110,7 +1107,6 @@ impl<'a> Run<'a> {
         self.release();
         self.settles().await?;
         self.sees_a_dispose_that_failed();
-        self.ends_at_a_known_return()?;
         self.frees_the_names().await?;
         if let Some((_, window)) = self.graph.window {
             for _ in 0..2 {
@@ -1211,19 +1207,8 @@ impl<'a> Run<'a> {
     }
 
     async fn comes_to_rest(&self) -> Checked {
-        let settled = match tokio::time::timeout(LONG, self.test.settled()).await {
-            Ok(settled) => settled,
-            // A known fault can hold the graph up for good.
-            Err(_) => {
-                self.ends_at_a_known_return()?;
-                self.test.settled().await
-            }
-        };
-        let Err(error) = settled else {
-            return Ok(());
-        };
-        self.ends_at_a_known_return()?;
-        finding("P12", error.to_string())
+        let settled = self.test.settled().await;
+        settled.or_else(|error| finding("P12", error.to_string()))
     }
 
     /// Does once what `fix` of each cause says. Each of these requests is valid (P13).

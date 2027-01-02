@@ -51,6 +51,9 @@ pub struct ReconciliationReport {
     /// The components that wait for a name or a resource that one of `kept` has. They are not in
     /// the graph, or as they were. The rest of the change has gone on.
     pub(crate) waiting: BTreeSet<ComponentId>,
+    /// Components that the configuration has again had to leave first, and have left with this
+    /// pass. The next pass brings them.
+    pub(crate) brings_them_next: bool,
     /// What the graph has when the change is committed. A later look can find more.
     pub(crate) has: Option<Arc<DesiredTopology>>,
 }
@@ -70,6 +73,7 @@ impl ReconciliationReport {
             kept: BTreeSet::new(),
             goes_on_without_them: false,
             waiting: BTreeSet::new(),
+            brings_them_next: false,
             has: None,
         }
     }

@@ -198,6 +198,7 @@ pub(super) async fn execute_reserved(
         kept: BTreeSet::new(),
         goes_on_without_them: false,
         waiting: BTreeSet::new(),
+        brings_them_next: false,
         has: None,
     };
     let boundary = async {

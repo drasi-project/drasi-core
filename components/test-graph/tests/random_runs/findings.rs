@@ -4,9 +4,9 @@
 //! What the random runs found, each as the smallest test that shows it, without a seed.
 //! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
 //!
-//! A test without an `ignore` shows what holds. The findings 26, 31, 32, 33 and 34 are left. The
-//! first three have a test in `findings/snapshots.rs`, with the number in its `ignore`, and a script
-//! ends where a check returns one of the five ([`Finding::known`]). A repair takes both away.
+//! A test without an `ignore` shows what holds. The findings 32 and 34 are left. The first one has a
+//! test in `findings/snapshots.rs`, with the number in its `ignore`, and a script ends where a check
+//! returns one of the two ([`Finding::known`]). A repair takes both away.
 
 mod snapshots;
 

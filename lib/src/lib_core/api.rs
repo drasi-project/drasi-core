@@ -416,6 +416,10 @@ impl DrasiLib {
     /// Applies the configuration of the stored snapshot `name` as a full
     /// definition: a new revision, with the checks of any definition.
     ///
+    /// A component of the snapshot that was removed and has not left yet stays, with its
+    /// object and its data. When its `dispose` has begun it leaves first, and comes as a
+    /// new one.
+    ///
     /// # Errors
     ///
     /// [`DrasiError::NotFound`] when no snapshot has the name, and [`DrasiError::Store`] when

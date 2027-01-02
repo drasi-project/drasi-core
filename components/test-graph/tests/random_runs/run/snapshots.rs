@@ -166,24 +166,6 @@ impl Run<'_> {
         has_failed && has_its_id && self.is_back_as_it_was(component, &self.calls())
     }
 
-    /// A `dispose` of its removal failed before the component came back. The graph takes it for
-    /// one that it has not built yet, and it can neither start nor leave.
-    pub(super) fn ends_at_a_known_return(&self) -> Checked {
-        let calls = self.calls();
-        let is_stuck = |component: usize| {
-            let name = self.graph.name_of(component);
-            let is_back = self.is_back_as_it_was(component, &calls);
-            let mut of_it = { calls.iter().rev() }
-                .filter(|call| call.component == name)
-                .take_while(|call| call.hook != Hook::Build);
-            is_back && of_it.any(|call| call.hook == Hook::Dispose && !call.succeeded)
-        };
-        match self.graph.all().any(is_stuck) {
-            true => finding("finding 8.2-name task 6", ""),
-            false => Ok(()),
-        }
-    }
-
     /// An accepted start or stop. `is_for_it`: no other component has its name still.
     pub(super) fn wants(&mut self, component: usize, to_run: bool, is_for_it: bool) {
         self.to_run[component] = is_for_it.then_some(to_run);

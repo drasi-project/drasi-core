@@ -153,8 +153,7 @@ impl Driver {
 
     /// What the graph gets: `configuration`, and beside it those that come and those that it
     /// builds. While the configuration has a resource of one of these in another form, the graph
-    /// does not get it. What the configuration has again leaves first, and the next pass brings
-    /// it as any new component.
+    /// does not get it. What the configuration has again leaves first (`Operations::leave_first`).
     pub(super) fn with_erasures(
         &self,
         configuration: &DesiredTopology,
@@ -162,7 +161,6 @@ impl Driver {
     ) -> Result<DesiredTopology> {
         let next = self.next_of_each();
         let mut all = configuration.clone();
-        all.holds_back(&self.what_is_back(configuration));
         for (id, part) in &self.erasures.parts {
             let is_built = self.open.is_none() && next.get(id) == Some(&Next::IsBuilt);
             let fits = part
@@ -185,13 +183,6 @@ impl Driver {
             all.keeps(&part, &BTreeSet::from([id.clone()]));
         }
         Ok(all)
-    }
-
-    /// The components that the configuration has again while the graph has them only to erase.
-    pub(super) fn what_is_back(&self, configuration: &DesiredTopology) -> BTreeSet<ComponentId> {
-        let parts = self.erasures.parts.keys();
-        let back = parts.filter(|id| configuration.has_component(id));
-        back.cloned().collect()
     }
 
     /// The graph has made the pass in which `comes` were to begin. What has left it and was not

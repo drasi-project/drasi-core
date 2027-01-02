@@ -561,7 +561,7 @@ pub(super) async fn realize(
         }
         let lease = graph.components[index].take()?;
         if lease.initialized
-            && !lease.disposed
+            && !lease.disposal_started
             && !matches!(
                 lease.component,
                 NodeObject::Deferred { .. } | NodeObject::Unresolved(_)

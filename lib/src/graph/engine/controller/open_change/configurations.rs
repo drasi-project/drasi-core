@@ -71,9 +71,9 @@ impl Configurations {
         &self.target
     }
 
-    /// Whether the change has the component, and does not remove it.
-    pub(super) fn has(&self, id: &ComponentId) -> bool {
-        self.desired.has_component(id)
+    /// Whether the change has to do with the component, and does not remove it.
+    pub(super) fn brings(&self, id: &ComponentId, planned: &BTreeSet<ComponentId>) -> bool {
+        self.desired.has_component(id) && self.is_its_own(id, planned)
     }
 
     /// The components that the change adds to what the graph has.
@@ -160,8 +160,9 @@ impl Configurations {
         let mut next = with_the_difference(current.clone(), previous, desired);
         let nodes = current.components.iter().chain(&next.components);
         let ids: BTreeSet<_> = nodes.map(|node| node.descriptor.id().clone()).collect();
+        // Also one that the configuration has again, and that leaves first.
         let is_removed =
-            |id: &ComponentId| !self.accepted.has_component(id) && self.before.has_component(id);
+            |id: &ComponentId| !desired.has_component(id) && self.before.has_component(id);
         let its_own = ids.into_iter();
         let its_own = its_own.filter(|id| self.is_its_own(id, planned) && !is_removed(id));
         let (stay, new) = its_own.partition(|id| self.before.has_component(id));

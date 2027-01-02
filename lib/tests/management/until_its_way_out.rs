@@ -7,19 +7,26 @@
 
 use std::{future::IntoFuture as _, pin::pin, time::Duration};
 
-use drasi_contracts::contract::prelude::Error;
+use drasi_contracts::contract::prelude::{Data, Error};
 use drasi_lib::{
     definition::{GraphDefinition, GraphDefinitionExt as _},
     graph::LifecycleState,
     management::Request,
-    status::{Cause, ChangeEnd, ChangeStatus, Problem, Settled, Started},
+    status::{Cause, ChangeEnd, ChangeStatus, Problem, PutBackReason, Settled, Started},
     Bootstrap, DrasiLib, Entry,
 };
-use drasi_scripted_components::{Hook, Outcome, Scripts, With};
+use drasi_scripted_components::{Hook, Outcome, Script, Scripts, With};
 use futures::poll;
 
-use super::new_data_path::{builder, in_time, push, running, settle, ALL, DEFINITION};
-use crate::support::{scripted_instance::entered, wait_status};
+use super::{
+    answers::{a_moment, is_a_clean_up_of},
+    new_data_path::{builder, in_time, push, running, settle, ALL, DEFINITION},
+    removal_that_waits::{built_with, HOUR},
+};
+use crate::support::{
+    scripted_instance::{called, entered},
+    wait_status,
+};
 
 fn merge(yaml: &str) -> anyhow::Result<Request> {
     let yaml = format!("version: 1\n{yaml}");
@@ -830,4 +837,261 @@ async fn t3_a_component_that_is_back_before_it_left_has_the_accepted_settings() 
         ends(&core).await?;
     }
     Ok(())
+}
+
+/// How the first `dispose` of a removal ends, and what comes before the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Begun {
+    FailsForGood,
+    FailsForNow,
+    Panics,
+    /// It fails for good, and a person asks for a new object before the retry.
+    BeforeAReplace,
+}
+
+/// `orders` was saved with the setting 1 and removed with the setting `has`. Its `dispose` has
+/// begun then, and has not ended.
+async fn has_begun_to_leave(scripts: &Scripts, begun: Begun, has: i64) -> anyhow::Result<DrasiLib> {
+    let core = running(scripts).await?;
+    let orders = scripts.script("orders");
+    for setting in 1..=has {
+        let change =
+            core.update_component("orders", move |entry| entry.setting("keptSetting", setting));
+        in_time("the change", change.into_future()).await?;
+        settle(&core).await?;
+        if setting == 1 {
+            core.save_snapshot("before").await?;
+        }
+    }
+    let replaced = orders.count(Hook::Dispose);
+    match begun {
+        Begun::FailsForGood | Begun::BeforeAReplace => {
+            orders.fail_next(Hook::Dispose, Error::permanent("no answer"));
+        }
+        // The change that brings it back tries too.
+        Begun::FailsForNow => {
+            for _ in 0..2 {
+                orders.fail_next(Hook::Dispose, Error::retryable("busy"));
+            }
+        }
+        Begun::Panics => orders.panic_next(Hook::Dispose),
+    }
+    in_time("the removal", core.remove_component("orders").into_future()).await?;
+    called(&orders, Hook::Dispose, replaced + 1).await?;
+    a_moment().await;
+    is_in(&core, "orders", LifecycleState::Disposing).await?;
+    Ok(core)
+}
+
+/// What each `dispose` of the object told it.
+fn told(script: &Script, object: u64) -> Vec<Data> {
+    let calls = script.calls().into_iter();
+    let calls = calls.filter(|call| call.object == object);
+    let told = calls.filter_map(|call| match call.with {
+        With::Dispose(data) => Some(data),
+        _ => None,
+    });
+    told.collect()
+}
+
+/// A snapshot brings `orders` back when its `dispose` has begun. No action of
+/// `component_state.qnt` takes a removal back then, so `orders` is Disposing until a later call
+/// returns, which tells the object the same (P8). Then it has left, and comes as a new one with
+/// the accepted setting (P13).
+#[tokio::test(start_paused = true)]
+async fn p8_p13_a_component_whose_dispose_has_begun_leaves_before_it_is_back() -> anyhow::Result<()>
+{
+    use Begun::{BeforeAReplace, FailsForGood, FailsForNow, Panics};
+    let all = [FailsForGood, FailsForNow, Panics, BeforeAReplace];
+    for (begun, has) in all.into_iter().flat_map(|begun| [(begun, 1), (begun, 2)]) {
+        let what = format!("{begun:?} {has}");
+        let scripts = Scripts::new();
+        let core = has_begun_to_leave(&scripts, begun, has).await?;
+        let [orders, email] = ["orders", "email"].map(|name| scripts.script(name));
+        let (built, leaves) = (
+            built_with(&orders),
+            orders.objects().pop().expect("an object"),
+        );
+        let back = core.apply_snapshot("before").into_future();
+        in_time("the snapshot", back).await?;
+        if begun == BeforeAReplace {
+            let again = core
+                .update_component("orders", |entry| entry)
+                .replace("orders");
+            in_time("the change", again.into_future()).await?;
+        }
+        if begun != FailsForNow {
+            settle(&core).await?;
+            is_in(&core, "orders", LifecycleState::Disposing).await?;
+            let causes = core.needs_fixing().await?;
+            assert!(is_a_clean_up_of("orders", &causes), "{what}: {causes:?}");
+            let held = &causes[0].holds_back;
+            assert!(held.iter().any(|it| it == "big-orders"), "{what}: {held:?}");
+            let status = core.status().await?;
+            assert_eq!(
+                (status.applied_revision, status.error),
+                (None, None),
+                "{what}"
+            );
+            assert_eq!(
+                (built_with(&orders), told(&orders, leaves).len()),
+                (built.clone(), 1),
+                "{what}"
+            );
+            in_time("the retry", core.retry_component("orders")).await?;
+        }
+        settle(&core).await?;
+        for name in ALL {
+            is_in(&core, name, LifecycleState::Running).await?;
+        }
+        let calls = if begun == FailsForNow { 3 } else { 2 };
+        assert_eq!(told(&orders, leaves), vec![Data::Erase; calls], "{what}");
+        assert_eq!(
+            built_with(&orders),
+            [built, vec![Some(1)]].concat(),
+            "{what}"
+        );
+        assert_eq!(core.needs_fixing().await?, [], "{what}");
+        let status = core.status().await?;
+        let accepted = Some(status.accepted_revision);
+        assert_eq!(
+            (status.applied_revision, status.error),
+            (accepted, None),
+            "{what}"
+        );
+        let left = core.configuration()?;
+        assert_eq!(
+            (left.pending_updates, left.pending_directives),
+            (vec![], vec![]),
+            "{what}"
+        );
+        push(&orders, 1).await?;
+        in_time("the data", core.idle()).await?;
+        assert_eq!(email.received().len(), 1, "{what}");
+        ends(&core).await?;
+    }
+    Ok(())
+}
+
+/// The same, and an all-or-nothing change brings `orders` back, or gives it another setting when it
+/// is accepted already. Nothing of the change reaches the graph before `orders` has left (the rules
+/// 19 and 33 of the unit). A withdrawal ends the wait. A change that only `email` is in does not
+/// wait (`beginApplyDue`).
+#[tokio::test(start_paused = true)]
+async fn p8_u5_a_change_waits_for_a_component_whose_dispose_has_begun() -> anyhow::Result<()> {
+    let all = [(1, false), (2, false), (2, true)];
+    for ((has, is_accepted), is_withdrawn) in
+        all.into_iter().flat_map(|of| [(of, false), (of, true)])
+    {
+        let what = format!("{has} {is_accepted} {is_withdrawn}");
+        let scripts = Scripts::new();
+        let core = has_begun_to_leave(&scripts, Begun::FailsForGood, has).await?;
+        let [orders, model] = ["orders", "big-orders"].map(|name| scripts.script(name));
+        let (built, leaves) = (
+            built_with(&orders),
+            orders.objects().pop().expect("an object"),
+        );
+        let change = if is_accepted {
+            let back = core.apply_snapshot("before").into_future();
+            in_time("the snapshot", back).await?;
+            core.update_component("orders", |entry| entry.setting("keptSetting", 3))
+        } else {
+            let other =
+                core.update_component("big-orders", |entry| entry.setting("keptSetting", 2));
+            in_time("the change", other.into_future()).await?;
+            core.apply_snapshot("before")
+        };
+        settle(&core).await?;
+        let change = change.all_or_nothing(HOUR).into_future();
+        let revision = in_time("the change", change).await?.revision;
+        a_moment().await;
+        is_in(&core, "orders", LifecycleState::Disposing).await?;
+        let causes = core.needs_fixing().await?;
+        assert!(is_a_clean_up_of("orders", &causes), "{what}: {causes:?}");
+        assert_eq!(
+            core.status().await?.change,
+            ChangeStatus::Changing,
+            "{what}"
+        );
+        let model_had = built_with(&model);
+        assert_eq!(
+            model_had.last(),
+            Some(&(!is_accepted).then_some(2)),
+            "{what}"
+        );
+        if is_withdrawn {
+            in_time("the withdrawal", core.withdraw(revision)).await?;
+            let ended = in_time("the change", core.settled(revision)).await?.ended;
+            let reason = PutBackReason::Withdrawn;
+            let says = matches!(&ended, ChangeEnd::PutBack { reason: it, .. } if *it == reason);
+            assert!(says, "{what}: {ended:?}");
+            settle(&core).await?;
+            is_in(&core, "orders", LifecycleState::Disposing).await?;
+        }
+        in_time("the retry", core.retry_component("orders")).await?;
+        settle(&core).await?;
+        assert_eq!(told(&orders, leaves), [Data::Erase; 2], "{what}");
+        if !is_withdrawn {
+            let ended = in_time("the change", core.settled(revision)).await?.ended;
+            assert_eq!(ended, ChangeEnd::Applied, "{what}");
+        }
+        let comes = match (is_accepted, is_withdrawn) {
+            (false, true) => None,
+            (false, false) | (true, true) => Some(Some(1)),
+            (true, false) => Some(Some(3)),
+        };
+        assert_eq!(
+            built_with(&orders),
+            [built, Vec::from_iter(comes)].concat(),
+            "{what}"
+        );
+        if comes.is_some() {
+            for name in ALL {
+                is_in(&core, name, LifecycleState::Running).await?;
+            }
+            assert_eq!(core.needs_fixing().await?, [], "{what}");
+        } else {
+            assert!(core.component("orders").await.is_err(), "{what}");
+            is_in(&core, "big-orders", LifecycleState::Blocked).await?;
+        }
+        let model_has = if is_accepted || is_withdrawn {
+            vec![]
+        } else {
+            vec![None]
+        };
+        assert_eq!(
+            built_with(&model),
+            [model_had, model_has].concat(),
+            "{what}"
+        );
+        ends(&core).await?;
+    }
+
+    let scripts = Scripts::new();
+    let core = has_begun_to_leave(&scripts, Begun::FailsForGood, 2).await?;
+    let [orders, email] = ["orders", "email"].map(|name| scripts.script(name));
+    let (built, leaves) = (
+        built_with(&orders),
+        orders.objects().pop().expect("an object"),
+    );
+    let back = core.apply_snapshot("before").into_future();
+    in_time("the snapshot", back).await?;
+    settle(&core).await?;
+    let change = core.update_component("email", |entry| entry.setting("keptSetting", 4));
+    let change = change.all_or_nothing(HOUR).into_future();
+    let revision = in_time("the change", change).await?.revision;
+    let ended = in_time("its end", core.settled(revision)).await?.ended;
+    assert_eq!(ended, ChangeEnd::Applied);
+    assert_eq!(built_with(&email).last(), Some(&Some(4)));
+    is_in(&core, "orders", LifecycleState::Disposing).await?;
+    assert!(is_a_clean_up_of("orders", &core.needs_fixing().await?));
+    in_time("the retry", core.retry_component("orders")).await?;
+    settle(&core).await?;
+    assert_eq!(told(&orders, leaves), [Data::Erase; 2]);
+    assert_eq!(built_with(&orders), [built, vec![Some(1)]].concat());
+    for name in ALL {
+        is_in(&core, name, LifecycleState::Running).await?;
+    }
+    assert_eq!(core.needs_fixing().await?, []);
+    ends(&core).await
 }
