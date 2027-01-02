@@ -15,7 +15,9 @@ use drasi_test_graph::{
 
 use crate::{
     graphs::Settings,
-    objects::{has_worked, is_the_end, not_disposed, object_of, settings_of, the_end_after},
+    objects::{
+        has_worked, is_the_end, not_disposed, object_of, objects, settings_of, the_end_after,
+    },
     run::{finding, read, Checked, Run, Seen, Snapshots},
     script::Edit,
 };
@@ -29,6 +31,17 @@ impl Snapshots {
         let mut returns = self.returns.iter().filter(|it| it.id == *id);
         returns.any(|it| came <= it.mark && it.mark <= at)
     }
+}
+
+/// Whether the object for new settings was not disposed, by the failure that the graph tells. Its
+/// `dispose` panicked, or failed, or did one of the two after a build that failed.
+fn is_left_beside(failure: &str) -> bool {
+    let texts = [
+        "failed during discard",
+        "failed during dispose",
+        "graph cleanup failed",
+    ];
+    texts.into_iter().any(|text| failure.contains(text))
 }
 
 fn has_problem(causes: &[Cause], name: &str, is_it: impl Fn(&Problem) -> bool) -> bool {
@@ -175,11 +188,17 @@ impl Run<'_> {
         for reader in self.since.near.iter().copied() {
             let name = self.graph.name_of(reader);
             let calls = || self.calls_since(seen, reader);
-            if !self.graph.is_scripted(reader) || !calls().any(|it| it.hook == Hook::Build) {
+            // One that was not there is new, whatever the change says of it.
+            let was_there = before.infos[reader].is_some();
+            let is_built = calls().any(|it| it.hook == Hook::Build);
+            if !self.graph.is_scripted(reader) || !was_there || !is_built {
                 continue;
             }
+            let mut put_back =
+                { self.since.put_back.iter() }.filter_map(|open| open.edit_of(reader));
             let is_named = self.since.requested.contains(&reader)
                 || self.is_armed(reader)
+                || put_back.any(|edit| edit != Edit::Live)
                 || self.edits_since(reader).any(|edit| edit != Edit::Live);
             // One that loses its place is Failed, and then a live setting needs a new object.
             let lost_its_place = calls().any(|it| it.with == With::Stop(StopMode::Abort));
@@ -188,6 +207,10 @@ impl Run<'_> {
                 || has_problem(&seen.causes, name, |_| true);
             if is_named || has_a_cause {
                 continue;
+            }
+            let was_blocked = before.state(reader) == Some(LifecycleState::Blocked);
+            if was_blocked && !self.processes.ended.is_empty() {
+                return finding("finding 47", "");
             }
             let hooks = calls().filter(|call| call.hook.is_life());
             let read = format!(
@@ -211,10 +234,13 @@ impl Run<'_> {
             let name = self.graph.name_of(component);
             let left = not_disposed(calls, name);
             let may_have_one = usize::from(seen.infos[component].is_some());
-            let is_told = has_problem(&seen.causes, name, |problem| {
-                matches!(problem, Problem::CleanUpFailed { .. })
+            // It waits for a retry, and no other one is built before that.
+            let has_one_beside = has_problem(&seen.causes, name, |problem| match problem {
+                Problem::UpdateNotBuilt { failure } => is_left_beside(failure),
+                _ => false,
             });
-            if left.len() > may_have_one && !is_told {
+            let may_have = may_have_one + usize::from(has_one_beside);
+            if left.len() > may_have && !seen.is_kept(name) {
                 let state = seen.state(component);
                 let read = format!("`{name}` is {state:?}, and {left:?} have no `dispose`");
                 return finding("P10, G6, unit 13", read);
@@ -230,16 +256,44 @@ impl Run<'_> {
                 let expected = match before.find(|it| it.hook == Hook::Dispose) {
                     // It failed, and is called again with the same words (P8).
                     Some(first) => first.with.clone(),
+                    // No rule says what an object is told that waited beside the graph for a
+                    // change that was put back.
+                    None if is_removed && self.waited_for_its_change(seen, component, at) => {
+                        continue
+                    }
+                    // A component that had no object when it was removed gets one that only erases
+                    // what it has left.
+                    None if self.is_built_to_erase(calls, component, at) => {
+                        let is_kept = *told == With::Dispose(Data::Keep);
+                        if is_kept && is_removed && self.is_back_with_its_id(component) {
+                            return finding("finding 50", "");
+                        }
+                        continue;
+                    }
                     None if is_removed && is_the_end(calls, at) => {
+                        // Another one can be half built, and come to its end after this one.
+                        let is_alone = objects(&calls[..at], name, |_| true).len() == 1;
                         let is_erased = std::mem::take(&mut erased_first);
                         if is_erased && *told == With::Dispose(Data::Keep) {
                             return finding("finding 32", "");
+                        }
+                        erased_first = !is_alone && *told == With::Dispose(Data::Erase);
+                        let mut later = calls[at..].iter().filter(|it| {
+                            it.component == name
+                                && it.object != call.object
+                                && it.with == With::Dispose(Data::Erase)
+                        });
+                        if !is_alone && later.next().is_some() {
+                            continue;
                         }
                         With::Dispose(Data::Erase)
                     }
                     // No rule says what a half-built object of a component that leaves is told, nor
                     // the first of two objects.
-                    None if is_removed && !has_worked(calls, call.object) => continue,
+                    None if is_removed && !has_worked(calls, call.object) => {
+                        erased_first = false;
+                        continue;
+                    }
                     None if is_removed && the_end_after(calls, at).is_some() => {
                         erased_first |= *told == With::Dispose(Data::Erase);
                         continue;
@@ -260,6 +314,16 @@ impl Run<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether this `dispose` is the one of an object that was never started, of a component that
+    /// an all-or-nothing change would have added (unit 57).
+    fn waited_for_its_change(&self, seen: &Seen, component: usize, at: usize) -> bool {
+        let object = seen.calls[at].object;
+        let mut calls = seen.calls[..at].iter();
+        let mut put_back = self.since.put_back.iter();
+        put_back.any(|open| open.edit_of(component).is_some() && open.mark <= at)
+            && !calls.any(|call| call.object == object && call.hook == Hook::Start)
     }
 
     /// The findings and the known faults that end a script with a snapshot here, each with the

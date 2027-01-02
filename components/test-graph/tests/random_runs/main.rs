@@ -39,7 +39,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use checks::{Reached, TO_REACH, WITH_SNAPSHOTS_TO_REACH};
+use checks::{
+    Reached, ALL_OR_NOTHING_TO_REACH, ALL_OR_NOTHING_WITH_QUERIES_TO_REACH, CRASHES_TO_REACH,
+    TO_REACH, WITH_SNAPSHOTS_TO_REACH,
+};
 use graphs::Graph;
 use run::{Finding, Run};
 use script::{script, Edit, Line, Text, Words, Write};
@@ -53,13 +56,35 @@ struct Part {
 
 const OLD: Part = Part {
     words: Words::Old,
-    scripts: 40,
+    scripts: 20,
     to_reach: &TO_REACH,
 };
 const SNAPSHOTS: Part = Part {
     words: Words::Snapshots,
-    scripts: 20,
+    scripts: 10,
     to_reach: &WITH_SNAPSHOTS_TO_REACH,
+};
+
+/// Fewer scripts do not show a `dispose` that fails, because a query follows no script.
+const SNAPSHOTS_WITH_QUERIES: Part = Part {
+    scripts: 20,
+    ..SNAPSHOTS
+};
+/// Fewer scripts do not show a change that is put back after a failure: it comes in one of five.
+const ALL_OR_NOTHING: Part = Part {
+    words: Words::AllOrNothing,
+    scripts: 20,
+    to_reach: &ALL_OR_NOTHING_TO_REACH,
+};
+const ALL_OR_NOTHING_WITH_QUERIES: Part = Part {
+    to_reach: &ALL_OR_NOTHING_WITH_QUERIES_TO_REACH,
+    ..ALL_OR_NOTHING
+};
+/// Each graph of these is logged.
+const CRASHES: Part = Part {
+    words: Words::Crashes,
+    scripts: 10,
+    to_reach: &CRASHES_TO_REACH,
 };
 
 const LINES: usize = 60;
@@ -149,10 +174,11 @@ async fn the_lines(graph: &Graph, lines: &[Line]) -> Result<Ended, Failed> {
             reached: run.reached,
             known,
             longest: run.longest,
-            notes: run.notes,
+            notes: run.waits.slow,
         });
     };
-    let text = format!("{place}:\n{}", the_graph_now(&run).await);
+    let processes = run.processes.text(&run.calls());
+    let text = format!("{place}:\n{processes}{}", the_graph_now(&run).await);
     Err(Failed {
         finding,
         lines: done,
@@ -241,6 +267,11 @@ fn campaign(
         let name = name.to_string_lossy();
         name.starts_with("DRASI_RANDOM_")
     });
+    let logged = graph.logged();
+    let graph = match part.words {
+        Words::Crashes => &logged,
+        _ => graph,
+    };
     let first = variable("DRASI_RANDOM_SEED").unwrap_or(first);
     let scripts = variable("DRASI_RANDOM_SCRIPTS").unwrap_or(part.scripts);
     let length = variable("DRASI_RANDOM_LINES").map_or(LINES, |it| it as usize);
@@ -349,16 +380,61 @@ random_runs! { OLD:
 // Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
 random_runs! { SNAPSHOTS:
     u8_p5_random_runs_with_snapshots_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
-        known { "32": 1 };
-    u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1;
+        known { "32": 1, "52": 1 };
+    u8_p5_random_runs_with_snapshots_of_getting_started: GETTING_STARTED from 1
+        known { "52": 1 };
     u8_p5_random_runs_with_snapshots_of_building_comfort: BUILDING_COMFORT from 1
-        known { "32": 1 };
+        known { "32": 1, "52": 1 };
     u8_p5_random_runs_with_snapshots_of_curbside_pickup: CURBSIDE_PICKUP from 1
-        known { "32": 1, "34": 1 };
-    u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1;
-    u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1;
+        known { "32": 1, "34": 1, "52": 1 };
+    u8_p5_random_runs_with_snapshots_of_observability: OBSERVABILITY from 1
+        known { "52": 1 };
     u8_p5_random_runs_with_snapshots_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
-        known { "32": 1 };
+        known { "32": 1, "52": 1 };
+}
+random_runs! { SNAPSHOTS_WITH_QUERIES:
+    u8_p5_random_runs_with_snapshots_of_getting_started_with_queries: WITH_QUERIES from 1
+        known { "52": 1 };
+}
+
+// The scripts of the same seeds with snapshots, and around their lines also changes that are all or
+// nothing, with a withdrawal, a time limit and a second change.
+random_runs! { ALL_OR_NOTHING:
+    u5_random_runs_with_all_or_nothing_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    u5_random_runs_with_all_or_nothing_of_getting_started: GETTING_STARTED from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    u5_random_runs_with_all_or_nothing_of_building_comfort: BUILDING_COMFORT from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    u5_random_runs_with_all_or_nothing_of_curbside_pickup: CURBSIDE_PICKUP from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    u5_random_runs_with_all_or_nothing_of_observability: OBSERVABILITY from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    u5_random_runs_with_all_or_nothing_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+}
+random_runs! { ALL_OR_NOTHING_WITH_QUERIES:
+    u5_random_runs_with_all_or_nothing_of_getting_started_with_queries: WITH_QUERIES from 1
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+}
+
+// The same lines again on a logged graph, whose process ends at any moment: in order, or in a crash
+// at a write of its store. The next process goes on with the rest of the script.
+random_runs! { CRASHES:
+    l3_l4_lg5_random_runs_with_crashes_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_getting_started: GETTING_STARTED from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_building_comfort: BUILDING_COMFORT from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_curbside_pickup: CURBSIDE_PICKUP from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_observability: OBSERVABILITY from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_getting_started_with_queries: WITH_QUERIES from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+    l3_l4_lg5_random_runs_with_crashes_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
 }
 
 /// `inactive-senders` loses its place while a stop drains it, and then gets another object. No

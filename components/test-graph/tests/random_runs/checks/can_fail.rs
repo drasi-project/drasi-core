@@ -5,6 +5,10 @@
 //! through two runs on `orders` -> `big-orders` -> `email`. A real rest finds nothing in the first,
 //! and the second sees the graph through a lens that makes one thing wrong, which the rest finds.
 
+mod all_or_nothing;
+mod processes;
+mod stops;
+
 use drasi_lib::{
     graph::LifecycleState,
     status::{Fix, Flow, Problem},
@@ -236,6 +240,40 @@ async fn p10_an_old_object_that_is_told_to_erase_is_found() {
     }
     let and_it_leaves = [change(EMAIL, Edit::Kept), change(EMAIL, Edit::Remove)];
     a_rest_finds(&and_it_leaves, lens(), DATA).await;
+}
+
+/// The `dispose` of the object for new settings fails, so it is there until a person retries that,
+/// and the graph says so. One more that has no `dispose` is found all the same.
+#[tokio::test]
+async fn p10_an_object_beside_that_was_not_disposed_is_told() {
+    let one_more = || {
+        calls(|calls| {
+            let built = calls.iter().position(|it| it.component == "big-orders");
+            let built = built.expect("big-orders");
+            let mut another = calls[built].clone();
+            another.object = 99;
+            calls.insert(built, another);
+        })
+    };
+    let at_once = |edit| stops::at_once(change(BIG_ORDERS, edit));
+    let fails = |hook, how| Line::Fail(BIG_ORDERS, hook, how);
+    let is_damaged = [
+        fails(Hook::Stop, Fails::Panics),
+        at_once(Edit::Setting),
+        Line::Save(1),
+        fails(Hook::Dispose, Fails::CanPass),
+        at_once(Edit::Remove),
+        Line::Apply(1),
+    ];
+    a_rest_finds(&is_damaged, one_more(), DATA).await;
+    for how in [Fails::ForGood, Fails::CanPass, Fails::Panics] {
+        let cannot_be_built = [
+            fails(Hook::Initialize, Fails::ForGood),
+            fails(Hook::Dispose, how),
+            change(BIG_ORDERS, Edit::Kept),
+        ];
+        a_rest_finds(&cannot_be_built, one_more(), DATA).await;
+    }
 }
 
 #[tokio::test]
@@ -700,9 +738,10 @@ async fn s3_an_error_that_names_no_input_is_found() {
 // -----------------------------------------------------------------
 
 /// The kit waits for the next `run` of a source that is gone. That is no answer of the graph.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn s3_a_push_whose_source_is_gone_is_counted() {
     let mut run = after(&[change(ORDERS, Edit::Remove), Line::Rest]).await;
+    tokio::time::pause();
     let order = Node::new("Item", "orders-1").set("id", "orders-1");
     let told = run.told(ORDERS, 1, Change::insert(order)).await;
     assert!(holds(told).is_err());
@@ -725,4 +764,98 @@ async fn a6_a_known_finding_does_not_hide_a_record_that_came_twice() {
     });
     let found = run.line(&Line::Rest).await.expect_err("finding 34");
     assert_eq!(run.counts(found).known(), None);
+}
+
+/// `orders` is switched off, so the new `big-orders` runs and has not loaded: it has no data that its
+/// next object could go on with (G6).
+#[tokio::test]
+async fn g6_a_component_that_has_not_begun_has_nothing_to_keep() {
+    let lines = [
+        Line::Switch(ORDERS, Flow::Drain),
+        Line::Define(vec![(ORDERS, Edit::Kept), (BIG_ORDERS, Edit::Another)]),
+        Line::Rest,
+        change(BIG_ORDERS, Edit::Kept),
+        Line::Switch(ORDERS, Flow::On),
+        Line::Rest,
+    ];
+    for _ in 0..8 {
+        after(&lines).await;
+    }
+}
+
+#[tokio::test]
+async fn g6_a_kept_component_that_begins_again_is_found() {
+    let lines = [push(0..1), Line::Rest, change(BIG_ORDERS, Edit::Kept)];
+    let mut run = after(&lines).await;
+    holds(run.settles().await);
+    let mut seen = holds(run.look().await);
+    holds(run.a_new_object_goes_on(&seen));
+    let big_orders = seen.metrics[BIG_ORDERS].as_mut();
+    big_orders.expect("its metrics").outputs[0].sent = 0;
+    finds("G6, UF4", run.a_new_object_goes_on(&seen));
+}
+
+/// A change that names `email` with a live setting while it is not in the graph brings it in, with a
+/// new object (UF4).
+#[tokio::test]
+async fn uf4_a_component_that_comes_with_a_live_setting_is_new() {
+    let lines = [
+        change(EMAIL, Edit::Remove),
+        Line::Rest,
+        Line::Change(vec![(BIG_ORDERS, Edit::Remove), (EMAIL, Edit::Live)]),
+        Line::Rest,
+    ];
+    after(&lines).await;
+}
+
+/// `big-orders` was too slow. One change gives it a new object that could keep its data, and another
+/// `orders`. So it begins again with that object, and its error is over (UF5, B7).
+#[tokio::test]
+async fn uf5_an_error_ends_with_a_new_object_and_another_sender() {
+    let both = vec![(ORDERS, Edit::Another), (BIG_ORDERS, Edit::Kept)];
+    let lines = big_orders_is_too_slow([Line::Define(both), Line::Rest]);
+    after(&lines).await;
+}
+
+/// `big-orders` was too slow, and the `stop` of its object fails in a change, which is put back. It
+/// asks a person for that now, and its failure still says that it was too slow (P8, P13). When the
+/// graph forgets it, the check says so.
+#[tokio::test]
+async fn g9_a_lost_place_stays_behind_a_stop_that_failed() {
+    let forgets = || {
+        seen(|seen| {
+            for cause in &mut seen.causes {
+                if let Problem::Damaged { cause } | Problem::CleanUpFailed { cause } =
+                    &mut cause.problem
+                {
+                    *cause = cause.replace("too slow", "");
+                }
+            }
+        })
+    };
+    for how in [Fails::ForGood, Fails::Panics] {
+        let put_back = all_or_nothing::whole(change(BIG_ORDERS, Edit::Kept));
+        let lines = [Line::Fail(BIG_ORDERS, Hook::Stop, how), put_back];
+        a_rest_finds(&big_orders_is_too_slow(lines), forgets(), SLOW).await;
+    }
+}
+
+/// `big-orders` leaves while its new object is half built. The old one is the last one that has
+/// worked, so it erases, and no rule says what the other one is told (P10).
+#[tokio::test]
+async fn p10_a_half_built_object_is_not_the_end_of_a_component() {
+    for cut in [false, true] {
+        let mut run = after(&[push(0..1), Line::Rest]).await;
+        let gate = run.script(BIG_ORDERS).hold(Hook::Initialize);
+        holds(run.line(&change(BIG_ORDERS, Edit::Kept)).await);
+        gate.entered().await.expect("it is built");
+        holds(run.line(&change(BIG_ORDERS, Edit::Remove)).await);
+        if cut {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        gate.release();
+        let found = run.line(&Line::Rest).await;
+        let rule = found.as_ref().err().map(|found| found.rule);
+        assert!(matches!(rule, None | Some("finding 32")), "{rule:?}");
+    }
 }

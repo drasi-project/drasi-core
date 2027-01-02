@@ -6,9 +6,11 @@
 //! A script is made whole before its graph starts, from the seed and the table of the graph
 //! only. So a line can be impossible at its turn. It is sent all the same.
 
+mod around;
+
 use std::fmt;
 
-use drasi_lib::status::Flow;
+use drasi_lib::{management::ChangeStop, status::Flow};
 use drasi_test_graph::Hook;
 
 use crate::graphs::{Graph, Role, BUFFER, GETTING_STARTED, OBSERVABILITY};
@@ -20,6 +22,20 @@ pub enum Words {
     Old,
     /// Also snapshots, full definitions, another kind under a name, and a `dispose` that fails.
     Snapshots,
+    /// The script of the same seed with snapshots, and around its lines also changes that are all
+    /// or nothing (`script/around.rs`).
+    AllOrNothing,
+    /// The same on a logged graph, whose process ends at any moment.
+    Crashes,
+}
+
+/// What a line that sends a change says beside its entries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct How {
+    /// It is all or nothing, with this time limit in milliseconds.
+    pub all_or_nothing: Option<u64>,
+    /// How it stops what it stops.
+    pub stop: Option<ChangeStop>,
 }
 
 /// How a call fails.
@@ -74,8 +90,7 @@ pub enum Line {
     Stop(usize),
     Retry(usize),
     Switch(usize, Flow),
-    /// One best-effort change with these entries.
-    // Later: `<STAGE-6: the words of an open change>` (all or nothing, withdraw, put back).
+    /// One change with these entries. It is best effort without another word.
     Change(Vec<(usize, Edit)>),
     /// The same as a full definition: everything that is to be there.
     Define(Vec<(usize, Edit)>),
@@ -92,6 +107,17 @@ pub enum Line {
     Rest,
     /// A rest, and then the request that `fix` of each cause names.
     Fix,
+    /// A line that sends a change, with these words.
+    With(How, Box<Line>),
+    /// The last all-or-nothing change is withdrawn.
+    Withdraw,
+    /// The process ends in order, and the next one begins.
+    NextProcess,
+    /// The process crashes at this write from here. Its store has the write, or has it not.
+    Crash {
+        write: u64,
+        is_stored: bool,
+    },
 }
 
 /// Rows of a source, beside its marker row 0 that is never deleted.
@@ -199,8 +225,12 @@ impl Mood {
     }
 }
 
-/// The script of this seed. The same seed gives the same first lines at every length.
+/// The script of this seed. The same seed gives the same first lines at every length. What stands
+/// around them does not count.
 pub fn script(graph: &Graph, seed: u64, length: usize, words: Words) -> Vec<Line> {
+    if matches!(words, Words::AllOrNothing | Words::Crashes) {
+        return around::script(graph, seed, length, words == Words::Crashes);
+    }
     let mut random = Random::new(seed);
     let random = &mut random;
     let mood = Mood::drawn(random, words);
@@ -247,13 +277,7 @@ pub fn script(graph: &Graph, seed: u64, length: usize, words: Words) -> Vec<Line
                         break hook;
                     }
                 };
-                let how = match random.below(20) {
-                    0..=9 => Fails::ForGood,
-                    // Seldom: the graph waits in real time before it tries again.
-                    10 => Fails::CanPass,
-                    _ => Fails::Panics,
-                };
-                Line::Fail(component, hook, how)
+                Line::Fail(component, hook, fails(random))
             }
             What::Hold => {
                 let readers: Vec<_> = { scripted.iter() }
@@ -344,6 +368,15 @@ fn comes_back(
         lines.push(push(random, &graph.of_role(Role::Source), 2));
     }
     lines.push(Line::Apply(number));
+}
+
+fn fails(random: &mut Random) -> Fails {
+    match random.below(20) {
+        0..=9 => Fails::ForGood,
+        // Seldom: the graph waits in real time before it tries again.
+        10 => Fails::CanPass,
+        _ => Fails::Panics,
+    }
 }
 
 fn push(random: &mut Random, sources: &[usize], many: usize) -> Line {
@@ -454,18 +487,42 @@ impl fmt::Display for Text<'_> {
             Line::Advance(ms) => write!(f, "the Graph Time goes on by {ms} ms"),
             Line::Rest => f.write_str("rest"),
             Line::Fix => f.write_str("rest, and do what each `fix` says"),
+            Line::With(how, line) => {
+                write!(f, "{}", Text(graph, line))?;
+                if let Some(limit) = how.all_or_nothing {
+                    write!(f, " (all or nothing within {limit} ms)")?;
+                }
+                match how.stop {
+                    None => Ok(()),
+                    Some(ChangeStop::StopAtOnce) => f.write_str(" (stop at once)"),
+                    Some(ChangeStop::DrainThenStop) => f.write_str(" (drain, then stop)"),
+                }
+            }
+            Line::Withdraw => f.write_str("withdraw the last all-or-nothing change"),
+            Line::NextProcess => f.write_str("the process ends in order, and the next one begins"),
+            Line::Crash { write, is_stored } => {
+                let when = if *is_stored { "after" } else { "at" };
+                write!(f, "the process crashes {when} write {write} from here")
+            }
         }
     }
 }
 
 #[test]
 fn one_seed_gives_one_script() {
-    for (seed, words) in (1..=50).flat_map(|it| [(it, Words::Old), (it, Words::Snapshots)]) {
+    let all = [
+        Words::Old,
+        Words::Snapshots,
+        Words::AllOrNothing,
+        Words::Crashes,
+    ];
+    for (seed, words) in (1..=50).flat_map(|it| all.map(|words| (it, words))) {
         let whole = script(&OBSERVABILITY, seed, 60, words);
         assert_eq!(whole, script(&OBSERVABILITY, seed, 60, words));
         // `DRASI_RANDOM_LINES` cuts a script and changes no line of it.
         for length in [25, 26, 27, 28] {
-            assert_eq!(whole[..length], script(&OBSERVABILITY, seed, length, words));
+            let short = script(&OBSERVABILITY, seed, length, words);
+            assert_eq!(whole[..short.len()], short);
         }
         assert_ne!(whole, script(&OBSERVABILITY, seed + 1, 60, words));
     }

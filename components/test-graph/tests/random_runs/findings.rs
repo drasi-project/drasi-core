@@ -4,10 +4,12 @@
 //! What the random runs found, each as the smallest test that shows it, without a seed.
 //! `orders` is a source, `big-orders` reads it and `email` reads `big-orders`.
 //!
-//! A test without an `ignore` shows what holds. The findings 32 and 34 are left. The first one has a
-//! test in `findings/snapshots.rs`, with the number in its `ignore`, and a script ends where a check
-//! returns one of the two ([`Finding::known`]). A repair takes both away.
+//! A test without an `ignore` shows what holds. The findings 32, 34 and 37 to 43 are left. Those that
+//! a small test can show have one in `findings/`, with the number in its `ignore`, and a script ends
+//! where a check returns one of them ([`Finding::known`]). A repair takes both away.
 
+mod all_or_nothing;
+mod logged;
 mod snapshots;
 
 use std::time::{Duration, Instant};
@@ -784,4 +786,24 @@ fn t3_p13_a_component_waits_for_its_own_name_only() {
         Line::Rest,
     ];
     holds(&BUILDING_COMFORT, &lines);
+}
+
+// P8, P12: the graph itself calls a `dispose` again that can pass. `big-orders` gets another setting,
+// and the `stop` of its old object fails for good. Then it is removed, and a person asks for a retry:
+// the `stop` returns, and the `dispose` says that it can pass later. Nobody calls it again, and the
+// graph never rests. Without the new setting, so without another object beside, it goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "finding 52: nobody calls the dispose of a removal again when another object was beside, and the graph never rests"]
+async fn p12_a_removal_goes_on_by_itself_when_its_dispose_can_pass() -> Result<()> {
+    let graph = graph().await?;
+    let (core, script) = (graph.core(), graph.script("big-orders"));
+    script.fail_next(Hook::Stop, Error::permanent("no"));
+    core.apply(put(&big_orders(", setting: 1"))?).await?;
+    graph.settled().await?;
+    core.apply(without("big-orders")).await?;
+    graph.settled().await?;
+    script.fail_next(Hook::Dispose, Error::retryable("not yet"));
+    // The answer has the failure of the `dispose`.
+    let _ = core.retry_component("big-orders").await;
+    settles(&graph).await
 }

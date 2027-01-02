@@ -10,13 +10,14 @@ use drasi_lib::{
     definition::{ExportOptions, GraphDefinition, GraphDefinitionExt},
     management::Request,
     status::{ComponentInfo, Flow, Problem},
+    DrasiError,
 };
 use drasi_test_graph::{prelude::ComponentId, Call, Hook};
 
-use super::{finding, read, Arm, Checked, Run, Seen};
+use super::{finding, read, Arm, Asked, Checked, Run, Seen};
 use crate::{
     graphs::Settings,
-    objects::{is_the_end, object_of},
+    objects::{has_worked, is_the_end, object_of, objects},
     script::{Edit, Fails},
 };
 
@@ -58,17 +59,31 @@ pub struct Snapshots {
     /// Each component that left.
     left: Vec<Left>,
     /// The switch that the user set, by the ID of the component (G3).
-    switches: BTreeMap<ComponentId, Flow>,
+    pub(super) switches: BTreeMap<ComponentId, Flow>,
     /// Whether the user wants a component to run, as if none had left since the last rest.
-    wanted: BTreeMap<usize, Option<bool>>,
+    pub(super) wanted: BTreeMap<usize, Option<bool>>,
     /// The readers that have run since one of their senders last came. Another one begins again with
     /// all its inputs, and has no place at any (B6, P5).
     pub have_run: BTreeSet<usize>,
 }
 
+impl Snapshots {
+    /// The next process carries each removal out that had not ended. Returns who leaves with it. One
+    /// that is back with its ID has never left: that process knows the last configuration only.
+    pub(super) fn have_left(&mut self) -> BTreeSet<ComponentId> {
+        let ids = &self.ids;
+        let left = self.left.iter_mut().filter(|left| !left.is_settled);
+        let left = left.filter_map(|left| {
+            left.is_settled = true;
+            (ids[left.component].as_ref() != Some(&left.id)).then(|| left.id.clone())
+        });
+        left.collect()
+    }
+}
+
 impl Run<'_> {
     /// Reads the ID of each component from its entry, which has the kind that was sent.
-    pub(super) fn remembers_the_ids(&mut self) -> Checked {
+    pub(super) fn ids_of_the_entries(&self) -> Checked<Vec<Option<ComponentId>>> {
         let core = self.test.core();
         let id_of = |component: usize| {
             if !self.there[component] {
@@ -86,9 +101,19 @@ impl Run<'_> {
             }
             Ok(entry.id)
         };
-        let ids = self.graph.all().map(id_of);
-        self.snapshots.ids = ids.collect::<Checked<_>>()?;
-        Ok(())
+        self.graph.all().map(id_of).collect()
+    }
+
+    /// Unit 10: the configuration has the IDs that the journal of its last change has.
+    pub(super) fn has_the_ids(&self) -> Checked {
+        let (ids, known) = (self.ids_of_the_entries()?, &self.snapshots.ids);
+        match ids == *known {
+            true => Ok(()),
+            false => finding(
+                "unit 10",
+                format!("the IDs are {ids:?}, and were {known:?}"),
+            ),
+        }
     }
 
     /// Unit 10: a component is known by its ID. An edit that neither removes nor adds it leaves the
@@ -125,7 +150,10 @@ impl Run<'_> {
     }
 
     pub(super) fn leaves(&mut self, component: usize, mark: usize) {
-        let id = self.snapshots.ids[component].clone();
+        self.left_with(component, self.snapshots.ids[component].clone(), mark);
+    }
+
+    pub(super) fn left_with(&mut self, component: usize, id: Option<ComponentId>, mark: usize) {
         let left = id.map(|id| Left {
             component,
             id,
@@ -187,6 +215,8 @@ impl Run<'_> {
             .extend(had.clone().map(|had| (had, flow)));
         if had.is_none() || had == id {
             self.flow[component] = flow;
+            // One that came between the look and the command has its switch too.
+            self.snapshots.switches.extend(id.map(|id| (id, flow)));
         } else if let Some(info) = has.filter(|info| Some(&info.id) == id.as_ref()) {
             // It came meanwhile, so the graph says whose switch it was.
             self.flow[component] = info.flow;
@@ -280,6 +310,39 @@ impl Run<'_> {
         self.left_since(component).any(|left| left.mark <= at)
     }
 
+    /// P10: whether this object was never started, and was built when a removed component had none
+    /// that could erase what it has left: it could not be built, or its process had ended.
+    pub fn is_built_to_erase(&self, calls: &[Call], component: usize, at: usize) -> bool {
+        let name = self.graph.name_of(component);
+        let its = |it: &usize| calls[*it].object == calls[at].object;
+        let built = (0..at)
+            .filter(its)
+            .find(|it| calls[*it].hook == Hook::Build);
+        let is_started = (0..at).filter(its).any(|it| calls[it].hook == Hook::Start);
+        let Some(built) = built.filter(|_| !is_started) else {
+            return false;
+        };
+        let mut left = self.snapshots.left.iter();
+        left.any(|left| {
+            let before = &calls[..left.mark.min(built)];
+            let has_one = objects(before, name, |_| true)
+                .into_iter()
+                .any(|it| has_worked(before, it));
+            let mut ended = self.processes.ended.iter();
+            left.component == component
+                && left.mark <= built
+                && (!has_one || ended.any(|it| left.mark <= it.at && it.at <= built))
+        })
+    }
+
+    /// Whether the component that was to leave is in the configuration again, with its ID.
+    pub fn is_back_with_its_id(&self, component: usize) -> bool {
+        let id = self.snapshots.ids[component].as_ref();
+        let mut left = self.snapshots.left.iter();
+        self.there[component]
+            && left.any(|left| left.component == component && Some(&left.id) == id)
+    }
+
     /// What the next lines find, after the checks of a rest.
     pub(super) fn remembers_the_rest(&mut self, seen: &Seen) {
         for left in &mut self.snapshots.left {
@@ -291,7 +354,7 @@ impl Run<'_> {
             let senders = self.graph.reads(reader).iter();
             let mut places = senders
                 .filter(|it| self.there[**it])
-                .map(|it| seen.has_a_place(self.graph, reader, *it))
+                .map(|it| seen.place(self.graph, reader, *it).is_some())
                 .peekable();
             if places.peek().is_some() && places.all(|has_one| has_one) {
                 self.snapshots.have_run.insert(reader);
@@ -322,15 +385,34 @@ impl Run<'_> {
         let name = format!("s{number}");
         let what = format!("the save of `{name}`");
         let save = self.test.core().save_snapshot(&name);
-        let answer = Self::at_once(&mut self.notes, "unit 24", what, save).await?;
-        if let Err(error) = answer {
-            return finding("unit 24", format!("`{name}` is not saved: {error}"));
-        }
-        let saved = Saved {
-            there: self.there.clone(),
-            settings: self.settings.clone(),
-            ids: self.snapshots.ids.clone(),
-            export: self.export().await?,
+        let answer = Self::at_once(&mut self.waits, "unit 24", what, save).await?;
+        let summary = match answer {
+            Ok(summary) => summary,
+            Err(error) => {
+                return finding("unit 24", format!("`{name}` is not saved: {error}"));
+            }
+        };
+        let saved = match &self.open {
+            // It has the accepted configuration, also while its change is open.
+            Some(open) if open.revision == summary.revision => {
+                let core = self.test.core();
+                let export = core.export_snapshot(&name, ExportOptions::exact());
+                Saved {
+                    there: open.ids.iter().map(Option::is_some).collect(),
+                    settings: open.settings.clone(),
+                    ids: open.ids.clone(),
+                    export: read(export.await)?,
+                }
+            }
+            _ => {
+                self.looks_at_the_open_change().await?;
+                Saved {
+                    there: self.there.clone(),
+                    settings: self.settings.clone(),
+                    ids: self.snapshots.ids.clone(),
+                    export: self.export().await?,
+                }
+            }
         };
         self.snapshots.saved.insert(number, saved);
         self.reached.saw("a saved snapshot");
@@ -347,28 +429,24 @@ impl Run<'_> {
         for component in self.graph.all().filter(|it| there[*it]) {
             settings[component] = saved.settings[component];
         }
-        let edits = self.edits_to(&there, &settings, Some(&ids));
-        let mark = self.scripts.mark();
+        let asked = Asked {
+            edits: self.edits_to(&there, &settings, Some(&ids)),
+            settings,
+            there: there.into_iter().map(Some).collect(),
+            snapshot: Some((ids, export)),
+        };
         let request = Request::snapshot(format!("s{number}"));
-        self.carry_out(request, &edits, settings, mark, true)
-            .await?;
-        self.reached.saw("an applied snapshot");
-        for (component, edit) in edits {
-            let (Edit::Add | Edit::Another, Some(id)) = (edit, &ids[component]) else {
-                continue;
-            };
-            let id = id.clone();
-            self.snapshots.returns.push(Return { id, mark });
-            self.reached.saw("a component that came back with its ID");
+        if self.carry_out(request, asked).await? {
+            self.reached.saw("an applied snapshot");
         }
-        let now = self.export().await?;
-        match now == export {
-            true => Ok(()),
-            false => {
-                let read = format!("after the snapshot s{number}: {}", differ(&export, &now));
-                finding("unit 10, 24, 25", read)
-            }
-        }
+        Ok(())
+    }
+
+    /// A snapshot that was sent at this number of calls brings a component back.
+    pub(super) fn comes_back_with(&mut self, id: ComponentId, mark: usize) {
+        self.processes.may_have_kept(&id);
+        self.snapshots.returns.push(Return { id, mark });
+        self.reached.saw("a component that came back with its ID");
     }
 
     /// A full definition with everything that is to be there after these edits. It gives no ID.
@@ -380,19 +458,23 @@ impl Run<'_> {
         }
         let here = self.graph.all().filter(|it| there[*it]);
         let entries = here.map(|it| (it, self.graph.entry(it, settings[it])));
-        let definition = read(GraphDefinition::from_yaml(&self.graph.yaml(entries)))?;
-        let edits = self.edits_to(&there, &settings, None);
-        let mark = self.scripts.mark();
-        let request = Request::replace(definition);
-        self.carry_out(request, &edits, settings, mark, false)
-            .await?;
-        self.reached.saw("a full definition");
+        let text = self.graph.whole_yaml(entries);
+        let definition = read(GraphDefinition::from_yaml(&text))?;
+        let asked = Asked {
+            edits: self.edits_to(&there, &settings, None),
+            settings,
+            there: there.into_iter().map(Some).collect(),
+            snapshot: None,
+        };
+        if self.carry_out(Request::replace(definition), asked).await? {
+            self.reached.saw("a full definition");
+        }
         Ok(())
     }
 
     /// The edits that lead from what is there to this. A definition without IDs keeps the ID of
     /// each component whose kind stays.
-    fn edits_to(
+    pub(super) fn edits_to(
         &self,
         there: &[bool],
         settings: &[Settings],
@@ -417,36 +499,29 @@ impl Run<'_> {
         all.filter_map(|it| Some((it, edit(it)?))).collect()
     }
 
-    /// Sends a whole configuration that has no fault (T1).
-    async fn carry_out(
-        &mut self,
-        request: Request,
-        edits: &[(usize, Edit)],
-        settings: Vec<Settings>,
-        mark: usize,
-        is_snapshot: bool,
-    ) -> Checked {
-        let kinds: Vec<_> = self.settings.iter().map(|it| it.is_other).collect();
+    /// Sends a whole configuration that has no fault (T1). False when it is refused: for a change
+    /// that is open, or because it is all or nothing and puts another component under a name.
+    async fn carry_out(&mut self, request: Request, asked: Asked) -> Checked<bool> {
+        let is_whole = self.how.all_or_nothing.is_some();
+        let has_another = asked.edits.iter().any(|(_, edit)| *edit == Edit::Another);
+        let sent = self.is_to_send(&asked).await?;
         let answer = self.applied(request).await?;
-        if answer.is_err() {
-            return finding("T1", format!("a whole configuration: {answer:?}"));
-        }
-        self.accepted(edits, settings, mark, is_snapshot)?;
-        for (component, edit) in edits {
-            if *edit == Edit::Another {
-                let what = match kinds[*component] == self.settings[*component].is_other {
-                    true => "another component of the same kind under a name",
-                    false => "another kind under a name",
-                };
-                self.reached.saw(what);
+        let outcome = match answer {
+            Err(DrasiError::ChangeInProgress { .. }) if sent.was_open => return Ok(false),
+            Err(DrasiError::Refused(refused)) if is_whole && (has_another || sent.was_open) => {
+                self.names_another(&refused)?;
+                return Ok(false);
             }
-        }
-        Ok(())
+            Ok(outcome) if !is_whole || !has_another || sent.was_open => outcome,
+            answer => return finding("T1", format!("a whole configuration: {answer:?}")),
+        };
+        Box::pin(self.takes(&outcome.change, asked, sent)).await?;
+        Ok(true)
     }
 }
 
 /// The entries that are not the same.
-fn differ(was: &GraphDefinition, is: &GraphDefinition) -> String {
+pub(super) fn differ(was: &GraphDefinition, is: &GraphDefinition) -> String {
     let json = |it: &GraphDefinition| serde_json::to_value(it).unwrap_or_default();
     let (was, is) = (json(was), json(is));
     let mut read = Vec::new();

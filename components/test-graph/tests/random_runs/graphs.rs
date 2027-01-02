@@ -65,10 +65,15 @@ pub struct Graph {
     pub components: &'static [Component],
     /// The join that waits for an input that lags, and how long, in milliseconds.
     pub window: Option<(usize, u64)>,
+    /// The graph is logged, in the store [`DISK`].
+    pub is_logged: bool,
 }
 
 /// The size of every buffer.
 pub const BUFFER: usize = 2;
+
+/// The store of a logged graph.
+pub const DISK: &str = "disk";
 
 pub const HIGH_RISK_CONTAINERS: Graph = Graph {
     name: "High Risk Containers",
@@ -83,6 +88,7 @@ pub const HIGH_RISK_CONTAINERS: Graph = Graph {
         starts_empty("discord-alerts", &[3]),
     ],
     window: None,
+    is_logged: false,
 };
 
 pub const WITH_A_WINDOW: Graph = Graph {
@@ -106,6 +112,7 @@ pub const GETTING_STARTED: Graph = Graph {
         starts_empty("log-reaction", &[2, 4]),
     ],
     window: None,
+    is_logged: false,
 };
 
 pub const WITH_QUERIES: Graph = Graph {
@@ -130,6 +137,7 @@ pub const BUILDING_COMFORT: Graph = Graph {
         starts_empty("console-log", &[4, 5, 6]),
     ],
     window: None,
+    is_logged: false,
 };
 
 pub const CURBSIDE_PICKUP: Graph = Graph {
@@ -149,6 +157,7 @@ pub const CURBSIDE_PICKUP: Graph = Graph {
         reaction("dashboard", &[2, 3, 4, 5, 7, 8]),
     ],
     window: None,
+    is_logged: false,
 };
 
 pub const OBSERVABILITY: Graph = Graph {
@@ -170,6 +179,7 @@ pub const OBSERVABILITY: Graph = Graph {
         starts_empty("console-log", &[5, 7, 9]),
     ],
     window: None,
+    is_logged: false,
 };
 
 /// The components of the example: no graph of a tutorial, for the tests of the checks.
@@ -199,6 +209,13 @@ impl Settings {
 }
 
 impl Graph {
+    pub fn logged(&self) -> Self {
+        Self {
+            is_logged: true,
+            ..*self
+        }
+    }
+
     pub fn all(&self) -> std::ops::Range<usize> {
         0..self.components.len()
     }
@@ -315,6 +332,21 @@ impl Graph {
 
     /// A definition with these entries, as text.
     pub fn yaml(&self, entries: impl IntoIterator<Item = (usize, Json)>) -> String {
+        // Every JSON text is a YAML text.
+        self.definition(entries).to_string()
+    }
+
+    /// The same for a whole graph, which says where its log is.
+    pub fn whole_yaml(&self, entries: impl IntoIterator<Item = (usize, Json)>) -> String {
+        let mut definition = self.definition(entries);
+        if self.is_logged {
+            definition["graph"] = json!({ "kind": "logged", "stateStore": DISK });
+            definition["stateStores"] = json!({ DISK: { "kind": "test.state-store/scripted" } });
+        }
+        definition.to_string()
+    }
+
+    fn definition(&self, entries: impl IntoIterator<Item = (usize, Json)>) -> Json {
         let mut definition = json!({ "version": 1 });
         for (component, entry) in entries {
             let section = &mut definition[self.section(component)];
@@ -323,8 +355,7 @@ impl Graph {
             }
             section[self.name_of(component)] = entry;
         }
-        // Every JSON text is a YAML text.
-        definition.to_string()
+        definition
     }
 }
 

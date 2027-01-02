@@ -4,22 +4,27 @@
 //! The rules of `lib/spec/rules/computation-graph.md` that a host can see from outside: those
 //! that hold after each line, those that hold at each rest, and those of the end of a script.
 
+mod all_or_nothing;
 mod can_fail;
+mod processes;
 mod snapshots;
+mod stops;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_lib::{
     graph::LifecycleState,
+    management::ChangeStop,
     status::{Cannot, Cause, Flow, Problem},
 };
 use drasi_test_graph::{
-    prelude::{Activity, Change, ComponentId, Data, StopMode},
+    prelude::{Activity, Change, ComponentId, Data, Record, StopMode},
     Call, Hook, With,
 };
 
 use crate::{
     graphs::{Role, BUFFER},
+    objects::object_of,
     run::{finding, Checked, Run, Seen},
     script::{Edit, Fails},
 };
@@ -46,6 +51,32 @@ pub const WITH_SNAPSHOTS_TO_REACH: [&str; 6] = [
     "another kind under a name",
     "a full definition",
     "a `dispose` that failed",
+];
+
+/// What the scripts with all-or-nothing changes must have shown.
+pub const ALL_OR_NOTHING_TO_REACH: [&str; 6] = [
+    "an all-or-nothing change that is applied",
+    "a put-back after a failure",
+    "a put-back at the time limit",
+    "a put-back after a withdrawal",
+    "a definition that comes while a change is open",
+    "another component under a name, refused for all or nothing",
+];
+
+/// A query follows no script, so a change of it seldom fails. The other graphs show what comes then.
+pub const ALL_OR_NOTHING_WITH_QUERIES_TO_REACH: [&str; 5] = [
+    "an all-or-nothing change that is applied",
+    "a put-back at the time limit",
+    "a put-back after a withdrawal",
+    "a definition that comes while a change is open",
+    "another component under a name, refused for all or nothing",
+];
+
+/// What the scripts whose process ends must have shown, beside the changes around their lines.
+pub const CRASHES_TO_REACH: [&str; 3] = [
+    "a process that crashed",
+    "a process that ended in order",
+    "an all-or-nothing change that is applied",
 ];
 
 /// How often each thing came.
@@ -123,18 +154,45 @@ impl Run<'_> {
         // The senders that a reader had before, each with its last record and its epoch.
         let mut gone: BTreeMap<(usize, ComponentId), u64> = BTreeMap::new();
         let mut erased = vec![None; above.len()];
+        let mut has_begun = BTreeSet::new();
+        // The last call in which a component can have sent something, and where the object of that
+        // call was built.
+        let mut sends = vec![None; above.len()];
+        let mut sent_by = vec![None; above.len()];
+        let mut built = BTreeMap::new();
         for (at, call) in calls.iter().enumerate() {
             let Some(reader) = places(&call.component) else {
                 continue;
             };
             if call.hook == Hook::Start {
                 starts[reader].push(at);
+                has_begun.insert(call.object);
             }
+            if call.hook == Hook::Build {
+                built.insert(call.object, at);
+            }
+            let process = self.process_of(at);
+            // A component goes on from its place in the next process (LG2), so its first start
+            // there is no new beginning. It can still be the one of a new epoch.
+            let goes_on = process
+                .is_some_and(|process| at < process.until && !process.named.contains(&reader));
             match call.hook {
+                Hook::Build | Hook::Start if goes_on => {}
                 Hook::Build | Hook::Start => begun[reader] = Some(at),
+                // One that drains gives nothing back (A11).
+                Hook::Stop if call.with == With::Stop(StopMode::Drain) => {}
                 Hook::Stop => stopped[reader] = Some(at),
-                Hook::Dispose if call.succeeded && call.with == With::Dispose(Data::Erase) => {
+                // One that never began is of another component under the name (P10).
+                Hook::Dispose
+                    if call.succeeded
+                        && call.with == With::Dispose(Data::Erase)
+                        && has_begun.contains(&call.object) =>
+                {
                     erased[reader] = Some(at);
+                }
+                Hook::Step | Hook::Run => {
+                    sends[reader] = Some(at);
+                    sent_by[reader] = built.get(&call.object).copied();
                 }
                 _ => {}
             }
@@ -220,8 +278,16 @@ impl Run<'_> {
                     return finding("B7, A6", read("a new epoch, and no new beginning"));
                 }
                 Some(was) if now.epoch > was.epoch => {}
-                // Its data was erased, and a snapshot brought it back with its ID.
-                Some(was) if places(record.port()).is_some_and(|it| erased[it] > Some(was.at)) => {
+                // Its data was erased, and a snapshot brought it back with its ID. What it had sent
+                // before that is there for its readers (G5), also in the next process, so this is
+                // for what it sent since. In an orderly end it can still finish its work.
+                Some(was)
+                    if places(record.port()).is_some_and(|it| {
+                        let by_a_process = self.erased_between(&now.sender, was.at, at);
+                        erased[it] > Some(was.at) && sends[it] > erased[it]
+                            || by_a_process.is_some_and(|began| sent_by[it] > Some(began))
+                    }) =>
+                {
                     return finding("C9, A6", read("a sender that is back, in its old epoch"));
                 }
                 Some(was) if now.number == was.number + 1 => {}
@@ -229,9 +295,14 @@ impl Run<'_> {
                     let is_between = |mark: usize| was.at < mark && mark <= at;
                     let mut commands = self.commands.iter();
                     let was_cut = stopped[reader].is_some_and(is_between)
-                        || commands.any(|(mark, it)| *it == reader && is_between(*mark));
+                        || commands.any(|(mark, it)| *it == reader && is_between(*mark))
+                        || self.has_crashed_between(was.at, at);
                     if !was_cut {
                         return finding("C2, C6, C9", read("a record comes twice"));
+                    }
+                    let first = calls[was.at].record().map(Record::changes);
+                    if first != Some(record.changes()) {
+                        return finding("A16, S5", read("a record that is another one"));
                     }
                 }
                 Some(was) if now.number < was.number => {
@@ -324,6 +395,11 @@ impl Run<'_> {
         self.what_waits_is_what_the_change_said(seen)?;
         self.a_new_object_goes_on(seen)?;
         self.after_each_rest_with_a_snapshot(seen)?;
+        self.a_put_back_leaves_each_object(seen)?;
+        self.each_stop_is_as_its_change_says(seen)?;
+        self.a_drain_finishes_the_work(seen)?;
+        self.each_record_of_a_model_has_its_own_cause(&seen.calls)?;
+        self.no_failure_is_from_before(seen)?;
         self.sees(seen);
         Ok(())
     }
@@ -365,10 +441,13 @@ impl Run<'_> {
                 }
                 LifecycleState::Pending => held_by(Cannot::BeBuilt),
                 LifecycleState::Blocked => {
-                    // The sender that leaves the graph can wait for a request.
+                    // The sender that leaves the graph can wait for a request, and another one for its
+                    // name (T3).
                     let leaves = |cause: &Cause| {
                         let sender = self.graph.place(&cause.component);
-                        is_clean_up(cause) && sender.is_some_and(|it| !self.there[it])
+                        let is_going = |it| seen.state(it) == Some(LifecycleState::Disposing);
+                        is_clean_up(cause)
+                            && sender.is_some_and(|it| !self.there[it] || is_going(it))
                     };
                     let mut held = seen.causes.iter().filter(held);
                     held_by(Cannot::Start) || held.any(leaves)
@@ -453,6 +532,20 @@ impl Run<'_> {
         }
     }
 
+    /// Whether a new object of the component began in a change that was put back since the last rest,
+    /// and it has another one now.
+    fn began_in_a_change_that_was_put_back(&self, seen: &Seen, component: usize) -> bool {
+        let name = self.graph.name_of(component);
+        let has = object_of(&seen.calls, name);
+        self.since.put_back.iter().any(|open| {
+            let mut calls = seen.calls[open.mark.min(seen.calls.len())..].iter();
+            open.edit_of(component).is_some()
+                && calls.any(|call| {
+                    call.component == name && call.hook == Hook::Start && Some(call.object) != has
+                })
+        })
+    }
+
     /// S3, S5, G9.
     fn a_slow_reader_stays_failed(&mut self, seen: &Seen) -> Checked {
         for component in self.graph.all() {
@@ -470,11 +563,40 @@ impl Run<'_> {
                 // same when the new object fails by itself before the graph fails it for its
                 // place, and when the `stop` of that failure fails.
                 let mut edits = self.since.edits.iter().filter(|(it, _)| *it == component);
-                let keeps_its_data = edits.any(|(_, edit)| matches!(edit, Edit::Live | Edit::Kept));
+                // Another sender has come since, and the next process let the component begin
+                // again with it. It can have failed for something else by now.
+                let has_worked = self.since.begins_at.is_some_and(|at| {
+                    let mut calls = seen.calls[at..].iter();
+                    calls.any(|it| it.component == name && it.hook == Hook::Step)
+                        || state == Some(LifecycleState::Running)
+                });
+                let is_slow = self.slow.contains(&component);
+                if is_slow && has_worked && !self.snapshots.have_run.contains(&component) {
+                    return finding("finding 42", "");
+                }
+                // A sender of it was exchanged with its object, so it begins again with the new one,
+                // and the error is over (UF5, B7).
+                let has_another_sender = self.graph.reads(component).iter().any(|sender| {
+                    let mut edits = self.since.edits.iter();
+                    edits
+                        .any(|(it, edit)| it == sender && matches!(edit, Edit::Add | Edit::Another))
+                });
+                if has_another_sender
+                    && state == Some(LifecycleState::Running)
+                    && self.has_another_object(seen, component)
+                {
+                    self.slow.remove(&component);
+                    continue;
+                }
+                // So does one that the next process has built.
+                let keeps_its_data = self.since.begins_at.is_some()
+                    || edits.any(|(_, edit)| matches!(edit, Edit::Live | Edit::Kept));
                 let mut inputs = seen.metrics[component].iter().flat_map(|it| &it.inputs);
                 let mut own = seen.causes.iter().filter(|cause| cause.component == name);
                 let is_right = match state {
                     Some(LifecycleState::Blocked) => true,
+                    // The next process could not build it.
+                    Some(LifecycleState::CreationFailed) => self.since.begins_at.is_some(),
                     Some(LifecycleState::Failed | LifecycleState::Stopping) => {
                         own.any(|cause| cause.cannot.is_none())
                     }
@@ -484,11 +606,44 @@ impl Run<'_> {
                     }
                     _ => false,
                 };
-                let is_right = is_right && self.has_another_object(seen, component);
+                let has_none = state == Some(LifecycleState::CreationFailed);
+                let is_right = is_right && (has_none || self.has_another_object(seen, component));
                 let was_slow = keeps_its_data && is_right && self.slow.remove(&component);
                 if was_slow && state != Some(LifecycleState::Blocked) {
                     self.owe_an_error.insert(component, self.since.mark);
                     self.reached.saw("a lost place behind another failure");
+                }
+                let runs_again = state == Some(LifecycleState::Running);
+                let has_ended = !self.processes.ended.is_empty();
+                if self.slow.contains(&component) && has_ended && runs_again {
+                    return finding("finding 46", "");
+                }
+                // The `stop` of its object has failed, when it was too slow or for a change that was
+                // put back. Its failure still says what it was before (P8, P13).
+                let says_so =
+                    seen.causes.iter().any(|cause| {
+                        let (Problem::Damaged { cause: said }
+                        | Problem::CleanUpFailed { cause: said }) = &cause.problem
+                        else {
+                            return false;
+                        };
+                        cause.component == name
+                            && cause.cannot.is_none()
+                            && said.contains("too slow to keep up with its inputs")
+                    });
+                if self.slow.contains(&component) && says_so {
+                    self.reached.saw("a lost place behind a `stop` that failed");
+                    continue;
+                }
+                let goes_on = matches!(
+                    state,
+                    Some(LifecycleState::Blocked | LifecycleState::Running)
+                );
+                if self.slow.contains(&component)
+                    && goes_on
+                    && self.began_in_a_change_that_was_put_back(seen, component)
+                {
+                    return finding("finding 54", "");
                 }
                 if self.slow.contains(&component) {
                     let read = format!("`{name}` was too slow, nobody started it: {state:?}");
@@ -607,7 +762,10 @@ impl Run<'_> {
                 // the drain ends at its time limit.
                 let has_window = self.graph.window.is_some_and(|(join, _)| join == reader);
                 let aborts = first == Some((Hook::Stop, &With::Stop(StopMode::Abort)));
-                if !(drains || has_window && aborts) || !kept {
+                // `each_stop_is_as_its_change_says` looks whether it was this change.
+                let mut changes = self.since.changes.iter();
+                let at_once = changes.any(|it| it.stop == ChangeStop::StopAtOnce);
+                if !(drains || (has_window || at_once) && aborts) || !kept {
                     let read = format!("`{name}` ran and lost its sender: {hooks:?}");
                     return finding("P5", read);
                 }
@@ -673,7 +831,9 @@ impl Run<'_> {
             let edits = self.since.edits.iter().filter(|(it, _)| *it == component);
             let line = self.graph.above(component);
             let mut above = line.iter();
+            let mut put_back = self.since.put_back.iter();
             let is_alone = edits.count() == 1
+                && !put_back.any(|open| open.edit_of(component).is_some())
                 && !self.is_armed(component)
                 && !self.since.requested.contains(&component)
                 && !above.any(|it| self.since.asked.contains(it) || self.is_armed(*it));
@@ -681,7 +841,13 @@ impl Run<'_> {
             let name = self.graph.name_of(component);
             // An object that could not be built before is built now.
             let is_new = !before.causes.iter().any(|cause| cause.component == name);
-            if !runs || !self.graph.is_scripted(component) {
+            // One that has not begun has no data to go on with: a sender of it can be switched off.
+            let has_its_data = self
+                .graph
+                .reads(component)
+                .iter()
+                .all(|sender| before.place(self.graph, component, *sender).is_some());
+            if !runs || !has_its_data || !self.graph.is_scripted(component) {
                 continue;
             }
             let calls = seen.calls[self.since.mark..].iter();
