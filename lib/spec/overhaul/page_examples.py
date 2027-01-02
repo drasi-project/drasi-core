@@ -4,13 +4,16 @@
 
 """Compare the examples of the page of call sites with the tests that compile them.
 
-Two parts of call-sites.md (beside this file) have examples that are also in
+Four parts of call-sites.md (beside this file) have examples that are also in
 a test program, where they are compiled and run:
 
 - section 1, how a component is written: the test program `contract`, under
-  `components/contracts/tests/contract/`;
+  `components/contracts/tests/contract/`, and for what a host writes the
+  program `page`;
 - section 2.2, a component in a whole graph: the test program `test_graph`,
-  under `components/test-graph/tests/test_graph/`.
+  under `components/test-graph/tests/test_graph/`;
+- section 3.1, what a host writes, and section 4, the definition: the test
+  program `page`, under `components/test-graph/tests/page/`.
 
 This script says which examples of the page are not there as the page has
 them.
@@ -19,7 +22,8 @@ them.
     python3 page_examples.py --list    # also where each example was found
     python3 page_examples.py --check   # exit code 1 when an example differs
 
-It reads every fenced block of Rust in the two parts. A block is found when
+It reads every fenced block of a part in the language of that part: YAML in
+section 4, and Rust in the others. A block is found when
 its text is one run of text inside one test file, after all white space is
 removed from both. So a difference in line breaks or indentation is not
 reported.
@@ -32,8 +36,8 @@ places, has the line
 before its fence. Such a block is found when each of its lines is in a test
 file, without the comment at the end of the line.
 
-A block that cannot be in the tests, such as the code of a host or of a part
-that is not built yet, has the line
+A block that cannot be in the tests, such as the code of a part that is not
+built yet, has the line
 
     <!-- not compiled -->
 
@@ -52,10 +56,15 @@ import sys
 OVERHAUL_DIR = pathlib.Path(__file__).resolve().parent
 REPO = OVERHAUL_DIR.parent.parent.parent
 PAGE = OVERHAUL_DIR / "call-sites.md"
-# The heading that begins a part, and the folder of the tests of that part.
+CONTRACT = REPO / "components" / "contracts" / "tests" / "contract"
+TEST_GRAPH = REPO / "components" / "test-graph" / "tests" / "test_graph"
+HOST = REPO / "components" / "test-graph" / "tests" / "page"
+# The heading that begins a part, the language of its blocks, and the folders of its tests.
 PARTS = (
-    ("## 1. ", REPO / "components" / "contracts" / "tests" / "contract"),
-    ("### 2.2 ", REPO / "components" / "test-graph" / "tests" / "test_graph"),
+    ("## 1. ", "rust", (CONTRACT, HOST)),
+    ("### 2.2 ", "rust", (TEST_GRAPH,)),
+    ("### 3.1 ", "rust", (HOST,)),
+    ("## 4. ", "yaml", (HOST,)),
 )
 
 MARK = "<!-- not compiled -->"
@@ -70,7 +79,7 @@ def squeezed(text):
 
 
 def blocks():
-    """The Rust blocks of the parts: (line, heading, the mark before it, text, part)."""
+    """The blocks of the parts: (line, heading, the mark before it, text, part)."""
     found = []
     lines = PAGE.read_text(encoding="utf-8").splitlines()
     part = None      # the index of the part that this line is in
@@ -83,7 +92,7 @@ def blocks():
         if opened is not None:
             if fence:
                 start, language, mark, text = opened
-                if part is not None and language == "rust":
+                if part is not None and language == PARTS[part][1]:
                     found.append((start, heading, mark, "\n".join(text), part))
                 opened = None
                 before = ""
@@ -95,7 +104,7 @@ def blocks():
             level = HEADING.match(line)
             if level:
                 heading = line.lstrip("# ")
-                begun = next((index for index, (start, _) in enumerate(PARTS) if line.startswith(start)), None)
+                begun = next((index for index, (start, *_) in enumerate(PARTS) if line.startswith(start)), None)
                 if begun is not None:
                     part, depth = begun, len(level.group(1))
                 elif part is not None and len(level.group(1)) <= depth:
@@ -123,13 +132,16 @@ def main():
     args = parser.parse_args()
 
     tests = []
-    for start, folder in PARTS:
-        files = {path.name: squeezed(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("*.rs"))}
-        if not files:
-            sys.exit(f"there are no tests in {folder}")
+    for *_, folders in PARTS:
+        files = {}
+        for folder in folders:
+            found = sorted(folder.glob("*.rs"))
+            if not found:
+                sys.exit(f"there are no tests in {folder}")
+            files.update({f"{folder.name}/{path.name}": squeezed(path.read_text(encoding="utf-8")) for path in found})
         tests.append(files)
     examples = blocks()
-    for index, (start, _) in enumerate(PARTS):
+    for index, (start, *_) in enumerate(PARTS):
         if not any(part == index for *_, part in examples):
             sys.exit(f"the part `{start.strip()}` of {PAGE.name} has no example")
 

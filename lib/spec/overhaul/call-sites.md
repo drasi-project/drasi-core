@@ -1,6 +1,6 @@
 # Call sites: how DrasiLib reads when you use it
 
-Examples first. **The components of section 1 compile, and run in tests against a stand-in for the graph. The Continuous Query and the scripted test components are written on this contract, and the runner of the graph (`graph-runner/`) runs it. DrasiLib takes a component type of it with `with_component` (1.12), and does not have everything of this page yet. No plugin uses it, and the host calls of section 3 are not built as they stand here.** Section 5 has the signatures, section 7 the choices that the rules did not settle, and section 9 the questions for the owner.
+Examples first. **The components of section 1 compile, and run in tests against a stand-in for the graph. The Continuous Query and the scripted test components are written on this contract, and the runner of the graph (`graph-runner/`) runs it. The examples of a host (3.1) and the definitions of section 4 run in tests of DrasiLib as they stand here. Two things of sections 3 and 4 are not built yet: `add_plugins` (3.2), and a memory graph that keeps the state of a component on disk (4.2). No plugin uses the contract yet.** Section 5 has the signatures, section 7 the choices that the rules did not settle, and section 9 the questions for the owner.
 
 The running example: `orders` is a source. `big-orders` and `rush-orders` read `orders`, and `all-orders` reads both. `audit` also reads `orders`. `email` reads `big-orders`. `disk` is a state store.
 
@@ -820,7 +820,6 @@ The archive of an index store has the old versions of the elements, and it only 
 drasi_plugin_sdk::export_plugin!(Counter, AtLeast, Webhook, OrderFile);
 ```
 
-<!-- not compiled -->
 ```rust
 // In a program. The same types.
 let core = DrasiLib::builder()
@@ -1109,10 +1108,11 @@ Build in code, with a query:
 ```rust
 let core = DrasiLib::builder()
     .with_plugins(&plugins)
+    .with_definition_yaml("version: 1\nstateStores: { disk: { kind: drasi.state-store/application } }")
     .with_source("orders", Entry::kind("example.source/counter").setting("everyMs", 500))
     .with_continuous_model(
         "big-orders",
-        Query::cypher("MATCH (o:Order) WHERE o.total >= 100 RETURN o.id AS id, o.total AS total")
+        Query::cypher("MATCH (o:Order) WHERE o.total >= 100 RETURN elementId(o) AS id, o.total AS total")
             .input("orders")
             .state_store("disk"),
     )
@@ -1157,6 +1157,7 @@ match core.settled(change.revision).await?.ended {
 
 Say how a change stops what it stops. `big-orders` works on order 3, the orders 4 and 5 wait for it, and `email` reads it:
 
+<!-- each line is in the tests -->
 ```rust
 core.remove_component("big-orders").await?;                 // it finishes 3, 4 and 5, and `email` gets every result
 core.remove_component("big-orders").stop_at_once().await?;  // both stop now: 3, 4 and 5 are lost, and the results on the way
@@ -1192,7 +1193,7 @@ let mail = on_change(|change: RowChange<Order>| async move { send_mail(change).a
 core.add_reaction("email", mail).await?;
 ```
 
-`Bootstrap` has the three values of the definition (4.3): `Bootstrap::Inputs`, which is the default, `Bootstrap::None` and `Bootstrap::Provider("history")`.
+`Bootstrap` has the three values of the definition (4.3): `Bootstrap::Inputs`, which is the default, `Bootstrap::None` and `Bootstrap::Provider("history".into())`.
 
 This works in both graphs. After a restart the entry comes from the store, and the builder gives the function again with the same call: `.with_reaction("email", mail)`. Without it `email` waits, and the list of what needs fixing says that its function is missing.
 
@@ -1215,9 +1216,20 @@ Ask what needs fixing, and start a reader that was too slow:
 for cause in core.needs_fixing().await? {
     println!("{}: {}. {}. Holds back {:?}", cause.component, cause.problem, cause.fix, cause.holds_back);
 }
-// audit: too slow to keep up with its input `orders`. Start it. Holds back []
+// audit: too slow to keep up with its input `orders`; a larger buffer (`sources.orders.ports.orders.buffer`) or a sender of its own gives it more room. start it. Holds back ["audit"]
 core.start_component("audit").await?;                         // it begins again, from all its inputs
 ```
+
+See how far the store of a logged graph is behind (question 41):
+
+```rust
+match core.status().await?.steps_behind {
+    Some(steps) => println!("disk has all but the last {steps} steps"),
+    None => println!("{:?}", core.needs_fixing().await?),   // disk is not open: who waits for it, and why
+}
+```
+
+A crash takes the last steps back. When `disk` is full for a minute, no component fails: each is Pending and names `disk`, and the graph goes on by itself when `disk` takes its steps again. It is None in a memory graph.
 
 See the flow at a component:
 
@@ -1242,7 +1254,7 @@ Stop the data, and leave the component Running:
 core.set_flow("orders", Flow::Drain).await?;     // or Flow::On, Flow::Off
 ```
 
-This is a command, not a change of the graph. It makes no revision. What a restart of the process does with it is question 3 of section 9.
+This is a command, not a change of the graph. It makes no revision. After a restart of the process each switch is as the user left it; a drain that was running is over, with the switch off. (Built as rule A13 says; it is answer A of question 3 in section 9, and the question stays for his yes.)
 
 A removal is never refused. It erases what the graph kept for the component. `preview` says first what a change loses:
 
@@ -1278,7 +1290,7 @@ How an instance ends:
 ```rust
 core.start().await?;
 tokio::signal::ctrl_c().await?;
-core.shutdown().await?;                                      // no `stop` before it
+core.shutdown().await.result?;                               // no `stop` before it
 ```
 
 Four ways to bring a component back:
@@ -1361,11 +1373,13 @@ What a request can answer, as variants of `DrasiError`:
 | Start and end | `new`, `build`, `with_id` |
 | The definition | `with_definition`, `with_definition_yaml`, `with_definition_file`, `with_parameters`, `with_graph`, `with_source`, `with_continuous_model`, `with_reaction` |
 | The kinds | `with_plugins`, `with_component`, `with_component_fn` |
-| What the host gives | `with_state_store`, `with_configuration_store`, `with_isolation_host`, `with_host_owner`, `with_temporary_directory`, `with_telemetry`, `with_component_logging`, `with_graph_clock` |
+| What the host gives | `with_state_store`, `with_configuration_store`, `with_isolation_host`, `with_host_owner`, `with_temporary_directory`, `with_telemetry`, `with_component_logging`, `with_graph_clock`, `with_retry_limit` |
 
 - `with_graph(Graph::logged("disk").steps_behind(100))` is `graph` of the definition, in code. `with_graph(Graph::memory())` says the default.
 - A name that is in the definition and in a `with_…` call is refused. So is `with_graph` beside `graph`.
 - `with_graph_clock(clock)` gives the Graph Time from a clock of the host, for a test or for a run over recorded data. The Graph Time follows that clock forward and never back. Without it, it follows the clock of the system (question 18).
+- `with_retry_limit(0)` says how often the graph tries a failed component again by itself, in this process only. It wins over `instance.retryLimit` of the definition, and it is not stored, not exported and no change.
+- A store that the program gives with `with_state_store("disk", store)` has its entry in the definition too: `stateStores: { disk: { kind: drasi.state-store/application } }`.
 - A bootstrap provider, a secret store and an identity provider are declared in a definition only.
 
 | Today | What happens | Why |
@@ -1382,19 +1396,19 @@ What a request can answer, as variants of `DrasiError`:
 
 ### 3.4 What an operator sees of the data
 
-Proposed, and not built yet (the plan, step 8.6; choice 55; questions 24 to 27). The counts that `component_metrics` and `progress_metrics` give stay as they are. This section is what a scrape and a trace viewer show beside them.
+Built (choice 55; questions 24 to 27). It is off until the host turns it on with a profile, `basic` or `debug` (`with_telemetry`, or `instance.telemetry` in the definition). For metrics the host gives a recorder (`with_metric_context`), and for spans that know their parents an adapter of its tracing (`with_context_adapter`). The counts that `component_metrics` and `progress_metrics` give are there without any of it. This section is what a scrape and a trace viewer show beside them.
 
 An operator has five questions. The table says where each is answered; the numbers are those of the series below.
 
 | Question | Look at |
 |---|---|
-| Is data flowing? | 1 and 2 go up; 12 says what each component does; `up` |
+| Is data flowing? | 1 and 2 go up; 12 says what each component does; `drasi.component.up` |
 | Where is it slow? | 6 with `operation="step"`; 13 near 14; 19 for a query |
 | Who is behind, by how much? | 15 against 14; 16 before the loss, 17 after it |
 | What was dropped or refused, and why? | 8 with `reason`; 17; 7; 9 |
 | How long from a source to the end of a reaction? | 18; one trace shows where the time went |
 
-**The series of the framework.** Each has the five labels of a component (`instance_id`, `graph_id`, `component_id`, `component_role`, `component_kind`); the examples write `C(email)` for them. With telemetry off, nothing is registered and nothing is counted. The costs are judgements until they are measured, and a loss of more than 2 in 100 with telemetry off is a fault.
+**The series of the framework.** Each has the five labels of a component (`instance_id`, `graph_id`, `component_id`, `component_role`, `component_kind`); the examples write `C(email)` for them. With telemetry off, nothing is registered and nothing is counted. The last column says what a record costs at the basic profile. All of it together is one allocation more for each push, and no lookup of a name and no lock of its own. Measured with `lib/benches/flow_speed`: @@a hop, a chain of three hops and the real query, in records a second, off and with metrics@@. A loss of more than 2 in 100 with telemetry off is a fault; it is @@the number@@.
 
 | # | Name | Kind, unit | Labels beside the component's | Boundary | Cost of one record at basic |
 |---|---|---|---|---|---|
@@ -1402,11 +1416,11 @@ An operator has five questions. The table says where each is answered; the numbe
 | 2 | `drasi.component.outputs_emitted` | counter, `{record}` | `port` | a record sent | one add for a port |
 | 3 | `drasi.component.changes_processed` | counter, `{change}` | `port`, `phase` (`steady`, `bootstrap`) | a step ends; a part of a load is stored | one add |
 | 4 | `drasi.component.changes_emitted` | counter, `{change}` | `port`, `change_kind` (`add`, `update`, `delete`) | a record sent | one pass over the changes, up to three adds |
-| 5 | `drasi.component.calls` | counter, `{call}` | `operation`; new values `step`, `load`, `commit` | each of the three ends | one add for each |
-| 6 | `drasi.component.operation.duration` | histogram, `s` | `operation`, `outcome` | the same | two clock reads and one sample; two more reads with a commit |
-| 7 | `drasi.errors` | counter, `{error}` | `operation`, `error_kind`; new value `too_slow` | a component fails | nothing; one add for a failure |
+| 5 | `drasi.component.calls` | counter, `{call}` | `operation`: `step`, `load`, `commit`, and the hooks `start`, `stop`, `reconfigure` | each of them ends | one add for each |
+| 6 | `drasi.component.operation.duration` | histogram, `s` | `operation`, `outcome` (`success`, `error`, `cancelled`) | the same | one sample; a commit has two clock reads and one sample more |
+| 7 | `drasi.errors` | counter, `{error}` | `operation`, `error_kind` (the table below) | a component or a hook fails | nothing; one add for a failure |
 | 8 | `drasi.component.pushes_refused` | counter, `{push}` | `port`, `reason` | a push refused | nothing; one add for a refusal |
-| 9 | `drasi.component.late_records` | counter, `{record}` | none | a late record's step ends | nothing; one add for a late one |
+| 9 | `drasi.component.late_records` | counter, `{record}` | none | a late record is processed | nothing; one add for a late one |
 | 10 | `drasi.component.restarts` | counter, `{restart}` | none | begins again | nothing |
 | 11 | `drasi.component.notices` | counter, `{notice}` | none | a notice is due | nothing; one add for a notice |
 | 12 | `drasi.component.activity` | gauge, `1` | `activity` | read once a second | nothing |
@@ -1415,42 +1429,65 @@ An operator has five questions. The table says where each is answered; the numbe
 | 15 | `drasi.reader.behind` | gauge, `{record}` | `port`, `from_component_id`, `from_port` | read once a second | nothing |
 | 16 | `drasi.reader.slow` | counter, `{event}` | as 15 | a reader is found slow | nothing |
 | 17 | `drasi.reader.places_lost` | counter, `{event}` | as 15 | a place is lost | nothing |
-| 18 | `drasi.pipeline.end_to_end.duration` | histogram, `s` | none | a reaction's step ends | one sample at a reaction; no clock of its own but one at a push |
+| 18 | `drasi.pipeline.end_to_end.duration` | histogram, `s` | none | a reaction's step ends | one sample at a reaction; one allocation at a push, which keeps its time; no clock of its own |
+
+`drasi.component.up` and `drasi.component.info` (the name that a component has now) are there as before.
+
+One scrape. An exporter writes a name in its own way: this is how `metrics-exporter-prometheus` writes them in Drasi Server and in the example `examples/lib/observability`, with no ending for a unit or for a total.
 
 ```text
- 1 drasi_component_inputs_processed_total{C(big-orders),port="in"} 1042
- 2 drasi_component_outputs_emitted_total{C(orders),port="out"} 1042
- 3 drasi_component_changes_processed_total{C(big-orders),port="in",phase="bootstrap"} 50000
- 4 drasi_component_changes_emitted_total{C(big-orders),port="out",change_kind="add"} 87
- 5 drasi_component_calls_total{C(email),operation="step"} 87
- 6 drasi_component_operation_duration_seconds_sum{C(email),operation="step",outcome="success"} 12.4
- 7 drasi_errors_total{C(email),operation="step",error_kind="processing"} 1
- 8 drasi_component_pushes_refused_total{C(orders),port="out",reason="does_not_fit"} 3
- 9 drasi_component_late_records_total{C(big-orders)} 4
-10 drasi_component_restarts_total{C(big-orders)} 1
-11 drasi_component_notices_total{C(big-orders)} 12
+ 1 drasi_component_inputs_processed{C(big-orders),port="orders"} 1042
+ 2 drasi_component_outputs_emitted{C(orders),port="out"} 1042
+ 3 drasi_component_changes_processed{C(big-orders),port="orders",phase="bootstrap"} 50000
+ 4 drasi_component_changes_emitted{C(big-orders),port="out",change_kind="add"} 87
+ 5 drasi_component_calls{C(email),operation="step"} 88
+ 6 drasi_component_operation_duration_sum{C(email),operation="step",outcome="success"} 12.4
+ 7 drasi_errors{C(email),operation="step",error_kind="processing"} 1
+ 8 drasi_component_pushes_refused{C(orders),port="out",reason="does_not_fit"} 3
+ 9 drasi_component_late_records{C(big-orders)} 4
+10 drasi_component_restarts{C(big-orders)} 1
+11 drasi_component_notices{C(big-orders)} 12
 12 drasi_component_activity{C(email),activity="processing"} 1
 13 drasi_buffer_records{C(orders),port="out"} 310
 14 drasi_buffer_size{C(orders),port="out"} 1000
 15 drasi_reader_behind{C(audit),port="in",from_component_id="<id of orders>",from_port="out"} 310
-16 drasi_reader_slow_total{C(audit),port="in",from_component_id="<id of orders>",from_port="out"} 2
-17 drasi_reader_places_lost_total{C(audit),port="in",from_component_id="<id of orders>",from_port="out"} 1
-18 drasi_pipeline_end_to_end_duration_seconds_sum{C(email)} 1.9
+16 drasi_reader_slow{C(audit),port="in",from_component_id="<id of orders>",from_port="out"} 2
+17 drasi_reader_places_lost{C(audit),port="in",from_component_id="<id of orders>",from_port="out"} 1
+18 drasi_pipeline_end_to_end_duration_sum{C(email)} 1.9
 ```
 
-- A counter is fed at its boundary and never from a sampled read. A gauge is read once a second.
+- A counter is fed at its boundary and never from a sampled read. A gauge is read once a second; it is set when it has changed, and once a minute in any case.
 - The counters 1 and 2 go up with the numbers of `component_metrics`, and they go on when a component begins again and its own numbers begin at 0.
+- **When a component leaves**, its gauges go to 0, and so do those of a port and of a connection that leave. A counter keeps its last value.
 - `reason` of a refused push is one of `switched_off`, `not_running`, `does_not_fit`, `no_such_port`, `wrong_position`, `not_storable`, `store`. A port that the component does not have is `port="none"`, and so is a push with several records: a text of an author never becomes a label.
+- `activity` has five values, and one of them is 1: `processing`, `loading` (also while it waits to take its place on its inputs), `waiting_for_sender`, `stopped` and `failed`.
 - A failed step and its retry are two calls and one record. A notice is a step and no input.
 - A reader that lost its place is counted once, also when it was stopped and its next start fails for it (G9).
-- The series of a connection (15 to 17) end when the connection leaves. The rate of a reader has no series: a scrape makes it from 1.
+- The port of a Continuous Query has the name of its input, `orders`. Another component names its ports itself.
+- Only a component with an index store has a `commit`, such as a query. In a logged graph no step has one: the store gets a step after its end.
+- The rate of a reader has no series: a scrape makes it from 1.
+
+What `drasi.errors` says of a failure:
+
+| What failed | `operation` | `error_kind` |
+|---|---|---|
+| a start, or new settings | `start`, `reconfigure` | `configuration` |
+| a stop | `stop` | `processing` |
+| one of these three ran out of its time | the same | `timeout` |
+| the `run` of a component, a step, or a panic in one of them | `run`, `step`, `load` | `processing` |
+| the starting data: a sender or a bootstrap provider does not give it | `load` | `dependency` |
+| the index store or the state | `load`, `step`, `run` | `storage` |
+| the component lost its place | `step`, `load` | `too_slow` |
+| the graph itself | `step`, `load`, `run` | `other` |
 
 **What the query component tells itself.** The framework knows a step, its commit, its records and its changes. It does not know how much of a step was evaluation, or how many rows the result has.
 
 | # | Name | Kind, unit | Cost | Example |
 |---|---|---|---|---|
-| 19 | `drasi.plugin.drasi-continuous-model-query.evaluation.duration` | histogram, `s` | two clock reads and one sample | `..._evaluation_duration_seconds_sum{C(big-orders)} 0.8` |
-| 20 | `drasi.plugin.drasi-continuous-model-query.live_results` | gauge, `{row}` | one store | `..._live_results{C(big-orders)} 412` |
+| 19 | `drasi.plugin.drasi-continuous-model-query.evaluation.duration` | histogram, `s` | two clock reads for each change and one sample | `drasi_plugin_drasi_continuous_model_query_evaluation_duration_sum{C(big-orders)} 0.8` |
+| 20 | `drasi.plugin.drasi-continuous-model-query.live_results` | gauge, `{row}` | one entry of its state, when the number changes | `drasi_plugin_drasi_continuous_model_query_live_results{C(big-orders)} 412` |
+
+The number of rows is an entry in the state of the query, and the step that adds or takes away a row writes it with the row. So the number that the query keeps is always right. The gauge can be wrong after a step that the store refused, and after a new beginning, until the next row comes or goes. A new object shows it from its first step on, and 0 before that.
 
 An author of any component gets the same door in `build`:
 
@@ -1459,51 +1496,79 @@ fn build(settings: Settings, build: &Build) -> Result<Self> {
     let rows = build.metrics().gauge("live_results", MetricUnit::Rows, "Rows of the result")?;
 ```
 
-**The spans.** One span for one step, named by the role. A span costs nothing when telemetry is off and one test when its trace is not sampled.
+**The spans.** One span for one step, named by the role. Each has the identity of its component (`instance_id`, `graph_id`, `component_id`, `component_kind`, `role`) and its `outcome`.
 
-| Name | Begins and ends | Parent | Attributes | Detail |
+| Name | Begins and ends | Parent | Attributes beside these | Detail |
 |---|---|---|---|---|
-| `source.publish` | a push, from the call to the answer | the context of the author's code, else a root | `port`, `change_count`, `outcome`, `reason` | basic |
-| `query.process` | a step of a Continuous Query, commit included | the span that sent its record | `port`, `change_count`, `output_count`, `late`, `started_by` (`record`, `notice`), `outcome` | basic |
+| `source.publish` | a push, from the call to the answer | the context of the author's code, else a root | `port`, `change_count`, `reason` of a refusal | basic |
+| `query.process` | a step of a Continuous Query, commit included | the span that sent its record | `port`, `change_count`, `output_count`, `late`, `started_by` (`record`, `notice`) | basic |
 | `continuous_model.process` | a step of another continuous model | the same | the same | basic |
 | `reaction.handle` | a step of a reaction | the same | the same | basic |
-| `component.load` | from the begin of a load to its end, its failure or its giving up | a root | `change_count`, `outcome` | basic |
-| `component.commit` | the commit of a step | the step | `outcome` | debug |
+| `component.load` | from the begin of a load to its end, its failure or its giving up | a root | `change_count` | basic |
+| `component.commit` | the commit of a step; none in a logged graph | the step | | debug |
 | `query.evaluate` | the evaluation, opened by the query | the step | `row_count` | debug |
 
-One order, as a trace viewer shows it:
+One order, at the debug profile. A viewer shows beside each how long it took.
 
 ```text
-source.publish            orders      port=out change_count=1 outcome=success        0.02 ms
-├─ query.process          big-orders  port=in  output_count=1 started_by=record      0.90 ms
-│  ├─ query.evaluate      big-orders  row_count=1                                    0.30 ms
-│  └─ reaction.handle     email       port=in  change_count=1                       41.00 ms
-└─ reaction.handle        audit       port=in  change_count=1                        0.10 ms
+source.publish            orders      port=out change_count=1 outcome=success
+├─ query.process          big-orders  port=orders change_count=1 output_count=1 late=false started_by=record outcome=success
+│  ├─ component.commit    big-orders  outcome=success
+│  ├─ query.evaluate      big-orders  row_count=1 outcome=success
+│  └─ reaction.handle     email       port=in change_count=1 output_count=0 late=false started_by=record outcome=success
+└─ reaction.handle        audit       port=in change_count=1 output_count=0 late=false started_by=record outcome=success
 ```
 
 - `output_count` is 0 for an order that is not big, and the trace ends there. That answers "why did `email` get nothing".
 - A fan-out is one parent with two children. A join has one parent, because a step reads one record (C6).
 - A source that has a trace from outside wraps its push in it, and `source.publish` is a child of that trace.
-- A notice and a load begin a new trace: the change that made a notice can be days old.
-- When a push is not sampled, nothing that follows from it opens a span.
+- A notice and a load begin a new trace: the change that made a notice can be days old. The `change_count` of a notice is 1, the notice itself.
+- The code of a component runs inside of the span of its step. So a span that the author opens there, a log line and a request to an outside system belong to the order.
+- Without an adapter of the host the spans are there, but nothing ties the push and the steps of an order together: the ids for that come from the tracing of the host.
 - A logged graph does not store the trace of a record. After a crash a record begins a new trace.
+
+**Which traces are taken.** A push inside of a trace from outside takes the decision of that trace. Every other push, each notice and each load begins one, and `sampling` decides: `always`, `never` or a ratio.
+
+- When a push is not taken, no step after it opens a span, and none of them asks again.
+- A ratio is up to the sampler of the host when its adapter can do it, and then each push opens a span to ask. Else DrasiLib draws. When there is an adapter that cannot do it, the log says so once.
+- Telemetry stops no graph. When the adapter refuses a span, the work goes on without it, what belongs to it has none either, and the log says it once.
 
 **The time from a source to the end of a reaction** (series 18) counts from the moment the graph accepted the push to the end of the step of the reaction. What `orders` needed before that, and what an outside system does after `email` handed over, are for those components to report.
 
-- `email` and `audit` each have their own series: one sample for each reaction that ends a step.
+- `email` and `audit` each have their own series: one sample for each record that a reaction has done.
 - At a join the time is that of the record that caused the step.
-- A step that fails gives no sample; the retry that succeeds gives one, with the wait in it. Starting data and notices give none.
+- A step that fails gives no sample; the retry that succeeds gives one, with the wait in it. Starting data and notices give none, and neither does a record that an earlier process left in the log.
 
-**What does not come back** from the series and spans that the older loops fed, and why:
+**What went with the older loops.** Sixteen series are gone, so a dashboard that shows one of them is made anew. Six others have kept their names, and their labels are other ones: 1 has `port` in place of `completion`, 2 has `port`, 5 and 6 have new values of `operation`, 7 has `operation` too, and 18 has none of its own any more. Twelve of the sixteen have a successor:
+
+| Was | Look at |
+|---|---|
+| `drasi.source.events_dispatched`, `drasi.query.events_processed` | 2 of the source, 1 of the query |
+| `drasi.query.results_emitted`, `drasi.reaction.results_processed` | 4 of the query, 3 of the reaction |
+| `drasi.query.engine.duration`, `drasi.query.live_results` | 19 and 20 |
+| `drasi.query.commit.duration` | 6 with `operation="commit"` |
+| `drasi.reaction.gaps_detected`, `drasi.queue.drops` | 17, which counts a loss and not its records |
+| `drasi.reaction.recovery_triggers` | 10 |
+| `drasi.queue.depth`, `drasi.queue.edge_info` | 13 and 15; the labels `from_component_id` and `from_port` of 15 to 17 |
+
+Four have none:
 
 | Was | Why not |
 |---|---|
-| the highest depth of a queue | the records of a buffer over time show it, and a slow reader is counted between two samples |
-| the pushes that waited at a full queue | a sender never waits for a reader (S3) |
-| the entries of the outbox of a query | there is no outbox |
-| the spans of a send and of an acknowledgement on a pipe | there is no pipe: a send is inside the step |
-| the spans of the confirmation of outputs | nothing confirms an output: a step is one transaction (C6) |
-| the spans of the parts of a query transaction | they are inside the span of the step |
+| `drasi.queue.depth_max` | the records of a buffer over time show it, and a slow reader is counted between two samples |
+| `drasi.queue.blocked_enqueues` | a sender never waits for a reader (S3) |
+| `drasi.query.outbox.entries` | there is no outbox |
+| `drasi.reaction.dedup_skips` | the graph keeps the place of each reader, so none looks for a record that came twice |
+
+The thirteen spans, and what else went:
+
+| Was | Now |
+|---|---|
+| `query.commit`; `query.bootstrap` and `bootstrap.snapshot` | `component.commit`; `component.load` |
+| `component.scheduled`; `reaction.handle_batch` | a step with `started_by=notice`; one step for each record |
+| `pipe.send`, `pipe.acknowledge` | there is no pipe: a send is inside the step |
+| `query.confirm_outputs`, and the same of a continuous model and of a component | nothing confirms an output: a step is one transaction (C6) |
+| `query.prepare_input`, `query.prepare_output`, `query.finalize` | inside the span of the step |
 | the settings `handledBranchLatency` and `requirePluginQueryObservations` | the profile turns the time on, and there are no such observations |
 | the profile `persistence` | the commit and the live rows are in the basic profile |
 
@@ -1604,7 +1669,7 @@ continuousModels:
 | | Where the state and the indexes are | A component that needs a store on disk (`Need::StateStore`) |
 |---|---|---|
 | Memory graph, no `stateStore` | in memory, with an index and an archive in memory | waits |
-| Memory graph, with `stateStore` | in the store that it names | has it |
+| Memory graph, with `stateStore` | the indexes in the store that it names, the state in memory | should have it. **Not built yet:** it waits, and the cause says so |
 | Logged graph | in the store of the log, for every component. `stateStore` on a component and in `defaults` is refused. | has it: the store of the log |
 
 A query needs an index store. One that asks for the past, such as `drasi.getVersionByTimestamp`, also needs an archive of old versions, and not every store has one. Such a query waits, and `needs_fixing` says that its store has no archive. Another store fixes it.
@@ -1659,7 +1724,7 @@ continuousModels:
     reorderWindowMs: 200             # how long the join waits for the sender that lags, to keep the order of time
 ```
 
-- A port that the kind does not have is refused, with its place. So is `reorderWindowMs` on a component without an input.
+- A port that the kind does not have is refused, with its place. A query has one IN port for each input, with the name of that input, so there it is `orders` in place of `in` (4.5). So is `reorderWindowMs` on a component without an input.
 - A schema here takes the place of the one in the code. With transforms and no schema here, the form after the transforms is not checked.
 - The transforms are a fixed list of DrasiLib: `decoder`, `jq`, `map`, `parseJson`, `promote`, `relabel`, `unwind`. An author who needs another one writes a continuous model.
 - A schema has `nodes`, `relations` and `rows`. An output of rows has one entry in `rows`: `rows: [{ label: BigOrder, properties: [{ name: total, dataType: float }] }]`. Only `label` and `name` are needed. A component that takes a schema as a setting has the type `Schemas`, with the same form.
@@ -2038,7 +2103,7 @@ impl DrasiLib {
 pub enum Flow { On, Off, Drain }
 pub enum Bootstrap { Inputs, None, Provider(String) }            // the three values of 4.3
 pub enum RowChange<T> { Added(T), Updated { before: T, after: T }, Removed(T) }
-pub enum PutBackReason { Failed { component: String, cause: String }, TimeLimit, Withdrawn, NewInstance }
+pub enum PutBackReason { Failed { component: String, cause: String }, TimeLimit, Withdrawn, NewInstance, StoreFailed { cause: String } }
 pub enum Persistence { Kept, Memory, Ended { last_on_disk: u64 } }
 // ComponentInfo gets `flow: Flow`, `readers: Vec<Reader>`, `late: u64` and `gives_state: bool` (at least one OUT port gives it).
 // Preview gets `loses: Vec<PlannedLoss>`, with `component`, `loss: Loss` and what is thrown away.
@@ -2333,7 +2398,7 @@ The next six came from writing the 17 tutorial stories as tests through this API
 
 **25. Does every operator get that time, or only one who asks?**
 
-- A. Every one, with the basic profile. The price is one clock read more for each push; it is measured before it is kept (choice 55).
+- A. Every one, with the basic profile. The price is one allocation for each push and no clock read (counted; choice 55).
 - B. Only with the debug profile.
 
 **26. What does a trace show?** One order goes from `orders` to `big-orders` to `email`.
@@ -2429,8 +2494,8 @@ core.start_component("email").await?;   // before core.start()
 core.start().await?;
 ```
 
-- A. Nothing runs before `core.start()`, and `core.start()` starts what the definition says, so `email` stays stopped until a start request that comes after it. This is the accepted design: a component runs only while DrasiLib runs. The answer of the early request says that DrasiLib does not run. The code does B today; the second step of the repairs in the engine brings it to A.
-- B. `email` runs alone, as the code does today. Then a part of the graph can run in a DrasiLib that was never started, and the design model must change first.
+- A. Nothing runs before `core.start()`, and `core.start()` starts what the definition says, so `email` stays stopped until a start request that comes after it. This is the accepted design: a component runs only while DrasiLib runs. The answer of the early request says that DrasiLib does not run (`Started::InstanceNotRunning`). Built.
+- B. `email` runs alone. Then a part of the graph can run in a DrasiLib that was never started, and the design model must change first.
 
 **37. A plugin author writes a store. How does the store say that it can keep the log of a logged graph?** A host writes `graph: { kind: logged, stateStore: disk }`, and DrasiLib asks the store behind `disk`.
 
@@ -2480,3 +2545,15 @@ core.remove_component("big-orders").stop_at_once().await?;     // what waits is 
 
 - A. `drain_then_stop` and `stop_at_once`, and in data `changeStop: drainThenStop` or `stopAtOnce`. The longer name keeps the second one apart from `core.stop()` and `stop_component`, which both drain.
 - B. `drain_then_stop` and `stop`. Shorter, and your own words; then `stop` has two meanings in one program.
+
+**41. The store of a logged graph is behind, or it has failed. What does `status()` say?** `disk` is full for a minute. No component has failed: each waits for `disk`, and the graph goes on from what `disk` has.
+
+```rust
+match core.status().await?.steps_behind {
+    Some(steps) => println!("disk has all but the last {steps} steps"),
+    None => println!("{:?}", core.needs_fixing().await?),   // disk is not open: who waits for it, and why
+}
+```
+
+- A. One number, as above. Why `disk` is not there says `needs_fixing`, with its fix "provide the resource". An all-or-nothing change that was open then goes back, and the reason is `StoreFailed` with the error of `disk`. This is what stage 7, step 16c builds.
+- B. A part of the status for the store: its name, the number, the most that the definition allows, and the last error. A host reads all of it in one place, and the error is then in two.

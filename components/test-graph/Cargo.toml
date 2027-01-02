@@ -19,6 +19,9 @@ tokio = { version = "1", features = ["macros", "sync", "time"] }
 [dev-dependencies]
 # The real Continuous Query. It has no version here, so that no publish cycle comes from it.
 drasi-continuous-model-query = { path = "../continuous-models/query" }
+# A store in memory for the indexes of single components.
+drasi-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "test-util"] }
 tokio-stream = { version = "0.1", features = ["io-util"] }
 
