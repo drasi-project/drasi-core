@@ -31,11 +31,12 @@ Written on 2027-01-01 by reading: nothing was run. A fault beside your tasks is 
    definitions are the files of `lib/tests/fixtures/stories/` with `-logged` in their name, read by their path, with one
    change in the text: the store `durable` is of the kind `test.state-store/scripted`. So a story has one definition.
 2. **The outside sends again what was not accepted** (A16). A table presents its rows with `present_state_as_of`, as
-   `Database` in `host.rs` does, and sends its row `k` with `push_as_of("out", k, row)` until the graph has it. Ok means
-   that, and so does `PushError::WrongPosition` with a `last` of `k` or more: the store had the row, and nobody heard
-   it. After any other error, when `disk.crashed()` says so, the next process begins (`graph.restart()`), and the row is
-   sent again. `location-tracker` is the input of the program and knows no position: its row is simply sent again, and
-   the same row twice changes no result.
+   `Database` in `host.rs` does, and sends its row `k` with `push_as_of("out", k, row)`. Ok means that the graph has it.
+   After an error, when `disk.crashed()` says so, the next process begins (`graph.restart()`), and the table looks whether
+   `sent` of its source is one more than it was before the push. If so, the store had the row and nobody heard it. If not,
+   the row is sent again. Do not send it again to find out: the graph takes two pushes with the same position, as two parts
+   of one commit, so the row would come twice. `location-tracker` is the input of the program and knows no position: its
+   row is simply sent again, and the same row twice changes no result.
 3. **One helper for the three stories.** It runs the script of a story once without a crash and keeps what came out.
    Then, for each write `n` of it, it runs the script with `crash_at_write(n)`, and with `crash_after_write(n)`. It
    compares at the end, with the story and `n` in the message:

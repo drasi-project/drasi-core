@@ -2,11 +2,11 @@
 
 Overwritten by the primary, never appended to. Read [START-HERE.md](START-HERE.md) first, then this; [plan.md](plan.md) has the stages.
 
-Written: 2027-01-01, 18:20, on the second machine. What was here before (each step of the first machine up to merge 90, and the long form of the rows below) is in git: `git show b85156708:lib/spec/overhaul/status.md`. Where another document names a row that is not here, it is there.
+Written: 2027-01-02, 02:00, on the second machine. What was here before (each step of the first machine up to merge 90, and the long form of the rows below) is in git: `git show b85156708:lib/spec/overhaul/status.md`. Where another document names a row that is not here, it is there.
 
 ## What is done and committed
 
-Every step of the stages 1 to 6, and of stage 7 the steps 1 to 15 and 16a: up to merge 90, in the first commits on `main-cg`. Since then, on the second machine, each one checked by the primary and read by an independent reviewer:
+Every step of the stages 1 to 7, and of stage 8 all but what the next table names. Up to merge 90 it is in the first commits on `main-cg`. Since then, on the second machine, each one checked by the primary and read by an independent reviewer:
 
 | Step | What is true since then | Commit |
 |---|---|---|
@@ -27,60 +27,63 @@ Every step of the stages 1 to 6, and of stage 7 the steps 1 to 15 and 16a: up to
 | 7-16b, part 1 | a change of a logged graph goes on as soon as its store has caught up | 1a84f55b3 |
 | 7-16b, part 2 | a switch is as the user left it, also after a restart | d1a7551aa |
 | 7-16c, part 1 | a logged graph says at the door what it cannot have | b85156708 |
-| 8.6, six of eleven | `moments`, `catalogue`, `author` with `counters`, `query`, `gauges` | 71bb09fa9, 926c30638, 4b6449cbc, 8c2d96acc, ed8b1b1ee |
-
-## What is built, and in its last check
-
-They lie together in `line-v` (`files/stack-1/` in the folder of the session; START-HERE.md, section 6), on b85156708. Two judged runs of 2,094 tests were clean at 18:10, one of them with 30 tests at once.
-
-| Step | What it gives | Open |
-|---|---|---|
-| 7-16b, part 3 | the log says whose data it has, so what a change gave up never comes back | its reviewer found one lost order; repaired |
-| 7-18, the kit | `kind: logged` is open for hosts; `.logged()` and `restart()` for a component author | two small repairs of its reviewer |
-| 8.6, `end-to-end` | each reaction says how long ago the graph took the push | a reviewer reads it. A graph without a watcher needs 0.5 to 0.8 in 100 more instructions, and the limit is 0.3: `trace` tries again |
-| 8.2-name, part 2a, the last point | a component comes back while its `dispose` has begun | a reviewer reads it |
-| 109-code, part 2 | `.drain_then_stop()` and `.stop_at_once()` on each request | its engineer puts it on the text of the others; a reviewer reads it |
-| 109-flow, with the text of the models for the decisions 109 to 111 | a sender that leaves for good holds no reader back | in the checkout; the model checker and the broken-rule tests of what the last correction concerns (below) |
+| 7-16b, part 3 | the log says whose data it has, so what a change gave up never comes back | a03ff89a7 |
+| 7-18, the kit | a host can have a logged graph; `.logged()` and `restart()` for a component author | 52f48e2ce |
+| 8.2-name, part 2a, the last point | a component comes back while its `dispose` has begun | 0b8c7852c |
+| 109-code, part 2 | `.drain_then_stop()` and `.stop_at_once()` on each request | c259f009b |
+| 8.2-put-back | an all-or-nothing change says what is true, and its put-back always ends | 8d028a705 |
+| 7-19 | the rules of a logged graph have tests, with a crash at each write | b46773c82 |
+| decisions 109 to 111, the models, with 109-flow | what leaves the graph finishes first, and holds no reader back | 819c557c8 |
+| 7-16b, parts 4 and 5 | a component of a running logged graph can get other ports and inputs | 295ad3da1, 355bd65a9 |
+| 7-20 | a store keeps indexes and the log of a graph, and nothing else | 9047f767d |
+| 7-16c, part 2 | a logged graph survives a store that fails | 4cb4aa590 |
+| 109-code, part 3 | a whole change, a new object and an isolated component stop at once too | cf4c326fa |
+| 7-10b | one sync of the disk is for all writes that wait for it | 2c3e0a52c |
+| 8.1, the stories of a restart | three tutorials, with the process ended at each write | 4173adee0 |
+| the replay of the unit model | 16 rows less where DrasiLib differs; a stop and a start in the middle of a change | c803b2c45, b645e3395, 05532ed50 |
+| 8.2, the second half | random runs of a logged graph and of all-or-nothing changes. They found the faults 37 to 54: 11 are repaired, and 42, 46, 47, 50 and 52 to 54 are lines of [later.md](later.md) | 11cacf81e, 317d1dfd1, 0fe2bb4bf |
+| 8.3, the sweep | a host sees what the page names, and the graph under it is no API | 24099f80d, e1e819242 |
+| 8.4 | `lib/AGENTS.md` for the code as it is | c1bb7c533 |
+| 8.6, all parts | series and traces of the data, and what they cost | 71bb09fa9, 926c30638, 4b6449cbc, 8c2d96acc, ed8b1b1ee, 92087b607, 82a5ba32c, e73065b7c, aa599a3ea |
+| the page | each of its 61 examples runs in a test as it is written | 658d82145 |
 
 ## What is in work
 
-| Step | Brief | Copy |
-|---|---|---|
-| 7-16b, part 4: other ports and inputs in a running logged graph, the runner | `stage-7-step-16b-4.md` | the checkout, on 109-flow and part 3 |
-| 7-16b, part 5: the same, the engine | `stage-7-step-16b-5.md` | `line-d` |
-| 8.2-put-back: an all-or-nothing change says what is true | `plan-8-2-put-back.md` | `line-b` |
-| 7-16c, part 2: a store that fails | `stage-7-step-16c-2.md` | `review-3b` |
-| 7-19: the rule tests and the crash tests of the logged graph | `stage-7-step-19.md` | `line-e` |
-| 7-20: what is left of the older durability goes | `stage-7-step-20.md` | `line-g` |
-| 8.6, `trace`, then `spans` | `stage-8-step-6-trace.md`, `-spans.md` | `line-f` |
+The texts are in the copies under `computation-graph-wt/`, on top of the newest commit here.
 
-## What has not begun
-
-| Step | Brief | It waits for |
+| Step | What | Where |
 |---|---|---|
-| 109-code, part 3: all-or-nothing, a new object beside the old one, isolated components | `decision-109-code.md` | the put-back |
-| the replay of the unit model after the decisions 107 and 109 to 111 | `stage-6-replay-107.md` | 109-code, part 3 |
-| the stories of a restart, when the process ends at any write | `stage-8-stories-logged.md` | a free writer |
-| one step of random runs: the logged graph, all-or-nothing, the words of 109 | in work | the put-back |
-| 8.6, `speed` and `last` | `stage-8-step-6-speed.md`, `-last.md` | a quiet machine, and `spans` |
-| several writes in one answer of the store (`plan.md`, stage 7, step 10) | none yet | part 4 of 16b; before `speed` measures a logged graph |
-| the sweep (8.3), `lib/AGENTS.md`, one full check of every model | | all code |
+| 55 | the controller panics after two quick changes of `orders` and its removal, and the whole graph is dead. The cause is known (`discard_staged`, `controller/reconcile/waits.rs`) | line H |
+| 56 | an all-or-nothing change ends as applied although a part that it adds could not be built, in a graph with real queries | line D |
+| the turns at the line | who waits for a place on the line of a logged graph gets it in the order in which it came. Built and reviewed; one hole is being closed | line C |
+| the checks of the random runs | three ends of the long runs that are the check and not the graph | line G |
+
+## What is left before Gate A
+
+| What | Where |
+|---|---|
+| The speed of the runner, of a logged graph and of telemetry, on a quiet machine | `briefs/stage-8-step-6-speed.md`, `-last.md`; `cargo bench -p drasi-lib --bench logged_graph` |
+| One full check of every model (8.5) | `python3 lib/spec/check.py` |
+| The paper for the owner | `gate-a.md` |
 
 ## The checks of the models
 
-Text: decision 107 is committed; the decisions 109 to 111 are final in the checkout, and uncommitted.
+Text: the decisions 107 and 109 to 111 are in.
 
-- On the final text, each as expected: 22 instances that the last correction cannot touch, and since 17:40 the ones with a removal, the smallest first. Then 36 broken-rule tests, then the rest. One full check of everything comes when all code is in.
+- On the final text, each as expected: 92 checks in 16 instances, all with a removal among them. `graph_flow_logged_short_cut` has never ended on this machine: more than two hours were not enough, and the run can go on from its last state.
+- The broken-rule tests that the last correction touches: 28 of 32 are noticed. The other 4 need `graph_flow_logged_short_cut`, and gave no answer in 40 minutes each.
 - `mcg` 86 of 86 and `lcg` 39 of 39, with their broken-rule tests (55 and 16), and `drasilib_unit` 371 of 371 with 76: from the text of decision 107.
 
 ## What waits for the owner
 
-Nothing holds the work back now. He decided four points on 2026-12-31 (`../rules/decisions.md`, lines 109 to 111), and that each accepted step is committed and pushed to `main-cg`. On 2027-01-01 he agreed to `lib/spec/trace.py`, with which `check.py` names the property that a run has found violated.
+Gate A, with the paper. Nothing else holds work back. What he is asked there, and what he has not answered yet:
 
-1. **The running logged graph (stage 7, step 16b): three answers, asked on 2027-01-01, 12:01. None of them holds work back**, because each has an answer until he says otherwise, and each can still be changed at Gate A. (a) The switch of `email` is off, `email` is removed, and a snapshot brings it back under its old ID. It stays off, as in the models (G3: only a command of the user changes it). (b) To keep the switches over a restart, a configuration store gets one more call, `set_switch`, and the record that it loads names the components that are switched off. Whoever brings a configuration store of his own must write that call (`briefs/stage-7-step-16b-2.md`). (c) A change gives `big-orders` only another window or another way to start. It loses its data, as it does now.
-2. At Gate A: his review of [choices.md](choices.md) and of section 9 of [call-sites.md](call-sites.md). No plugin other than the query component is changed before it.
-3. At Gate A too: **rule T1 and what the code refuses.** T1 lists the faults for which a change is refused. The code refuses three more: a partial definition that gives a name to another kind; a change of a store that would lose the data of a component that uses it (`disk` gets another kind while `big-orders` has its index there); and in an all-or-nothing change another kind under the same name, or a change of a resource that a component uses. And it accepts one that T1 names: a required slot that is not bound (the component waits and says so). Recommended: keep the code, and T1 gets the four.
-4. At Gate A too: **a stop over a restart.** A person stops `orders`, and the program restarts. He decided on 2026-12-19 that a stop is an operation and is not stored, so `orders` runs again when its entry has `autoStart` (unit rule 6), and the code does that. Rule LG5 and the model of the logged graph say that which components are to run outlives a crash; that half of LG5 is marked as an assumption. Recommended: his decision stands, and LG5 and the model get its words (only the switch and the definition outlive a crash).
+1. Ten questions, the first two of them about the API before the plugins move; the questions of section 9 of [call-sites.md](call-sites.md) are in them.
+2. His review of [choices.md](choices.md), of which the paper names the ones that he may want otherwise.
+3. Two sentences of the rules that the code makes more exact: T1 (for which faults a change is refused; the code refuses four more), and unit rule 57 (an added component gets its place at once; when its name is not free yet, it gets it when the name is).
+4. What is known and not repaired: [later.md](later.md).
+
+No plugin other than the query component is changed before his yes.
 
 ## The machine
 
@@ -89,12 +92,12 @@ Apple M5, 10 processors, 32 GB of memory, the repository on the internal disk. R
 | Label | Wall time here, when the machine is quiet |
 |---|---|
 | build of the tests of `drasi-lib` from nothing / after a change | 98 s / 3 to 15 s |
-| `lib-tests`, `lib-and-kit-tests`, `conformance` | 20 s, 37 to 41 s, 28 to 32 s |
 | `clippy` from nothing / after a change | 118 s / 20 s |
+| all tests of `drasi-lib` and the test graph, judged (`conformance.py`) | 70 s |
 | `mcg.qnt`, `lcg.qnt`; their broken-rule tests | 664 s, 414 s; 122 s, 40 s (the model checker with 3 processors) |
 
 With seven engineers and the model checker the load is 30 to 60, and everything takes three to five times as long; a limit of 5 s in a test can pass then without a fault.
 
-The disk on 2027-01-01, 18:05: all build folders 80 GB, 424 GB free. `disk.py --watch` sweeps what was not used for half an hour.
+RocksDB is the one library whose build takes an hour on a full machine. A copy gets it finished from another one: `cp -c -R -p` of `build/librocksdb-sys-<hash>` and `.fingerprint/librocksdb-sys-<hash>` in the build folder, and `touch build/librocksdb-sys-<hash>/output` when cargo still wants to build it.
 
 **The Mac crashed twice on 2027-01-01, at 09:24 and at 15:00, each time in the same way:** the GitHub Copilot app (1.8.0) closes a network socket, and the kernel of macOS 27.3.1 meets a pointer that is not valid any more (both reports are in `/Library/Logs/DiagnosticReports/panic-full-2027-01-01-*.panic`). It has nothing to do with our programs, the memory or the disk. No file was damaged either time. Since then each engineer keeps a note of his state on the disk, and what is accepted is committed at once (START-HERE.md, section 6).

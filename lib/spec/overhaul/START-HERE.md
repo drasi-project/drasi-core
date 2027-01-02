@@ -83,18 +83,16 @@ Not verified, or known to be wrong:
 1. **Three tests depend on the load of the machine** and on nothing else that is known: a limit of 100 ms in a test of the
    unit model, a test of speed with 40 components, and a count of builds (`briefs/plan-8-2-unsteady-2.md`). A failure of
    any other test is new. What else is known and not repaired is in `later.md`.
-2. **The random runs end at one finding that is known**, 32, which the put-back repairs. Two seeds are a fault of the kit
-   (1422, 1733: `briefs/plan-8-2-wider.md`, part 2).
-3. **Eleven tests of the replay of the unit model fail for a difference between the model and DrasiLib**
-   (`reports/replay-2-report.md`). The decisions 107, 110 and 111 settle most of them; `briefs/stage-6-replay-107.md` takes
-   their rows out.
+2. **The random runs end at findings that are known**: 32 (two of 100 scripts; a component is removed while it has two
+   objects, and the last one is not told to erase), 42, 46, 47, 50, 52 and 53. Each is a line of `later.md` and an ignored
+   test in `components/test-graph/tests/random_runs/findings/`, and the checks know how each of them looks.
+3. **In 27 places DrasiLib does something else than a model.** The head of each model lists its own ("Where DrasiLib
+   differs today"), and six of them have an ignored test in `lib/tests/management/unit_replay.rs`.
 4. **The model checks**: `status.md` says what ran on which text.
-5. **The code does not hold all of decision 109 yet**: an all-or-nothing change, a new object beside the old one and an
-   isolated component still drain (`briefs/decision-109-code.md`, part 3).
-6. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
+5. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
    Host SDK is back in the build at stage 9: root `AGENTS.md`). Run the gates for each crate, as
    `plan.md` says.
-7. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
+6. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
    their stage. Drasi Server is ported by another agent: do not touch it.
 
 ## 4. Work that is running
