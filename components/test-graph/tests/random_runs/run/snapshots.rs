@@ -12,9 +12,12 @@ use drasi_lib::{
     status::{ComponentInfo, Flow, Problem},
     DrasiError,
 };
-use drasi_test_graph::{prelude::ComponentId, Call, Hook};
+use drasi_test_graph::{
+    prelude::{ComponentId, Data},
+    Call, Hook, With,
+};
 
-use super::{finding, read, Arm, Asked, Checked, Run, Seen};
+use super::{finding, read, Arm, Asked, Checked, Ended, Run, Seen};
 use crate::{
     graphs::Settings,
     objects::{has_worked, is_the_end, object_of, objects},
@@ -36,8 +39,9 @@ struct Left {
     id: ComponentId,
     /// The number of calls when its removal was sent.
     mark: usize,
-    /// A rest has shown whether the removal was carried out.
-    is_settled: bool,
+    /// The number of calls at the rest that has shown whether the removal was carried out, or at the
+    /// end of its process.
+    settled: Option<usize>,
 }
 
 /// A component that a snapshot brought back.
@@ -68,13 +72,14 @@ pub struct Snapshots {
 }
 
 impl Snapshots {
-    /// The next process carries each removal out that had not ended. Returns who leaves with it. One
-    /// that is back with its ID has never left: that process knows the last configuration only.
-    pub(super) fn have_left(&mut self) -> BTreeSet<ComponentId> {
+    /// The next process carries each removal out that had not ended at this number of calls. Returns
+    /// who leaves with it. One that is back with its ID has never left: that process knows the last
+    /// configuration only.
+    pub(super) fn have_left(&mut self, at: usize) -> BTreeSet<ComponentId> {
         let ids = &self.ids;
-        let left = self.left.iter_mut().filter(|left| !left.is_settled);
+        let left = self.left.iter_mut().filter(|left| left.settled.is_none());
         let left = left.filter_map(|left| {
-            left.is_settled = true;
+            left.settled = Some(at);
             (ids[left.component].as_ref() != Some(&left.id)).then(|| left.id.clone())
         });
         left.collect()
@@ -158,7 +163,7 @@ impl Run<'_> {
             component,
             id,
             mark,
-            is_settled: false,
+            settled: None,
         });
         self.snapshots.left.extend(left);
     }
@@ -202,7 +207,7 @@ impl Run<'_> {
 
     /// G3: a command is for the component that is in the graph, also while another one waits for
     /// its name. `had` is the ID that was there before the command.
-    pub(super) async fn sets_the_switch(
+    pub async fn sets_the_switch(
         &mut self,
         component: usize,
         had: Option<ComponentId>,
@@ -215,8 +220,12 @@ impl Run<'_> {
             .extend(had.clone().map(|had| (had, flow)));
         if had.is_none() || had == id {
             self.flow[component] = flow;
-            // One that came between the look and the command has its switch too.
-            self.snapshots.switches.extend(id.map(|id| (id, flow)));
+            // One that came between the look and the command has its switch too, and so has the one
+            // that an open change brings.
+            let comes = { self.open.as_ref() }.and_then(|open| open.ids[component].clone());
+            self.snapshots
+                .switches
+                .extend(id.or(comes).map(|id| (id, flow)));
         } else if let Some(info) = has.filter(|info| Some(&info.id) == id.as_ref()) {
             // It came meanwhile, so the graph says whose switch it was.
             self.flow[component] = info.flow;
@@ -301,7 +310,7 @@ impl Run<'_> {
     /// Each removal of the component that no rest before this one has settled.
     fn left_since(&self, component: usize) -> impl Iterator<Item = &Left> {
         let left = self.snapshots.left.iter();
-        left.filter(move |it| it.component == component && !it.is_settled)
+        left.filter(move |it| it.component == component && it.settled.is_none())
     }
 
     /// Whether a removal of the component was sent before this call, and no rest before this one
@@ -322,16 +331,31 @@ impl Run<'_> {
         let Some(built) = built.filter(|_| !is_started) else {
             return false;
         };
-        let mut left = self.snapshots.left.iter();
+        let mut left = { self.snapshots.left.iter() }
+            .filter(|left| left.component == component && left.mark <= built);
+        let has_one = |at: usize| {
+            let before = &calls[..at];
+            let mut objects = objects(before, name, |_| true).into_iter();
+            objects.any(|it| has_worked(before, it))
+        };
         left.any(|left| {
-            let before = &calls[..left.mark.min(built)];
-            let has_one = objects(before, name, |_| true)
-                .into_iter()
-                .any(|it| has_worked(before, it));
-            let mut ended = self.processes.ended.iter();
-            left.component == component
-                && left.mark <= built
-                && (!has_one || ended.any(|it| left.mark <= it.at && it.at <= built))
+            // When no other one came after this removal, an object that is there is its own.
+            let mut later = { self.since.changes.iter() }.filter(|it| it.mark >= left.mark);
+            let another_came = later.any(|it| {
+                let comes = |edit: &Edit| matches!(edit, Edit::Add | Edit::Another);
+                it.edits
+                    .iter()
+                    .any(|(it, edit)| *it == component && comes(edit))
+            });
+            let had_one = has_one(left.mark) || !another_came && has_one(built);
+            // The one that leaves can have got its object after that, and this has erased then.
+            let is_erased = calls[left.mark..built].iter().any(|call| {
+                call.component == name && call.succeeded && call.with == With::Dispose(Data::Erase)
+            });
+            let is_open_at = |at: usize| left.settled.is_none_or(|settled| at <= settled);
+            let has_ended = |it: &Ended| left.mark <= it.at && it.at <= built && is_open_at(it.at);
+            !had_one && !is_erased && is_open_at(built)
+                || self.processes.ended.iter().any(has_ended)
         })
     }
 
@@ -348,7 +372,9 @@ impl Run<'_> {
         for left in &mut self.snapshots.left {
             // A removal that is kept can still be undone.
             let is_kept = !self.there[left.component] && seen.infos[left.component].is_some();
-            left.is_settled |= !is_kept;
+            if !is_kept {
+                left.settled.get_or_insert(seen.calls.len());
+            }
         }
         for reader in self.graph.all().filter(|it| self.there[*it]) {
             let senders = self.graph.reads(reader).iter();

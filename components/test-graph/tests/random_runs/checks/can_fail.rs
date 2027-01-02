@@ -840,6 +840,54 @@ async fn g9_a_lost_place_stays_behind_a_stop_that_failed() {
     }
 }
 
+/// `big-orders` leaves with two objects, and the last one is told to keep (32). Two others had left
+/// under its name before, and the second of them before it had an object. Those removals explain
+/// nothing of this one, whether a rest has come since or not.
+#[tokio::test]
+async fn p10_an_earlier_removal_explains_no_later_object() {
+    for with_a_rest in [true, false] {
+        let mut run = after(&[Line::Save(1)]).await;
+        let begins = run.script(BIG_ORDERS).hold(Hook::Initialize);
+        holds(run.line(&another(BIG_ORDERS)).await);
+        begins.entered().await.expect("the first one is built");
+        holds(run.line(&another(BIG_ORDERS)).await);
+        begins.release();
+        match with_a_rest {
+            true => holds(run.line(&Line::Rest).await),
+            false => holds(run.settles().await),
+        }
+        let stops = run.script(BIG_ORDERS).hold(Hook::Stop);
+        holds(run.line(&change(BIG_ORDERS, Edit::Kept)).await);
+        stops.entered().await.expect("the exchange");
+        holds(run.line(&Line::Apply(1)).await);
+        stops.release();
+        finds("finding 32", run.line(&Line::Rest).await);
+    }
+}
+
+/// One more object of `big-orders` is built after the one that was told to erase, and is told to keep
+/// (32). When another component has come under the name, no known finding explains that.
+#[tokio::test]
+async fn p10_an_object_after_the_one_that_erased_is_found() {
+    let one_more = || {
+        calls(|calls| {
+            let mut mine = calls.iter().filter(|it| it.component == "big-orders");
+            let build = mine.find(|it| it.hook == Hook::Build).cloned();
+            let initialize = mine.find(|it| it.hook == Hook::Initialize).cloned();
+            let mut dispose = mine.find(|it| it.hook == Hook::Dispose).cloned();
+            if let Some(dispose) = &mut dispose {
+                dispose.with = With::Dispose(Data::Keep);
+            }
+            let more = [build, initialize, dispose].into_iter().flatten();
+            calls.extend(more.map(|call| Call { object: 99, ..call }));
+        })
+    };
+    let removed = change(BIG_ORDERS, Edit::Remove);
+    a_rest_finds(&[Line::Rest, removed.clone()], one_more(), "finding 32").await;
+    let and_another = [removed.clone(), change(BIG_ORDERS, Edit::Add), removed];
+    a_rest_finds(&and_another, one_more(), DATA).await;
+}
+
 /// `big-orders` leaves while its new object is half built. The old one is the last one that has
 /// worked, so it erases, and no rule says what the other one is told (P10).
 #[tokio::test]

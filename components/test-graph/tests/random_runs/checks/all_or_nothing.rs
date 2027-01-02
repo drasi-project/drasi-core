@@ -11,7 +11,7 @@ use drasi_test_graph::{Call, Hook};
 use crate::{
     graphs::Settings,
     objects::object_of,
-    run::{finding, Checked, OpenChange, Run, Seen},
+    run::{finding, read, Asked, Checked, OpenChange, Run, Seen},
     script::Edit,
 };
 
@@ -133,7 +133,10 @@ impl Run<'_> {
     pub fn each_object_of_it_has_its_settings(&self, open: &OpenChange) -> Checked {
         let calls = self.calls();
         for (component, edit) in open.edits.iter().copied() {
-            if edit == Edit::Remove || !self.graph.is_scripted(component) {
+            // It changes nothing of this component, which an earlier change can still have to build.
+            // When that fails, the component was Failed before this change (unit 55, 58).
+            let only_names_it = edit == Edit::Add && self.there[component];
+            if edit == Edit::Remove || only_names_it || !self.graph.is_scripted(component) {
                 continue;
             }
             let has = self.settings_of_its_object(component, &calls);
@@ -168,6 +171,46 @@ impl Run<'_> {
             let says = "no component of the configuration is named";
             issue.location.starts_with("remove[") && issue.message.starts_with(says)
         })
+    }
+
+    /// The entries of this request that have another kind than the open change has under their name.
+    pub fn differ_in_kind(&self, asked: &Asked) -> Vec<String> {
+        let Some(open) = &self.open else {
+            return Vec::new();
+        };
+        let edits = asked.edits.iter().copied();
+        let edits = edits.filter(|(_, edit)| *edit != Edit::Remove);
+        let differ = edits.map(|(it, _)| it).filter(|it| {
+            let comes = open.edit_of(*it).is_some_and(|edit| edit != Edit::Remove);
+            comes && open.settings[*it].is_other != asked.settings[*it].is_other
+        });
+        let place = |it| format!("{}.{}", self.graph.section(it), self.graph.name_of(it));
+        differ.map(place).collect()
+    }
+
+    /// T1: a name belongs to one component. So a partial definition is refused at these entries when
+    /// the configuration has another kind under their names.
+    pub fn names_these(places: &[String], refused: &DefinitionError) -> bool {
+        !places.is_empty()
+            && refused.issues.iter().all(|issue| {
+                let is_named = places.contains(&issue.location);
+                is_named && issue.message.contains("which the merge keeps")
+            })
+    }
+
+    /// Unit 53: a definition is told that a change is open, whatever else it says. So that refusal is
+    /// right only when the change has ended before it, and is applied. When it has gone back, the
+    /// definition had met it while it was open: after that it would have been right.
+    pub async fn met_an_open_change(&mut self) -> Checked {
+        let open = self.open.as_ref().map(|open| open.revision);
+        let open = open.expect("a change was open");
+        let now = read(self.test.core().configuration())?;
+        let is_open = now.open_change().is_some_and(|it| it.revision == open);
+        if is_open || self.end_of(open).await?.is_some() {
+            return finding("finding 59", "");
+        }
+        self.reached.saw("a refused change");
+        Ok(())
     }
 
     /// Unit 20, 54 and 57: after a put-back each component that ran has the object from before, and

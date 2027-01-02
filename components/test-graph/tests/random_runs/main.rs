@@ -401,40 +401,40 @@ random_runs! { SNAPSHOTS_WITH_QUERIES:
 // nothing, with a withdrawal, a time limit and a second change.
 random_runs! { ALL_OR_NOTHING:
     u5_random_runs_with_all_or_nothing_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     u5_random_runs_with_all_or_nothing_of_getting_started: GETTING_STARTED from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     u5_random_runs_with_all_or_nothing_of_building_comfort: BUILDING_COMFORT from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     u5_random_runs_with_all_or_nothing_of_curbside_pickup: CURBSIDE_PICKUP from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     u5_random_runs_with_all_or_nothing_of_observability: OBSERVABILITY from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     u5_random_runs_with_all_or_nothing_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
 }
 random_runs! { ALL_OR_NOTHING_WITH_QUERIES:
     u5_random_runs_with_all_or_nothing_of_getting_started_with_queries: WITH_QUERIES from 1
-        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
 }
 
 // The same lines again on a logged graph, whose process ends at any moment: in order, or in a crash
 // at a write of its store. The next process goes on with the rest of the script.
 random_runs! { CRASHES:
     l3_l4_lg5_random_runs_with_crashes_of_high_risk_containers: HIGH_RISK_CONTAINERS from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_getting_started: GETTING_STARTED from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_building_comfort: BUILDING_COMFORT from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_curbside_pickup: CURBSIDE_PICKUP from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_observability: OBSERVABILITY from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_getting_started_with_queries: WITH_QUERIES from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
     l3_l4_lg5_random_runs_with_crashes_of_high_risk_containers_with_a_window: WITH_A_WINDOW from 1
-        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1 };
+        known { "32": 1, "42": 2, "46": 1, "47": 1, "50": 1, "52": 1, "53": 1, "54": 1, "57": 1 };
 }
 
 /// `inactive-senders` loses its place while a stop drains it, and then gets another object. No

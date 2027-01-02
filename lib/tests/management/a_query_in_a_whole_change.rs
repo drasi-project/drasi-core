@@ -94,6 +94,13 @@ fn without_the_query(definition: &str) -> String {
     )
 }
 
+/// `definition` without `orders`. What reads it waits.
+fn without_orders(definition: &str) -> String {
+    let orders = definition.find("sources:").expect("the source");
+    let query = definition.find("continuousModels:").expect("the query");
+    format!("{}{}", &definition[..orders], &definition[query..])
+}
+
 /// What the reaction got, in order: `+ {after}`, `{before} > {after}` and `- {before}`, and
 /// `loads` before what it loaded.
 fn told(reaction: &Script) -> Vec<String> {
@@ -750,6 +757,47 @@ async fn u5_an_object_that_cannot_be_built_puts_the_change_back() -> anyhow::Res
     shop.fails(revision, "big-orders", why).await?;
     assert_eq!(shop.objects(|it| it.indexes.len()), 1);
     shop.ends_with(counts(1..=4)).await
+}
+
+/// Rules 20 and 33: a query waits for `orders`, and the change that adds it cannot build it.
+#[tokio::test(start_paused = true)]
+async fn u5_a_sender_that_the_change_adds_and_cannot_build_puts_it_back() -> anyhow::Result<()> {
+    let after = shop(&above(100));
+    let shop = Shop::open(&without_orders(&after)).await?;
+    shop.script("orders").panic_next(Hook::Initialize);
+    let revision = shop.change(&after, HOUR).await?;
+    let ended = settled(&shop.core, revision).await?.ended;
+    let is_it = matches!(&ended, ChangeEnd::PutBack { revision: back, reason }
+        if *back == revision + 1 && matches!(reason, PutBackReason::Failed { component, .. }
+            if component == "orders"));
+    assert!(is_it, "{ended:?}");
+    shop.shut_down().await
+}
+
+/// Rules 55 and 58: the change before this one has added `orders`, and the graph still builds it.
+/// That it fails now is no failure of this change, which only names it.
+#[tokio::test(start_paused = true)]
+async fn u5_a_sender_that_an_earlier_change_cannot_build_puts_nothing_back() -> anyhow::Result<()> {
+    let before = shop(&above(100));
+    let shop = Shop::open(&without_orders(&before)).await?;
+    let (orders, email) = (shop.script("orders"), shop.script("email"));
+    let is_too_long = orders.hold(Hook::Initialize);
+    let earlier = shop.core.apply(yaml(&before)?).await?.revision;
+    entered(&is_too_long).await?;
+    // So its time limit ends before the one of `email`.
+    tokio::time::advance(Duration::from_secs(1)).await;
+
+    let prepared = email.hold(Hook::Initialize);
+    let revision = shop.change(&with_a_new_email(&before), HOUR).await?;
+    entered(&prepared).await?;
+    assert_eq!(revision, earlier + 1);
+    wait_status(&shop.core, "orders", LifecycleState::CreationFailed).await;
+    prepared.release();
+    let told = settled(&shop.core, revision).await?;
+    assert_eq!(told.ended, ChangeEnd::Applied);
+    let failed: Vec<&str> = told.needs_fixing.iter().map(|it| &*it.component).collect();
+    assert_eq!(failed, ["orders"]);
+    shop.shut_down().await
 }
 
 // ---------------------------------------------------------------------

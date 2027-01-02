@@ -259,7 +259,10 @@ impl Run<'_> {
                     // No rule says what an object is told that waited beside the graph for a
                     // change that was put back.
                     None if is_removed && self.waited_for_its_change(seen, component, at) => {
-                        continue
+                        // It can be of the one that leaves all the same, which ends next then.
+                        let is_next = the_end_after(calls, at).is_some();
+                        erased_first |= is_next && *told == With::Dispose(Data::Erase);
+                        continue;
                     }
                     // A component that had no object when it was removed gets one that only erases
                     // what it has left.
@@ -277,7 +280,11 @@ impl Run<'_> {
                         if is_erased && *told == With::Dispose(Data::Keep) {
                             return finding("finding 32", "");
                         }
-                        erased_first = !is_alone && *told == With::Dispose(Data::Erase);
+                        // So can one that a change of the same component still wanted.
+                        let mut edits = self.edits_since(component);
+                        let is_one = !edits.any(|it| matches!(it, Edit::Add | Edit::Another));
+                        let erases = *told == With::Dispose(Data::Erase);
+                        erased_first = erases && (!is_alone || is_one);
                         let mut later = calls[at..].iter().filter(|it| {
                             it.component == name
                                 && it.object != call.object
@@ -304,7 +311,11 @@ impl Run<'_> {
                     let edits: Vec<_> = self.edits_since(component).collect();
                     let its = calls[self.since.mark..].iter();
                     let its = its.filter(|it| it.component == name && it.hook.is_life());
-                    let its: Vec<_> = its.map(ToString::to_string).collect();
+                    let said = |it: &Call| match &it.with {
+                        With::Dispose(data) => format!("{it} ({data:?})"),
+                        _ => it.to_string(),
+                    };
+                    let its: Vec<_> = its.map(said).collect();
                     let read = format!(
                         "{call} was told {told:?}, and not {expected:?}. The edits were {edits:?}, \
                          and its calls {its:?}"

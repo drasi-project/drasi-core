@@ -284,7 +284,7 @@ impl Run<'_> {
 
         let armed = self.arms.iter().map(|arm| arm.component);
         let named: BTreeSet<usize> = self.since.named().chain(armed).collect();
-        let left = self.snapshots.have_left();
+        let left = self.snapshots.have_left(at);
         let ended = self.processes.ended.iter_mut().rev();
         for ended in ended.take_while(|it| it.line == self.lines) {
             ended.named.extend(&named);

@@ -4,6 +4,7 @@
 //! What the random runs with all-or-nothing changes found, on the example of the other findings.
 
 use super::*;
+use crate::other_kind::with_the_other_kinds;
 
 // Unit 20, 33: a failure, the time limit or a withdrawal puts a change back, and nothing else does.
 // Here the snapshot brings `big-orders` back with its ID before the graph has carried its removal
@@ -82,5 +83,32 @@ async fn g9_a_put_back_leaves_the_error_of_a_slow_reader() -> Result<()> {
     let ended = core.settled(revision).await?.ended;
     assert!(matches!(ended, ChangeEnd::PutBack { .. }), "{ended:?}");
     assert_eq!(state(&graph, "big-orders").await?, LifecycleState::Failed);
+    Ok(())
+}
+
+// Unit 53: while a change is open, DrasiLib refuses every other definition and says that a change is in
+// progress. Here the open change brings another kind of `email`, and a partial definition names `email`
+// with the kind from before. It is refused for that entry, and names a component that its host may not
+// know. When the change is put back, the same definition is right.
+#[tokio::test]
+#[ignore = "finding 59: a definition that does not fit the open change is refused for its entry, and not with ChangeInProgress"]
+async fn u53_a_definition_that_does_not_fit_the_open_change_is_told_of_it() -> Result<()> {
+    let yaml = format!("version: 1\nsources:{ORDERS}{}", big_orders(""));
+    let graph = with_the_other_kinds(TestGraph::from_yaml(yaml)).await?;
+    graph.settled().await?;
+    let core = graph.core();
+    // The change waits for this step.
+    let gate = graph.script("big-orders").hold_step();
+    push(&graph, [1]).await?;
+    gate.entered().await?;
+    let another = email("").replace("test.reaction/scripted", "test.reaction/other");
+    let comes = put(&format!("{}{another}", big_orders(", keptSetting: 1")))?;
+    let revision = core.apply(comes).all_or_nothing(WAIT).await?.revision;
+    let answer = core.apply(put(&email(""))?).await;
+    gate.release();
+    assert!(
+        matches!(answer, Err(drasi_lib::DrasiError::ChangeInProgress { open }) if open == revision),
+        "{answer:?}"
+    );
     Ok(())
 }

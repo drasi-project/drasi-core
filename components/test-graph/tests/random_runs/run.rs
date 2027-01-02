@@ -1145,6 +1145,7 @@ impl<'a> Run<'a> {
             snapshot: None,
         };
         let sent = self.is_to_send(&asked).await?;
+        let of_another_kind = self.differ_in_kind(&asked);
         // Whether a component is there can depend on the open change, whose end is not known yet.
         let can_be_wrong = is_wrong || sent.was_open && asked.there.contains(&Some(false));
         let answer = self.applied(request).await?;
@@ -1157,6 +1158,9 @@ impl<'a> Run<'a> {
             Err(DrasiError::Refused(why)) if can_be_wrong && Self::has_gone_since(&why) => {
                 self.reached.saw("a refused change");
                 return Ok(());
+            }
+            Err(DrasiError::Refused(why)) if Self::names_these(&of_another_kind, &why) => {
+                return self.met_an_open_change().await;
             }
             Ok(outcome) if !is_wrong || sent.was_open => outcome,
             // T1, T3: nothing in these entries is a fault.
