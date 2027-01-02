@@ -299,9 +299,7 @@ again, and it clears it when the stop is taken back.
    `runtime/isolated.rs`), and `DrasiLib::apply_operations` takes them as it takes the directives. Each instance stops
    its own components, and the children go first, as today. Only `Children` in `lib/tests/management/isolated_scope.rs`
    runs this. `components/instance-host` is not in the build until stage 9: name its place in the report.
-4. **The replay of the unit model.** Each run a second time with `.stop_at_once()` on each request (`apply` in
-   `lib/tests/management/unit_replay/driver.rs`): the same answers and the same states at rest, as the head of
-   `drasilib_unit.qnt` says.
+4. The replay of the unit model with `.stop_at_once()` is a step of its own: `stage-6-replay-107.md`.
 
 | Test | What it shows |
 |---|---|
@@ -315,6 +313,8 @@ again, and it clears it when the stop is taken back.
 | `lg4_p5_a_new_process_has_nothing_to_drain` | The process ends after it has accepted the removal and before `big-orders` has left. The next one on the same store (`KeptStore`) erases its data and does not start it, once with each word |
 
 ## Part 4
+
+It is a part of the one step of random runs at stage 8, which has a brief of its own. What stands here says what it checks.
 
 It builds on `plan-8-2-wider.md`: the argument of `script` that says which words a script has, and its tests.
 
@@ -341,7 +341,7 @@ It builds on `plan-8-2-wider.md`: the argument of `script` that says which words
 - Part 1: the new test file and its line in `main.rs`.
 - Part 2: `lib/src/management.rs`; `request.rs`, `apply.rs`, `runtime.rs` and `runtime/` in `lib/src/management/`;
   `lib/src/graph/engine/`; tests in `lib/tests/management/`; and the documentation that task 6 names.
-- Part 3: the same, with `lib/src/management/isolation.rs` and the unit replay.
+- Part 3: the same, with `lib/src/management/isolation.rs`.
 - Part 4: `components/test-graph/tests/random_runs/`, and nothing else.
 
 Never a model, a rules page, `call-sites.md` or `graph-runner/`. The new public names are the two words, `ChangeStop`

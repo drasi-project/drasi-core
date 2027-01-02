@@ -72,42 +72,29 @@ compares every change of state that the tests make with the table of the model.
 
 ## 3. Where the code stands
 
-The tree holds every step that `status.md` calls "merged into this tree", up to merge 90, and the steps of the
-second machine that `status.md` calls done. Those are committed. A step that runs is only in the checkout.
+`status.md` has it: what is committed (each step with its commit), what is built and in its last check, and what is in
+work. A step that is not committed is only in its own copy, which `status.md` names.
 
-The last numbers of a check are in `status.md`, in the row of each step. Since the step 8.2-answers every step was
-checked with the judged tests of `drasi-lib` and the test graph (`conformance.py`: 0 known differences, 0 not allowed),
-once alone and twice with 30 tests at once.
+Every step is checked with the judged tests of `drasi-lib` and the test graph (`conformance.py`: 0 known differences, 0 not
+allowed), once alone and once with 30 tests at once, with each new test 30 times, and with long random runs before a push.
 
 Not verified, or known to be wrong:
 
 1. **Three tests depend on the load of the machine** and on nothing else that is known: a limit of 100 ms in a test of the
    unit model, a test of speed with 40 components, and a count of builds (`briefs/plan-8-2-unsteady-2.md`). A failure of
    any other test is new. What else is known and not repaired is in `later.md`.
-2. **The random runs end at findings that are known**, each with its number: 26, 31, 32, 33 and 34 have a step that
-   repairs them (`briefs/plan-8-2-name-waits.md`, part 2a, and `briefs/plan-8-2-repairs-engine-4b.md`). Two seeds are a
-   fault of the kit (1422, 1733: `briefs/plan-8-2-wider.md`, part 2).
-3. **An all-or-nothing change can end as applied while a component has its old settings still**, and four smaller
-   points (`briefs/plan-8-2-late-settings.md`).
-4. **Eleven tests of the replay of the unit model fail for a difference between the model and DrasiLib**
-   (`reports/replay-2-report.md`). Seven of the 18 that are ignored pass since merge 90, and their rows can go.
-5. **The model checks.** The text of decision 107 is in `lib/spec`. The text of the decisions 109 to 111 is being made
-   (part 5, step 2), and it changes `component_state.qnt`, `drasilib_unit.qnt` and the joins once more.
-   - On the text of decision 107, each as expected: `drasilib_unit.qnt` 371 of 371 with its broken-rule tests (76 of 76),
-     `unit_flow_chain` 4 of 4, and the 32 other instances of `graph_flow`, `graph_flow_logged`, `unit_change`, `unit_flow`
-     and `tutorial_graphs` in which nothing is removed (309 checks). `mcg.qnt` 86 of 86, `lcg.qnt` 39 of 39 and
-     `graph_topology.qnt` 104 of 104 do not import a changed model, so their results stand, and so do the broken-rule
-     tests of `mcg` (55 of 55) and `lcg` (16 of 16).
-   - Not run since decision 107: `component_state`, `dependency_wait` and each instance with a removal. They run on the
-     text of the decisions 109 to 111. On the text before decision 107 they were as expected, apart from one check that
-     ran out of time with no verdict (`graph_flow_diamond_remove_stops`, `everyStopReturns`).
-6. **The code does not hold two decisions yet**: 107 in its second answer (a request for what is already so succeeds), and
-   109 (a request says how its change stops components). See part 5, steps 3 and 4. The third answer of 107 was replaced
-   by 110. The code does 110 and 111 already, apart from one case each (`briefs/plan-8-2-repairs-engine-4b.md`, tasks 2 and 8).
-7. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
+2. **The random runs end at one finding that is known**, 32, which the put-back repairs. Two seeds are a fault of the kit
+   (1422, 1733: `briefs/plan-8-2-wider.md`, part 2).
+3. **Eleven tests of the replay of the unit model fail for a difference between the model and DrasiLib**
+   (`reports/replay-2-report.md`). The decisions 107, 110 and 111 settle most of them; `briefs/stage-6-replay-107.md` takes
+   their rows out.
+4. **The model checks**: `status.md` says what ran on which text.
+5. **The code does not hold all of decision 109 yet**: an all-or-nothing change, a new object beside the old one and an
+   isolated component still drain (`briefs/decision-109-code.md`, part 3).
+6. **The full gates of the repository were not run** on this tree (`make test` fails by design until the
    Host SDK is back in the build at stage 9: root `AGENTS.md`). Run the gates for each crate, as
    `plan.md` says.
-8. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
+7. The crates that depend on `drasi-lib` (Host SDK, the plugins, the examples) are out of the build until
    their stage. Drasi Server is ported by another agent: do not touch it.
 
 ## 4. Work that is running
@@ -140,8 +127,8 @@ fast. `timed.py`, `repeat.py` and `stress.py` start their commands so, and the c
 loop and every model check with one of them, and use no `nice`. Measured on 2027-01-01: with 24 computing programs more,
 44 to 100 of 100 renames took longer than half a second, and 0 to 10 of 100 with the same programs in that class.
 
-**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 80 GB together with seven
-copies, and at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
+**The disk.** `disk.py` beside this page watches the build folders of all lines (`--watch`): at most 90 GB together with eight
+copies (`--hours 0.5`), and at least 300 GB free. It deletes the caches of the compiler that no build uses any more, which is what fills a build
 folder: each other selection of packages makes one more variant of every crate. So use one selection for all test runs,
 `-p drasi-lib -p drasi-test-graph`, and narrow it with `-E`. When a line is done, its copy goes with its build folder.
 
@@ -159,30 +146,19 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 `status.md` has the state of each. What is not in this list is in `later.md`.
 
-1. **What is built goes in:** 8.2-engine-3b, 8.2-quick-updates with `answer::of`, 6-C1, 8.2-erase, `gauges` of 8.6, and the
-   text of the models for the decisions 109 to 111 (`briefs/model-decision-109.md`), after one run of the model checker on
-   the instances that changed. Five tests of `drasi-graph-flow` read the models, so that text and step 109-flow
-   (`briefs/decision-109-flow.md`) are one commit. The owner's yes for the comments of the models is there
-   (`briefs/model-headers.md`).
-2. **8.2-name, part 2a** (`briefs/plan-8-2-name-waits.md`, task 6), four points: an accepted change is never lost, and a
-   component that comes back under its ID has the accepted settings, its switch, and a way on when its `dispose` has begun.
-3. **The logged graph, stage 7**: 16b in five parts, then 16c, 18, 19, 20. Of 16b, part 1 is in work; part 3
-   (`briefs/stage-7-step-16b-3.md`, with the older 3b in it) follows it in the same copy and needs 6-C1; part 2
-   (`briefs/stage-7-step-16b-2.md`) follows 8.2-name, part 2a, in the copy of that step. The parts 4 (the runner) and 5 (the
-   engine) come after part 3, part 4 also after 109-flow, and two people can do them at the same time
-   (`briefs/stage-7-step-16b-4.md`, `-5.md`).
-   16c is cut in two: what a host declares (`briefs/stage-7-step-16c-1.md`), and with it step 18, the test kit, run beside
-   16b in a copy of their own, and the door for hosts opens with the kit. Part 2 (`briefs/stage-7-step-16c-2.md`), a store
-   that fails, comes after part 3 of 16b and can run beside the parts 4 and 5. Then step 19 (`briefs/stage-7-step-19.md`).
-4. **The put-back, one step** (`briefs/plan-8-2-put-back.md`): what the plan needs from two older briefs. It holds the
-   owner's decisions 110 and 111.
-5. **Beside it, where the files allow it:**
-   - decision 107 in the code (`briefs/decision-107-code.md`), with task 8 of `briefs/plan-8-2-name-waits.md`;
-   - decision 109 in the code, parts 2 to 4 (`briefs/decision-109-code.md`). The page `call-sites.md` gets the words first;
-   - 8.6: `query`, `speed`, `end-to-end`, `trace`, `spans`, `last`.
-6. **The proof, stage 8:** the replay of the unit model with the decisions 107 and 109 in one step
-   (`briefs/stage-6-replay-107.md` and part 3); the stories and one step of random runs for the logged graph and for
-   all-or-nothing changes; the sweep; `lib/AGENTS.md`; the full model checks.
+1. **What is built goes in**, each step as one commit: 16b part 3, the kit (step 18), `end-to-end` of 8.6, the last point of
+   8.2-name, decision 109 part 2. Then 109-flow (`briefs/decision-109-flow.md`) with the text of the models for the decisions
+   109 to 111, as one commit, because five tests of `drasi-graph-flow` read the models. The owner's yes for the comments of
+   the models is there (`briefs/model-headers.md`).
+2. **The logged graph, stage 7**: 16b parts 4 and 5, 16c part 2, then 19 and 20; and several writes in one answer of the
+   store, before its speed is measured.
+3. **The put-back, one step** (`briefs/plan-8-2-put-back.md`), with the owner's decisions 110 and 111. Then decision 109,
+   part 3 (`briefs/decision-109-code.md`).
+4. **8.6**: `trace`, `spans`, `last`, and `speed` on a quiet machine.
+5. **The proof, stage 8:** the replay of the unit model (`briefs/stage-6-replay-107.md`); the stories of a restart
+   (`briefs/stage-8-stories-logged.md`); one step of random runs for the logged graph, all-or-nothing changes and the words
+   of decision 109.
+6. **The end:** the sweep (`plan.md`, 8.3); `lib/AGENTS.md`; one full check of every model.
 7. **Gate A is the owner's.** Before it, give him `choices.md`, `later.md`, section 9 of `call-sites.md` and the state of the
    checks, short and in plain words. Stages 9 to 12 (the plugin boundary, the plugins, the rest of the repository) start
    only after his go.
@@ -248,7 +224,7 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
 
 ## 7. What did not travel
 
-The names `.overhaul/trees/…` and `.overhaul/scratch/…` in `status.md` and `choices.md` are folders of
+The names `.overhaul/trees/…` and `.overhaul/scratch/…` in `choices.md` and in the older `status.md` are folders of
 the first machine (copies of the tree and logs of runs). They are not needed: every accepted step is in
 this tree. The briefs, the surveys and the reviews came along, as `lib/spec/overhaul/briefs/`,
 `surveys/` and `reports/`; in them `<work>` stands for the working folder of the first machine.

@@ -960,6 +960,8 @@ A small set that tests the contract on real needs before 30 more plugins depend 
 - **10.2 One simple source and one simple reaction**: `counter` and `log`.
 - **10.3 One reaction that delivers to an outside system**: `http`.
 - **10.4 The stores**: the RocksDB and Garnet state stores and the redb configuration store, against the line of writes of a logged graph.
+  - *The log of a logged graph on RocksDB was never tried with a real loss of power, with a disk that fails, or on Linux.* The store tells the host that what it has survives a loss of power. If that is wrong, accepted records are lost and nobody is told. The tests only imitate it: a write that is cut, a commit that fails, a write that RocksDB refuses (`rocksdb/src/graph_log/tests.rs`).
+  - *The same log was never tried with hundreds of components in one database, or opened after `enableArchive` went from on to off.* Every large logged graph meets the first. The second comes only with a new process, because DrasiLib refuses a change of the store of the log (T4).
 - **10.5 The stories of 8.1 again, with these plugins**, and `lib-integration-tests` back in the build.
 
 For each plugin the report says: its lines before and after, what its author no longer writes, and what was hard. What was hard becomes a change of the contract now, with the owner's yes, or a reason why not.
@@ -978,6 +980,7 @@ Each brief is the same: move the plugin to the contract; delete what the contrac
 
 - **12.1** The instance host, the bridge between instances and the HTTP delivery receiver.
 - **12.2** The examples under `examples/`, the benchmarks, `lib-integration-tests`, the reports of `xtask`.
+  - *No definition with the transform `jq` has run through DrasiLib in a build that has the feature `jq`.* Every host that offers `jq` meets it. The runner has a test (`c4_jq_makes_what_its_query_says`); DrasiLib has only the one for a build without the feature.
 - **12.3 The sweep of stage 8.3, over the whole workspace.**
 - **12.4** `components/legacy/` (89 crates, 195,954 lines, outside the workspace, not built) stays unless the owner says that it goes.
 - **12.5 For the owner:** the list of what is no longer true in the documents written for people, by document and section. The first part is there: what step 6-C1 changes in `lib/docs/`, as a patch (`reports/6c1-documents.patch`; not applied, because those documents wait for stage 12), and what stage 7, step 16c, part 1, changes in `docs/reference/` (`reports/16c1-documents.patch`). Line 124 of `docs/reference/api.md` has the older answer of a start and a stop (decision 107).
