@@ -268,6 +268,8 @@
 //!   the load.
 //! - The store has a write when `GraphLog::stored_through` says so, not when `GraphLog::write`
 //!   returns. Until then the graph counts it as not stored.
+//! - While the store syncs, the next writes are applied, and the next sync is for all of them. So
+//!   the steps of a busy graph share their syncs, and a step that comes alone has one of its own.
 //! - The graph is at most [`LogOptions::steps_behind`] steps ahead of the store (L2). With 0
 //!   nothing else happens until a step is stored. The push of a source, the end of a step and
 //!   of a load, a drain and a change of the size of a buffer wait by themselves. A call of the

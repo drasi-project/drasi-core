@@ -8,10 +8,10 @@
 //! as the models do it. So a test that is not about the write itself never sees
 //! the middle of an action. Every other write is taken as soon as there is one,
 //! and answered only when the test stores it: so the runs, the random scripts
-//! and the properties go through the states with a write that is out. The tests
+//! and the properties go through the states with writes that are out. The tests
 //! in `writes.rs` use the crate itself.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -30,8 +30,8 @@ pub(crate) struct MemoryStore<P, T = ()> {
     stored: Stored<P, T>,
     writes: u64,
     fails_at: Option<u64>,
-    /// The write that it was given and has not answered.
-    held: Option<Arc<Write<P, T>>>,
+    /// The writes that it was given and has not answered.
+    held: VecDeque<Arc<Write<P, T>>>,
 }
 
 impl<P, T> Default for MemoryStore<P, T> {
@@ -40,7 +40,7 @@ impl<P, T> Default for MemoryStore<P, T> {
             stored: Stored::default(),
             writes: 0,
             fails_at: None,
-            held: None,
+            held: VecDeque::new(),
         }
     }
 }
@@ -127,19 +127,21 @@ pub(crate) fn store_next<P: Clone, T: Clone>(
     line: &mut impl Line<P, T>,
     store: &mut MemoryStore<P, T>,
 ) -> Result<(), FlowError> {
-    let Some(write) = store.held.take().or_else(|| line.takes()) else {
+    let Some(write) = store.held.pop_front().or_else(|| line.takes()) else {
         // No write has this number, so the flow says why there is none.
         return line.has(0);
     };
     if store.write(&write) {
         return line.has(write.number);
     }
+    // It takes none of those that come after this one.
+    store.held.clear();
     line.failed(write.number)?;
     Err(FlowError::StoreFailed)
 }
 
 /// The store answers for the action that a flow is in the middle of. Else it
-/// takes the next write, and does not answer.
+/// takes all that is on the line, and does not answer.
 fn goes_on<P: Clone, T: Clone>(
     line: &mut impl Line<P, T>,
     store: &mut MemoryStore<P, T>,
@@ -148,15 +150,13 @@ fn goes_on<P: Clone, T: Clone>(
     if in_an_action {
         return store_next(line, store);
     }
-    if store.held.is_none() {
-        store.held = line.takes();
-    }
+    store.held.extend(std::iter::from_fn(|| line.takes()));
     Ok(())
 }
 
 /// After a crash an answer for a write from before it is refused.
 fn comes_too_late<P, T>(line: &mut impl Line<P, T>, store: &mut MemoryStore<P, T>) {
-    if let Some(write) = store.held.take() {
+    for write in std::mem::take(&mut store.held) {
         let answer = line.has(write.number);
         assert!(answer.is_err(), "write {} is of before", write.number);
     }
@@ -268,7 +268,7 @@ impl<P: Clone> Flow<P, Logged<P>> {
         graph_time: u64,
     ) -> Result<Self, FlowError> {
         // What the last process was told and did not write is gone with it.
-        store.held = None;
+        store.held.clear();
         let mut flow = core::Flow::logged(graph, logging, store.stored(), graph_time)?;
         Logged::ends(&mut flow, &mut store)?;
         Ok(Self { flow, store })
@@ -379,7 +379,7 @@ impl<P: Clone> GraphFlow<P, Logged<P>> {
         graph_time: u64,
         in_graph: &BTreeSet<ComponentId>,
     ) -> Result<Self, LoggedGraphError> {
-        store.held = None;
+        store.held.clear();
         let stored = store.stored();
         let mut joined = core::GraphFlow::logged(graph, logging, stored, graph_time, in_graph)?;
         Logged::ends_joined(&mut joined, &mut store)?;
@@ -406,7 +406,7 @@ impl<P: Clone> GraphFlow<P, Logged<P>> {
     /// The store has the next write, and its answer does not come. Only a crash goes on.
     pub(crate) fn store_without_an_answer(&mut self) {
         self.seen(|flow, store| {
-            let write = store.held.take().or_else(|| flow.next_write());
+            let write = store.held.pop_front().or_else(|| flow.next_write());
             assert!(write.is_some_and(|write| store.write(&write)), "a write");
         });
     }

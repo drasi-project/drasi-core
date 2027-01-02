@@ -101,10 +101,10 @@ pub(crate) enum Switches {
 pub struct Logged<P, T = ()> {
     logging: Logging,
     /// The steps that the store does not have yet, the oldest first. Shared
-    /// with the caller, who stores the first one.
+    /// with the caller, who stores them in this order.
     line: VecDeque<Arc<Write<P, T>>>,
-    /// The caller has the first write of the line, and has not answered.
-    out: bool,
+    /// The caller has taken so many writes at the front of the line, and has not answered.
+    out: usize,
     /// The graph has changed by an action that is one with its write: the
     /// models store it in the same action. It is over when the store has it.
     in_an_action: bool,
@@ -376,7 +376,7 @@ impl<P: Clone, T> Logged<P, T> {
         Self {
             logging,
             line: VecDeque::new(),
-            out: false,
+            out: 0,
             in_an_action: true,
             number: 0,
             part: None,
@@ -433,7 +433,7 @@ impl<P: Clone, T> Logged<P, T> {
             return Err(FlowError::StoreFailed);
         };
         self.line.clear();
-        self.out = false;
+        self.out = 0;
         self.disk = Marks::of(graph, &world);
         self.last = self.disk.clone();
         self.left = self.left_in(graph, stored);
@@ -520,23 +520,26 @@ fn with_other_ports<P, T>(
 }
 
 impl<P, T> Logged<P, T> {
-    /// L1: the oldest write of the line, when no write is out.
+    /// L1: the oldest write of the line that is not out.
     pub(crate) fn next_write(&mut self) -> Option<Arc<Write<P, T>>> {
-        if self.failed || self.out {
+        if self.failed {
             return None;
         }
-        let write = self.line.front()?;
-        self.out = true;
+        let write = self.line.get(self.out)?;
+        self.out += 1;
         Some(Arc::clone(write))
     }
 
-    /// The answer is for the write that is out.
-    fn require_out(&self, number: u64) -> Result<(), FlowError> {
+    /// The answer is for a write that is out, and that is one of the first `of` of the line.
+    fn require_out(&self, number: u64, of: usize) -> Result<(), FlowError> {
         self.require_working()?;
-        let reason = match self.line.front() {
-            None => Reason::NothingToStore,
-            Some(write) if self.out && write.number == number => return Ok(()),
-            Some(_) => Reason::NotTheWriteThatIsOut,
+        let mut out = self.line.iter().take(self.out.min(of));
+        if out.any(|write| write.number == number) {
+            return Ok(());
+        }
+        let reason = match self.line.is_empty() {
+            true => Reason::NothingToStore,
+            false => Reason::NotTheWriteThatIsOut,
         };
         Err(FlowError::Refused {
             action: Action::Store,
@@ -546,18 +549,18 @@ impl<P, T> Logged<P, T> {
 
     /// L1: the oldest step on the line has reached the store. The model's `store`.
     pub(crate) fn stored(&mut self, graph: &Graph, number: u64) -> Result<(), FlowError> {
-        self.require_out(number)?;
+        self.require_out(number, 1)?;
         if let Some(write) = self.line.pop_front() {
             self.disk.apply(graph, &self.former, &write);
         }
-        self.out = false;
+        self.out -= 1;
         self.in_an_action = false;
         Ok(())
     }
 
     pub(crate) fn store_failed(&mut self, number: u64) -> Result<(), FlowError> {
-        self.require_out(number)?;
-        self.out = false;
+        self.require_out(number, self.out)?;
+        self.out = 0;
         self.failed = true;
         Ok(())
     }
@@ -581,15 +584,20 @@ impl<P, T> Logged<P, T> {
         std::mem::replace(&mut self.part, part)
     }
 
-    /// L1: the steps that the store does not have yet, the oldest first. A
-    /// write that is out is the first of them until it is answered.
+    /// L1: the steps that the store does not have yet, the oldest first. The
+    /// writes that are out are the first of them until they are answered.
     pub fn line(&self) -> impl ExactSizeIterator<Item = &Write<P, T>> {
         self.line.iter().map(|write| &**write)
     }
 
     /// The caller has taken a write and has not answered it yet.
     pub fn write_is_out(&self) -> bool {
-        self.out
+        self.out > 0
+    }
+
+    /// [`Flow::next_write`](crate::Flow::next_write) has one to give.
+    pub fn has_a_write_to_give(&self) -> bool {
+        !self.failed && self.out < self.line.len()
     }
 
     /// L2, L3: how the graph logs its data.

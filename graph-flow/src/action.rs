@@ -200,8 +200,9 @@ pub enum Reason {
     WouldDropUnstored,
     /// The store has every step.
     NothingToStore,
-    /// The answer is not for the write that is with the store now: that write
-    /// was not given out, was answered, or was given out before a crash.
+    /// The answer is not for the oldest write that is with the store now: that
+    /// write was not given out, comes after another one that has no answer, was
+    /// answered, or was given out before a crash.
     NotTheWriteThatIsOut,
     /// L3: the store has no change of the source that is not answered yet.
     NothingToAccept,

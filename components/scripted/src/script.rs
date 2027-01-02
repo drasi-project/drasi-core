@@ -440,8 +440,8 @@ impl Script {
     }
 
     /// The next answer that a write is stored waits at the gate that this returns: the
-    /// store is behind, and writes go on. A graph makes no more of them meanwhile: it
-    /// waits for the answer before its next write.
+    /// store is behind, and writes go on. A graph applies its next writes meanwhile, as
+    /// many as it may be ahead of its store.
     ///
     /// A log that waits for a write reaches the gate. The answer is for the writes
     /// that were applied when the wait began. What the store has said before stays

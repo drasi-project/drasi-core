@@ -195,6 +195,22 @@ async fn one_sync_answers_for_every_applied_write() {
     }
 }
 
+/// A sync has this lock while it runs.
+#[tokio::test]
+async fn a_write_goes_on_while_a_sync_runs() {
+    let root = TempDir::new().expect("a folder");
+    let log = open_database(root.path());
+    log.write(numbered(1)).await.expect("a write");
+    let syncs = log.log_file.lock().await;
+    let mut stored = log.stored(1);
+    assert!(futures::poll!(&mut stored).is_pending());
+    log.write(numbered(2)).await.expect("it does not wait");
+    assert!(futures::poll!(&mut stored).is_pending());
+    assert_eq!(log.stored_through(), 0);
+    drop(syncs);
+    assert_eq!(stored.await.expect("one sync for both"), 2);
+}
+
 #[test]
 fn a_sync_takes_every_file_that_can_have_grown() {
     let folder = TempDir::new().expect("a folder");

@@ -8,7 +8,10 @@
 use std::{
     future::Future,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{
+            AtomicBool, AtomicUsize,
+            Ordering::{self, SeqCst},
+        },
         Arc, Mutex,
     },
     task::Poll,
@@ -42,6 +45,10 @@ use crate::{
 pub struct Written {
     pub log: Arc<dyn GraphLog>,
     pub writes: Mutex<Vec<GraphWrite>>,
+    /// The writes that somebody waited for until the store had them.
+    pub asked: Mutex<Vec<u64>>,
+    /// Each sync begins late, so it is for the writes that were given meanwhile too.
+    pub syncs_late: AtomicBool,
 }
 
 #[async_trait]
@@ -55,7 +62,13 @@ impl GraphLog for Written {
     }
 
     async fn stored(&self, number: u64) -> Result<u64, GraphLogError> {
-        self.log.stored(number).await
+        self.asked.lock_recover().push(number);
+        let stored = self.log.stored(number).await?;
+        if !self.syncs_late.load(SeqCst) {
+            return Ok(stored);
+        }
+        let last = self.writes.lock_recover().last().map(|write| write.number);
+        self.log.stored(last.unwrap_or(number)).await
     }
 
     async fn write(&self, write: GraphWrite) -> Result<(), GraphLogError> {
@@ -116,6 +129,8 @@ impl Logged {
         let written = Arc::new(Written {
             log: store.open_log("shop").await.expect("a log"),
             writes: Mutex::default(),
+            asked: Mutex::default(),
+            syncs_late: AtomicBool::default(),
         });
         let log = LogOptions {
             log: written.clone(),
@@ -141,6 +156,8 @@ impl Logged {
         self.written = Arc::new(Written {
             log,
             writes: Mutex::default(),
+            asked: Mutex::default(),
+            syncs_late: AtomicBool::default(),
         });
     }
 

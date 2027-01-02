@@ -39,6 +39,7 @@ mod slow_reader;
 mod start;
 mod store;
 mod switch;
+mod together;
 mod transforms;
 mod wakes;
 mod watch;

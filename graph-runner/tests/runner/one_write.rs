@@ -207,7 +207,7 @@ impl Logged {
     }
 
     /// How many records `big-orders` has sent.
-    fn sent(&self) -> u64 {
+    pub fn sent(&self) -> u64 {
         let ports = self.host.runner.ports_of(&id("big-orders"));
         ports.expect("the ports").outputs[0].sent
     }

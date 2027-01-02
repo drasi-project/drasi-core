@@ -94,7 +94,7 @@ fn a8_b4_a_load_that_was_given_up_writes_nothing_into_the_next_one() {
 /// The answer of the store for all that is on the line.
 fn all_is_stored(world: &mut World) {
     while let Some(next) = world.next_write() {
-        world.stored(next.write.number, None);
+        world.stored([(next.write.number, None)]);
     }
     assert_eq!(world.on_the_line(), 0);
 }

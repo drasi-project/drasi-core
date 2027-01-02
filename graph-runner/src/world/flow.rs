@@ -163,11 +163,9 @@ impl Flow {
         };
         let mut written = false;
         loop {
-            let log = flow.flow().log();
-            // The store can have the first one, and has not answered.
-            let out = log.line().next().filter(|_| log.write_is_out());
-            let number = out.map(|write| write.number);
-            let Some(number) = number.or_else(|| Some(flow.next_write()?.number)) else {
+            // The store can have got the first ones, and has not answered.
+            while flow.next_write().is_some() {}
+            let Some(number) = flow.flow().log().line().next().map(|write| write.number) else {
                 return Ok(written);
             };
             flow.store(number)?;

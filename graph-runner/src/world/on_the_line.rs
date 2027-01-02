@@ -90,7 +90,7 @@ pub(super) struct OnTheLine {
     log: Option<Arc<dyn GraphLog>>,
     /// The names of the graph as it is now. None: it has changed since they were made.
     names: Option<Arc<Names>>,
-    /// The names at each write of the line that was put there before the graph changed.
+    /// The names at each write of the line that was put there before the definition changed.
     named: VecDeque<(u64, Arc<Names>)>,
     /// What goes with the writes of the line beside the rows of the flow, by their numbers.
     with: BTreeMap<u64, With>,
@@ -372,8 +372,7 @@ impl World {
     // ---- The names
 
     /// The definition of the graph is about to change: the writes that are on the line keep
-    /// the names of now. The names of a component and a connection are looked up here and not
-    /// at each write, because most writes have the same.
+    /// the names of now.
     pub(super) fn definition_changes(&mut self) {
         self.notes_the_names();
         if let Some(line) = &mut self.line {
@@ -391,13 +390,22 @@ impl World {
         if new.is_empty() {
             return;
         }
-        let names = line.names.clone();
-        let names = names.unwrap_or_else(|| Arc::new(self.names()));
+        let names = self.names_of_now();
         if let Some(line) = &mut self.line {
             line.named
                 .extend(new.into_iter().map(|number| (number, names.clone())));
-            line.names = Some(names);
         }
+    }
+
+    /// The names of a component and a connection are looked up once after each change of the
+    /// definition and not at each write, because most writes have the same.
+    fn names_of_now(&mut self) -> Arc<Names> {
+        let names = self.line.as_ref().and_then(|line| line.names.clone());
+        let names = names.unwrap_or_else(|| Arc::new(self.names()));
+        if let Some(line) = &mut self.line {
+            line.names = Some(names.clone());
+        }
+        names
     }
 
     pub(super) fn names(&self) -> Names {
@@ -423,17 +431,20 @@ impl World {
 
     // ---- The line
 
-    /// L1: the oldest write that the store does not have, when none is with the store.
+    /// L1: the oldest write that the task of the line has not taken yet.
     pub(crate) fn next_write(&mut self) -> Option<ToStore> {
-        self.notes_the_names();
         let write = self.flow.as_logged_mut()?.next_write()?;
         let line = self.line.as_mut()?;
         let with = line.with.remove(&write.number);
-        let named = &mut line.named;
-        while named.front()?.0 < write.number {
-            named.pop_front();
-        }
-        let (_, names) = named.pop_front()?;
+        let gone = line
+            .named
+            .partition_point(|(number, _)| *number < write.number);
+        line.named.drain(..gone);
+        let names = match line.named.front() {
+            Some((number, names)) if *number == write.number => names.clone(),
+            // The definition is as it was when the write came onto the line.
+            _ => self.names_of_now(),
+        };
         Some(ToStore {
             write,
             names,
@@ -452,10 +463,8 @@ impl World {
     }
 
     fn has_a_write_or_the_end(&self) -> bool {
-        self.flow.as_logged().is_some_and(|flow| {
-            let log = flow.flow().log();
-            (log.line().len() > 0 && !log.write_is_out()) || self.line_has_ended()
-        })
+        let flow = self.flow.as_logged();
+        flow.is_some_and(|flow| flow.flow().log().has_a_write_to_give()) || self.line_has_ended()
     }
 
     /// The runner is closed, and nothing comes onto the line any more.
@@ -465,35 +474,33 @@ impl World {
             || (self.closed && self.rest.is_empty() && self.flow.as_logged().is_none_or(is_empty))
     }
 
-    /// L1: the store has the write. What waited for it goes on: first the push whose write it is
-    /// (L3), then a reaction that waits to begin (A15), then the rest of a call, and then
-    /// everything else. Returns the push, which the line answers at last.
+    /// L1: the store has these writes, the oldest ones of the line in their order. What waited for
+    /// them goes on: first the pushes whose writes they are (L3), then a reaction that waits to
+    /// begin (A15), then the rest of a call, and then everything else. Returns the pushes, which
+    /// the line answers at last.
     ///
-    /// The store took `took` for it, which is known when somebody hears the moments.
-    pub(crate) fn stored(&mut self, number: u64, took: Option<Duration>) -> Option<Made> {
-        let was_free = self.is_free();
-        let stored = self.flow.as_logged_mut()?.store(number);
-        let stored = stored.map_err(RunnerError::from);
-        if stored.is_ok() {
-            self.observe(|| Observed::Stored(number));
-            if let Some(took) = took {
-                self.tells_stored(self.on_the_line(), took);
-            }
+    /// With each is how long the store took for it, which is known when somebody hears the moments.
+    pub(crate) fn stored(
+        &mut self,
+        writes: impl IntoIterator<Item = (u64, Option<Duration>)>,
+    ) -> Vec<Made> {
+        let mut made = Vec::new();
+        if self.has_failed() {
+            // Each push has got that answer.
+            return made;
         }
-        let made = stored.and_then(|()| self.accepts(number));
-        let gone_on = made.and_then(|made| {
-            self.begins_first()?;
-            self.goes_on()?;
-            Ok(made)
+        let was_free = self.is_free();
+        let mut writes = writes.into_iter();
+        let stored = writes.try_for_each(|(number, took)| -> Result<_, RunnerError> {
+            made.extend(self.has_stored(number, took)?);
+            Ok(())
         });
-        let made = match gone_on {
-            Ok(made) => made,
-            Err(error) => {
-                // A fault of the runner: a call was taken, and cannot be done to its end.
-                self.store_failed(number, Arc::new(error));
-                return None;
-            }
-        };
+        let begun = stored.and_then(|()| self.begins_first());
+        if let Err(error) = begun.and_then(|()| self.goes_on()) {
+            // A fault of the runner: a call was taken, and cannot be done to its end.
+            self.store_failed(Arc::new(error));
+            return made;
+        }
         if let Some(line) = &mut self.line {
             line.controller_waits = false;
         }
@@ -506,15 +513,33 @@ impl World {
         made
     }
 
-    /// The store did not take the write. The graph has ended: nothing happens any more, every
-    /// call gets this one error, and every object goes back. No component has failed.
-    pub(crate) fn store_failed(&mut self, number: u64, cause: Cause) {
+    /// The store has the oldest write of the line. Returns the push whose write it is.
+    fn has_stored(
+        &mut self,
+        number: u64,
+        took: Option<Duration>,
+    ) -> Result<Option<Made>, RunnerError> {
+        if let Some(flow) = self.flow.as_logged_mut() {
+            flow.store(number)?;
+        }
+        self.observe(|| Observed::Stored(number));
+        if let Some(took) = took {
+            self.tells_stored(self.on_the_line(), took);
+        }
+        self.accepts(number)
+    }
+
+    /// The store did not take a write, or cannot say that it has it. The graph has ended: nothing
+    /// happens any more, every call gets this one error, and every object goes back. No component
+    /// has failed.
+    pub(crate) fn store_failed(&mut self, cause: Cause) {
         let Some(flow) = self.flow.as_logged_mut() else {
             return;
         };
-        // Refused after a fault of the runner only, when no write is out. The error that is
-        // kept here stops everything all the same.
-        let _ = flow.store_failed(number);
+        let oldest = flow.flow().log().line().next().map(|write| write.number);
+        // Refused when no write is out: after a fault of the runner, or of an index. The error
+        // that is kept here stops everything all the same.
+        let _ = oldest.map(|number| flow.store_failed(number));
         // A plan has code of the host.
         let rest = std::mem::take(&mut self.rest);
         self.thrown_away.push(Box::new(rest));
@@ -659,7 +684,7 @@ impl World {
         if flow.flow().log().write_is_out() {
             return false;
         }
-        self.store_failed(0, Arc::new(GraphLogError::Closed(why.to_owned())));
+        self.store_failed(Arc::new(GraphLogError::Closed(why.to_owned())));
         true
     }
 

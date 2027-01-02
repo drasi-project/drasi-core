@@ -160,19 +160,33 @@ fn l1_the_flow_counts_on_a_write_only_when_the_store_has_answered() {
 }
 
 #[test]
-fn l1_no_second_write_is_given_out_before_the_first_is_answered() {
+fn l1_each_write_is_given_out_once_and_in_order() {
     let mut host = Host::running(3, 3);
     push(&mut host.flow, 1).expect("a push");
     push(&mut host.flow, 2).expect("a push");
-    let first = host.takes_a_write();
+    let mut out = vec![host.takes_a_write(), host.takes_a_write()];
     assert_eq!(host.flow.next_write(), None);
-    // The flow goes on meanwhile, and that gives out no write either.
+    // The flow goes on meanwhile, and its step is the next one.
     push(&mut host.flow, 3).expect("a push");
+    out.push(host.takes_a_write());
     assert_eq!(host.flow.next_write(), None);
-    host.flow.store(first.number).expect("the store has it");
-    let second = host.takes_a_write();
-    assert_eq!(second.buffers[0].records[0].payload, 2);
-    assert!(second.number > first.number);
+    let sent = out.iter().map(|write| write.buffers[0].records[0].payload);
+    assert!(sent.eq([1, 2, 3]));
+
+    // Each has its own answer, and the oldest one the first.
+    let too_early = refused(Action::Store, Reason::NotTheWriteThatIsOut);
+    let nothing = refused(Action::Accept, Reason::NothingToAccept);
+    while let [first, later @ ..] = &out[..] {
+        for write in later {
+            assert_eq!(host.flow.store(write.number), too_early);
+        }
+        assert_eq!(host.flow.accept(ORDERS), nothing);
+        assert_eq!(host.flow.store(first.number), Ok(()));
+        assert_eq!(host.flow.accept(ORDERS), Ok(()));
+        assert_eq!(host.flow.log().line().len(), later.len());
+        assert_eq!(host.flow.log().write_is_out(), !later.is_empty());
+        out.remove(0);
+    }
 }
 
 #[test]
@@ -220,21 +234,26 @@ fn l1_the_writes_of_two_components_leave_in_the_order_of_their_steps() {
 
 #[test]
 fn l1_when_the_store_failed_nothing_goes_on_until_a_crash() {
-    let mut host = Host::running(3, 3);
-    push(&mut host.flow, 1).expect("a push");
-    push(&mut host.flow, 2).expect("a push");
-    let write = host.takes_a_write();
-    host.flow.store_failed(write.number).expect("the answer");
-    let failed = Err(FlowError::StoreFailed);
-    assert_eq!(push(&mut host.flow, 3), failed);
-    assert_eq!(take(&mut host.flow, BIG_ORDERS).map(|_| ()), failed);
-    assert_eq!(host.flow.accept(ORDERS), failed);
-    assert_eq!(host.flow.store(write.number), failed);
-    assert_eq!(host.flow.next_write(), None);
-    host.crashes();
-    assert_eq!(host.made(), (0, 0));
-    host.does(|flow| push(flow, 1));
-    assert_eq!(host.made(), (1, 1));
+    // It can fail at each write that is out.
+    for fails in [0, 1] {
+        let mut host = Host::running(3, 3);
+        push(&mut host.flow, 1).expect("a push");
+        push(&mut host.flow, 2).expect("a push");
+        let out = [host.takes_a_write(), host.takes_a_write()].map(|write| write.number);
+        host.flow.store_failed(out[fails]).expect("the answer");
+        let failed = Err(FlowError::StoreFailed);
+        assert_eq!(push(&mut host.flow, 3), failed);
+        assert_eq!(take(&mut host.flow, BIG_ORDERS).map(|_| ()), failed);
+        assert_eq!(host.flow.accept(ORDERS), failed);
+        for number in out {
+            assert_eq!(host.flow.store(number), failed);
+        }
+        assert_eq!(host.flow.next_write(), None);
+        host.crashes();
+        assert_eq!(host.made(), (0, 0));
+        host.does(|flow| push(flow, 1));
+        assert_eq!(host.made(), (1, 1));
+    }
 }
 
 // ---- L1: the part of a write that is the caller's
@@ -261,19 +280,16 @@ fn l1_the_part_of_the_caller_comes_back_with_its_write_and_after_a_crash() {
         parts,
         [Some(orders.clone()), Some(big_orders.clone()), None]
     );
-    assert_eq!(host.takes_a_write().part, Some(orders.clone()));
+    let first = host.takes_a_write();
+    assert_eq!(first.part, Some(orders.clone()));
     // The process ends before the store has that write. Then it ends after two writes.
     let mut never_stored = Host::running(3, 3);
     never_stored.flow = host.flow.clone();
     never_stored.crashes();
     assert!(never_stored.store.stored().parts.is_empty());
-    for _ in 0..2 {
-        let number = host.flow.log().line().next().expect("a step").number;
-        let write = host.flow.next_write();
-        let write = write.unwrap_or_else(|| Arc::new(first_of(&host.flow)));
-        assert_eq!(write.number, number);
+    for write in [first, host.takes_a_write()] {
         assert!(host.store.write(&write));
-        host.flow.store(number).expect("the store has it");
+        host.flow.store(write.number).expect("the store has it");
     }
     host.crashes();
     let parts = &host.store.stored().parts;
@@ -546,6 +562,32 @@ fn l4_a_write_that_was_out_at_a_crash_is_there_only_when_the_store_has_it() {
             host.does(|flow| push(flow, 2));
             assert_eq!(host.made(), (made + 1, made + 1));
         }
+    }
+}
+
+/// The store has got the first ones of the writes that were out, and no other.
+#[test]
+fn l4_a_crash_goes_on_from_any_write_that_was_out() {
+    for has in 0..=3 {
+        let mut host = Host::running(3, 3);
+        for change in 1..=3 {
+            push(&mut host.flow, change).expect("a push");
+        }
+        let out = [(); 3].map(|()| host.takes_a_write());
+        for write in &out[..has] {
+            assert!(host.store.write(write));
+        }
+        host.flow.crash(host.store.stored()).expect("a crash");
+        let made = u64::try_from(has).expect("a count");
+        assert_eq!(host.made(), (made, made));
+        assert!(!host.flow.log().write_is_out());
+        let late = refused(Action::Store, Reason::NotTheWriteThatIsOut);
+        for write in &out {
+            assert_eq!(host.flow.store(write.number), late);
+        }
+        host.stores();
+        host.does(|flow| push(flow, made + 1));
+        assert_eq!(host.made(), (made + 1, made + 1));
     }
 }
 

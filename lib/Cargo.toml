@@ -66,6 +66,11 @@ path = "src/lib.rs"
 name = "core_resource_soak"
 harness = false
 
+# How many orders a logged graph takes in a second, and how many writes share one sync.
+[[bench]]
+name = "logged_graph"
+harness = false
+
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-contracts = { workspace = true, features = ["schema", "component-contract"] }

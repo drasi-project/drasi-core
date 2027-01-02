@@ -300,28 +300,31 @@ impl<P: Clone, T> Flow<P, Logged<P, T>> {
         })
     }
 
-    /// L1: takes the oldest step on the line of writes out, for the store.
-    /// The line is one line with one order, so no second write is out before
-    /// the first is answered. None: the store has every step, a write is out
-    /// ([`Logged::write_is_out`]), or the store has failed.
+    /// L1: takes the next step of the line of writes out, for the store: the
+    /// oldest one that is not out. The line is one line with one order, so the
+    /// store gets the writes in the order in which they come from here. None:
+    /// every step on the line is out, or the store has failed
+    /// ([`Logged::has_a_write_to_give`]).
     ///
-    /// Meanwhile the flow goes on as far as the line has room (L2). The write
-    /// is one of the line until the answer.
+    /// Meanwhile the flow goes on as far as the line has room (L2). A write is
+    /// one of the line until its answer, so no more of them are out than the
+    /// store may be behind.
     pub fn next_write(&mut self) -> Option<Arc<Write<P, T>>> {
         self.log.next_write()
     }
 
-    /// L1: the store has the write with this number: the one that is out. The
-    /// model's `store`. Only now does the flow count on it: a reaction gets its
-    /// records (L3), and a push may drop them (L6). An answer for any other
-    /// write is refused, also one that comes after a crash.
+    /// L1: the store has the write with this number: the oldest one that is
+    /// out. The model's `store`. Only now does the flow count on it: a reaction
+    /// gets its records (L3), and a push may drop them (L6). When the store has
+    /// several writes at once, each has its own answer, in their order. An
+    /// answer for any other write is refused, also one that comes after a crash.
     pub fn store(&mut self, number: u64) -> Outcome {
         self.log.stored(&self.graph, number)
     }
 
-    /// The store did not take the write with this number, which is out. From
-    /// now on nothing happens until [`crash`](Self::crash)
-    /// ([`FlowError::StoreFailed`]).
+    /// The store did not take the write with this number, which is out. It can
+    /// have those before it, and the next [`crash`](Self::crash) learns that.
+    /// Until then nothing happens any more ([`FlowError::StoreFailed`]).
     pub fn store_failed(&mut self, number: u64) -> Outcome {
         self.log.store_failed(number)
     }

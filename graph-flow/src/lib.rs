@@ -118,10 +118,11 @@
 //! its buffer before the store has it. So give a logged graph a payload that is
 //! cheap to clone, such as an `Arc`.
 //!
-//! The store is not here. The caller takes the oldest write of the line
-//! ([`Flow::next_write`]), stores it where and as long as it likes, and answers
-//! for it: [`Flow::store`] or [`Flow::store_failed`]. One write is out at a
-//! time. The caller adds a part of its own to a write with
+//! The store is not here. The caller takes the writes of the line in their order
+//! ([`Flow::next_write`]), stores them where and as long as it likes, and answers
+//! for each in the same order: [`Flow::store`] or [`Flow::store_failed`]. It can
+//! take the next one before it has answered, so one sync of a disk can be for
+//! several. The caller adds a part of its own to a write with
 //! [`Flow::with_part`], and finds it there and in [`Stored::parts`]: the flow
 //! never looks into it.
 //!
