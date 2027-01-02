@@ -23,7 +23,7 @@ use crate::{
     in_memory,
     kept_store::KeptStore,
     section_1::{AtLeast, Counter},
-    with_the_plugins, Indexes, Plugins,
+    with_the_plugins, Indexes, Plugins, WITHOUT_AN_ID,
 };
 
 /// The running example, as the file `orders.yaml` has it.
@@ -118,6 +118,7 @@ async fn end_of(core: &DrasiLib, revision: u64) -> Result<ChangeEnd> {
 
 #[tokio::test]
 async fn build_from_yaml() -> Result<()> {
+    let _turn = WITHOUT_AN_ID.lock().await;
     let folder = format!("page-{}", std::process::id());
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder)?;
@@ -194,6 +195,7 @@ async fn built_in_code(plugins: Plugins, store: Indexes) -> Result<DrasiLib> {
 
 #[tokio::test]
 async fn build_in_code_with_a_query() -> Result<()> {
+    let _turn = WITHOUT_AN_ID.lock().await;
     let core = built_in_code(Plugins::for_a_memory_graph(), Indexes).await?;
     big_orders_work(&core).await?;
     core.shutdown().await.result?;

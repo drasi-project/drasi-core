@@ -18,7 +18,7 @@ use drasi_scripted_components::With;
 use drasi_test_graph::{prelude::*, Setup};
 use serde_json::Value as Json;
 
-use crate::{in_memory, kept_store::KeptStore, with_the_plugins, Plugins, TOKEN};
+use crate::{in_memory, kept_store::KeptStore, with_the_plugins, Plugins, TOKEN, WITHOUT_AN_ID};
 
 /// 4.1: one complete graph.
 const COMPLETE: &str = r#"
@@ -423,6 +423,7 @@ async fn what_graph_refuses() {
 /// cannot bring a logged one.
 #[tokio::test]
 async fn the_first_definition_chooses_the_graph() -> Result<()> {
+    let _turn = WITHOUT_AN_ID.lock().await;
     let plugins = Plugins::that_keep_a_log();
     let core = DrasiLib::builder()
         .with_plugins(&plugins)

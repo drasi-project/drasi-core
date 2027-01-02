@@ -49,6 +49,10 @@ use drasi_scripted_components::{
 };
 use drasi_test_graph::{Setup, TestGraph};
 
+/// An instance without an ID is `drasi-lib`, and a scripted component finds its script by the ID of
+/// its instance. So the examples that build one without an ID, as the page has them, take turns.
+static WITHOUT_AN_ID: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const ROCKSDB: &str = "drasi.state-store/rocksdb";
 const FILE: &str = "drasi.secret-store/file";
 
