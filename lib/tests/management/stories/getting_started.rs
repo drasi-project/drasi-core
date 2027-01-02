@@ -834,8 +834,10 @@ const COUNTS: [&str; 3] = [
     r#"{"Count":2,"MessageText":"I am Spartacus"}"#,
 ];
 
-/// The step from [`file`] `step-7.yaml` to `next`, and what a user sees of it.
-async fn queries_move_to(next: &str) -> anyhow::Result<()> {
+/// In a graph that logs no data, each query can name a store for its indexes. It has the
+/// table again after the move, and not what `disk` had: that is what the logged graph adds.
+#[tokio::test]
+async fn story_7_the_queries_move_to_a_store_on_disk() -> anyhow::Result<()> {
     let folder = tempfile::tempdir()?;
     let scripts = Scripts::new();
     let mut table = messages(&scripts);
@@ -850,7 +852,7 @@ async fn queries_move_to(next: &str) -> anyhow::Result<()> {
     let ids = |core: &DrasiLib| core.component_entry("all-messages").map(|it| it.1.id);
     let id = ids(&core)?;
 
-    let next = definition(next)?;
+    let next = definition("getting-started/step-8.yaml")?;
     done(&core, core.apply(next)).await?;
     assert_eq!(needs_fixing(&core).await?, [""; 0]);
     assert_eq!(ids(&core)?, id);
@@ -871,13 +873,6 @@ async fn queries_move_to(next: &str) -> anyhow::Result<()> {
     ];
     assert_eq!(sorted(all_printed(&log)), alice);
     Ok(())
-}
-
-/// In a graph that logs no data, each query can name a store for its indexes. It has the
-/// table again after the move, and not what `disk` had: that is what the logged graph adds.
-#[tokio::test]
-async fn story_7_the_queries_move_to_a_store_on_disk() -> anyhow::Result<()> {
-    queries_move_to("getting-started/step-8.yaml").await
 }
 
 /// A component that begins again begins a new epoch, and its numbers begin again in it. The
@@ -1071,10 +1066,76 @@ async fn story_7_one_query_in_memory_in_a_graph_on_disk_is_refused() -> anyhow::
     shut_down(core).await
 }
 
+/// An instance keeps the `graph` of its first configuration. So the whole graph moves to disk
+/// with a new instance, in which every query loads the table again. From then on it goes on from
+/// what `disk` has.
 #[tokio::test]
-#[ignore = "waits for the logged graph under the engine (stage 7 of the plan)"]
 async fn story_7_the_whole_graph_moves_to_disk() -> anyhow::Result<()> {
-    queries_move_to("getting-started/step-8-logged.yaml").await
+    const LOGGED: &str = "getting-started/step-8-logged.yaml";
+    let folder = tempfile::tempdir()?;
+    let scripts = Scripts::new();
+    let mut table = messages(&scripts);
+    let log = scripts.script("log-reaction");
+    let server = |step: &str, configuration: &ConfigurationFile| {
+        let program = program(&scripts)
+            .with_configuration_store(configuration.open())
+            .with_state_store("durable", on_disk(folder.path(), true)?);
+        anyhow::Ok(program.with_definition_file(file(step)))
+    };
+    let brian = location("brian", "Brian Kernighan", "Building A, Floor 3", "online");
+    let brian = Change::insert(brian);
+
+    let first = ConfigurationFile::default();
+    let core = started(server("getting-started/step-7.yaml", &first)?).await?;
+    at_rest(&core).await?;
+    let locations = core.input("location-tracker")?;
+    locations.send(brian.clone()).await?;
+    let before = core.configuration()?.revision;
+    let refused = core.apply(definition(LOGGED)?).await;
+    let Err(DrasiError::Refused(refused)) = refused else {
+        panic!("not refused: {refused:?}");
+    };
+    let [issue] = &refused.issues[..] else {
+        panic!("one fault: {refused}");
+    };
+    assert_eq!(issue.location, "graph");
+    assert!(issue.message.ends_with("build a new instance"), "{refused}");
+    assert_eq!(core.configuration()?.revision, before);
+    table.insert(message(5, "Alice", "Hello World")).await?;
+    printed(&log, 2).await?;
+    shows(&core, "messages-with-location", &[BRIAN]).await?;
+    assert_eq!(table.loads(), 1);
+    shut_down(core).await?;
+
+    let second = ConfigurationFile::default();
+    let core = started(server(LOGGED, &second)?).await?;
+    at_rest(&core).await?;
+    assert_eq!(needs_fixing(&core).await?, [""; 0]);
+    assert_eq!(table.loads(), 2);
+    // Nobody has told the new instance where Brian is.
+    shows(&core, "messages-with-location", &[]).await?;
+    core.input("location-tracker")?.send(brian).await?;
+    table.insert(message(6, "Frank", "Hello World")).await?;
+    printed(&log, 4).await?;
+    shut_down(core).await?;
+
+    table.write(Change::insert(message(7, "Grace", "Hello World")));
+    let core = started(server(LOGGED, &second)?).await?;
+    table.goes_on().await?;
+    printed(&log, 6).await?;
+    assert_eq!(table.loads(), 2);
+    shows(&core, "messages-with-location", &[BRIAN]).await?;
+    shut_down(core).await?;
+    for port in ["messages", "senders"] {
+        let numbers = numbers(&log, port);
+        let [alice, frank, grace] = numbers[..] else {
+            panic!("three records at `{port}`: {numbers:?}");
+        };
+        assert!(frank.0 > alice.0, "a new epoch at `{port}`: {numbers:?}");
+        assert_eq!(frank.1, alice.1, "its numbers begin again: {numbers:?}");
+        assert_eq!(grace, (frank.0, frank.1 + 1), "{port}");
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------

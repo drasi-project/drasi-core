@@ -44,6 +44,13 @@ impl ProgramInput {
     /// Sends changes that have one cause, as one record. When it returns, the graph has
     /// the record, and it never waits for a reader.
     ///
+    /// A reader that has not begun yet never sees what is sent now, because this input gives no
+    /// starting data. So a program that sends right after [`DrasiLib::start`] waits for
+    /// [`DrasiLib::idle`] first.
+    ///
+    /// [`DrasiLib::start`]: crate::DrasiLib::start
+    /// [`DrasiLib::idle`]: crate::DrasiLib::idle
+    ///
     /// # Errors
     ///
     /// Returns why the graph refused it, and keeps nothing of it:
