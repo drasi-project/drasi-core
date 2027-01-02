@@ -168,11 +168,12 @@ times, several at once) and `stress.py` (one seed of the random runs) are beside
    component that comes back under its ID has the accepted settings, its switch, and a way on when its `dispose` has begun.
 3. **The logged graph, stage 7**: 16b in five parts, then 16c, 18, 19, 20. Of 16b, part 1 is in work; part 3
    (`briefs/stage-7-step-16b-3.md`, with the older 3b in it) follows it in the same copy and needs 6-C1; part 2
-   (`briefs/stage-7-step-16b-2.md`) follows 8.2-name, part 2a, in the copy of that step. The parts 4 and 5 are drafts
-   (`briefs/drafts/stage-7-step-16b-4.md`, `-5.md`) from before 6-C1: bring each to the code of the day before it starts,
-   and look first whether the record of 6-C1 makes it smaller, as it did with part 3.
+   (`briefs/stage-7-step-16b-2.md`) follows 8.2-name, part 2a, in the copy of that step. The parts 4 (the runner) and 5 (the
+   engine) come after part 3, part 4 also after 109-flow, and two people can do them at the same time
+   (`briefs/stage-7-step-16b-4.md`, `-5.md`).
    16c is cut in two: what a host declares (`briefs/stage-7-step-16c-1.md`), and with it step 18, the test kit, run beside
-   16b in a copy of their own; the door for hosts opens after the last part of 16b.
+   16b in a copy of their own, and the door for hosts opens with the kit. Part 2 (`briefs/stage-7-step-16c-2.md`), a store
+   that fails, comes after part 3 of 16b and can run beside the parts 4 and 5. Then step 19 (`briefs/stage-7-step-19.md`).
 4. **The put-back, one step** (`briefs/plan-8-2-put-back.md`): what the plan needs from two older briefs. It holds the
    owner's decisions 110 and 111.
 5. **Beside it, where the files allow it:**

@@ -3,6 +3,8 @@
 STEP 7-16b-4: at a start on a log with data, nothing is erased but what the definition lacks and what a change of a host
 has lost; every component that can run does; and the pruning of old owners says nothing false about the log.
 
+**Replaced on 2027-01-01 by `../stage-7-step-16b-4.md` (the runner) and `../stage-7-step-16b-5.md` (the engine).**
+
 DRAFT of 2026-12-31. The order of the six parts and the map of the plan's points are in
 `drafts/stage-7-step-16b-1.md`. This part comes after part 3: the open erases of part 3 say which loss a host has
 accepted. It comes after the management repairs, step C, too, which changes `pruning.rs`. The code was read while another

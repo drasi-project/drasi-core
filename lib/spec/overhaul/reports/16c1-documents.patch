@@ -1,0 +1,14 @@
+diff --git a/docs/reference/managed-configuration.md b/docs/reference/managed-configuration.md
+--- a/docs/reference/managed-configuration.md
++++ b/docs/reference/managed-configuration.md
+@@ -61,7 +61,9 @@
+ store it always does; with a durable store it does only when the store holds no
+ configuration for the instance, and otherwise the stored configuration is used
+ and the whole definition, `instance` included, is ignored.
+-`DrasiLib::seed_outcome()` reports which happened. Seeding compiles the
++`DrasiLib::seed_outcome()` reports which happened. Only a definition that names
++another kind of `graph` than the stored configuration has is refused: an
++instance keeps the `graph` of its first configuration. Seeding compiles the
+ definition with the provider registry, the parameters and the temporary
+ directory of this run, allocates every component ID, and commits the complete
+ desired state (topology, configuration record, parameters, isolation

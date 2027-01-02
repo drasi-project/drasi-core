@@ -3,6 +3,8 @@
 STEP 7-16b-5: in a logged graph a best-effort change can give a component other ports, another way to start or other
 inputs, and a component that had no plan gets one without a new process.
 
+**Replaced on 2027-01-01 by `../stage-7-step-16b-4.md` (the runner) and `../stage-7-step-16b-5.md` (the engine).**
+
 DRAFT of 2026-12-31. The order of the six parts and the map of the plan's points are in
 `drafts/stage-7-step-16b-1.md`. This part comes last: it erases through the line (part 3), makes each call later that has
 no room (part 1), and gives `begin_again` of part 4 its effect at once. The code was read while another engineer changed

@@ -5,6 +5,21 @@ STEP 109-code: with `.stop_at_once()` on a request, what its change stops ends i
 
 Written by reading only: nothing was built or run for it. "(ran)" marks what the primary ran on 2026-12-31.
 
+**Brought to the day, 2027-01-01, 16:00. This block counts over the text below it.**
+
+- Part 1 is done (ab8e3b674). Its two ignored tests run with the step 109-flow. Next is **part 2**, after 107-code and in the
+  same copy; the words are on the page (`call-sites.md`, 1.9, 3.1, 3.2 and question 40).
+- All names below are in the code of 8c2d96acc, but for one: `unbuilt_erasures` leaves with 8.2-erase. What an earlier
+  program has left to be erased has no connection and does not start, so there is nothing to drain: "A new process" below
+  is answered, and the test `lg4_p5_a_new_process_has_nothing_to_drain` of part 3 is not needed.
+- Who works beside part 2: the put-back in `open_change.rs` (so leave it alone: it is part 3), and the parts 2 and 3 of stage
+  7, step 16b, in `data_flow.rs`. 109-flow has its own three lines for a component that leaves (`reconcile/execute.rs`,
+  `operations.rs`, `data_flow.rs`).
+- The long random runs are the primary's, and part 4 goes into the one step of random runs at stage 8. Part 2 has 120
+  minutes; its tasks 4 and 5 are the ones to leave when the time is short. The copy, the environment file and the two tools
+  (`timed.py`, `repeat.py`) are as in the other briefs of this day, and each new test runs 50 times with 16 at once.
+- A fault that you meet beside your tasks is one line in your report.
+
 It has four parts, one after the other, each for one worker. Do only the part that you are given. Each part leaves all
 tests green.
 

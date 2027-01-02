@@ -32,7 +32,6 @@ A line leaves this page only when a planned step repairs it on its way, or when 
 | A change back to the settings of a component that failed makes no new object | rare | `briefs/drafts/stage-6-management-repairs.md`, D7 |
 | An object that never got its place comes back with the wrong index; an old object can still call the index; a best-effort change of a resource loses an index in memory | rare: a store that does not open | `briefs/plan-8-2-index.md` |
 | After a refused setting and a `stop` that passes at the second try, `needs_fixing` does not name the absent `orders` | rare | the corrections of 8.2-engine-3b: `reconcile/execute.rs`, about 588 |
-| An all-or-nothing change that puts another ID of the same kind under a name is accepted, and then always put back | a snapshot with other IDs | the same: `management/runtime/open_change.rs`, about 406. Decision 107 in the code looks at it (task 8 of `briefs/plan-8-2-name-waits.md`) |
 | A reader that is Failed as too slow is not named for a missing port too | rare | the same: `lib_core/api/state.rs` |
 | A preview does not name a component of a child instance whose sender changes | isolation groups | the same: `update_planning.rs`, about 839 |
 | While `orders` is away, a reader that is given another port of it gets its new object only when `orders` is back. Nothing is lost | rare | the same |
@@ -44,6 +43,8 @@ A line leaves this page only when a planned step repairs it on its way, or when 
 | A component gets an absent sender while its `start` takes more than 10 s: it then runs without that sender until the next change | slow starts | the same |
 | An error that only says "too early" is lost when a clean-up fails at the same moment, and the change is then an error | two things at once | the review of the same step: `underlying` in `graph/engine/error.rs` |
 | While an all-or-nothing change is open, the pause before a new look stays at 100 ms and does not grow | costs a little work | the same step |
+| A component that leaves and is already paused refuses a start with "nothing is needed"; it should say that it leaves | short moments | step 107-code |
+| A preview of an all-or-nothing snapshot with other IDs does not say that the change would be refused | a snapshot with other IDs | the same |
 | What a component keeps outside stays there, when the component left in an earlier program and the configuration has the provider or the store that it used in another form now. The log names it at each start | rare | step 8.2-erase |
 | A component that comes back after its clean-up had failed for good answers a retry with an internal error (ran) | rare; part of 8.2-name, part 2a, point 3 | step 8.2-erase |
 | A component waits, goes to another store and comes back: its data is emptied, although nobody has touched it | rare, the data is made again | step 6-C1 |
@@ -51,7 +52,13 @@ A line leaves this page only when a planned step repairs it on its way, or when 
 | Garnet: the first opening of a component reads all keys of the server within the 5 s of a build. With many millions of keys a component may never be built | large servers; stage 10 repairs it with the other work on Garnet | the review of step 6-C1 |
 | Two programs without an ID of their own on one RocksDB folder: the second opens nothing while the first runs, which is right, and the cause does not say that another process has this instance | a mistake of a host | the same review |
 | In a logged graph an update that loses data and is still open at a start keeps the old rows (ran) | only a logged graph; step 16b, part 3 | step 8.2-erase |
-| In a logged graph a preview counts every component as one with data, and other inputs may not begin again before the component has run in this process | only a logged graph | the corrections of 8.2-engine-3b: `data_flow.rs`, about 1829 and 1698; look at them in step 16b, part 5 |
+| A store that fails is named by each component that waits for it, and not once for the whole graph | only a logged graph | `briefs/stage-7-step-16c-2.md` |
+| The first request of an instance without a configuration is a merge with `graph: logged`: it is refused because of a "first configuration" that is not there. After a host's own change as the first request, a logged definition is refused too | rare; only a logged graph | the review of stage 7, step 16c, part 1: `not_as_stored`, `check_context` |
+| An all-or-nothing change brings the missing entry of the store `disk` and is put back: the entry goes, although the log may have begun (T4) | rare; only a logged graph | the same: `write_put_back` |
+| A newer plugin of `big-orders` has one OUT port more, or lacks one that nobody reads: at the next start its data is erased and it begins again, although no host asked for a loss | after an update of a plugin; only a logged graph | `choices.md`, "A sender whose kind lost the port that a reader reads"; `with_other_ports` in `graph-flow/src/log.rs` |
+| A component of a logged graph that had no plan at the start goes on only in the next process: also when a new definition repairs it at once, and when it was removed and is back under its ID. Its cause says so. A reader that was refused for a port of it keeps that cause as long | after an update of a plugin that refuses the stored settings | `Places::holds_places` in `controller/data_flow.rs`; the runner can do it already (`Runner::gets_its_plan`) |
+| The plugin of a bootstrap provider is missing at a start: its reader is not built, also when it has loaded long ago (K2 and P4 let it run). Nothing is lost. A memory graph does the same | a plugin that is missing | `without_a_plan` in `controller/data_flow/logged.rs`; the test `lg2_a_reader_of_a_provider_without_a_plan_keeps_its_data` |
+| Two plugins at once have a fault that only the runner of a logged graph sees: the whole graph waits and says why. Nothing is lost | rare: two things at once | `makes_the_logged_runner` in the same file |
 | A put-back in a logged graph erases rows that should stay | only a logged graph | the plan of 8.2-erase; look at it in stage 7, step 16b, part 3b |
 
 ## What only we meet

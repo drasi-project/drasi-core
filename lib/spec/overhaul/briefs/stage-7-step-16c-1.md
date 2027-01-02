@@ -4,9 +4,10 @@ STEP 7-16c-1: a host that asks for a logged graph gets one clear answer at the d
 cannot have. STEP 7-18: a test of a component author runs in a logged graph, with `.logged()` and `restart()`.
 
 These are two steps, one after the other, in one copy. Each is accepted by itself. They run **beside** the six parts of
-16b, so that the door can open as soon as the last of those is in. `kind: logged` stays refused for a host until then:
-part 2 opens it (`Check::graph` in `lib/src/definition/compatibility.rs`, with `runs_a_logged_graph`), and adds what
-`status()` says of the store.
+16b, so that the door can open as soon as the last of those is in. **Decided on 2027-01-01, 16:25: the door opens with STEP 7-18**,
+because the tests of the kit need it and no host gets this branch before Gate A (`Check::graph` in
+`lib/src/definition/compatibility.rs`, with `runs_a_logged_graph`). Part 2 (`stage-7-step-16c-2.md`) adds what `status()`
+says of the store, and what happens when it fails.
 
 You work in `<checkout>`, which the primary names, with the environment file that he names. You are the only writer
 there. Nothing is committed by you: never run `git commit`, `stash`, `checkout`, `reset`, `clean` or `worktree`. Run every
