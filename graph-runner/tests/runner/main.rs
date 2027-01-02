@@ -17,6 +17,7 @@ mod exchange;
 mod exchange_logged;
 mod failure;
 mod fit;
+mod follows;
 mod host;
 mod idle;
 mod index;

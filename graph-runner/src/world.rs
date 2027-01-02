@@ -52,9 +52,10 @@ use crate::{
     index::Indexes,
     rate::Rate,
     session::Session,
+    shared::drop_caught,
     state::Store,
     transforms::Form,
-    watch::{Hears, Refused},
+    watch::{Hears, Refused, Trace},
     BufferGauges, BuiltObject, ComponentFlow, ComponentGauges, ComponentPlan, ComponentPorts,
     EndedBy, Event, Failure, InPortNow, IndexStore, Input, LostInput, ObjectNumber, Observed,
     OutPortNow, ReaderGauge, Returned, RunnerError, SettingsAnswer, Start, StartedBy, StateRead,
@@ -79,10 +80,29 @@ pub(crate) struct Stored {
     /// Where the record stands in the log of the outside system that its source
     /// reads, when the source said it (B4).
     pub(crate) log_position: Option<u64>,
+    /// None when nobody wants to know it, for a notice, and for a record that an earlier process
+    /// left in the log: no stored form has this.
+    pub(crate) origin: Option<Arc<Origin>>,
+}
+
+/// What goes with a record for the watcher of the graph. All records of a push have one together,
+/// and a step that nobody follows gives the one of its record to what it sends.
+#[derive(Default)]
+pub(crate) struct Origin {
     /// When the graph took the push that the record comes from, as [`World::looked_at`] says a
-    /// time. None when nobody wants to know it, for a notice and what comes from one, and for what
-    /// comes from a record that an earlier process left in the log: no stored form has this.
+    /// time. None when nobody wants to know it, and for what comes from a notice or from a record
+    /// that an earlier process left in the log.
     pub(crate) accepted: Option<u64>,
+    pub(crate) trace: Trace,
+}
+
+impl Drop for Origin {
+    /// The flow drops its records under the lock, and what a trace has is of the host.
+    fn drop(&mut self) {
+        if let Trace::Of(given) = std::mem::take(&mut self.trace) {
+            drop_caught(given);
+        }
+    }
 }
 
 /// The IN port at which a connection ends, by its name.
@@ -296,8 +316,8 @@ pub(crate) enum Next {
     /// It gives these new settings to the object.
     Settings(Value),
     /// It gives this record to the component. For who hears of the step: the number of the IN
-    /// port, [`World::looked_at`], and [`Stored::accepted`].
-    Step((Ticket, usize), (u64, Option<u64>), Record),
+    /// port, [`World::looked_at`], and [`Stored::origin`].
+    Step((Ticket, usize), (u64, Option<Arc<Origin>>), Record),
     /// It loads its starting data.
     Load(Load),
     /// It empties the index, because the component has begun again. The number is
@@ -1756,8 +1776,8 @@ impl World {
                 // C4: the transforms of the IN port are a part of the step, so the work of the
                 // component runs them, with the state that they remember in.
                 let step = (next.ticket, number);
-                let times = (self.looked_at, stored.accepted);
-                return Ok(Next::Step(step, times, record));
+                let heard = (self.looked_at, stored.origin.clone());
+                return Ok(Next::Step(step, heard, record));
             }
             if let Some(connection) = self.flow.next_to_take(at) {
                 let ticket = self.flow.take(connection)?;
@@ -1840,11 +1860,13 @@ impl World {
     /// state and the notices, and nothing takes them back. A session that stays in `session` is
     /// the caller's to roll back.
     ///
-    /// `port` is the number that [`Next::Step`] gave with the ticket.
+    /// `port` is the number that [`Next::Step`] gave with the ticket. `origin` is what the records
+    /// of the step carry. None: what its own record carries.
     pub(crate) fn finish(
         &mut self,
         (ticket, port): (Ticket, usize),
         writes: StepWrites,
+        origin: Option<Arc<Origin>>,
         session: &mut Option<Session>,
     ) -> Result<bool, Failure> {
         let at = ticket.connection().reader;
@@ -1859,8 +1881,9 @@ impl World {
             record: cause.id.clone(),
             error,
         };
+        let goes_with = (origin.or_else(|| cause.origin.clone()), None);
         let (outputs, records) = self
-            .outputs(at, writes.records, source_time, Some(cause), None)
+            .outputs(at, writes.records, source_time, Some(&cause.id), goes_with)
             .map_err(|refusal| step_failed(refusal.into()))?;
         let done = self.done(&next, port);
         // The component has this ticket, so the flow takes the step after this.
@@ -1923,13 +1946,9 @@ impl World {
         at: Place,
         records: Vec<(String, Changes)>,
         time: SourceTime,
-        cause: Option<&Stored>,
-        log_position: Option<u64>,
+        cause: Option<&RecordId>,
+        (origin, log_position): (Option<Arc<Origin>>, Option<u64>),
     ) -> Result<(Vec<Output<Stored>>, Vec<(usize, RecordId)>), PushError> {
-        let accepted = match cause {
-            Some(cause) => cause.accepted,
-            None => self.accepts_at(at),
-        };
         let mut outputs: Vec<Output<Stored>> = Vec::with_capacity(records.len());
         let mut ids = Vec::new();
         for (name, changes) in records {
@@ -1944,8 +1963,7 @@ impl World {
                 .epochs
                 .of_output(self.epoch(at), self.sent_to(port) + 1);
             let sender = self.node(at).map_err(not_taken)?.id.clone();
-            let cause = cause.map(|cause| cause.id.clone());
-            let id = graph_side::record_id(sender, name, position, cause);
+            let id = graph_side::record_id(sender, name, position, cause.cloned());
             if self.observer.is_some() {
                 ids.push((port.port, id.clone()));
             }
@@ -1955,18 +1973,22 @@ impl World {
                     id,
                     changes: with_times(changes, time).into(),
                     log_position,
-                    accepted,
+                    origin: origin.clone(),
                 },
             });
         }
         Ok((outputs, ids))
     }
 
-    /// [`Stored::accepted`] for a push that the graph takes now. Nobody hears of the sender of
-    /// notices, so a notice has none.
-    fn accepts_at(&self, sender: Place) -> Option<u64> {
-        let hears = self.node(sender).ok()?.hears.as_ref()?;
-        hears.wants_push_times.then_some(self.looked_at)
+    /// What the records of a push carry that the graph takes now.
+    fn origin_of_a_push(&self, source: Place, given: &Origin) -> Option<Arc<Origin>> {
+        let hears = self.node(source).ok()?.hears.as_ref()?;
+        let accepted = hears.wants_push_times.then_some(self.looked_at);
+        let is_something = accepted.is_some() || !matches!(given.trace, Trace::None);
+        is_something.then(|| {
+            let trace = given.trace.clone();
+            Arc::new(Origin { accepted, trace })
+        })
     }
 
     // ---- The graph's side of the contract
@@ -1993,13 +2015,14 @@ impl World {
     }
 
     /// C6, F3, S5: one step of a source. In a logged graph it returns what the store will answer
-    /// (L3).
+    /// (L3). Its records carry the trace of `origin`, and the time of this look at the graph.
     pub(crate) fn push(
         &mut self,
         at: Place,
         owner: Owner,
         run: Option<u64>,
         writes: StepWrites,
+        origin: &Origin,
     ) -> Result<Option<Answer>, Refused> {
         if let Err(error) = self.require_right_push(at, owner, run, &writes) {
             let only = match &writes.records[..] {
@@ -2016,7 +2039,8 @@ impl World {
         let first = changes.next().and_then(Change::time);
         let source_time = first.unwrap_or(pushed_at).as_millis();
         let position = writes.log_position;
-        let (outputs, records) = self.outputs(at, writes.records, pushed_at, None, position)?;
+        let goes_with = (self.origin_of_a_push(at, origin), position);
+        let (outputs, records) = self.outputs(at, writes.records, pushed_at, None, goes_with)?;
         let ports: Vec<_> = outputs.iter().map(|output| output.port).collect();
         // Nothing after this is refused: every guard of the flow holds.
         let mut state = Some(writes.state);

@@ -351,6 +351,11 @@
 //! without it the runner collects nothing. What goes up and down is no moment: a host reads it
 //! when it wants to, with [`Runner::gauges_of`].
 //!
+//! For traces, [`ComponentWatcher::follows`] is asked when a push, a step or a load begins. Its
+//! answer stays with that work until it has ended, and the code of the component runs inside of
+//! it ([`Follower`]). What it gives to a record comes back with the next step ([`Trace`]): one
+//! order leads from the push of `orders` through `big-orders` to `email`.
+//!
 //! # Starting data, and the time of the join
 //!
 //! Neither needs a call. [`ComponentPlan`] says how a component starts and how
@@ -591,6 +596,6 @@ pub use runner::{
 pub use state::{MemoryState, StateRead, StateStore, StateWrites};
 pub use transforms::{refusal_of_rows, refusal_of_transform, PortSide, TRANSFORMS};
 pub use watch::{
-    ChangeCounts, ComponentWatcher, GraphMoment, LoadOutcome, Moment, ReaderOf, Refusal,
-    StepOutcome, Watched, Watcher,
+    Begins, ChangeCounts, ComponentWatcher, Ended, Follower, GraphMoment, LoadOutcome, Moment,
+    ReaderOf, Refusal, StepOutcome, Trace, Watched, Watcher,
 };

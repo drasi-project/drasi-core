@@ -17,8 +17,8 @@ use tokio::task::{coop::consume_budget, yield_now};
 use crate::{
     shared::Shared,
     transforms::{is_of_the_graph, Form, NOT_FOR_A_COMPONENT},
-    watch::{Hears, Refusal, Refused},
-    world::{Answer, Owner, Staged, World},
+    watch::{Followed, Hears, Refusal, Refused},
+    world::{Answer, Origin, Owner, Staged, World},
     RunnerError, StateRead,
 };
 
@@ -150,6 +150,15 @@ impl Side {
         refused.error
     }
 
+    /// The same for a push of a source, whose end its follower hears after that.
+    #[cold]
+    fn push_is_refused(&self, refused: Refused, followed: Option<Followed>) -> PushError {
+        let reason = refused.reason;
+        let error = self.refused(refused);
+        Followed::push_ends(followed, Some(reason));
+        error
+    }
+
     /// The refusal of a push, when the graph was not asked for its ports.
     #[cold]
     fn refused_at_once(&self, error: PushError, writes: &StepWrites) -> Refused {
@@ -194,24 +203,32 @@ impl Side {
     /// logged graph is near enough (L2). What the graph has taken there gets its answer from the
     /// store.
     #[inline]
-    fn gives(&self, writes: StepWrites) -> Result<Result<Option<Answer>, Refused>, StepWrites> {
+    fn gives(
+        &self,
+        writes: StepWrites,
+        origin: &Origin,
+    ) -> Result<Result<Option<Answer>, Refused>, StepWrites> {
         let (at, owner, run) = (self.at, self.owner, self.run);
         let can = |world: &World| world.can_push(at, owner, run, &writes);
         match self.shared.world_if(can) {
-            Ok(Some(mut world)) => Ok(world.push(at, owner, run, writes)),
+            Ok(Some(mut world)) => Ok(world.push(at, owner, run, writes, origin)),
             Ok(None) => Err(writes),
             Err(error) => Ok(Err(self.refused_by_the_store(error, &writes))),
         }
     }
 
     /// The same after the wait. Nothing of the push has happened before it.
-    async fn gives_later(self, writes: StepWrites) -> Result<Option<Answer>, Refused> {
+    async fn gives_later(
+        self,
+        writes: StepWrites,
+        origin: Origin,
+    ) -> Result<Option<Answer>, Refused> {
         let _goes_on = self.shared.push_goes_on();
         let (at, owner, run) = (self.at, self.owner, self.run);
         let can = |world: &World| world.can_push(at, owner, run, &writes);
         let world = self.shared.world_when(Some(at), can).await;
         let world = world.map_err(|error| self.refused_by_the_store(error, &writes));
-        world?.push(at, owner, run, writes)
+        world?.push(at, owner, run, writes, &origin)
     }
 
     /// L3: the graph has the push, and only the store says how it ends: also when the component
@@ -275,13 +292,18 @@ impl GraphSide for Side {
     ///
     /// L3: in a logged graph it returns when the store has the push. A push that is dropped
     /// before that can be in the graph.
+    ///
+    /// Who follows the push is asked here, on the task of the author, and hears its end with the
+    /// answer.
     fn push(&self, mut writes: StepWrites) -> BoxFuture<'static, Result<(), PushError>> {
         let side = self.clone();
         Box::pin(async move {
+            let hears = side.hears.as_ref();
+            let mut followed = hears.and_then(|hears| hears.follows_a_push(&writes));
             consume_budget().await;
             let gives = match side.checks(&mut writes) {
                 Ok(gives) => gives,
-                Err(refused) => return Err(side.refused(refused)),
+                Err(refused) => return Err(side.push_is_refused(refused, followed)),
             };
             let goes_on = if gives {
                 let goes_on = side.shared.push_goes_on();
@@ -290,17 +312,21 @@ impl GraphSide for Side {
             } else {
                 None
             };
-            let given = match side.gives(writes) {
+            let origin = Followed::pushes(&mut followed, &writes);
+            let given = match side.gives(writes, &origin) {
                 Ok(given) => given,
                 // In a box, so that a push that does not wait is not larger for it.
-                Err(writes) => Box::pin(side.clone().gives_later(writes)).await,
+                Err(writes) => Box::pin(side.clone().gives_later(writes, origin)).await,
             };
             drop(goes_on);
-            match given {
+            let answer = match given {
                 Ok(None) => Ok(()),
                 Ok(Some(answer)) => Box::pin(side.waits_for(answer)).await,
-                Err(refused) => Err(side.refused(refused)),
-            }
+                Err(refused) => return Err(side.push_is_refused(refused, followed)),
+            };
+            let refused = answer.is_err().then_some(Refusal::Store);
+            Followed::push_ends(followed, refused);
+            answer
         })
     }
 

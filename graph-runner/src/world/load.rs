@@ -489,15 +489,17 @@ impl World {
     ///
     /// A14: the session of a logged graph is here until the write of that moment takes it. One
     /// that stays in `session` is the caller's to roll back.
+    ///
+    /// Returns whether the load went on until now.
     pub(crate) fn finish_load(
         &mut self,
         at: Place,
         load: u64,
         session: &mut Option<Session>,
-    ) -> Result<(), RunnerError> {
+    ) -> Result<bool, RunnerError> {
         self.require_a_store()?;
         if !self.loads(at, load)? {
-            return Ok(());
+            return Ok(false);
         }
         if let Some(loading) = &mut self.node_mut(at)?.loading {
             loading.is_read = true;
@@ -506,7 +508,7 @@ impl World {
             }
         }
         self.tells_load_ended(at, LoadOutcome::Done);
-        self.settle()
+        self.settle().map(|()| true)
     }
 
     /// A14: the load has just ended in the flow. Its write has everything that the load made,

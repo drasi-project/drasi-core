@@ -24,7 +24,7 @@ use drasi_contracts::contract::{
 };
 use drasi_core_types::interface::AccumulatorIndex;
 use drasi_graph_flow::{ComponentId as Place, FlowError, Ticket};
-use futures_util::{Future, FutureExt};
+use futures_util::{future::Either, Future, FutureExt};
 use serde_json::Value;
 use tokio::{
     sync::watch,
@@ -38,7 +38,7 @@ use crate::{
     side::{refuse_maps_of_the_graph, Side},
     transforms::Form,
     watch::{Hears, StepWatch},
-    world::{Next, Owner, World},
+    world::{Next, Origin, Owner, World},
     BuiltObject, Failure, RunEnd, RunnerError, SettingsAnswer,
 };
 
@@ -273,9 +273,9 @@ impl Work<'_> {
                         return failure;
                     }
                 }
-                Ok(Next::Step(step, times, record)) => {
+                Ok(Next::Step(step, heard, record)) => {
                     let turn = turn.clone();
-                    if let Err(failure) = self.step(&side, turn, (step, times), record).await {
+                    if let Err(failure) = self.step(&side, turn, (step, heard), record).await {
                         return failure;
                     }
                     // Steps that never wait leave room for the other tasks.
@@ -316,17 +316,23 @@ impl Work<'_> {
         &self,
         side: &Arc<dyn GraphSide>,
         turn: watch::Receiver<()>,
-        ((ticket, port), times): ((Ticket, usize), (u64, Option<u64>)),
+        ((ticket, port), heard): ((Ticket, usize), (u64, Option<Arc<Origin>>)),
         record: Record,
     ) -> Result<(), Failure> {
         let id = record.id().clone();
         // Dropped at any `await`, it tells that the step was undone.
-        let begins = |hears| StepWatch::begins(hears, (port, times), &record);
+        let begins = |hears| StepWatch::begins(hears, (port, heard), &record);
         let mut watch = self.hears.map(begins);
         // The step is dropped before its session, which rolls back then.
         let mut session = None;
         let written = {
-            let mut step = pin!(self.call_step(side, record, &mut session));
+            let mut step = pin!(match watch.as_ref().and_then(StepWatch::followed) {
+                None => Either::Left(self.call_step(side, record, &mut session)),
+                Some(followed) => {
+                    let step = self.call_step(side, record, &mut session);
+                    Either::Right(Box::pin(followed.scope(step)))
+                }
+            });
             // A step that does not wait needs nobody who watches the record meanwhile.
             let at_once = poll_fn(|context| Poll::Ready(step.as_mut().poll(context))).await;
             match at_once {
@@ -351,8 +357,9 @@ impl Work<'_> {
             }
         };
         let can = |world: &World| Ok(world.has(ticket));
+        let origin = StepWatch::sends(&mut watch, &writes);
         let take = move |world: &mut World, writes, session: &mut Option<Session>, _| {
-            world.finish((ticket, port), writes, session)
+            world.finish((ticket, port), writes, origin, session)
         };
         self.end_step((session, &mut watch), (writes, true), failed, can, take)
             .await
@@ -546,7 +553,7 @@ impl Work<'_> {
         let is_heard = self.hears.is_some();
         let piece = uncut(self.tasks(), async move {
             let begun = is_heard.then(Instant::now);
-            let (_turn, committed) = session.commit().await;
+            let (_turn, committed) = StepWatch::commit(watch.as_ref(), session.commit()).await;
             let time = begun.map(|begun| begun.elapsed());
             let mut world = locked(&commit.shared)?;
             let taken = match committed {

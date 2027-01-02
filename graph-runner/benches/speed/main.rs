@@ -11,7 +11,8 @@
 //! One line for each case: the middle of the runs, the slowest and the fastest, and the
 //! allocations for each record. `-- --locks` adds how often the lock of the graph was
 //! taken for each record: it gives the runner another clock, so do not compare its times.
-//! `-- --watch` gives each graph a watcher that only counts.
+//! `-- --watch` gives each graph a watcher that only counts. `-- --follow` gives it one that is
+//! also asked about each push, and that samples none.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::print_stdout)]
 
@@ -35,6 +36,8 @@ pub struct Options {
     locks: bool,
     /// Each graph has a watcher.
     watch: bool,
+    /// The watcher follows the pushes, and samples none.
+    follow: bool,
 }
 
 impl Options {
@@ -45,6 +48,7 @@ impl Options {
             scale: 1.0,
             locks: false,
             watch: false,
+            follow: false,
         };
         let mut words = std::env::args().skip(1);
         while let Some(word) = words.next() {
@@ -56,6 +60,7 @@ impl Options {
                 "--scale" => options.scale = value().parse().expect("a part of the records"),
                 "--locks" => options.locks = true,
                 "--watch" => options.watch = true,
+                "--follow" => options.follow = true,
                 _ => options.names.push(word),
             }
         }
@@ -153,7 +158,7 @@ async fn settles(sources: u64, records: u64, each: u64) {
 fn main() {
     let options = Options::read();
     count::counts_locks(options.locks);
-    count::watches(options.watch);
+    count::watches(options.watch, options.follow);
     cases::floor(&options);
     cases::flow(&options);
     cases::rest(&options);

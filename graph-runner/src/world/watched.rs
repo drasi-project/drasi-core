@@ -200,23 +200,8 @@ impl World {
         };
         let moments = &mut watching.moments;
         let before = moments.len();
-        let Some(hears) = hears(&self.nodes, at) else {
-            return before;
-        };
-        let pushed = |changes| Moment::Pushed {
-            port: match outputs {
-                [output] => Some(output.port),
-                _ => None,
-            },
-            records: outputs.len() as u64,
-            changes,
-        };
-        // It comes first, and only the records after it say how many changes it has.
-        let first = pushed(ChangeCounts::default());
-        moments.push(Told::OfAComponent(Some(hears.clone()), first));
-        let all = sends(moments, outputs);
-        if let Some(Told::OfAComponent(_, first)) = moments.get_mut(before) {
-            *first = pushed(all);
+        if let Some(hears) = hears(&self.nodes, at) {
+            sends(moments, Some(hears), outputs);
         }
         before
     }
@@ -254,7 +239,7 @@ impl World {
             changes: done.changes as u64,
         };
         moments.push(Told::OfAComponent(Some(hears.clone()), processed));
-        sends(moments, outputs.unwrap_or_default());
+        sends(moments, None, outputs.unwrap_or_default());
         before
     }
 
@@ -425,16 +410,12 @@ impl World {
     }
 }
 
-/// C2: a moment for each record, of the component that the last moment is of. Returns the
-/// changes of all of them.
-fn sends(moments: &mut Vec<Told>, sent: &[Output<Stored>]) -> ChangeCounts {
-    let mut all = ChangeCounts::default();
+/// C2: a moment for each record, of this component. None: the last moment is of it.
+fn sends(moments: &mut Vec<Told>, mut hears: Option<&Arc<Hears>>, sent: &[Output<Stored>]) {
     for output in sent {
         let changes = ChangeCounts::of(&output.payload.changes);
-        all.add(changes);
         let port = output.port;
         let sent = Moment::Sent { port, changes };
-        moments.push(Told::OfAComponent(None, sent));
+        moments.push(Told::OfAComponent(hears.take().cloned(), sent));
     }
-    all
 }

@@ -226,7 +226,8 @@ impl World {
         let (port, key) = place.clone();
         let record = (port, vec![Change::insert(Row::new(key))]);
         // The port is one of its own, and it is the only one.
-        let Ok((outputs, records)) = self.outputs(sender, vec![record], time, None, None) else {
+        let Ok((outputs, records)) = self.outputs(sender, vec![record], time, None, (None, None))
+        else {
             return Err(FlowError::UnknownComponent(sender));
         };
         let before = self.on_the_line();

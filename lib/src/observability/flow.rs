@@ -837,8 +837,7 @@ impl ComponentWatcher for ComponentCounters {
                 self.is_behind(metric_names::READER_PLACES_LOST, &of, |it| &it.places_lost);
             }
             // The records of a push come as `Sent`.
-            Moment::Pushed { .. }
-            | Moment::Resized { .. }
+            Moment::Resized { .. }
             | Moment::LoadBegan
             | Moment::Taken { .. }
             | Moment::StepBegan { .. } => {}

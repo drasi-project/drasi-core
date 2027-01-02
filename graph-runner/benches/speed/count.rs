@@ -14,7 +14,9 @@ use std::{
 };
 
 use drasi_contracts::contract::GraphTime;
-use drasi_graph_runner::{ComponentWatcher, GraphClock, Moment, Watched, Watcher};
+use drasi_graph_runner::{
+    Begins, ComponentWatcher, Ended, Follower, GraphClock, Moment, Trace, Watched, Watcher,
+};
 
 static COUNTS: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -22,6 +24,7 @@ static BYTES: AtomicU64 = AtomicU64::new(0);
 static CLOCK: AtomicU64 = AtomicU64::new(0);
 static LOCKS: AtomicBool = AtomicBool::new(false);
 static WATCHES: AtomicBool = AtomicBool::new(false);
+static FOLLOWS: AtomicBool = AtomicBool::new(false);
 
 pub struct Counting;
 
@@ -151,10 +154,31 @@ impl ComponentWatcher for CountsOfIt {
     fn wants_beginnings(&self) -> bool {
         false
     }
+
+    fn wants_to_follow(&self) -> bool {
+        FOLLOWS.load(Relaxed)
+    }
+
+    fn follows(&self, _: Begins<'_>) -> Option<Box<dyn Follower>> {
+        Some(Box::new(SamplesNothing))
+    }
 }
 
-pub fn watches(watches: bool) {
-    WATCHES.store(watches, Relaxed);
+/// Follows a push that is not sampled.
+struct SamplesNothing;
+
+impl Follower for SamplesNothing {
+    fn trace(&self) -> Trace {
+        Trace::NotSampled
+    }
+
+    fn ends(self: Box<Self>, _: Ended) {}
+}
+
+/// Each graph has a watcher, which also follows the work when `follows` says so.
+pub fn watches(watches: bool, follows: bool) {
+    WATCHES.store(watches || follows, Relaxed);
+    FOLLOWS.store(follows, Relaxed);
 }
 
 /// The watcher of a graph, or none.

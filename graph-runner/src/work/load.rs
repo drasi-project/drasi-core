@@ -25,6 +25,7 @@ use crate::{
     session::{text, Session},
     side::checked,
     transforms::Form,
+    watch::{Begins, Followed, StepOutcome},
     world::{Ask, Asked, Given, Load, Part},
     Failure, TaskScope,
 };
@@ -116,24 +117,46 @@ impl Work<'_> {
     /// Loads the starting data, unless the component gives up the load (A8, S3).
     pub(super) async fn load(&self, side: &Arc<dyn GraphSide>, load: Load) -> Result<(), Failure> {
         let number = load.number;
-        tokio::select! {
+        let mut followed = self.hears.and_then(|hears| hears.follows(Begins::Load));
+        let loads = async {
+            let load = self.load_all(side, load, followed.as_ref());
+            match &followed {
+                None => load.await,
+                Some(followed) => Box::pin(followed.scope(load)).await,
+            }
+        };
+        let loaded = tokio::select! {
             biased;
-            () = self.until(|world| Ok(!world.loads(self.at, number)?)) => Ok(()),
-            loaded = self.load_all(side, load) => match loaded {
+            () = self.until(|world| Ok(!world.loads(self.at, number)?)) => Ok(false),
+            loaded = loads => match loaded {
                 // The data was cut because its sender ceased: the load was given up.
                 Err(Failure::StartingData { .. })
                     if self.ask(|world| world.loads(self.at, number)).is_ok_and(|loads| !loads) =>
                 {
-                    Ok(())
+                    Ok(false)
                 }
                 loaded => loaded,
             },
+        };
+        if let Some(followed) = &mut followed {
+            followed.ended(match loaded {
+                Ok(true) => StepOutcome::Done,
+                Ok(false) => StepOutcome::Undone,
+                Err(_) => StepOutcome::Failed,
+            });
         }
+        loaded.map(drop)
     }
 
     /// Everything is asked for already. The streams are read one after the
-    /// other, in the order of the inputs.
-    async fn load_all(&self, side: &Arc<dyn GraphSide>, load: Load) -> Result<(), Failure> {
+    /// other, in the order of the inputs. Returns whether the component has all of its data: not
+    /// when the load was given up.
+    async fn load_all(
+        &self,
+        side: &Arc<dyn GraphSide>,
+        load: Load,
+        followed: Option<&Followed>,
+    ) -> Result<bool, Failure> {
         let mut given = Vec::with_capacity(load.parts.len());
         for mut part in load.parts {
             let data = self.answer_to(&mut part).await?;
@@ -175,8 +198,12 @@ impl Work<'_> {
                     records += 1;
                     let number = (load.number, records);
                     let of_the_load = is_logged.then_some(&mut session);
+                    let count = changes.len();
                     self.starting_step(side, &part, number, changes, of_the_load)
                         .await?;
+                    if let Some(followed) = followed {
+                        followed.loaded(count);
+                    }
                 }
                 consume_budget().await;
             }

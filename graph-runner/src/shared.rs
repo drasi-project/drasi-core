@@ -39,9 +39,10 @@ const TRIES: u32 = 50;
 /// No code holds the lock across an `await`: a guard of this lock cannot move
 /// between threads, and every future here can, so the compiler refuses it.
 ///
-/// No code of a component runs under the lock, and of the host only its state store,
-/// whose panics are caught there. What a component or the host gave is dropped after
-/// the lock is open again. So only a fault of the runner itself can poison the lock.
+/// No code of a component runs under the lock, and of the host only its state store and
+/// the drop of a [`Trace`](crate::Trace), whose panics are caught there. What else a
+/// component or the host gave is dropped after the lock is open again. So only a fault of
+/// the runner itself can poison the lock.
 pub(crate) struct Shared {
     world: Mutex<World>,
     clock: Clock,

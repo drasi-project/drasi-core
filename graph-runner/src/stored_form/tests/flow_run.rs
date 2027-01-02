@@ -315,7 +315,7 @@ impl Host {
                 id,
                 changes: changes[..self.random.below(4)].into(),
                 log_position: self.random.maybe(),
-                accepted: None,
+                origin: None,
             };
             outputs.push(Output { port, payload });
         }
@@ -948,7 +948,7 @@ fn l1_a_component_that_leaves_takes_its_records_with_it() {
             id: graph_side::record_id(id("orders"), "out", host.epochs.of_output(1, number), None),
             changes: Vec::new().into(),
             log_position: None,
-            accepted: None,
+            origin: None,
         },
     };
     let port = PortId {

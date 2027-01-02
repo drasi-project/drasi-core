@@ -259,7 +259,7 @@ async fn l3_a_push_fails_when_the_store_fails() {
         // What the graph took is told once: no refusal comes after it.
         let told = seen.of("orders");
         let count = |what: &str| told.iter().filter(|it| it.starts_with(what)).count() as u64;
-        assert_eq!((count("pushed"), count("refused")), (taken, 2 - taken));
+        assert_eq!((count("sent"), count("refused")), (taken, 2 - taken));
         let mut refused = told.iter().filter(|it| it.starts_with("refused"));
         assert!(refused.all(|it| it == "refused Store at Some(\"out\")"));
         has_ended(&mut graph, &["orders", "email"]).await;

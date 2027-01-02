@@ -2,22 +2,34 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the runner tells of the data while it moves: the [`Moment`]s of each component, and the
-//! [`Watcher`] that says who hears them.
+//! [`Watcher`] that says who hears them. A [`Follower`] goes with one piece of work from its begin
+//! to its end, and a [`Trace`] goes with the records from one piece of work to the next.
 
 use std::{
+    any::Any,
     cell::Cell,
-    panic::{catch_unwind, AssertUnwindSafe},
-    sync::Arc,
+    future::{ready, Future},
+    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    pin::{pin, Pin},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
+        Arc,
+    },
+    task::{Context, Poll},
     time::Duration,
 };
 
 use drasi_contracts::contract::{
-    graph_side::{ReadInPort, ReadOutPort, ReadPorts},
-    Change, ComponentId, Ports, PushError, Record, RecordId,
+    graph_side::{ReadInPort, ReadOutPort, ReadPorts, StepWrites},
+    Change, Changes, ComponentId, Ports, PushError, Record, RecordId,
+};
+use futures_util::{
+    future::{BoxFuture, Fuse},
+    FutureExt,
 };
 use tokio::time::Instant;
 
-use crate::{shared::drop_caught, ComponentPlan};
+use crate::{shared::drop_caught, world::Origin, ComponentPlan};
 
 /// Says who hears what happens to the data of a graph
 /// ([`Options::watcher`](crate::Options::watcher)), to count it and to time it.
@@ -105,6 +117,123 @@ pub trait ComponentWatcher: Send + Sync {
     fn wants_push_times(&self) -> bool {
         true
     }
+
+    /// Whether it follows the work of the component ([`Self::follows`]). When not, the runner
+    /// asks it about no work. It is asked once too.
+    fn wants_to_follow(&self) -> bool {
+        false
+    }
+
+    /// This work of the component begins, before the [`Moment`]s of it. The answer follows it
+    /// until it has ended. None: nobody follows it, and what a step sends then carries the
+    /// [`Trace`] of its record.
+    ///
+    /// Only for who [wants it](Self::wants_to_follow), and never for a step whose record is
+    /// [`Trace::NotSampled`]. A push asks on the task of its author, in what the code of the
+    /// author runs in.
+    ///
+    /// Example: `orders` pushes order 7, and the follower of the push says `Of(a)` for its
+    /// trace. So `big-orders` and `audit` are asked about a step with `Of(a)`. The follower of
+    /// the step of `big-orders` says `Of(b)`, and `email` is asked with `Of(b)`.
+    fn follows(&self, _work: Begins<'_>) -> Option<Box<dyn Follower>> {
+        None
+    }
+}
+
+/// Work of a component that begins ([`ComponentWatcher::follows`]). A `port` is a place in a list
+/// of [`Watched`], as in a [`Moment`].
+#[derive(Debug, Clone, Copy)]
+pub enum Begins<'a> {
+    /// C6: a push of a source, from its call to its answer. In a logged graph the answer waits for
+    /// the store (L3).
+    Push {
+        /// The OUT port, when the push has one record and the component has that port.
+        port: Option<usize>,
+        /// How many changes its records have, before the transforms of the OUT ports (C3).
+        changes: u64,
+    },
+    /// C6: a step, with the transforms of the IN port and the commit of the index store.
+    Step {
+        /// The IN port of the record, or with `notice` the port for notices.
+        port: usize,
+        /// C10: the record is a notice of the component.
+        notice: bool,
+        /// C5: the component has processed a record with a later Source Time.
+        late: bool,
+        /// How many changes the record has, before the transforms of the IN port (C4).
+        changes: u64,
+        /// What the record carries. [`Trace::None`] for a notice, and for a record that an
+        /// earlier process left in the log.
+        trace: &'a Trace,
+    },
+    /// B2, B3: the component loads its starting data, all parts of it.
+    Load,
+}
+
+/// What a record carries from the work that sent it to each step that it causes.
+#[derive(Debug, Clone, Default)]
+pub enum Trace {
+    /// Nothing.
+    #[default]
+    None,
+    /// The work was not sampled, and so nothing that comes from it is: the runner asks nobody
+    /// about it, and hands this on.
+    NotSampled,
+    /// What a follower gave. The runner never looks into it.
+    ///
+    /// Give the ids of a span, and not the span: a record stays in its buffer after the last
+    /// reader has processed it. It is dropped under the lock of the graph, so its drop must be
+    /// quick, and must not ask the [`Runner`](crate::Runner). A panic of that drop ends there.
+    Of(Arc<dyn Any + Send + Sync>),
+}
+
+/// Follows one piece of work of a component from its begin to its end: the answer of
+/// [`ComponentWatcher::follows`].
+///
+/// The runner calls it and drops it without the lock of the graph. Whatever it does wrong ends in
+/// the runner, and the work goes on as if nobody followed it.
+pub trait Follower: Send + Sync {
+    /// Gives this piece of the work something to run in, such as a span. The future that it
+    /// returns polls the work, and drops it with itself.
+    ///
+    /// The code of the component is in it: for a step with the transforms of the IN port. The
+    /// commit of a step is in another one. A push has no code of the component, so this is not
+    /// called for it.
+    fn scope<'a>(&self, work: BoxFuture<'a, ()>) -> BoxFuture<'a, ()> {
+        work
+    }
+
+    /// What each record that this work sends carries. Only work that sends something is asked,
+    /// once.
+    fn trace(&self) -> Trace;
+
+    /// The index store of the component begins to commit this step. The answer follows the
+    /// commit, which ends before the step does. A step in a logged graph has none: the store gets
+    /// it after its end (L1). A load has none either: [`Moment::LoadWentOn`] tells of the commit
+    /// of each part.
+    fn commits(&self) -> Option<Box<dyn Follower>> {
+        None
+    }
+
+    /// The work has ended, after the [`Moment`]s of it. It comes once, also when the work was
+    /// dropped or has panicked.
+    fn ends(self: Box<Self>, how: Ended);
+}
+
+/// How work has ended that somebody followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ended {
+    /// How. `Done` for a push is that the graph has it, and in a logged graph that the store has
+    /// it (L3). `Undone` is a push that its author dropped before the answer, which the graph can
+    /// have all the same, and a load that was given up (A8).
+    pub outcome: StepOutcome,
+    /// Why, when a push was refused. Its outcome is `Failed`.
+    pub refused: Option<Refusal>,
+    /// How many records it has sent: 0 when it is not `Done`.
+    pub records: u64,
+    /// How many changes these have. For a load, which sends nothing, it is how many it has loaded,
+    /// however it ended.
+    pub changes: u64,
 }
 
 /// A component and its ports, for [`Watcher::watches`]. A [`Moment`] says a port by its place in
@@ -135,22 +264,10 @@ pub enum GraphMoment {
 }
 
 /// One thing that happened to the data of a component. A `port` is a place in a list of
-/// [`Watched`]. It carries no data, and it is made without an allocation.
+/// [`Watched`]. It carries no data, and it is made without an allocation. A push has no moment of
+/// its own: each of its records has one, or its refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moment<'a> {
-    /// C6: the graph has taken a push of a source, whole. A [`Moment::Sent`] for each of its
-    /// records follows at once, so count the records and the changes in one of the two. In a
-    /// logged graph the source hears of it later, when the store has the push (L3). When the
-    /// store fails before that, nothing more is told of this push.
-    Pushed {
-        /// The OUT port, when the push has one record. None for a push with several, and for
-        /// one with none: it wrote the state only.
-        port: Option<usize>,
-        /// How many records it has, one for an OUT port at most.
-        records: u64,
-        /// The changes of all of them.
-        changes: ChangeCounts,
-    },
     /// F3, C3: a push was refused, and nothing of it is kept: one of a source, or one that a
     /// step made. The step can go on, and push again.
     ///
@@ -169,7 +286,8 @@ pub enum Moment<'a> {
     },
     /// C2: one record is in the buffer of an OUT port, once for all of its readers. This is
     /// the increase of [`OutPortNow::sent`](crate::OutPortNow::sent) by one. A push with no
-    /// changes sends no record. A notice is not here ([`Moment::NoticeDue`]).
+    /// changes sends no record. A notice is not here ([`Moment::NoticeDue`]). In a logged graph
+    /// a source hears of its push later, when the store has it (L3).
     Sent {
         /// The OUT port.
         port: usize,
@@ -261,7 +379,7 @@ pub enum Moment<'a> {
     },
     /// C10: a notice that the component asked for is due, and it is on its way to it. The
     /// component then takes and processes it as a record with the mark `notice`. No other
-    /// component hears of a notice, and it is no [`Moment::Pushed`] and no [`Moment::Sent`].
+    /// component hears of a notice, and it is no [`Moment::Sent`].
     NoticeDue {
         /// The port for notices.
         port: usize,
@@ -344,12 +462,6 @@ impl ChangeCounts {
             }
         }
         counts
-    }
-
-    pub(crate) fn add(&mut self, other: Self) {
-        self.inserts += other.inserts;
-        self.updates += other.updates;
-        self.deletes += other.deletes;
     }
 }
 
@@ -458,6 +570,7 @@ pub(crate) struct Hears {
     pub(crate) wants_takes: bool,
     wants_beginnings: bool,
     pub(crate) wants_push_times: bool,
+    wants_to_follow: bool,
     /// When the clock of the graph began to count.
     clock_began: Instant,
 }
@@ -476,17 +589,20 @@ impl Hears {
                 watcher.wants_takes(),
                 watcher.wants_beginnings(),
                 watcher.wants_push_times(),
+                watcher.wants_to_follow(),
             );
             Some((watcher, wants))
         }));
         let (watcher, wants) = answer.ok().flatten().unzip();
-        let (wants_takes, wants_beginnings, wants_push_times) = wants.unwrap_or_default();
+        let (wants_takes, wants_beginnings, wants_push_times, wants_to_follow) =
+            wants.unwrap_or_default();
         Arc::new(Self {
             ports,
             watcher,
             wants_takes,
             wants_beginnings,
             wants_push_times,
+            wants_to_follow,
             clock_began,
         })
     }
@@ -511,6 +627,29 @@ impl Hears {
         if let Some(watcher) = &self.watcher {
             let _ = catch_unwind(AssertUnwindSafe(|| watcher.sees(moment)));
         }
+    }
+
+    /// Who follows this work, which begins now. The caller does not hold the lock.
+    pub(crate) fn follows(&self, work: Begins<'_>) -> Option<Followed> {
+        let watcher = self.watcher.as_ref().filter(|_| self.wants_to_follow)?;
+        Followed::of(|| watcher.follows(work))
+    }
+
+    /// The same for a push of these.
+    pub(crate) fn follows_a_push(&self, writes: &StepWrites) -> Option<Followed> {
+        if !self.wants_to_follow {
+            return None;
+        }
+        let port = match &writes.records[..] {
+            [(name, _)] => self.ports.outs.iter().position(|out| **out == **name),
+            _ => None,
+        };
+        let changes = writes
+            .records
+            .iter()
+            .map(|(_, changes)| changes.len() as u64);
+        let changes = changes.sum();
+        self.follows(Begins::Push { port, changes })
     }
 }
 
@@ -573,7 +712,7 @@ fn keeps_the_list(told: Vec<Told>) {
 #[derive(Debug)]
 pub(crate) struct Refused {
     pub(crate) error: PushError,
-    reason: Refusal,
+    pub(crate) reason: Refusal,
     /// An OUT port that the component declares. The error can name it too.
     port: Option<Arc<str>>,
 }
@@ -629,6 +768,209 @@ impl From<PushError> for Refused {
     }
 }
 
+/// How many records these are, and how many changes they have. A port with no changes gets no
+/// record.
+fn sent(records: &[(String, Changes)]) -> (u64, u64) {
+    let records = records.iter().map(|(_, changes)| changes.len() as u64);
+    let records = records.filter(|changes| *changes > 0);
+    records.fold((0, 0), |(records, all), changes| {
+        (records + 1, all + changes)
+    })
+}
+
+/// Work that somebody follows. However it goes, its end is told, once: when this is dropped.
+pub(crate) struct Followed {
+    /// It is code of the host. None: it has been told the end.
+    follower: Option<Box<dyn Follower>>,
+    how: Ended,
+    /// How many changes a load has loaded.
+    loaded: AtomicU64,
+}
+
+impl Followed {
+    fn of(asks: impl FnOnce() -> Option<Box<dyn Follower>>) -> Option<Self> {
+        let follower = catch_unwind(AssertUnwindSafe(asks)).ok().flatten()?;
+        Some(Self {
+            follower: Some(follower),
+            how: Ended {
+                outcome: StepOutcome::Undone,
+                refused: None,
+                records: 0,
+                changes: 0,
+            },
+            loaded: AtomicU64::new(0),
+        })
+    }
+
+    fn trace(&self) -> Trace {
+        let trace = || self.follower.as_ref().map(|follower| follower.trace());
+        let trace = catch_unwind(AssertUnwindSafe(trace));
+        trace.ok().flatten().unwrap_or_default()
+    }
+
+    /// C6: a push is checked, and this is what it gives the graph. Returns what its records carry,
+    /// without the time at which the graph takes them.
+    pub(crate) fn pushes(push: &mut Option<Self>, writes: &StepWrites) -> Origin {
+        let trace = push.as_mut().map(|push| {
+            (push.how.records, push.how.changes) = sent(&writes.records);
+            match push.how.records {
+                0 => Trace::None,
+                _ => push.trace(),
+            }
+        });
+        Origin {
+            accepted: None,
+            trace: trace.unwrap_or_default(),
+        }
+    }
+
+    /// The push has its answer.
+    pub(crate) fn push_ends(mut push: Option<Self>, refused: Option<Refusal>) {
+        if let Some(push) = &mut push {
+            push.how.refused = refused;
+            push.ended(match refused {
+                Some(_) => StepOutcome::Failed,
+                None => StepOutcome::Done,
+            });
+        }
+    }
+
+    pub(crate) fn ended(&mut self, outcome: StepOutcome) {
+        self.how.outcome = outcome;
+    }
+
+    /// B2: a part with so many changes is loaded.
+    pub(crate) fn loaded(&self, changes: usize) {
+        self.loaded.fetch_add(changes as u64, SeqCst);
+    }
+
+    /// The commit of this step, in the scope of the step and in the one of who follows the
+    /// commit.
+    async fn commit<T, E>(
+        &self,
+        commit: impl Future<Output = (T, Result<(), E>)> + Send,
+    ) -> (T, Result<(), E>)
+    where
+        T: Send,
+        E: Send,
+    {
+        let commits = || self.follower.as_ref().and_then(|step| step.commits());
+        let Some(mut followed) = Self::of(commits) else {
+            return self.scope(commit).await;
+        };
+        let (kept, committed) = self.scope(followed.scope(commit)).await;
+        followed.ended(match committed {
+            Ok(()) => StepOutcome::Done,
+            Err(_) => StepOutcome::Failed,
+        });
+        (kept, committed)
+    }
+
+    /// Does this work in the scope that the follower gives.
+    ///
+    /// The scope only borrows the work. So a panic of the scope, and an end of it before the one
+    /// of the work, lose nothing: the work goes on without the scope. A panic of the work itself
+    /// goes on from here, as it does without a scope. When this is dropped, the work is dropped in
+    /// the scope.
+    pub(crate) async fn scope<F>(&self, work: F) -> F::Output
+    where
+        F: Future + Send,
+        F::Output: Send,
+    {
+        let mut work = pin!(AssertUnwindSafe(work).catch_unwind().fuse());
+        let mut ended = None;
+        let drops_the_work = AtomicBool::new(false);
+        let lent = Lent {
+            work: work.as_mut(),
+            ended: &mut ended,
+            drops_the_work: &drops_the_work,
+        };
+        let scope = || self.follower.as_ref().map(|it| it.scope(Box::pin(lent)));
+        if let Ok(Some(scope)) = catch_unwind(AssertUnwindSafe(scope)) {
+            let mut scope = Scope {
+                scope,
+                drops_the_work: Some(&drops_the_work),
+            };
+            let _ = AssertUnwindSafe(&mut scope.scope).catch_unwind().await;
+            scope.drops_the_work = None;
+            drop_caught(scope);
+        }
+        let ended = match ended {
+            Some(ended) => ended,
+            None => work.await,
+        };
+        ended.unwrap_or_else(|panic| resume_unwind(panic))
+    }
+}
+
+impl Drop for Followed {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.how.outcome = StepOutcome::Failed;
+        }
+        if self.how.outcome != StepOutcome::Done {
+            (self.how.records, self.how.changes) = (0, 0);
+        }
+        self.how.changes += self.loaded.load(SeqCst);
+        if let Some(follower) = self.follower.take() {
+            let how = self.how;
+            let _ = catch_unwind(AssertUnwindSafe(|| follower.ends(how)));
+        }
+    }
+}
+
+/// The work as its scope has it.
+struct Lent<'a, F: Future> {
+    work: Pin<&'a mut Fuse<F>>,
+    ended: &'a mut Option<F::Output>,
+    drops_the_work: &'a AtomicBool,
+}
+
+impl<F: Future> Future for Lent<'_, F> {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+        if self.ended.is_none() {
+            match self.work.as_mut().poll(context) {
+                Poll::Ready(ended) => *self.ended = Some(ended),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+        Poll::Ready(())
+    }
+}
+
+impl<F: Future> Drop for Lent<'_, F> {
+    fn drop(&mut self) {
+        if self.drops_the_work.load(SeqCst) {
+            self.work.set(Fuse::terminated());
+            self.drops_the_work.store(false, SeqCst);
+        }
+    }
+}
+
+/// The scope of a piece of work that goes on. When it is dropped here, the work goes with it.
+struct Scope<'a> {
+    scope: BoxFuture<'a, ()>,
+    drops_the_work: Option<&'a AtomicBool>,
+}
+
+impl Drop for Scope<'_> {
+    fn drop(&mut self) {
+        let Some(drops_the_work) = self.drops_the_work else {
+            return;
+        };
+        drops_the_work.store(true, SeqCst);
+        let scope = std::mem::replace(&mut self.scope, Box::pin(ready(())));
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(scope))) {
+            // The drop of the work has not ended, so this is a panic of the component.
+            if drops_the_work.load(SeqCst) {
+                resume_unwind(panic);
+            }
+        }
+    }
+}
+
 /// A step of a component that somebody hears of. However it goes, its end is told.
 pub(crate) struct StepWatch {
     hears: Arc<Hears>,
@@ -638,41 +980,92 @@ pub(crate) struct StepWatch {
     began: u64,
     /// None: the graph was not looked at for it, so the clock is read for the end.
     ended: Option<u64>,
-    /// When the graph took the push that the record comes from, if somebody wants to know.
-    accepted: Option<u64>,
+    /// The one of the record.
+    origin: Option<Arc<Origin>>,
     commit: Option<Duration>,
     outcome: StepOutcome,
+    /// How many records it sends when it is done, and how many changes they have. It is counted
+    /// for who follows the step.
+    sends: (u64, u64),
+    /// It hears the end after this has told it.
+    followed: Option<Followed>,
 }
 
 impl StepWatch {
     /// The component got this record at `began`, through the port with this number, and its step
-    /// begins now. `accepted` is the one of the record ([`Stored`](crate::world::Stored)).
+    /// begins now. `origin` is the one of the record.
     pub(crate) fn begins(
         hears: &Arc<Hears>,
-        (port, (began, accepted)): (usize, (u64, Option<u64>)),
+        (port, (began, origin)): (usize, (u64, Option<Arc<Origin>>)),
         record: &Record,
     ) -> Self {
-        let notice = record.is_notice();
+        let (notice, late) = (record.is_notice(), record.is_late());
+        let changes = record.changes().len() as u64;
+        let trace = origin.as_ref().map_or(&Trace::None, |origin| &origin.trace);
+        let followed = match trace {
+            Trace::NotSampled => None,
+            Trace::None | Trace::Of(_) => hears.follows(Begins::Step {
+                port,
+                notice,
+                late,
+                changes,
+                trace,
+            }),
+        };
         let step = Self {
             hears: hears.clone(),
             port,
             notice,
             began,
             ended: None,
-            accepted,
+            origin,
             commit: None,
             outcome: StepOutcome::Undone,
+            sends: (0, 0),
+            followed,
         };
         if hears.wants_beginnings {
             hears.tell(Moment::StepBegan {
                 port,
                 record: record.id(),
                 notice,
-                late: record.is_late(),
-                changes: record.changes().len() as u64,
+                late,
+                changes,
             });
         }
         step
+    }
+
+    pub(crate) fn followed(&self) -> Option<&Followed> {
+        self.followed.as_ref()
+    }
+
+    /// The component has made these in its step. Returns what the records carry. None: what the
+    /// one of the step carries.
+    pub(crate) fn sends(watch: &mut Option<Self>, writes: &StepWrites) -> Option<Arc<Origin>> {
+        let step = watch.as_mut()?;
+        let followed = step.followed.as_ref()?;
+        step.sends = sent(&writes.records);
+        let accepted = step.origin.as_ref().and_then(|origin| origin.accepted);
+        (step.sends.0 > 0).then(|| {
+            let trace = followed.trace();
+            Arc::new(Origin { accepted, trace })
+        })
+    }
+
+    /// The commit of the step, for who follows it.
+    pub(crate) async fn commit<T, E>(
+        watch: Option<&Self>,
+        commit: impl Future<Output = (T, Result<(), E>)> + Send,
+    ) -> (T, Result<(), E>)
+    where
+        T: Send,
+        E: Send,
+    {
+        match watch.and_then(Self::followed) {
+            Some(followed) => Box::pin(followed.commit(commit)).await,
+            None => commit.await,
+        }
     }
 
     /// The step ended like this, `at` this time of the clock. `Ok(false)` is one whose record the
@@ -707,7 +1100,12 @@ impl Drop for StepWatch {
             u64::try_from(counted).unwrap_or(u64::MAX)
         });
         let since = |time: u64| Duration::from_nanos(ended.saturating_sub(time));
-        let accepted = self.accepted.filter(|_| outcome == StepOutcome::Done);
+        let accepted = self.origin.as_ref().and_then(|origin| origin.accepted);
+        let accepted = accepted.filter(|_| outcome == StepOutcome::Done);
+        if let Some(followed) = &mut self.followed {
+            followed.ended(outcome);
+            (followed.how.records, followed.how.changes) = self.sends;
+        }
         self.hears.tell(Moment::StepEnded {
             port: self.port,
             notice: self.notice,

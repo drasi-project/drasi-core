@@ -12,7 +12,7 @@ use drasi_graph_flow as flow;
 use super::*;
 use crate::world::epochs::Epochs;
 
-/// Without [`Stored::accepted`], which no stored form has.
+/// Without [`Stored::origin`], which no stored form has.
 impl PartialEq for Stored {
     fn eq(&self, other: &Self) -> bool {
         (&self.id, &self.changes, self.log_position)

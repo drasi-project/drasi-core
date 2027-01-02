@@ -68,7 +68,6 @@ struct Heard {
 #[derive(Debug, Clone)]
 enum Is {
     Stored(usize),
-    Pushed(ChangeCounts),
     Sent(ChangeCounts),
     Began(RecordId),
     Processed { notice: bool, late: bool },
@@ -139,7 +138,6 @@ impl ComponentWatcher for Of {
 impl Of {
     fn is(&self, moment: &Moment<'_>) -> Is {
         match *moment {
-            Moment::Pushed { changes, .. } => Is::Pushed(changes),
             Moment::Sent { changes, .. } => Is::Sent(changes),
             Moment::StepBegan { record, .. } => {
                 *self.record.lock_recover() = Some(record.clone());
@@ -181,14 +179,6 @@ impl Of {
     fn short(&self, moment: &Moment<'_>) -> String {
         let mark = |is: bool, mark: &'static str| if is { mark } else { "" };
         match *moment {
-            Moment::Pushed {
-                port,
-                records,
-                changes,
-            } => {
-                let port = port.map(|port| &*self.outs[port]);
-                format!("pushed {records} with {} at {port:?}", changes.all())
-            }
             Moment::PushRefused { port, reason } => format!("refused {reason:?} at {port:?}"),
             Moment::Sent { port, changes } => {
                 format!("sent {} at {}", changes.all(), self.outs[port])
@@ -557,20 +547,12 @@ async fn c6_a_push_tells_its_records_and_its_changes_by_kind() {
     let pushed = host.script("orders").push("out", Changes::new()).await;
     pushed.expect("a push");
     let told: Vec<_> = seen.all().into_iter().map(|heard| heard.is).collect();
-    let [Is::Pushed(changes), Is::Sent(sent), ..] = &told[..] else {
+    let [Is::Sent(changes), ..] = &told[..] else {
         panic!("{told:?}");
     };
-    assert_eq!(changes, sent);
     let kinds = (changes.inserts, changes.updates, changes.deletes);
     assert_eq!(kinds, (2, 1, 1));
-    assert_eq!(
-        seen.of("orders"),
-        [
-            "pushed 1 with 4 at Some(\"out\")",
-            "sent 4 at out",
-            "pushed 0 with 0 at None"
-        ]
-    );
+    assert_eq!(seen.of("orders"), ["sent 4 at out"]);
 }
 
 /// `orders` with the port of [`Typed`], and with this transform at it.
@@ -883,6 +865,7 @@ async fn c10_a_notice_is_told_under_its_own_name() {
     });
     host.connect("big-orders", "orders");
     host.begins("big-orders").await;
+    host.reaction("email", "big-orders").await;
     let model = host.script("big-orders");
     model.push_when(Record::is_notice);
     model.notify("due", "look", Duration::from_secs(60));
@@ -890,6 +873,10 @@ async fn c10_a_notice_is_told_under_its_own_name() {
     quiet().await;
     seen.of("big-orders");
     sleep(Duration::from_secs(61)).await;
+    // No push is behind the notice, nor behind what `big-orders` made of it.
+    for name in ["big-orders", "email"] {
+        assert_eq!(seen.since_pushes(name), [None], "{name}");
+    }
     assert_eq!(
         seen.of("big-orders"),
         [
@@ -1445,9 +1432,9 @@ async fn a_watcher_that_asks_the_runner_does_not_hang() {
     host.pushes(["1", "2", "3"]).await;
     quiet().await;
     assert_eq!(host.received("email"), ["1", "2", "3"]);
-    // Two for a push, five for a step of `big-orders`, four for one of `email`, and nothing
+    // One for a push, five for a step of `big-orders`, four for one of `email`, and nothing
     // is lost while the watcher asks.
-    assert_eq!(asks.answers.lock_recover().len(), 3 * (2 + 5 + 4));
+    assert_eq!(asks.answers.lock_recover().len(), 3 * (1 + 5 + 4));
 }
 
 /// The questions come in the calls of the controller.
@@ -1614,7 +1601,7 @@ async fn a_watcher_that_panics_does_not_stop_the_graph() {
     host.pushes(["1", "2", "3"]).await;
     quiet().await;
     assert_eq!(host.received("email"), ["1", "2", "3"]);
-    assert_eq!(*panics.0.lock_recover(), 3 * (2 + 5 + 4));
+    assert_eq!(*panics.0.lock_recover(), 3 * (1 + 5 + 4));
     host.no_event().await;
 
     // It hears of the end of the step while the panic of the step unwinds, and panics there.
@@ -1661,6 +1648,5 @@ async fn the_moments_of_one_component_come_in_their_order() {
     let model = one(&[took, began, processed, sent, ended]);
     assert_eq!(seen.of("big-orders"), model);
     assert_eq!(seen.of("email"), one(&[took, began, processed, ended]));
-    let source = one(&["pushed 1 with 1 at Some(\"out\")", sent]);
-    assert_eq!(seen.of("orders"), source);
+    assert_eq!(seen.of("orders"), one(&[sent]));
 }

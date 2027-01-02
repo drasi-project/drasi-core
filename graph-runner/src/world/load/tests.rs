@@ -14,8 +14,8 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use super::*;
 use crate::{
-    beginning::read, world::Next, world::Owner, ComponentPlan, Input, LogOptions, StartedBy,
-    WholeGraph,
+    beginning::read, world::Next, world::Origin, world::Owner, ComponentPlan, Input, LogOptions,
+    StartedBy, WholeGraph,
 };
 
 fn id(name: &str) -> ComponentId {
@@ -149,7 +149,7 @@ async fn b4_l2_a_reader_that_starts_gets_the_state_of_the_moment_of_its_place() 
         writes.records.push(("out".to_owned(), vec![order]));
         let count = Some(vec![count]);
         writes.state.insert((String::new(), "count".into()), count);
-        world.push(orders, owner, Some(run), writes)
+        world.push(orders, owner, Some(run), writes, &Origin::default())
     };
     push(&mut world, 1).expect("a push");
     let connection = world.connection(&input).expect("a connection");
