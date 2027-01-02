@@ -15,7 +15,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{filter::Targets, EnvFilter};
 
 pub const TELEMETRY_TARGET: &str = "drasi::telemetry";
 
@@ -146,6 +146,11 @@ impl TelemetryOptions {
             .map_err(|error| {
                 TelemetryError::Invalid(format!("invalid trace directives: {error}"))
             })?;
+        let directives = filter.to_string();
+        can_go_to_a_component("`traceDirectives`", &directives, MAX_TELEMETRY_TEXT_BYTES)?;
+        for excluded in policy.metric_exclusions() {
+            can_go_to_a_component("a text of `excludeMetrics`", excluded, MAX_EXCLUSION_BYTES)?;
+        }
         Ok(GraphTelemetry {
             policy,
             scope,
@@ -160,6 +165,20 @@ impl TelemetryOptions {
             misses_a_series: Arc::default(),
         })
     }
+}
+
+/// The most bytes of one text of `excludeMetrics`.
+const MAX_EXCLUSION_BYTES: usize = 256;
+
+/// Each component gets the settings of its telemetry when it is built, and a text that does not fit
+/// there would stop each of them. So it is refused before, with the name of its setting.
+pub(super) fn can_go_to_a_component(setting: &str, text: &str, limit: usize) -> Result<()> {
+    validate_telemetry_text(text, limit).map_err(|_| {
+        let size = text.len();
+        TelemetryError::Invalid(format!(
+            "{setting} has {size} bytes, and can have at most {limit} and no zero byte"
+        ))
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -350,6 +369,15 @@ impl GraphTelemetry {
     }
     pub(super) fn trace_directives(&self) -> String {
         self.filter.to_string()
+    }
+    /// Whether the trace directives take the spans of DrasiLib. Directives that name a span or a
+    /// field say that of one span and not of all, so they take them here, and the subscriber of the
+    /// host has the last word.
+    pub(super) fn directives_take_spans(&self) -> bool {
+        let directives = self.trace_directives();
+        let of_targets = Some(&directives).filter(|directives| !directives.contains('['));
+        let targets = of_targets.and_then(|directives| directives.parse::<Targets>().ok());
+        targets.is_none_or(|targets| targets.would_enable(TELEMETRY_TARGET, &tracing::Level::INFO))
     }
     pub(crate) fn link_limits(&self) -> TraceLinkLimits {
         self.link_limits
@@ -615,6 +643,30 @@ mod tests {
             .with_trace_directives("target=not-a-level")
             .resolve("graph", None)
             .is_err());
+    }
+
+    /// Each component gets these texts when it is built, and one that does not fit would stop it.
+    #[tokio::test]
+    async fn an_instance_with_a_text_that_fits_no_component_is_not_built() {
+        use crate::test_fixtures::scripted;
+        use drasi_scripted_components::Scripts;
+
+        let long = format!("{}=info", "orders".repeat(700));
+        let excluded = TelemetrySettings::default().exclude_metrics("orders\0");
+        for (options, said) in [
+            (
+                TelemetryOptions::default().with_trace_directives(long),
+                "`traceDirectives` has 4205 bytes, and can have at most 4096 and no zero byte",
+            ),
+            (
+                TelemetryOptions::new(excluded),
+                "a text of `excludeMetrics` has 7 bytes, and can have at most 256 and no zero byte",
+            ),
+        ] {
+            let core = scripted::builder(&Scripts::new()).with_telemetry(options);
+            let refused = core.build().await.map(drop).unwrap_err();
+            assert!(format!("{refused:#}").contains(said), "{refused:#}");
+        }
     }
 
     /// Nothing piles up: a component has one owner after a hundred updates, and two while an

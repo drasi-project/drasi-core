@@ -8,6 +8,7 @@ mod support;
 
 mod asynchronous_observability;
 mod data_flow;
+mod data_flow_spans;
 mod execution_context;
 mod flow_counters;
 mod graph_observability;

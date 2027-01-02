@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use drasi_contracts::{
     contract::prelude::*,
-    telemetry::{Gauge, Histogram},
+    telemetry::{ExecutionScope, Gauge, Histogram, TelemetryScope},
 };
 use drasi_core::{
     evaluation::{
@@ -29,6 +29,7 @@ use drasi_core::{
     query::QueryEvaluator,
 };
 use tokio::time::Instant;
+use tracing::{field::Empty, Instrument, Span};
 
 use rows::ChangedRows;
 pub use settings::{QueryJoin, QueryJoinKey, QueryLanguage, QuerySettings, ResultSettings};
@@ -56,6 +57,9 @@ const MOST_ENTRIES: usize = 1000;
 /// - `live_results`: how many rows the result has. A new object says it from its first step on, and
 ///   0 before that. When the store refuses what a step did, or the graph empties the state because
 ///   the query begins again, it is wrong until the next step that adds or takes away a row.
+///
+/// At the debug profile a step that has a span has one in it for the work of the engine
+/// (`query.evaluate`).
 pub struct ContinuousQuery {
     settings: QuerySettings,
     index: IndexHandle,
@@ -128,7 +132,7 @@ impl ContinuousModel for ContinuousQuery {
 
     async fn step(&self, record: Record, step: &mut Step<'_>) -> Result<()> {
         let mut rows = ChangedRows::default();
-        let mut took = None;
+        let mut evaluation = Evaluation::begins();
         if record.is_notice() {
             // The notice is used up. When its entry is not due yet, because the clock
             // was set back over a restart, the query must ask for it again.
@@ -139,18 +143,18 @@ impl ContinuousModel for ContinuousQuery {
                 };
                 let time = SourceTime::from_millis(entry.due_time);
                 let change = SourceChange::Future { future_ref: entry };
-                let results = self.evaluate(change, &mut took).await?;
+                let results = self.evaluate(change, &mut evaluation).await?;
                 rows.add(results, time, step.state()).await?;
             }
         } else {
             for change in record.changes() {
                 let time = change.time().unwrap_or(record.source_time());
                 let change = changes::source_change(&record, change, time)?;
-                let results = self.evaluate(change, &mut took).await?;
+                let results = self.evaluate(change, &mut evaluation).await?;
                 rows.add(results, time, step.state()).await?;
             }
         }
-        if let Some(took) = took {
+        if let Some(took) = evaluation.ends() {
             self.evaluation.record(took.as_secs_f64());
         }
         let changes = rows.store(step.state()).await?;
@@ -176,11 +180,11 @@ impl ContinuousModel for ContinuousQuery {
 }
 
 impl ContinuousQuery {
-    /// Adds the time that it takes to `took`.
+    /// Adds its time and its rows to `evaluation`, and works in the span of that.
     async fn evaluate(
         &self,
         change: SourceChange,
-        took: &mut Option<Duration>,
+        evaluation: &mut Evaluation,
     ) -> Result<Vec<QueryPartEvaluationContext>> {
         let engine = self.engine.as_ref();
         let engine = engine.ok_or_else(|| Error::permanent("the query is not started"))?;
@@ -189,8 +193,12 @@ impl ContinuousQuery {
         // counts, whatever their Source Times are.
         let results =
             engine.evaluate_changes_with_ordering(vec![change], ChangeOrdering::ProducerSequence);
-        let results = results.await.map_err(failed)?;
-        *took.get_or_insert_default() += begin.elapsed();
+        let results = results.instrument(evaluation.span.clone()).await;
+        let results = results.map_err(|error| {
+            evaluation.span.record("outcome", "error");
+            failed(error)
+        })?;
+        evaluation.has(&results, begin.elapsed());
         Ok(results)
     }
 
@@ -221,6 +229,61 @@ impl ContinuousQuery {
                 step.withdraw_notice(DUE, FIRST).await
             }
         }
+    }
+}
+
+/// The work of the engine in one step.
+struct Evaluation {
+    span: Span,
+    /// None: the engine got nothing.
+    took: Option<Duration>,
+    /// How many rows its answers are about.
+    rows: i64,
+}
+
+impl Evaluation {
+    /// The span of the step has a field `detail`, without a value, when the profile of the graph has
+    /// this span too. When nobody follows the step, or at the basic profile, this is one look.
+    fn begins() -> Self {
+        let step = Span::current();
+        let span = match step.has_field("detail") {
+            true => Self::opens(&step),
+            false => Span::none(),
+        };
+        Self {
+            span,
+            took: None,
+            rows: 0,
+        }
+    }
+
+    fn opens(step: &Span) -> Span {
+        let component = ExecutionScope::current_component();
+        let scope = component.as_ref().map(|component| &component.identity);
+        let id = scope.and_then(TelemetryScope::component_id);
+        let role = scope.and_then(TelemetryScope::role);
+        tracing::info_span!(target: "drasi::telemetry", parent: step, "query.evaluate",
+            instance_id = scope.map(TelemetryScope::instance_id),
+            graph_id = scope.map(TelemetryScope::graph_id),
+            component_id = id.map(|id| id.as_str()),
+            component_kind = scope.and_then(TelemetryScope::kind),
+            role = role.map(|role| role.as_str()),
+            outcome = Empty,
+            row_count = Empty)
+    }
+
+    fn has(&mut self, results: &[QueryPartEvaluationContext], took: Duration) {
+        *self.took.get_or_insert_default() += took;
+        let is_a_row =
+            |it: &&QueryPartEvaluationContext| !matches!(it, QueryPartEvaluationContext::Noop);
+        self.rows += results.iter().filter(is_a_row).count() as i64;
+    }
+
+    /// Returns how long it took. The span ends here.
+    fn ends(self) -> Option<Duration> {
+        self.span.record("outcome", "success");
+        self.span.record("row_count", self.rows);
+        self.took
     }
 }
 

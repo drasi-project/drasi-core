@@ -77,6 +77,9 @@ impl LogPolicy {
             _ => log::LevelFilter::Trace,
         };
         let canonical = filter.to_string();
+        let limit = drasi_contracts::telemetry::MAX_TELEMETRY_TEXT_BYTES;
+        super::telemetry::can_go_to_a_component("the text of the log policy", &canonical, limit)
+            .map_err(|error| LoggingError::Configuration(error.to_string()))?;
         let plugin_targets = if canonical.contains('[') {
             let error: FilterError = Arc::new(LoggingError::PluginLogSpanContext);
             Err(error)
@@ -618,6 +621,9 @@ mod tests {
     #[test]
     fn invalid_configuration_does_not_start_capture() {
         assert!(LogPolicy::new("target=not-a-level").is_err());
+        let long = format!("{}=info", "orders".repeat(700));
+        let refused = LogPolicy::new(&long).unwrap_err().to_string();
+        assert!(refused.contains("has 4205 bytes"), "{refused}");
         assert!(ComponentLogRuntime::with_capacity(LogPolicy::new("info").unwrap(), 0).is_err());
     }
 }

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! What the metrics say of the data of a graph: the records, the changes, the steps, the loads,
-//! the refused pushes and the failures of each component.
+//! the refused pushes and the failures of each component. Its spans are in [`spans`].
 //!
 //! Each number goes up at one boundary, and each boundary has one owner:
 //!
@@ -37,6 +37,8 @@
 //! What goes up and down is not counted. A task reads it once a second ([`GaugeTask`]): what each
 //! component does, how full each buffer is, and how far each reader is behind.
 
+mod spans;
+
 use std::{
     collections::{btree_map::Entry, BTreeMap},
     sync::{
@@ -53,8 +55,8 @@ use drasi_contracts::{
     ComponentId, ComponentRole,
 };
 use drasi_graph_runner::{
-    ComponentGauges, ComponentWatcher, Failure, LoadOutcome, Moment, ReaderOf, Refusal, Runner,
-    SettingsAnswer, StepOutcome, Watched, Watcher,
+    Begins, ComponentGauges, ComponentWatcher, Failure, Follower, LoadOutcome, Moment, ReaderOf,
+    Refusal, Runner, SettingsAnswer, StepOutcome, Watched, Watcher,
 };
 use metrics::{Counter, Gauge, Histogram};
 use tokio::{
@@ -64,10 +66,14 @@ use tokio::{
 };
 
 use super::{operations::ObservedOperation, GraphTelemetry};
+use spans::Spans;
 
-/// The counters of the data of one graph.
+/// The counters of the data of one graph, and who opens its spans. Each of the two works without
+/// the other.
 pub(crate) struct FlowCounters {
     telemetry: GraphTelemetry,
+    counts: bool,
+    opens_spans: bool,
     /// The role and the kind of each component of the graph, which the runner does not know.
     described: Mutex<BTreeMap<ComponentId, ScopedComponent>>,
     /// The counters of each component that the runner has.
@@ -76,11 +82,15 @@ pub(crate) struct FlowCounters {
 }
 
 impl FlowCounters {
-    /// None when the graph collects no metrics: then the runner has no watcher.
+    /// None when the graph collects no metrics and no spans: then the runner has no watcher.
     pub(crate) fn of(telemetry: &GraphTelemetry) -> Option<Arc<Self>> {
-        let collects = telemetry.policy().metrics_enabled() && telemetry.metric_context().is_some();
-        collects.then(|| {
+        let policy = telemetry.policy();
+        let counts = policy.metrics_enabled() && telemetry.metric_context().is_some();
+        let opens_spans = policy.tracing_enabled() && telemetry.directives_take_spans();
+        (counts || opens_spans).then(|| {
             Arc::new(Self {
+                counts,
+                opens_spans,
                 // A task that a component left behind can keep the runner.
                 telemetry: telemetry.without_the_components(),
                 described: Mutex::default(),
@@ -148,6 +158,9 @@ impl FlowCounters {
         let (lives, ended) = watch::channel(());
         let task = tokio::spawn(async move {
             let _lives = lives;
+            if !counters.counts {
+                return;
+            }
             let mut gauges = Gauges::default();
             let mut second = interval(Duration::from_secs(1));
             second.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -386,11 +399,13 @@ fn of_an_input<'a>(
 impl Watcher for FlowCounters {
     fn watches(&self, of: &Watched<'_>) -> Option<Arc<dyn ComponentWatcher>> {
         let component = self.described.lock_recover().get(of.component).cloned()?;
-        let counters = Arc::new(ComponentCounters::new(
-            Series(self.telemetry.component(component)),
-            of,
-            self.has_ended.clone(),
-        ));
+        let telemetry = self.telemetry.component(component);
+        let spans = self.opens_spans.then(|| Spans::of(&telemetry, of));
+        let counters = Arc::new(ComponentCounters {
+            counts: self.counts,
+            spans: spans.flatten(),
+            ..ComponentCounters::new(Series(telemetry), of, self.has_ended.clone())
+        });
         let id = of.component.clone();
         let before = self.counters.lock_recover().insert(id, counters.clone());
         drop(before);
@@ -446,9 +461,10 @@ impl Series {
             let labels = [of_the_operation, ("outcome", outcome)];
             self.histogram(metric_names::COMPONENT_OPERATION_DURATION, &labels)
         };
+        let outcomes = [Outcome::Success, Outcome::Error, Outcome::Cancelled];
         Calls {
             calls: self.counter(metric_names::COMPONENT_CALLS, &[of_the_operation]),
-            durations: ["success", "error", "cancelled"].map(duration),
+            durations: outcomes.map(Outcome::label).map(duration),
         }
     }
 }
@@ -483,6 +499,17 @@ enum Outcome {
     Success,
     Error,
     Cancelled,
+}
+
+impl Outcome {
+    /// As the series and the spans have it.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Error => "error",
+            Self::Cancelled => "cancelled",
+        }
+    }
 }
 
 impl From<StepOutcome> for Outcome {
@@ -593,6 +620,10 @@ fn reason_of(refusal: Refusal) -> (usize, &'static str) {
 /// so a [`Moment`] says the place of its port there.
 struct ComponentCounters {
     series: Arc<Series>,
+    /// The graph collects metrics.
+    counts: bool,
+    /// None when the graph opens no spans.
+    spans: Option<Arc<Spans>>,
     has_ended: Arc<AtomicBool>,
     inputs: Vec<Input>,
     outputs: Vec<Output>,
@@ -655,6 +686,8 @@ impl ComponentCounters {
             notices: Rarely::new(),
             refused: std::array::from_fn(|_| Rarely::new()),
             series: Arc::new(series),
+            counts: true,
+            spans: None,
             has_ended,
         }
     }
@@ -752,7 +785,7 @@ impl ComponentCounters {
 
 impl ComponentWatcher for ComponentCounters {
     fn sees(&self, moment: Moment<'_>) {
-        if self.has_ended.load(Ordering::Acquire) {
+        if !self.counts || self.has_ended.load(Ordering::Acquire) {
             return;
         }
         match moment {
@@ -855,5 +888,15 @@ impl ComponentWatcher for ComponentCounters {
     fn wants_push_times(&self) -> bool {
         let policy = self.series.0.policy();
         policy.allows_metric(metric_names::PIPELINE_END_TO_END_DURATION)
+    }
+
+    fn wants_to_follow(&self) -> bool {
+        self.spans.is_some()
+    }
+
+    fn follows(&self, work: Begins<'_>) -> Option<Box<dyn Follower>> {
+        let spans = self.spans.as_ref()?;
+        let has_ended = self.has_ended.load(Ordering::Acquire);
+        (!has_ended).then(|| spans.follows(work))?
     }
 }

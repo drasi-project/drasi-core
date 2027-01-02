@@ -14,12 +14,15 @@ fn context(id: u8, sampled: bool) -> ExecutionContext {
 
 mod traces {
     use super::*;
+    use crate::data_flow_spans::{
+        sends_a_big_and_a_small_order, tree, Shown, A_BIG_AND_A_SMALL_ORDER, IDENTITY,
+    };
     use crate::support::declared_id;
     use drasi_contracts::contract::{self, component, Build, Error, Settings};
     use drasi_lib::{
         observability::{
             ComponentLogRuntime, LogPolicy, OpenTelemetryContextAdapter, TelemetryOptions,
-            TelemetryProfile, TelemetrySettings, WorkerTelemetry, TELEMETRY_TARGET,
+            TelemetryProfile, TelemetrySettings, WorkerTelemetry, SPANS, TELEMETRY_TARGET,
         },
         DrasiLib,
     };
@@ -62,6 +65,50 @@ mod traces {
             .iter()
             .find(|field| field.key.as_str() == name)
             .map(|field| &field.value)
+    }
+
+    /// What the catalogue has of this span. The layer adds its own attributes, as the line of the code.
+    fn shown(span: &SpanData) -> Option<Shown> {
+        let known = SPANS.iter().find(|known| span.name == known.name)?;
+        let values = span.attributes.iter().filter(|field| {
+            let name = field.key.as_str();
+            name == "outcome" || known.fields.contains(&name) || IDENTITY.contains(&name)
+        });
+        let [id, parent] = [span.span_context.span_id(), span.parent_span_id]
+            .map(|id| u64::from_be_bytes(id.to_bytes()));
+        Some(Shown {
+            name: known.name.to_owned(),
+            trace: u128::from_be_bytes(span.span_context.trace_id().to_bytes()),
+            id,
+            parent: (parent != 0).then_some(parent),
+            values: values
+                .map(|field| (field.key.to_string(), field.value.to_string()))
+                .collect(),
+            has_ended: true,
+        })
+    }
+
+    /// The same tree as the one that the adapter of `data_flow_spans` sees.
+    #[tokio::test]
+    async fn one_trace_leads_from_a_push_to_each_reaction() {
+        let sent = std::sync::OnceLock::new();
+        let mut spans = collect(async {
+            let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_metrics(false);
+            let telemetry = TelemetryOptions::new(settings)
+                .with_context_adapter(Arc::new(OpenTelemetryContextAdapter));
+            let core = sends_a_big_and_a_small_order(telemetry).await.unwrap();
+            assert!(sent.set(core).is_ok());
+        })
+        .await;
+        spans.sort_by_key(|span| span.start_time);
+        let of_a_hook = |span: &&SpanData| {
+            span.name.starts_with("component.") || span.name.starts_with("control.")
+        };
+        let of_the_data = spans.iter().filter(|span| !of_a_hook(span));
+        let of_the_data: Vec<_> = of_the_data.filter_map(shown).collect();
+        let core = sent.get().unwrap();
+        assert_eq!(tree(&of_the_data, core), A_BIG_AND_A_SMALL_ORDER);
+        core.shutdown().await.result.unwrap();
     }
 
     /// The component whose code this is.
