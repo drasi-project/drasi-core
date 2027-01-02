@@ -131,37 +131,30 @@
 //
 // G4 and G5 say what joins the two models where neither of them speaks.
 //
-// DrasiLib has the stop modes as `StopMode::Drain` and `StopMode::Abort`
+// What DrasiLib has today. Read in the code on 2027-01-01. The flow core follows
+// the rules of this model: `GraphFlow` (graph-flow/src/graph_flow.rs) has the
+// flow and follows the states of the components, and runs of this model replay
+// on it (graph-flow/tests/flow/replay.rs). The runner does the work of the
+// components (graph-runner/src), and the controller of the graph decides the
+// states and tells the runner each of them, each object and who leaves the graph
+// (lib/src/graph/engine/controller/data_flow.rs). The stop modes are
+// `StopMode::Drain` and `StopMode::Abort`
 // (components/contracts/src/component/lifecycle.rs). The headers of
 // `component_state.qnt` and `mcg.qnt` name the other symbols.
 //
-// Where DrasiLib differs today. No code follows `mcg.qnt` yet, so no code
-// follows this model. The headers of the two models list where DrasiLib
-// differs from each. Three points are about the joined rules. The first two
-// were confirmed in the code on 2026-12-28:
-// - G1: a connection in memory is switched off and on with the stop, the
-//   failure and the start of its subscriber (`EdgeDelivery`,
-//   lib/src/graph/engine/edge_delivery.rs). In G1 the state of the component
-//   decides, and the readers get the notice of S1.
-// - G5: the connections of a component that is removed are unbound before
-//   the component is stopped (`unbind_retiring`,
-//   lib/src/graph/engine/controller/reconcile/commit.rs), and what a
-//   subscriber that does not run has not read on a deleted connection is
-//   erased with it (`ConfigurationChange::erased_unread`,
-//   components/contracts/src/configuration_change.rs). In G5 the buffer
-//   stays until a new object of the producer begins again.
-// - G5: a component that leaves the graph holds its readers like every other
-//   one: when it has ceased they wait for it (S1), and the drain of a component
-//   that waits has nothing left to do (`World::limit` and
-//   `World::settled_once`, graph-flow/src/world.rs). So a reader of two
-//   components that one change removes does not get what the second one sends
-//   after the end of the first one, although it is drained after both. In G5 a
-//   component that leaves holds nobody back from its end on. Shown by tests of
-//   DrasiLib on 2026-12-31.
+// Where DrasiLib differs today. The headers of the two models list where
+// DrasiLib differs from each. This point is about the joined rules. Read in the
+// code on 2027-01-01:
+// - G4: in the flow core a component that is paused finishes nothing when it is
+//   stopped with a drain after that (`Joint::flow_event`,
+//   graph-flow/src/graph_flow.rs), so what waits for it is lost when it is
+//   removed. The replay ends a run where the model does that (`FINISHES`,
+//   graph-flow/tests/flow/joint_run.rs). No host gets there: a change lets each
+//   component that it has paused go on, and drains what it removes.
 //
-// G4 is not another one. In the code the drain of a component that a change
-// stops comes before its `stop` hook, and here it is the `stop`. The header of
-// `component_state.qnt` says how the steps of the two map.
+// In the code the drain of a component that a change stops comes before its
+// `stop` hook, and here it is the `stop` (G4). That is not a difference: the
+// header of `component_state.qnt` says how the steps of the two map.
 //
 // The environment is that of the two models: the requests for a component,
 // the failures of hooks and of processing, the resource that can go away,

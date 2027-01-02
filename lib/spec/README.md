@@ -138,9 +138,9 @@ What the graph may contain, and when a definition of it is valid:
 
 How a component states what it provides and requires:
 
-- its description and declaration (`ComponentDescription`, and a factory's
-  `declare`);
-- its recovery contract (`ComponentRecovery`);
+- its description (`ComponentDescription`);
+- its ports, and what it needs with its settings (`Component::ports`, `Need`);
+- what a change of its settings loses (`Component::loses`, `Loss`);
 - its capabilities: the closed capability set and its laws, a kind's four
   lists, and fingerprints and change marks
   ([capabilities](../../docs/reference/capabilities.md)).
@@ -159,9 +159,9 @@ The states, transitions and obligations of each of the following:
 - **The graph** (`GraphState`), its change status, and the list of what
   needs fixing.
 - **Components:**
-  - one state for each component, where DrasiLib has two today
-    (`RealizationState`, `ComponentLifecycle`), with health and failures
-    beside it;
+  - one state for each component (`LifecycleState`), which DrasiLib keeps in
+    two fields (`RealizationState`, `ComponentLifecycle`), with health and
+    failures beside it;
   - the six hooks (`initialize`, `start`, `pause`, `resume`, `stop`,
     `dispose`) and their contracts;
   - what a component depends on, and what it waits for;
@@ -186,8 +186,9 @@ The states, transitions and obligations of each of the following:
   - commits;
   - creates, connects and starts;
   - reports.
-- **Updates:** an update is assessed, then applied at a boundary the graph
-  sets (`UpdateBoundary`: pause, stop or replace).
+- **Updates:** the plan of an update is what it loses (`Loss`: nothing, the
+  object or the data). With nothing lost the object takes its new settings.
+  Otherwise the component gets a new object.
 - **Removal and directives:**
   - a removal is never refused: what reads a removed component finishes
     its output and waits;
@@ -367,25 +368,29 @@ recorded from DrasiLib against the specification.
 
 ## Status
 
-- **The models:** ten, and they state one design. None describes
-  DrasiLib's current behavior, and none has a behavior switch. The header
-  of each lists its rules and where DrasiLib differs today.
+- **The models:** ten, and they state one design. None has a behavior
+  switch. DrasiLib follows them, and differs from them in places: the header
+  of each lists its rules, the code that follows them and where DrasiLib
+  differs today.
 - **Accepted models:** all ten.
   - `component_state`, `graph_topology` and `dependency_wait` are the models
     of the plumbing: the state of a component, the parts of a graph and
     what can connect to what, and what a component waits for before it can
-    be built or started. They were accepted on 2026-12-19, and their
-    present text is of 2026-12-28. They have no data on their connections.
-    In `graph_topology` the rules for matching what a part requires against
-    what another provides are the code's rules, for the parts that the
-    design has.
+    be built or started. They were accepted on 2026-12-19, and later
+    decisions have changed them (`rules/decisions.md`). They have no data on
+    their connections.
+    In `graph_topology` the rules of the ports and of the cycle are
+    DrasiLib's own, read from its code. What a component needs is stated
+    there as claims, and the code asks the type of the component for it
+    (the header says how the two map).
   - `mcg` and `lcg`, accepted on 2026-12-28, are the models of the data flow
     and of how a component starts: `mcg` for a graph that logs none of the
     data that flows, and `lcg` for a graph that logs all of it. They were
     written from the rules of that design, which their headers list, and
-    not from the code. Their present text is of 2026-12-29: a sender never
-    waits for a reader, and in a logged graph a push or a reduce that would
-    drop a record that the store does not have waits for the store.
+    not from the code. Since 2026-12-29 a sender never waits for a reader,
+    and in a logged graph a push or a reduce that would drop a record that
+    the store does not have waits for the store. Since 2026-12-31 a sender
+    that leaves the graph for good holds no reader back.
   - `graph_flow`, `graph_flow_logged` and `unit_flow`, accepted on
     2026-12-29, are the joins: models that import two others whole and
     check that their rules hold together. `graph_flow` has the states of
@@ -396,14 +401,13 @@ recorded from DrasiLib against the specification.
     to G10, LG1 to LG6, UF1 to UF6).
   - `drasilib_unit` and `unit_change`, accepted on 2026-12-29, were written
     from the rules of DrasiLib as a unit: what a host can expect when it
-    uses DrasiLib as a black box. The header of each lists where DrasiLib
-    differed when they were accepted: no all-or-nothing change, and a node
-    that holds one object. The code has moved since: a node has a place
-    for a second object, and the driver's half of an all-or-nothing change
-    is there, not yet the graph's half (`lib/AGENTS.md` has the state of
-    today). Every all-or-nothing change has a time limit and the host can
-    withdraw it, so no finding is open in them. For them, `component_state`
-    has one more reason for Pending: a node that waits for its change.
+    uses DrasiLib as a black box. DrasiLib has what they state: changes that
+    are best effort or all-or-nothing, a node with a place for a second
+    object, and objects that the host supplies. The header of `drasilib_unit`
+    lists where it still differs. Every all-or-nothing change has a time
+    limit and the host can withdraw it, so no finding is open in them. For
+    them, `component_state` has one more reason for Pending: a node that
+    waits for its change.
     `dependency_wait` does not have such a node yet: its rule W2 says that
     a component is Pending exactly when a finding holds its build, and that
     rule must be stated again before it can. Since 2026-12-31 the table of
@@ -433,15 +437,27 @@ recorded from DrasiLib against the specification.
     none is added. With stop the producer and its subscribers stop at once.
   - A component that runs and gets no data has a cause that the graph can
     name: a component before it that does not run, or whose switch is off.
-- **The code:** no code follows `mcg`, `lcg` or `graph_flow` yet, and the
-  code was compared with them only in part: the header of each lists the
-  differences that were confirmed. DrasiLib still holds back a subscriber
-  whose producer does not run, and a connection has a pipe with parts of its
-  own (headers of `component_state` and `graph_topology`).
+- **The code:** DrasiLib follows all of them.
+  - The flow core (`graph-flow/`) follows `mcg` and `lcg`, and their joins
+    with the states and with a change of a host: `graph_flow`,
+    `graph_flow_logged` and `unit_flow`. It has no clock and no task.
+  - The runner (`graph-runner/`) runs the components on that flow. It has the
+    clock, the stores, the log of a logged graph, and what the models leave
+    out of a record: its schema, its transforms and its id.
+  - The compiler of a definition (`lib/src/definition/`) and the check of the
+    graph (`lib/src/graph/engine/validation.rs`) follow `graph_topology`.
+  - The controller of the graph (`lib/src/graph/engine/controller/`) follows
+    `component_state`, `dependency_wait` and `unit_change`.
+  - The management of DrasiLib (`lib/src/management/`) follows
+    `drasilib_unit`.
+
+  The differences that are known are in the headers, each with its place in
+  the code, and with a test where one shows it. Faults of the code in rare
+  cases are not in these lists.
 - **Proofs:** no property is proved yet, and the proof tooling is not set up
   in this repository.
-- **Conformance:** two checks compare the code with `component_state.qnt`,
-  and no other model is checked against the code yet.
+- **Conformance:** two checks compare the code with `component_state.qnt`, and
+  runs of six other models are replayed on the code.
   - The states, the transitions and the states of each hook in
     `src/graph/component/lifecycle/model.rs` are compared with the model's
     text by the tests of that module.
@@ -460,12 +476,13 @@ recorded from DrasiLib against the specification.
     says how the two map). It judges each
     change on its own, so it does not show that a subscriber stays as it is
     when its producer stops.
-  - Runs of `mcg.qnt` and `lcg.qnt` are replayed on the flow core by the tests
-    of `graph-flow/`, and runs of `drasilib_unit.qnt` on DrasiLib, through its
-    public API, by `lib/tests/management/unit_replay.rs`, which names each
-    kind of step that it leaves out and each known difference. No run of
-    another model is replayed. CI runs neither `check.py` nor
-    `conformance.py`.
+  - Runs of `mcg.qnt`, `lcg.qnt`, `graph_flow.qnt`, `graph_flow_logged.qnt` and
+    `unit_flow.qnt` are replayed on the flow core by the tests of `graph-flow/`
+    (`tests/flow/replay.rs`), and runs of `drasilib_unit.qnt` on DrasiLib,
+    through its public API, by `lib/tests/management/unit_replay.rs`, which
+    names each kind of step that it leaves out and each known difference. No
+    run of `graph_topology.qnt`, `dependency_wait.qnt` or `unit_change.qnt` is
+    replayed. CI runs neither `check.py` nor `conformance.py`.
 
 What the models cover in each area:
 
@@ -476,13 +493,14 @@ What the models cover in each area:
 | Capabilities and declarations | A part of the capability set, a kind's four lists, the law, and the match of a slot and of a scope, with a small catalogue of kinds (`graph_topology`) | Descriptions and their relational facts, what an OUT port says about its records, the rest of the capability set, a declaration that follows the bound resources, fingerprints |
 | Lifecycle | One state for each component, with the hooks and the requests that are valid in each state, what a component depends on, a producer or a resource that goes away, retries, the graph's change status and, apart from it, the list of what needs fixing when a component does not run (`component_state`); that design on a graph definition, where a component with a finding that holds its build is Pending, a component with a finding that holds its start is Blocked, and the list of what needs fixing names the problem that the finding names (`dependency_wait`); those states while data flows (`graph_flow`) | The graph's state (`GraphState`), health and readiness, the lifecycle of resources and connections, updates in place, shutdown order, and the findings of a definition at a node that waits for its change (`dependency_wait` leaves out the two requests that make such a node) |
 | Changing the graph | What a change of the graph may do and what it is refused for (`graph_topology`); DrasiLib as a unit: the instance, a change as a definition with its revision and journal entry, best effort and all-or-nothing with a put-back, the staged object of a node, supplied objects, snapshots and the export (`drasilib_unit`), and those changes carried out on the components of `component_state` (`unit_change`); components that are added, stopped, removed, added again and replaced, and that fail, while data flows (`graph_flow`), and the same in a graph that logs its data, with a crash (`graph_flow_logged`); a change of a host, with its switch to a staged object, its update in place and its put-back, while data flows (`unit_flow`) | The steps by which the graph carries out a change and their order, a change of a host while data flows in a graph that logs its data, the time limit of a change as a length of time, the directives of a definition request, a shutdown that does not complete, a connection that changes apart from its subscriber, the preview of what a removal throws away, the configuration change and its comparison, how an update is planned, resource and subscription mutations, renames and rebinds |
-| Data flow | The flow of change data between the components of one graph: one buffer for each OUT port with a position for each reader, the join that puts the records of several inputs of a component in order, one rule for a reader whose sender stops, fails or waits, a sender that never waits for a reader, a reader that loses its place at a full buffer and is in error until a person starts it, what a sender and the graph can find out about a reader, a buffer whose size its component changes, a component that fails and goes on from where it was, the three ways to start, the complete restart and the switch of the flow, for a graph that logs none of its data (`mcg`) and for one that logs all of it (`lcg`); and that flow with the states of the components, for a graph that logs none of its data (`graph_flow`) | What a record holds (schemas, transforms and the chain in its id), delayed work, lengths of time, and the flow with the states of the components for a graph that logs its data |
+| Data flow | The flow of change data between the components of one graph: one buffer for each OUT port with a position for each reader, the join that puts the records of several inputs of a component in order, one rule for a reader whose sender stops, fails or waits, a sender that never waits for a reader, a reader that loses its place at a full buffer and is in error until a person starts it, what a sender and the graph can find out about a reader, a buffer whose size its component changes, a component that fails and goes on from where it was, the three ways to start, the complete restart and the switch of the flow, for a graph that logs none of its data (`mcg`) and for one that logs all of it (`lcg`); and that flow with the states of the components, for a graph that logs none of its data (`graph_flow`) and for one that logs all of it (`graph_flow_logged`) | What a record holds (schemas, transforms and the chain in its id), delayed work, and lengths of time |
 | Transactions | One step of a component as one transaction: the record that it read, the change of its state and the records that it sends are kept together or not at all (`mcg`, `lcg`) | The changes of one transaction of a source's outside system as one unit, a transaction above the limits of a source, a delivery by a reaction that is one write with its confirmation, a write that the store neither confirms nor refuses, and how a component declares that it takes part |
 | Recovery | A restart of the process of a graph that logs none of its data, after which every component starts again by its way (`mcg`); a crash at any moment of a graph that logs its data, after which the whole graph is as its store has it, and the two edges that wait for that store (`lcg`) | What a source reads again from its outside system, what the outside system of a reaction gets again, resets, and the loss of a store |
 
 ## Models
 
-Every model states a design, not the code's current behavior.
+Every model states the design. Where DrasiLib does something else, the header
+of the model says so.
 
 | Model | Area | What it covers | Defects it reproduces |
 |---|---|---|---|
@@ -664,8 +682,9 @@ What it does not show:
 - It sees what a reader of the graph sees. Several steps of the controller
   between two publications show as one change.
 - It checks each change on its own. It does not check that a state is the
-  right one for the graph around it; the properties of the model say that,
-  and no test checks them against the code yet.
+  right one for the graph around it; the properties of the model say that.
+  The random runs of the test graph check the rules that a host can see from
+  outside (`components/test-graph/tests/random_runs/checks.rs`).
 - It covers only what the tests of `drasi-lib` and of the test graph do, with
   its random runs. The script prints the transitions of the model that no test
   makes.

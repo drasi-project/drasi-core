@@ -6,29 +6,33 @@
 // state, what a component depends on, the graph's own retries, and the
 // graph's change status.
 //
-// This model states the design that DrasiLib is to follow. It was not
-// derived from DrasiLib's code, and DrasiLib differs from it today (see
-// "Where DrasiLib differs today" below). `graph_topology.qnt` states what a
+// This model states a design. It was not derived from DrasiLib's code.
+// DrasiLib follows it, and differs from it in places (see "Where DrasiLib
+// differs today" below). `graph_topology.qnt` states what a
 // component waits for before it can be built or started, and what the graph
 // reports about a definition. `mcg.qnt` and `lcg.qnt` state how data flows
 // between components, and `graph_flow.qnt` has the states of this model and
 // that flow together. This model has no data on its connections.
 //
 // What it describes:
-// - P1. `ComponentState`: one state for each component, in place of the pair
-//   of `RealizationState` and `ComponentLifecycle`
-//   (lib/src/graph/component/lifecycle.rs). The state says where the
+// - P1. `ComponentState`: one state for each component. The code keeps it in
+//   two fields, `RealizationState` and `ComponentLifecycle`
+//   (lib/src/graph/component/lifecycle.rs), and gives the one state of the two
+//   as `LifecycleState` (`ObservedComponent::state`,
+//   lib/src/graph/component/lifecycle/model.rs). The state says where the
 //   component is. The record beside it holds the rest: whether the component
 //   is to run, a failure and its `FailureDisposition`, and what the graph
 //   still has to do with it. Health is not part of the state. Pending means
-//   that the component cannot be built, and Blocked means that it is built
-//   and a part that it connects to is missing or does not fit.
-// - P2. The six `Component` hooks (lib/src/graph/component/contract.rs:
-//   `initialize`, `start`, `pause`, `resume`, `stop`, `dispose`), with
-//   `StopMode`, `DisposeReason` and `StateIntent`
-//   (components/contracts/src/component/lifecycle.rs). The graph calls a hook
-//   only in the states that `VALID_CALLS` lists, and a component moves only
-//   along `TRANSITIONS`.
+//   that the component cannot be built, and Blocked means that it is built and
+//   a part that it connects to is missing or does not fit.
+// - P2. The six hooks of a component (`Component`,
+//   components/contracts/src/contract/component.rs: `initialize`, `start`,
+//   `pause`, `resume`, `stop`, `dispose`), with `StopMode`, `DisposeReason`
+//   and `StateIntent` (components/contracts/src/component/lifecycle.rs). The
+//   graph keeps the reason and the intent of a `dispose` for itself, and tells
+//   the component only whether its data stays or goes (`Data`). The graph
+//   calls a hook only in the states that `VALID_CALLS` lists, and a component
+//   moves only along `TRANSITIONS`.
 // - P3. The graph decides the state, not the component. A component runs the
 //   hook it is given and returns success or an error. A failure of a started
 //   component runs `stop` at once (`StopMode::Abort`), so Failed is a state
@@ -190,62 +194,47 @@
 //   until the shutdown is asked for once more, which calls the clean-up again.
 //   It is the only request that is left then (`requestCleanupAgain`).
 //
-// Where DrasiLib differs today:
-// - A failure of a producer puts a failure on its dependents, across the
-//   connections whose policy has `propagate_failure`: each goes through
-//   Stopping and is Failed. With `fence_producer_on_failure` a failure of a
-//   subscriber stops its producer (`propagate`,
-//   lib/src/graph/engine/controller/stop.rs). In this design a failure of a
-//   component changes the state of no other component.
-// - A producer that does not run holds back a start across a connection
-//   with `ActivationCoupling::RequiresRunning` (`decide_start_members`,
-//   controller/start.rs). In this design a producer that is in the graph
-//   never holds back a start. When a removal leaves a producer waiting
-//   (source `orders` removed, continuous query `big-orders` Blocked), a
-//   results view of that producer is published as Stopped with nothing in
-//   `waiting_for`, and the list of what needs fixing names the view as held
-//   back (the test
-//   `a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_source`,
-//   lib/tests/management/drasilib_api.rs). In this design the view is
-//   started, because `big-orders` is in the graph.
-// - A removal of a producer through DrasiLib (a definition, a merge, a
-//   removal request, a host's change) leaves each subscriber that stays
-//   waiting for it; `graph_topology.qnt` lists the removals that are still
-//   refused. A removal through the graph's own interface is refused, or
-//   removes the subscriber too (`RemovalPolicy`,
-//   controller/reconcile/preview.rs).
-// - A producer can wait for its subscribers: one whose subscriber sets
-//   `waitForSubscribers` reports ready only when that subscriber is ready
-//   (`require_downstream_ready`), and one whose description has
-//   `starts_after_subscribers` starts only after they have started (`Wait`,
-//   components/contracts/src/component/compatibility.rs). In this design
-//   the state of a producer never depends on a component that takes input
-//   from it.
-// - A connection that does not fit is a terminal Binding failure of the
-//   subscriber (`GraphError::Incompatible`, lib/src/graph/engine/error.rs),
-//   not a wait.
-// - A request for what is already so is refused, with the answer that nothing
-//   is needed (`Fix::NotNeeded`): a start for a component that starts or runs
-//   (`DrasiLib::start_component`, lib/src/lib_core/api.rs), and a stop for one
-//   that is at rest or not built yet and is not to run
-//   (`Runtime::stop_component`, lib/src/graph/runtime.rs;
-//   `HandleRequest::validate`, controller/handle_requests.rs). Read in the
-//   code on 2026-12-31.
-// - A request has no word yet for how its change stops components (P5), and
-//   no change stops them at once: every change is drain-then-stop. A drain
-//   has a time limit there, and one that reaches it ends with an abort
-//   (`pause_reconciliation`, controller/reconcile/waits.rs). This model has
-//   no time. Read in the code on 2026-12-31.
-// - A shutdown tells a component to keep its data when the `stop` of the
-//   component had failed for good during its removal. The reason of a dispose is
-//   on record only from the moment that the `dispose` begins
-//   (`lease.retirement`, controller/launch.rs), and `cleanup`
-//   (controller/shutdown.rs) takes "keep" when there is none. In P14 the
-//   component is told to erase. When it was the `dispose` that had failed, the
-//   code erases. Read in the code on 2026-12-31.
+// Where DrasiLib differs today. Read in the code on 2027-01-01:
+// - P5: a removal of a producer through DrasiLib (a definition, a merge, a
+//   removal request, a host's change) leaves each subscriber that stays waiting
+//   for it; `graph_topology.qnt` lists the removals that are still refused. The
+//   graph has an interface of its own too, which no host of an instance gets.
+//   A removal through that one follows a policy: it is refused, it removes the
+//   subscriber too, or the subscriber stays and does not wait for the producer
+//   (`RemovalPolicy`, lib/src/graph/component/lifecycle.rs;
+//   `remove_components`,
+//   lib/src/graph/engine/controller/reconcile/preview.rs).
+// - P5: a drain has a time limit there, and one that reaches it ends with an
+//   abort (`pause_reconciliation`, controller/reconcile/waits.rs). This model
+//   has no time.
+// - P5: an update that has begun goes on in both, while another change removes
+//   something. Here a component after the updated one is told to finish only
+//   when that one works again or has failed. In DrasiLib it is told at once: a
+//   change waits only for the hooks of its own components (`settle_operations`,
+//   controller/reconcile/waits.rs). So it can lose what another producer of it
+//   has sent. Example: `joined` takes input from `left` and `right`. `left` has
+//   stopped for its new object, and then a change removes `right`. `joined`
+//   waits for `left`, so it is stopped without what `right` has sent meanwhile.
+// - P5: a component of an earlier change that could not be built yet is built
+//   also while a component after it finishes its work for a removal
+//   (`advance_additions`, controller/additions.rs). Here it waits.
+// - P5: here an update at any other place of the graph goes on. In DrasiLib every
+//   other change waits until the one with the removal is carried out, and so does
+//   each exchange of an object that has not begun (`advance_exchange`,
+//   controller/switch.rs).
+// - P9: a start or a stop of a component that is leaving the graph can wait there
+//   until the component has left. The answer is then that there is no such
+//   component (`HandleRequest::ready`, controller/handle_requests.rs; the test
+//   `p9_a_request_for_a_component_that_leaves_finds_it_no_more`). Here it is
+//   refused at once.
+// - P14: a shutdown can come between two tries of a `stop` that can still pass.
+//   A component that is being removed is then told to keep its data, because the
+//   shutdown knows only the removals whose clean-up has failed for good
+//   (`cleanup`, controller/shutdown.rs). The removal is still open in the store,
+//   so the next process erases the data.
 //
 // Drain-then-stop (P5) is not a difference, although DrasiLib takes other
-// steps for it. Read in the code on 2026-12-31:
+// steps for it. Read in the code on 2027-01-01:
 // - Here the `stop` with `StopMode::Drain` is the drain. A component goes to
 //   Stopping when its drain begins, and its `stop` returns when the drain is
 //   over.
@@ -254,11 +243,17 @@
 //   to Quiesced when its drain is over. Then the change calls their `stop`
 //   hooks, a subscriber before its producer, and each goes to Stopping and to
 //   Stopped (lib/src/graph/engine/controller/reconcile/execute.rs).
+// - When the request says stop, the code first ends the work of all of them
+//   (`cut_work`, controller/reconcile/waits.rs). It calls their `stop` hooks
+//   after that, in the same order.
 //
 // So the drain and the `stop` hook of the code are together the one `stop`
 // here. In both, a subscriber of a component that is removed runs on until
 // that component has finished its work, and gets all that it still sends. Then
-// the subscriber finishes its work, is stopped, and is Blocked. One order is
+// the subscriber finishes its work, is stopped, and is Blocked. A component
+// that takes input from several components that are removed runs on until the
+// last of them has finished, there too (the test
+// `p5_g5_a_reader_of_two_removed_senders_gets_the_output_of_both`). One order is
 // not the same: in the code the subscriber is stopped before the `stop` hook
 // of the producer is called, and here after that `stop` has returned. Both
 // have finished their work by then, so for the data the two orders are the
@@ -266,12 +261,7 @@
 // not take the order for a difference. `conformance.py` judges each change of
 // a state on its own, and `TRANSITIONS` has all of them. A `stop` that fails
 // for good while records still wait is in the code a drain that was cut at its
-// time limit, and then a `stop` hook that fails. A component that takes input
-// from several components that are removed is drained after all of them there
-// too. What it then gets of them is a difference: `graph_flow.qnt`, rule G5.
-// That no update comes in between is so there too: no exchange of an object
-// begins while such a change is carried out (`advance_exchange`,
-// controller/switch.rs).
+// time limit, and then a `stop` hook that fails.
 //
 // The environment is the component, an abstract implementation of its role's
 // trait: a creation or a hook may succeed or fail, a started component may

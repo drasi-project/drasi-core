@@ -8,9 +8,9 @@
 //
 // This model states a design, like `component_state.qnt`. It was written
 // from rules that were agreed with the project's owner, not from DrasiLib's
-// code, and DrasiLib differs from it today (see "Where DrasiLib differs
-// today" below). `unit_change.qnt` carries the steps of this model out on
-// the components of `component_state.qnt`.
+// code. DrasiLib follows it, and differs from it in places (see "Where
+// DrasiLib differs today" below). `unit_change.qnt` carries the steps of this
+// model out on the components of `component_state.qnt`.
 //
 // What it describes:
 // - U1. The instance. A graph is inside one DrasiLib instance and lives as
@@ -117,55 +117,83 @@
 //   export is the accepted configuration. An instance that holds a supplied
 //   object gives no export and takes no snapshot.
 //
-// What DrasiLib has today (the committed code):
-// - `DrasiLib::start`, `stop` and `shutdown`, the `running` flag and
-//   `is_running` (lib/src/lib_core.rs). A start that leaves a component
-//   failed returns `PartialStartError` (lib/src/error.rs).
-// - `DrasiLib::apply_definition` and `preview_definition` with
-//   `ApplyOptions` (`request_id`, `expected_revision`;
-//   lib/src/management/apply.rs), and `DrasiLib::create_components` for
-//   supplied objects (lib/src/graph/instance/ops.rs).
-// - `ConfigurationStore` (`capabilities`, `initialize_if_absent`,
-//   `complete_updates`; lib/src/management/store.rs) and the journal
+// What DrasiLib has today. Read in the code on 2027-01-01:
+// - `DrasiLib::start`, `stop` and `shutdown` (lib/src/lib_core.rs), and
+//   `running` in the answer of `DrasiLib::status` (`InstanceStatus`,
+//   lib/src/status.rs). When a component does not start, `start` returns
+//   `DrasiError::PartialStart` with the names of the failed components
+//   (lib/src/error.rs).
+// - `DrasiLib::apply` and `DrasiLib::preview` (lib/src/lib_core/api.rs). What
+//   is not in the definition is a word of the call (`ChangeRequest`,
+//   lib/src/management/request.rs): `request_id`, `expected_revision`,
+//   `best_effort`, `all_or_nothing` with its time limit, `drain_then_stop` and
+//   `stop_at_once` for how the change stops components, and
+//   `ending_persistence` (U7). `DrasiLib::withdraw` puts an open change back.
+// - A supplied object comes as an entry with an object (`Entry::object`,
+//   components/contracts/src/definition/object.rs), in `DrasiLib::add_source`,
+//   `add_continuous_model` and `add_reaction` (lib/src/lib_core/api.rs;
+//   lib/src/application/supplied.rs).
+// - `ConfigurationStore` (`is_persistent`) and its `ConfigurationSession`
+//   (`initialize_if_absent`, `commit`, `complete_updates`, `end_change`;
+//   lib/src/management/store.rs), and the journal
 //   (lib/src/management/journal.rs).
-// - `snapshot_desired_configuration`, `list_configuration_snapshots`,
-//   `load_configuration_snapshot`, `delete_configuration_snapshot`,
-//   `restore_configuration_snapshot` and `export_definition`
+// - Snapshots: `DrasiLib::save_snapshot`, `snapshots`, `snapshot`,
+//   `delete_snapshot`, `apply_snapshot` and `export_snapshot`
+//   (lib/src/lib_core/api.rs). The export: `DrasiLib::export_definition`
 //   (lib/src/management.rs).
-// - The three boundaries of an update, stored as `InPlace`, `Restart` and
-//   `Recreate` (lib/AGENTS.md, "Updates are separate from the lifecycle").
+// - The plan of an update is what the update loses, as the type of the
+//   component answers (`UpdatePlan`, lib/src/management/updates.rs; `Loss`,
+//   components/contracts/src/configuration_change.rs; lib/AGENTS.md, "The type
+//   says what a change loses"). With nothing lost the object that the
+//   component has takes the settings. That is `InPlace` here, and `Restart`
+//   when the change also makes the component wait (`UpdatePlan::restarts`).
+//   With the object or the data lost the component gets a new object. That is
+//   `Recreate` here.
 //
-// Where DrasiLib differs today:
-// - Every change is best effort. There is no all-or-nothing change, no
-//   put-back, no time limit and no request that withdraws a change.
-// - A node holds one object. An update that needs a new object stops and
-//   disposes the old object before it builds the new one, so a new object
-//   that cannot be built leaves the component without an object.
-// - An instance whose store keeps the configuration on disk refuses a
-//   supplied object ("process-local bindings are not persistently
-//   reconstructible", lib/src/management/runtime/prepare.rs).
-// - A definition that changes a component whose accepted update is not
-//   complete is refused (lib/src/management/runtime/apply.rs). In this
-//   model the later definition replaces the plan.
-// - A snapshot is restored (`restore_configuration_snapshot`); it is not
-//   exported as a definition without that.
-//
-// The list above is from the time when this model was accepted. Two more
-// differences, read in the code on 2026-12-31. That code has all-or-nothing
-// changes, and it puts them back:
-// - An operation that asks for what is already so is refused, with the answer
-//   that nothing is needed (`Fix::NotNeeded`): a start for a component that
-//   runs, and a stop for one that is at rest or not built yet and is not to
-//   run (`DrasiLib::start_component`, lib/src/lib_core/api.rs;
-//   `Runtime::stop_component`, lib/src/graph/runtime.rs).
-// - After DrasiLib has begun to apply a change, a component that could not be
-//   built before it can run with the settings of the change. A put-back does
-//   not dispose that object first: the component gets its settings from before
-//   as it gets any settings, in place or as a new object beside that one. When
-//   that new object cannot be built, the component goes on with the settings of
-//   the change (`plans_the_way_back`,
-//   lib/src/graph/engine/controller/open_change.rs). Read in the code on
-//   2026-12-31.
+// Where DrasiLib differs today. Runs of this model replay on DrasiLib
+// (lib/tests/management/unit_replay.rs). Each test that is named here alone in
+// brackets is one of them: it shows its difference, and it is ignored until
+// DrasiLib does as the model. Read in the code on 2027-01-01:
+// - U1: a start of the instance tries a failed creation again only when that
+//   failure can pass. Here it tries each one.
+// - U1: a stop of the instance comes while a start still waits for another
+//   component. Here the start has built the component again whose creation had
+//   failed. In DrasiLib the next start does it
+//   (`u1_a_stop_during_a_start_leaves_no_failed_creation`).
+// - U1, U5: a start of the instance also starts a component that an open change
+//   removes (`u5_a_start_leaves_what_the_open_change_removes`).
+// - U3: a definition gives a component other settings, and the next one gives it
+//   its old settings before its object got the others. Here the object stays. In
+//   DrasiLib another object is built, and a component that is Failed starts
+//   with it (`u4_a_change_back_leaves_a_failed_component_as_it_is`).
+// - U3: a component could not be built, and then the part that it is built with
+//   leaves. Here its creation is still failed. In DrasiLib it is Pending, waits
+//   for the part, and has no failure any more
+//   (`u4_a_failed_creation_stays_when_its_part_leaves`).
+// - U4: a component is Failed, and its new object could not be built either. Here
+//   a start builds that object again. In DrasiLib it starts with the settings
+//   that it has (`u4_a_start_of_a_failed_component_tries_its_settings_again`).
+// - U5: an all-or-nothing change gives other settings to a component that waits
+//   for a part. Here the change stays open until the part comes. In DrasiLib it
+//   ends as applied, and the component gets its object when the part comes
+//   (`u5_a_change_of_a_component_without_its_part_stays_open`).
+// - U5: DrasiLib asks the type of a component what its update loses, before it
+//   accepts a change, and an error of the type refuses the request
+//   (`plan_updates`, lib/src/management/runtime/update_planning.rs). Here the
+//   object is asked while an all-or-nothing change is prepared, and a "no" puts
+//   the change back.
+// - U5: DrasiLib refuses three all-or-nothing changes that no rule here refuses:
+//   one that gives a name to a component of another kind or with another ID, one
+//   that builds a resource again which a component uses, and one that asks for a
+//   logged graph in the first definition (`refused_as_all_or_nothing`,
+//   lib/src/management/runtime/open_change.rs). Each of them can be a best-effort
+//   change.
+// - U7: an instance that keeps its configuration takes an object only from a
+//   request with the word `ending_persistence`, and its builder takes none
+//   (`Basis::ends_the_keeping`, lib/src/management/runtime/basis.rs; shown by
+//   `u7_a_keeping_instance_refuses_it_without_the_word` and
+//   `u7_the_builder_of_a_keeping_instance_refuses_an_object` in
+//   lib/tests/management/supplied.rs). Here any request can bring one.
 //
 // The environment is the host, the components and the process. The host
 // sends definitions, operations, snapshots, starts, stops and a shutdown. A
@@ -192,10 +220,11 @@
 // - A definition that adds a component again while its removal is not
 //   complete, and a change of a supplied component other than its removal.
 // - A supplied object that is built with the part that can be absent.
-// - Secrets, owners (`apply_host_change`) and isolation groups.
-// - The directives of a definition request (`replace`, `restart` and
-//   `retire`; lib/AGENTS.md, "The configuration change").
-// - A shutdown that does not complete (`DrasiLib::shutdown_with_outcome`,
+// - Secrets, the components of a host's own (`Request::host`,
+//   lib/src/management/request.rs) and isolation groups.
+// - The two words of a request that ask for a new object, `replace` and
+//   `begin_again` (`ChangeRequest`, lib/src/management/request.rs).
+// - A shutdown that does not complete (`ShutdownOutcome::completion`,
 //   lib/src/lib_core.rs): in this model a shutdown is one step. What a
 //   clean-up needs that fails again then is rule P14 of `component_state.qnt`.
 // - Two or more instances that keep their configurations in one store.
@@ -222,7 +251,7 @@ module drasilib_unit {
   const N: int
   const VERSIONS: int
   // The configuration store keeps the configuration on disk
-  // (`configurationPersistence`).
+  // (`ConfigurationStore::is_persistent`).
   const PERSISTENT: bool
   // The definition that the builder gives to the first instance.
   const FIRST: int -> int

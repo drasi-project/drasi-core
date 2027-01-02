@@ -123,17 +123,22 @@
 //   The status is Changing while a change is open. DrasiLib does not rely
 //   on the limit: an open change always has a step to take now.
 //
-// DrasiLib has the plan of an update as `UpdateBoundary` (`Pause`, `Stop`,
-// `Replace`, stored as `InPlace`, `Restart`, `Recreate`; lib/AGENTS.md,
-// "Updates are separate from the lifecycle"), and it carries a change out in
-// lib/src/graph/engine/controller/reconcile. The headers of the two models
-// list where DrasiLib differs from the design: today a node holds one
-// object, and every change is best effort. The header of `component_state.qnt`
-// also says how the drains and the `stop` hooks of a change in the code map to
-// the one `stop` here (H1, H6). That is for a component that is removed, or
-// whose object is replaced while the change is carried out. One that gets its
-// new object beside the old one goes from Running to Stopping directly and
-// drains there, as here (`begins_to_stop`, controller/switch.rs).
+// DrasiLib has the plan of an update as what the update loses (`UpdatePlan`,
+// lib/src/management/updates.rs; lib/AGENTS.md, "The type says what a change
+// loses"). With nothing lost it is `InPlace` here, and with the object or
+// the data lost it is `Recreate`. DrasiLib carries a change out in
+// lib/src/graph/engine/controller: `reconcile/` plans and commits it,
+// `staged.rs` builds and disposes the second object of a node, `switch.rs`
+// exchanges the two (H2, H3), and `open_change.rs` has the all-or-nothing
+// change (H4, H6, H7). The headers of the two models list where DrasiLib
+// differs from the design. The header of `component_state.qnt` also says how
+// the drains and the `stop` hooks of a change in the code map to the one
+// `stop` here (H1, H6). That is for a component that is removed, or whose
+// object is replaced while the change is carried out. One that gets its new
+// object beside the old one goes from Running to Stopping directly and drains
+// there, or stops at once when its change says so, as here (`begins_to_stop`,
+// controller/switch.rs). What that header says of an update during a removal,
+// under rule P5, is about rule H6 too. Read in the code on 2027-01-01.
 //
 // The environment is that of `component_state` (the components and the
 // requests for one component) and the host of `drasilib_unit` (definitions

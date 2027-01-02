@@ -75,9 +75,16 @@
 //
 // UF1 to UF6 say what joins the two models where neither of them speaks.
 //
-// DrasiLib: no code follows `mcg.qnt` yet, so no code follows this model.
-// The headers of `unit_change.qnt` and `mcg.qnt` name the symbols and list
-// where DrasiLib differs from each.
+// What DrasiLib has today. Read in the code on 2027-01-01. The graph tells the
+// flow which object a component has and whether that object keeps the data
+// (`Report`, `Object::keeps_data`; graph-flow/src/graph_flow.rs), and runs of
+// this model replay on the flow (graph-flow/tests/flow/replay.rs). The runner
+// exchanges the two objects (`Runner::built_with`,
+// graph-runner/src/runner.rs), and the controller of the graph says when
+// (`switch.rs` and `open_change.rs`, lib/src/graph/engine/controller). The
+// headers of `unit_change.qnt` and `mcg.qnt` name the other symbols and list
+// where DrasiLib differs from each. What the header of `component_state.qnt`
+// says of an update during a removal, under rule P5, is here too (UF6).
 //
 // The environment is that of the two models: the definitions that the host
 // gives, the time limit of an open change, the failures of hooks and of
@@ -93,9 +100,9 @@
 // - A drain that an update on the same object asks for.
 // - A request of the host for one component (start, stop, retry). So no
 //   start request ends the error of a component here.
-// - The question to a component what a planned change loses (in DrasiLib,
-//   the assessment of an update). An example says which components answer
-//   that they keep their data (`KEEPS`).
+// - The question to a component what a planned change loses
+//   (`Component::loses`, components/contracts/src/contract/component.rs). An
+//   example says which components answer that they keep their data (`KEEPS`).
 // - A buffer that changes its size (`mcg`, rules S8 and S9).
 //
 // The record `g` has fields for the checks only: the components whose

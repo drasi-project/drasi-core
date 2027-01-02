@@ -6,12 +6,13 @@
 // what a change of the graph may do, and what the graph reports about a
 // definition and about itself.
 //
-// The matching rules are DrasiLib's own, read from its code, for the parts
-// that the design has. What a change may do and what the graph reports are
-// a design. The design follows three decisions: any component can be
-// removed, a component waits for a part that is absent or that does not
-// fit, and the graph can always say what is wrong (`component_state.qnt`).
-// DrasiLib differs from it today (see "Where DrasiLib differs today").
+// The rules of the ports and of the cycle (K2, K3, K6) are DrasiLib's own,
+// read from its code. What a change may do and what the graph reports are a
+// design, and so are the claims, which say here what a component needs (K4,
+// K5). The design follows three decisions: any component can be removed, a
+// component waits for a part that is absent or that does not fit, and the
+// graph can always say what is wrong (`component_state.qnt`). DrasiLib differs
+// from it in places (see "Where DrasiLib differs today").
 //
 // This model has no data on its connections. `mcg.qnt` and `lcg.qnt` state
 // how data flows between the components of a graph. In their words the
@@ -33,13 +34,21 @@
 //   components/contracts/src/component/capability.rs). The sites are the
 //   component itself and its slots. A kind publishes four lists
 //   (`KindCapabilities`: provides, mayProvide, requires, mayRequire) and an
-//   instance declares claims within them (`InstanceDeclaration`).
+//   instance declares claims within them. In DrasiLib a kind of store or
+//   provider has such lists (`ProviderDescriptor`,
+//   lib/src/definition/registry.rs), and no claims are matched. The type of a
+//   component says what the component needs with its settings: a store on
+//   disk, an index, an archive or an identity (`Need`,
+//   components/contracts/src/contract/ports.rs; `Component::ports`,
+//   components/contracts/src/contract/component.rs).
 // - The law: `configurationPersistence` also provides `stableComponentIds`
 //   (`provided_closure`).
 // - K5. The two places a requirement is matched: a slot against the resource
-//   bound to it (`check_dependency`), and the component against its scope
-//   (`match_scope`, `environment`), all in
-//   components/contracts/src/component.
+//   bound to it, and the component against its scope. In DrasiLib the type of
+//   the component says at each build which of its needs are not met
+//   (`TypeDescription::unmet_needs`, lib/src/graph/component_type.rs).
+//   `scope_resources` (lib/src/definition/compatibility.rs) says what the
+//   stores and providers of the definition give a scope.
 // - K6. The connections have no cycle (`dependency_order`, validation.rs).
 // - Changes: a component or a resource is added, updated or removed. The
 //   graph's check accepts or refuses each change as a whole.
@@ -92,116 +101,81 @@
 //   as it is. The states and failures of the components are in
 //   `component_state.qnt`.
 //
-// Where DrasiLib differs today (docs/reference/capabilities.md, "When checks
-// run" and "Connection rules"):
+// Where DrasiLib differs today. Read in the code on 2027-01-01:
 // - An absent producer of an input, an absent bootstrap provider, an absent
-//   state store, an absent secret store and an absent identity provider
-//   make the component wait, as T2 says, and so does a scope without
-//   `secrets` or `identity`, also for a member of an isolation group
-//   (`ComponentRecord::awaiting`, components/contracts; `resolve_waits` and
-//   `scope_waits`, lib/src/definition/compile.rs; `scope_resources`,
+//   state store, an absent secret store and an absent identity provider make
+//   the component wait, as T2 says, and so does a scope without `secrets` or
+//   `identity`, also for a member of an isolation group
+//   (`ComponentRecord::awaiting`,
+//   components/contracts/src/configuration_change.rs; `await_input` and
+//   `bootstrap_provider`, lib/src/definition/compile/inputs.rs; `store_of` and
+//   `identity_of`, lib/src/definition/compile/slots.rs; `scope_resources`,
 //   lib/src/definition/compatibility.rs). The list of what needs fixing has
-//   one cause for each part that is absent. For a kind that requires
-//   `identity` of its scope and an entry that names an absent identity
-//   provider, that is the absent provider alone; `findingsAt` gives two
-//   findings there, the absent resource and the scope's `identity`.
-// - A removal of a component is not refused for what a reader requires: a
+//   one cause for each part that is absent. For a kind that needs an identity
+//   and an entry that names an absent identity provider, that is the absent
+//   provider alone; `findingsAt` gives two findings there, the absent resource
+//   and the scope's `identity`.
+// - T1: a required slot that is not bound is a wait there and no fault: the
+//   component is accepted and is Pending (`TypeDescription::unmet_needs`,
+//   lib/src/graph/component_type.rs; the test
+//   `k4_p13_a_component_that_names_no_identity_waits`).
+// - T1: a change of a store that would lose the data of a component which uses
+//   it is refused there, for example another kind under the same name (the test
+//   `t1_t4_a_change_of_a_store_that_loses_data_is_refused_at_the_store`).
+// - T3: a removal of a component is not refused for what a reader requires: a
 //   definition, a merge, `Request::removal`, `remove_component` and a host's
-//   change leave each reader waiting for the removed name, as T3 says
-//   (`without_removals`, lib/src/management/runtime/apply.rs;
-//   `waiting_readers`, lib/src/management/runtime/hosted.rs). These
-//   removals are still refused: a host's removal of a store or provider that
-//   one of its components uses (`compile_host`, runtime/hosted.rs); a
-//   removal whose reader has no entry, which is an object that the program
-//   supplied (`without_removals`; `waiting_readers`); and a removal through
-//   the graph's own interface, which follows a removal policy
-//   (`RemovalPolicy`, lib/src/graph/component/lifecycle.rs;
-//   `remove_owned_with`, lib/src/graph/runtime/configuration.rs).
-// - A graph definition with a mismatch between present parts is refused
-//   (M1, check point 1). A mismatch found at binding does not refuse the
-//   change: the edge is `BindingState::Failed` and the subscriber carries a
-//   terminal Binding failure (`GraphError::Incompatible`,
-//   lib/src/graph/engine/error.rs). The design never refuses for a
-//   mismatch, and shows it as a wait with a finding, not as a failure.
-// - DrasiLib matches claims on a connection, and the design has none. A
-//   kind claims capabilities at its output ports and requires capabilities
-//   at its input ports (`Site::Output`, `Site::Input`;
-//   `Capability::RestartableOutput`, `OutputIdentity`, `Replay`,
-//   `StartingState`, `ExactlyOnceDelivery`;
-//   components/contracts/src/component/capability.rs). A connection has a
-//   pipe (`PipeEntry`, `PipeKind`: `bounded`, `broadcast`, `retained`,
-//   `qos`; components/contracts/src/definition/entries.rs), which provides
-//   more: its transport terms, `persistence`, `replay` and
-//   `exactlyOnceDelivery` (`connection_provides`, capability.rs).
-//   `match_input` (components/contracts/src/component/compatibility.rs)
-//   matches what an input requires against the output of its producer and
-//   against the connection. A `retained` or `qos` pipe names a state store,
-//   and a component waits while that store is absent (`Awaiting::inputs`,
-//   components/contracts). In the design an input is matched to an output
-//   by the name and the kind of the port only.
-// - For a component that declares `recovery`, the producers on the paths
-//   into it are checked (`recovery`, lib/src/definition/compatibility.rs).
-//   A subscriber that commits its progress and can catch up in no way is
-//   refused when its connection is bound
-//   (`Incompatibility::CatchUpUnavailable`,
-//   lib/src/graph/engine/port_progress.rs). The design has neither check.
-//   `mcg.qnt` and `lcg.qnt` state how a subscriber starts, and how it goes
-//   on after it or its producer stopped.
-// - Validation: `DrasiLib::preview` and `DrasiLib::validate`
-//   (lib/src/lib_core/api.rs) compile and check a definition without storing
-//   it. `preview` answers with the change, or with a `DefinitionError` that
-//   lists each problem at its place in the definition (`DefinitionIssue`:
-//   location, message, rule; lib/src/definition/error.rs). `validate`
-//   answers with the same list (`Validation::faults`,
-//   lib/src/management/request.rs). `apply` and `preview` also answer with
-//   the findings: what waits after the change, and what the change makes
-//   and clears (`Findings`, lib/src/management/findings.rs). `validate`
-//   answers with what would wait (`Validation::will_wait`). A finding is
-//   given only for a part that is absent (`Problem::NotInGraph`,
-//   `Problem::ResourceMissing`, lib/src/status.rs): a mismatch between
-//   present parts is a refusal or a failure, as said above. `validate`
-//   checks the definition as a whole apply to the instance as it is
-//   (`Request::replace`), not against the empty graph.
-// - What needs fixing: `DrasiLib::needs_fixing` (lib/src/lib_core/api.rs)
-//   lists each problem with the component that has it, the components that
-//   it holds back and the fix (`Cause`, `Problem`, lib/src/status.rs). For a
-//   part that is absent it names the part. For a connection that does not
-//   fit it gives the failure's text (`Problem::DoesNotFit`), not the part
-//   and what the part must provide. Each component's observation lists what
-//   it waits for (`ObservedComponent::waiting_for`, `DependencyWait`: a
-//   component, a resource, a factory, a connection or a stream;
-//   lifecycle.rs) and its failure.
+//   change leave each reader waiting for the removed name, also a reader whose
+//   object the program supplied (`without_removals`,
+//   lib/src/management/runtime/apply.rs; `waiting_readers`,
+//   lib/src/management/runtime/hosted.rs). These removals are still refused: a
+//   host's removal of a store or provider that one of its components uses
+//   (`compile_host`, runtime/hosted.rs), and some removals through the graph's
+//   own interface, which no host of an instance gets (`RemovalPolicy`,
+//   lib/src/graph/component/lifecycle.rs).
+// - T2: a store that does not fit and an OUT port that the producer does not
+//   have are waits. Two other mismatches between present parts are refused
+//   with the definition: an input that names a reaction, a service or a
+//   bootstrap provider (`inputs`), and a `bootstrap` that names a component
+//   which is no bootstrap provider (`bootstrap_provider`; both
+//   lib/src/definition/compile/inputs.rs). The design shows each of them as a
+//   wait with a finding. When the data flow refuses a connection that the
+//   check had let through, the connection is `BindingState::Failed` and the
+//   subscriber is Blocked with a failure on record
+//   (`GraphError::ConnectionRefused`, lib/src/graph/engine/error.rs).
+// - V1: `DrasiLib::validate` (lib/src/lib_core/api.rs) gives what a whole
+//   definition would wait for from that definition alone. The faults that it
+//   gives are those of an apply to the instance as it is (`Request::replace`),
+//   and not to the empty graph.
 //
 // Abstracted away:
-// - The capability set is the part of DrasiLib's 23 entries that is asked
+// - The capability set is a part of the 17 entries of `Capability::ALL`
+//   (components/contracts/src/component/capability.rs): those that are asked
 //   of a slot or of a scope (`Capability::dimension`), without
 //   `temporaryStorage`, `childInstanceIsolation` and `reconstructible`.
 // - What a port carries: the schema and the transforms of a port (rules C3
 //   and C4 of `mcg.qnt`).
-// - A component's declaration is fixed by its kind and one setting (its
-//   mode). In DrasiLib `declare` also sees the claims of the bound
-//   resources.
-// - The catalogue stands for DrasiLib's standard kinds (capabilities.md,
-//   "Standard kinds"): `source` for a network source with or without
-//   `admission`, `query` for a stateful continuous model, `reaction` for a
-//   reaction that claims nothing, `deliveryReaction` for a delivery
-//   reaction, `procedureReaction` for a stored-procedure reaction,
-//   `bootstrapProvider` for a bootstrap provider. Each kind has at most one
-//   port of each sort. The journal store of an admitted source is folded
-//   into its `admission` slot.
+// - A component's declaration is fixed by its kind and one setting (its mode).
+//   In DrasiLib what a component needs can follow from all of its settings
+//   (`Component::ports`).
+// - The catalogue is a set of examples, and not a list of DrasiLib's kinds. It
+//   has a source that can keep what it sends in a store (the slot
+//   `admission`), a query with a store for its work, and a bootstrap provider.
+//   It has three reactions: one claims nothing, one keeps its deliveries in a
+//   store, and one also needs stable IDs and can need an identity. Each kind
+//   has at most one port of each sort. A component of DrasiLib has two slots
+//   at most, `state` and `identity` (lib/src/definition/compile/slots.rs).
 // - The catalogue is fixed. A kind that is not in it is refused. A kind
 //   that is in it can lose its plugin and get it back (`missing`).
-//   DrasiLib lets a component wait for a kind whose factory is not
-//   registered yet, also when the component is new (`DependencyWait::Factory`,
-//   lib/src/graph/component/lifecycle.rs and
-//   lib/src/graph/engine/controller/dependencies.rs). The design refuses
-//   the new one and lets the accepted one wait.
+//   DrasiLib does the same: it refuses a new entry of a kind that is not
+//   registered (`find_kind`, lib/src/definition/compile.rs), and an accepted
+//   component waits for its plugin (`DependencyWait::ComponentType`,
+//   lib/src/graph/component/lifecycle.rs).
 // - The other findings of a component whose plugin is missing, and of its
 //   subscribers, are made from the catalogue as if the plugin were there.
 //   DrasiLib cannot ask a plugin that is not loaded what its component
 //   requires.
-// - Bootstrap pairing (R2), admission journals (R5), a plugin's own rules
-//   (R7), fingerprints, isolation groups and IDs.
+// - The rules that a plugin has for its own settings, isolation groups and
+//   IDs.
 // - The place of a fault or a finding in a definition's text, and the words
 //   of a message.
 // - Binding itself (`BindingState`) and the lifecycle of a resource.
@@ -267,7 +241,8 @@ module graph_topology {
   const MAX_CHANGES: int
 
   // ------------------------------------------------------------------
-  // Names, as DrasiLib writes them
+  // Names, as DrasiLib writes them. The two state stores, `memoryStore` and
+  // `durableStore`, have names of this model.
   // ------------------------------------------------------------------
 
   pure val Persistence = "persistence"
@@ -421,8 +396,8 @@ module graph_topology {
   pure def requiredAt(e: ComponentEntry, where: str, name: str): Set[Capability] =
     declared(e.kind, e.mode).requires.filter(c => c.where == where and c.name == name).map(c => c.cap)
 
-  // `check_dependency`: each capability required of a slot is provided by
-  // the resource bound to it.
+  // K5, a slot: what is required of it and the resource bound to it does not
+  // provide.
   pure def unmetSlot(g: Graph, e: ComponentEntry, b: Binding): Set[Capability] =
     requiredAt(e, Slot, b.slot).filter(cap => not(resourceClaims(g, b.resource).contains(cap)))
 
@@ -434,7 +409,7 @@ module graph_topology {
     if (provided.contains(ConfigurationPersistence)) provided.union(Set(StableComponentIds)) else provided
   }
 
-  // `match_scope`.
+  // K5, the scope: what the component requires of it and it does not provide.
   pure def unmetScope(g: Graph, e: ComponentEntry): Set[Capability] =
     requiredAt(e, Component, "").intersect(SCOPE).exclude(environment(g))
 

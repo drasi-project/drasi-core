@@ -5,17 +5,17 @@
 // the components of one graph when the graph logs none of it.
 //
 // This model states a design. It was written from the rules below, and not
-// from what DrasiLib does today: DrasiLib differs from it (see "Where
-// DrasiLib differs today"). `lcg.qnt` states the same design for a graph that
-// logs its data. The rules of a component are the same in both, so that part
-// of the model is the same text in both files: the shared part, between two
-// marked lines.
+// from the code. DrasiLib follows it, and differs from it in places (see
+// "Where DrasiLib differs today"). `lcg.qnt` states the same design for a
+// graph that logs its data. The rules of a component are the same in both, so
+// that part of the model is the same text in both files: the shared part,
+// between two marked lines.
 //
 // The words. The rules have their own words, and the model keeps them. A
 // sender is the producer of a connection, and a reader is its subscriber. A
 // record is one change as a component sends it. The buffer of an OUT port
 // holds the records that its readers have not processed. To load is to take
-// starting data, which the code calls a bootstrap.
+// starting data. In a definition `bootstrap` says where a component gets it.
 //
 // The example: `orders` is a source. `big-orders` and `rush-orders` read
 // `orders`, and `all-orders` reads both. `audit` is another reader of
@@ -224,44 +224,28 @@
 //   rule it has read nothing that it must give back. A stop, a failure and a
 //   lost place do leave such records, and the same step gives them back.
 //
-// Where DrasiLib differs today. No code follows this design yet, and the code
-// was not compared with every rule. These points were confirmed in the code
-// on 2026-12-28:
-// - C2: the graph asks a source for its next output (`next`,
-//   lib/src/graph/component/contract.rs). In C2 nothing asks: a component
-//   pushes.
-// - C2 and S3: a connection has a pipe of its own, of one of four kinds
-//   (`PipeKind`, components/contracts/src/definition/entries.rs): a queue in
-//   memory, a pipe that drops its oldest change when it is full, history in a
-//   store, and a channel in a store with a position for each subscriber. In
-//   C2 the buffer belongs to the OUT port and each reader has a position in
-//   it. In S3 every buffer loses its oldest record when it is full, and the
-//   reader that had not processed that record is in error.
-// - S1: an edge in memory is switched off and on with the stops, the failures
-//   and the starts of its subscriber (`EdgeDelivery`,
-//   lib/src/graph/engine/edge_delivery.rs). The design has one rule in its
-//   place: the notice with the Graph Time.
-// - C5: the order of the changes of several inputs is the work of a ranked
-//   input pipe (lib/src/graph/pipe/ranked.rs) or of a continuous model of the
-//   kind `drasi.continuous-model/source-time-merge`. In C5 the join is a part
-//   of every component.
-// - F1 and F2: a start and a stop request change the state of a component
-//   (`component_state.qnt`), and a component has the hooks `pause` and
-//   `resume` (lib/src/graph/component/contract.rs). The design has one switch
-//   for the flow, apart from the state, with start, stop and drain.
-//   `graph_flow.qnt` has that switch and the states of `component_state.qnt`
-//   together.
-// - B5: a source that passes on the starting state of its provider holds its
-//   own output (`hold_live`, lib/src/graph/bootstrap/relay.rs), and the
-//   changes that are kept for a subscriber while it loads have a limit
-//   (`BootstrapWindowLimits`, lib/src/graph/component/lifecycle.rs). In B5
-//   the sender does not hold its output, and the reader keeps its position in
-//   the sender's buffer while it loads.
-// - M1: whether the changes on a connection outlive the process is a property
-//   of its pipe (`PipeKind`: `Retained` and `Qos` keep them in a store). In
-//   M1 and in `lcg.qnt` it is one choice for the whole graph.
-// S3 to S5 and S7 to S9 have their present text since 2026-12-29. The code was
-// not compared with them.
+// What DrasiLib has today. Read in the code on 2027-01-01. The flow core follows
+// these rules: each action of this model is one method of `Flow`
+// (graph-flow/src/flow.rs), and runs of this model replay on it
+// (graph-flow/tests/flow/replay.rs). The runner has what the model leaves out
+// (graph-runner/src): the clock, the schemas and the transforms (C3, C4), the
+// stores (C7), the ids (C9), the delayed work (C10) and the work of the
+// components. A component meets these rules in the contract: a source pushes
+// (`Outputs`), and a component sees its readers and can change the size of a
+// buffer (`OutPort`; both components/contracts/src/contract/flow.rs). The user
+// sets the switch of the flow with `DrasiLib::set_flow`
+// (lib/src/lib_core/api.rs). Whether a graph logs its data is one choice for the
+// whole graph (`GraphKind`, components/contracts/src/definition/entries.rs).
+//
+// Where DrasiLib differs today. Read in the code on 2027-01-01:
+// - C7: a memory graph can keep the indexes of a component in a store on disk,
+//   and not yet its state. A component that needs its state there is Pending and
+//   says so (`TypeDescription::unmet_needs`, lib/src/graph/component_type.rs). In
+//   a logged graph the log has both.
+// - S8: a component can change the size of a buffer only while data flows
+//   through it, and not while its switch is off or while it waits for a sender
+//   (`GraphFlow::resize`, graph-flow/src/graph_flow.rs; the test
+//   `s8_a_component_changes_the_size_of_its_buffer_where_it_can_push`).
 //
 // Bounds: the instances have at most five components and three changes of a
 // source, and at most two commands, one failure, one restart of the process,

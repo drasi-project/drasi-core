@@ -4,12 +4,12 @@
 // The lcg: the logged computation graph. How change data flows between the
 // components of one graph when the graph logs all of it to `disk`.
 //
-// This model states a design. It was written from the rules of the design,
-// and not from what DrasiLib does today: DrasiLib differs from it (see "Where
-// DrasiLib differs today"). `mcg.qnt` states the same design for a graph that
-// logs none of its data. Its header lists the rules of a component (C, S, B,
-// F and A1 to A13), gives the words of the rules, and says what the shared
-// part has and what it leaves out.
+// This model states a design. It was written from the rules of the design, and
+// not from the code. DrasiLib follows it, and differs from it in places (see
+// "Where DrasiLib differs today"). `mcg.qnt` states the same design for a
+// graph that logs none of its data. Its header lists the rules of a component
+// (C, S, B, F and A1 to A13), gives the words of the rules, and says what the
+// shared part has and what it leaves out.
 //
 // A component is usable in the mcg and in the lcg, so the rules of a
 // component are the same text here and in `mcg.qnt`: the shared part, between
@@ -71,16 +71,23 @@
 // The example: `orders` is a source. `big-orders` reads `orders`. `email`
 // and `audit` are reactions. `disk` is the store.
 //
-// Where DrasiLib differs today. No code follows this design yet, and the code
-// was not compared with every rule. `mcg.qnt` lists what was confirmed for
-// the rules of a component. For the logged graph this was confirmed in the
-// code on 2026-12-28:
-// - L1 and L2: a component that keeps state saves by itself
-//   (`ComponentRecovery::transactional`, lib/src/graph/recovery.rs), and a
-//   pipe of the kind `Qos` or `Retained` keeps its own changes in a store
-//   (lib/src/graph/pipe/qos.rs, lib/src/graph/pipe/retained.rs). In L1 every
-//   step of every component goes through one line of writes.
-// Not compared: L3 to L6.
+// What DrasiLib has today. Read in the code on 2027-01-01. The flow core follows
+// these rules: each action of this model is one method of `Flow`
+// (graph-flow/src/flow.rs), in a flow with the line of writes (`Flow::logged`;
+// `Logged`, graph-flow/src/log.rs), and runs of this model replay on it
+// (graph-flow/tests/flow/replay.rs). The runner gives each write to the log of
+// the store and holds back what has to wait for it (graph-runner/src/line.rs;
+// L1 to L3, L6), and the graph begins with what that log has (L4;
+// lib/src/graph/engine/controller/data_flow/logged.rs). A store on RocksDB can
+// keep such a log (components/state-stores/rocksdb/src/graph_log.rs). A
+// definition asks for a logged graph with `graph`, and the setting of L2 is
+// `stepsBehind` (`GraphEntry`, components/contracts/src/definition/entries.rs).
+// It is refused with an object of the program in it (L5;
+// lib/src/definition/compile/whole_graph.rs).
+//
+// Where DrasiLib differs today. The header of `mcg.qnt` lists the differences for
+// the rules of a component. For the logged graph nothing is known. Read in the
+// code on 2027-01-01.
 //
 // Bounds: the instances have at most four components and two changes of a
 // source, `disk` at most three steps behind, and at most one command, one

@@ -33,7 +33,7 @@
 //
 // DrasiLib symbols: none of its own. The graphs are those of the files
 // `tutorials/*/server-config.yaml` of `learning-drasi-server`, read on
-// 2026-12-28.
+// 2027-01-01.
 //
 // Bounds: three to twelve components, one or two changes for each source,
 // and a small number of requests, failures and commands, given in each

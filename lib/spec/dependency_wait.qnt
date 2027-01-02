@@ -63,10 +63,17 @@
 // still releases it: W2 and W4 state what holds in between.
 //
 // DrasiLib has the wait of a component as `DependencyWait`
-// (lib/src/graph/component/lifecycle.rs), with a case for a component (by
-// name or by ID), a resource, a factory, a connection and a stream (made in
-// lib/src/graph/engine/controller/dependencies.rs). The headers of the two
-// models list where DrasiLib differs from the design.
+// (lib/src/graph/component/lifecycle.rs). A component can wait for what it
+// connects to: a component (by name or by ID), a port that a producer does not
+// have, or the connection itself. It can wait for what its object is built
+// with: a resource, a kind whose plugin is not installed, a need that the
+// definition or a store does not meet, or a function of the program. A new
+// node can also wait for its change (`ItsChange`). Most of these waits are
+// made in lib/src/graph/engine/controller/dependencies.rs. The type of the
+// component says which of its needs are not met and whether its function is
+// absent (`TypeDescription::unmet_needs`, lib/src/graph/component_type.rs).
+// Read in the code on 2027-01-01. The headers of the two models list where
+// DrasiLib differs from the design.
 //
 // Abstracted away: everything that the two models leave out. The lifecycle
 // model has one part that can go away, and it states a connection that does

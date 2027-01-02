@@ -64,9 +64,26 @@
 //   the object or the crash, so the graph fails the component again when it
 //   is Running again.
 //
-// DrasiLib today: no code follows this design. The headers of
-// `component_state.qnt` and `lcg.qnt` list where DrasiLib differs from the
-// two models that this one joins.
+// What DrasiLib has today. Read in the code on 2027-01-01. The flow core follows
+// the rules of this model with the `GraphFlow` of a logged graph
+// (`GraphFlow::logged`, graph-flow/src/graph_flow.rs), and runs of this model
+// replay on it (graph-flow/tests/flow/replay.rs). The runner gives it what the
+// log of the store has when a process begins (`Runner::logged`,
+// graph-runner/src/runner.rs), and the controller of the graph opens that log
+// (lib/src/graph/engine/controller/data_flow/logged.rs). A host gets a logged
+// graph with `graph` in its definition (the test `m1_a_host_gets_a_logged_graph`).
+//
+// Where DrasiLib differs today. The headers of `component_state.qnt` and
+// `lcg.qnt` list where DrasiLib differs from the two models that this one
+// joins, and the point under rule G4 in the header of `graph_flow.qnt` is here
+// too (LG1). Read in the code on 2027-01-01:
+// - LG4: a process begins, and nobody can say which ports a component has,
+//   because its plugin is missing or refuses the stored settings. DrasiLib keeps
+//   its data and its place in the flow, and builds no object for it in this
+//   process, also when a later definition repairs it (`PlaceHolder`,
+//   lib/src/graph/engine/controller/data_flow.rs; the test
+//   `lg2_a_place_holder_stays_one_until_the_next_process`). Here it is built as
+//   soon as its parts are there.
 //
 // Abstracted away:
 // - What the two models leave out.
